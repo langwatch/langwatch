@@ -256,6 +256,40 @@ describe("given traces whose anchors move between versions, in two tenants shari
     });
   });
 
+  describe("when a statement names its count after the view it reads", () => {
+    /** @scenario "A count named like traces is read through its twin and counts what the view does" */
+    it("is sent to the twin, runs as the restricted identity and counts as the view", async () => {
+      const executor = ClickHouseLangWatchQLExecutorRepository.create({
+        connection: {
+          ...harness.restrictedConnection(),
+          database,
+          tenantSetting: harness.names.tenantSetting,
+        },
+      });
+      const sql = `SELECT count() AS traces FROM traces WHERE OccurredAt >= ${asTime(1.5)}`;
+      const sent = floorLangWatchQLDedup({ sql, database, views: VIEWS, keyedFloor: true });
+      const countOf = async (statement: string) => {
+        const projectIds = [`keyed-floor-named-count-${Date.now()}`];
+        const result = await executor.execute({
+          sql: statement,
+          tenantCapability: TENANT_A.keyHash,
+          projectIds,
+        });
+        return Number(result.rows[0]?.traces);
+      };
+      try {
+        const twinCount = await countOf(sent);
+        const viewCount = await countOf(sql);
+
+        expect(sent).toContain("traces__floor(");
+        expect(viewCount).toBe(4);
+        expect(twinCount).toBe(viewCount);
+      } finally {
+        await executor.close();
+      }
+    });
+  });
+
   describe("when two tenants hold the same TraceId", () => {
     const shared = "TraceId = 'keyed-shared'";
 

@@ -317,6 +317,30 @@ describe("given a bound the floor rewrite does or does not carry into a twin", (
   ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {
     expect(agreementOf(sql, view)).toEqual(expected);
   });
+
+  /** @scenario "A bound on a view read through ARRAY JOIN, or beside a SELECT alias named like the view, still reaches the scan" */
+  it.each([
+    [
+      "a bare bound on trace_metrics read through ARRAY JOIN",
+      "trace_metrics",
+      `SELECT model FROM trace_metrics ARRAY JOIN Models AS model WHERE OccurredAt >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a bare bound on traces beside a SELECT alias named traces",
+      "traces",
+      `SELECT count() AS traces FROM traces WHERE OccurredAt >= ${START}`,
+      scanReaching,
+    ],
+    [
+      "a bare bound on traces whose explicit alias a SELECT alias shares",
+      "traces",
+      `SELECT 1 AS t FROM traces AS t WHERE OccurredAt >= ${START}`,
+      afterDedup,
+    ],
+  ])("reports %s as the rewrite treats it", (_case, view, sql, expected) => {
+    expect(agreementOf(sql, view)).toEqual(expected);
+  });
 });
 
 describe("given the reads the window rule labels", () => {

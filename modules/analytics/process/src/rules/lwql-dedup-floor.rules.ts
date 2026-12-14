@@ -137,6 +137,8 @@ export type FloorStatementFacts = {
   readonly aliases: ReadonlySet<string>;
   /** Lower-cased `database.table` of every `database.table.column` or `database.table.*`. */
   readonly qualifiedColumnOwners: ReadonlySet<string>;
+  /** The qualifier of every `qualifier.column` or `qualifier.*`, as written. */
+  readonly qualifiers: ReadonlySet<string>;
 };
 
 /**
@@ -152,6 +154,8 @@ export type FloorSite = {
   readonly alias: string | undefined;
   /** Each of its columns the SELECT's WHERE bounds below, as written, to the first bound. */
   readonly bounds: ReadonlyMap<string, SqlAstNode>;
+  /** Whether its twin takes its name as an alias: not where a SELECT alias holds the name. */
+  readonly keepsName: boolean;
 };
 
 /** Where a node sits in the statement: none for a tree built without locations. */
@@ -279,12 +283,16 @@ function floorSiteAt({
   if (isNameKeptOffTwin({ name: table.name, written, alias, facts })) return [];
   if (!filtersBeforeJoin(elements, index)) return [];
   const qualifier = alias ?? table.name;
-  // A SELECT alias of the same name would own `qualifier.column` instead of this table.
-  if (facts.aliases.has(qualifier)) return [];
+  // A SELECT alias of the same name would own `qualifier.column` instead of this table, so only
+  // a bare bound reaches it, and only on a table its statement never qualifies a column by.
+  const isNameShadowed = facts.aliases.has(qualifier);
+  if (isNameShadowed && (alias !== undefined || facts.qualifiers.has(qualifier))) return [];
   const [span] = spansOf(table);
   if (!span || !facts.sql.slice(span.start, span.end).endsWith(table.name)) return [];
 
-  const isOnlyTable = elements.length === 1;
+  // An ARRAY JOIN is an element of the FROM too, but names no table a bare column could be of.
+  const tables = elements.filter((element) => nodesOf(element.table_expression).length > 0);
+  const isOnlyTable = tables.length === 1;
   const bounds = boundsOn({ where, qualifier, isOnlyTable, aliases: facts.aliases });
   if (bounds.size === 0) return [];
   const qualified = qualifyTableName({
@@ -292,7 +300,7 @@ function floorSiteAt({
     database: written,
     defaultDatabase: facts.database,
   });
-  return [{ table, qualified, qualifier, alias, bounds }];
+  return [{ table, qualified, qualifier, alias, bounds, keepsName: !isNameShadowed }];
 }
 
 /**
@@ -345,24 +353,30 @@ export function floorStatementFacts({
       Object.values(source).flatMap(nodesOf),
     ),
   );
-  const columnOwners = collectNodes(statements, (node) => node.type === "Identifier").flatMap(
-    ({ name_parts }) =>
-      Array.isArray(name_parts) && name_parts.length > 2
-        ? [`${name_parts[0]}.${name_parts[1]}`.toLowerCase()]
-        : [],
+  const identifierParts = collectNodes(statements, (node) => node.type === "Identifier").flatMap(
+    ({ name_parts }) => (Array.isArray(name_parts) ? [name_parts.map(String)] : []),
+  );
+  const columnOwners = identifierParts.flatMap((parts) =>
+    parts.length > 2 ? [`${parts[0]}.${parts[1]}`.toLowerCase()] : [],
   );
   // `db.view.*` carries its owner as a two-part qualifier.
-  const columnSetOwners = collectNodes(statements, (node) => COLUMN_SETS.includes(node.type))
+  const columnSetQualifiers = collectNodes(statements, (node) => COLUMN_SETS.includes(node.type))
     .flatMap(({ qualifier }) => nodesOf(qualifier))
-    .flatMap(({ name_parts }) =>
-      Array.isArray(name_parts) && name_parts.length === 2
-        ? [name_parts.join(".").toLowerCase()]
-        : [],
+    .flatMap(({ name_parts, name }) =>
+      Array.isArray(name_parts) ? [name_parts.map(String)] : [[String(name)]],
     );
+  const columnSetOwners = columnSetQualifiers.flatMap((parts) =>
+    parts.length === 2 ? [parts.join(".").toLowerCase()] : [],
+  );
   return {
     sql,
     database,
     qualifiedColumnOwners: new Set([...columnOwners, ...columnSetOwners]),
+    qualifiers: new Set(
+      [...identifierParts.filter((parts) => parts.length === 2), ...columnSetQualifiers].map(
+        ([first]) => String(first),
+      ),
+    ),
     withNames: new Set(
       collectNodes(statements, (node) => node.type === "WithElement").flatMap(({ name }) =>
         typeof name === "string" ? [name.trim().toLowerCase()] : [],
@@ -403,7 +417,8 @@ function replacementFor({
   const call =
     `${text.slice(0, text.length - name.length)}${flooredViewName(name)}` +
     `(${LWQL_FLOOR_PARAMETER} = ${floor})`;
-  return [{ ...span, text: alias === undefined ? `${call} AS ${name}` : call }];
+  const isNamed = alias === undefined && site.keepsName;
+  return [{ ...span, text: isNamed ? `${call} AS ${name}` : call }];
 }
 
 /**

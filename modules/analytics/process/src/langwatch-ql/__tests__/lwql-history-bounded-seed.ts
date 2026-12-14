@@ -79,8 +79,12 @@ const KEY = `lower(hex(MD5(concat({tenant:String}, '-', ${ENTITY_OR_ROW}))))`;
 const POSITION = "(seed_t + 5) % 10";
 const DECLARING = `${POSITION} IN (6, 7, 8)`;
 
-/** The values a view's WHERE, its join's ON or its join probe needs, per source table. */
+/**
+ * The values a view's WHERE, its join's ON, its join probe or a materialised view's WHERE needs,
+ * per source table. A budget debit totals by its minute only in a MINUTE window.
+ */
 const HINTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  gateway_budget_ledger_events: { Status: "'success'", Window: "'MINUTE'" },
   stored_spans: { SpanName: "'claude_code.tool'" },
   log_records: { EventName: "'api_request_body'", ProviderSessionId: KEY },
   coding_agent_session_events: {
@@ -320,7 +324,7 @@ const asInstant = (ms: number) => new Date(ms).toISOString().slice(0, 23).replac
 /**
  * Seeds both tenants into every table `views` read, with merges stopped first so each version
  * stays its own part. A table a materialised view fills is left to it, from its seeded source.
- * Returns the seconds taken and each view's source rows per tenant; throws on a short history.
+ * Returns each view's source rows per tenant; throws on a short history.
  */
 export async function seedHistory({
   harness,
@@ -330,7 +334,7 @@ export async function seedHistory({
   harness: LangWatchQLClickHouseHarness;
   views: readonly LangWatchQLViewDefinition[];
   anchorMs: number;
-}): Promise<{ seconds: number; sources: Map<string, SeededSource> }> {
+}): Promise<Map<string, SeededSource>> {
   const facts = harness.factDatabase;
   const server = await serverFacts({ harness });
   const read = new Set(views.flatMap(tablesRead));
@@ -357,7 +361,6 @@ export async function seedHistory({
     password: ADMIN_PASSWORD,
     request_timeout: SEED_TIMEOUT_SECONDS * 1000,
   });
-  const startedAt = performance.now();
   try {
     await mapConcurrently({
       items: written,
@@ -386,8 +389,7 @@ export async function seedHistory({
         }
       },
     });
-    const seconds = (performance.now() - startedAt) / 1000;
-    return { seconds, sources: await seededSources({ seeder, facts, views, anchorMs }) };
+    return await seededSources({ seeder, facts, views, anchorMs });
   } finally {
     await seeder.close();
   }

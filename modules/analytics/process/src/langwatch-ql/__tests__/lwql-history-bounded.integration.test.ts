@@ -320,9 +320,13 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
       sourceDatabase: facts,
       limits: DEFAULT_LWQL_RESOURCE_LIMITS,
     });
-    const seeded = await seedHistory({ harness, views: VIEWS, anchorMs: ANCHOR_MS });
-    sources = seeded.sources;
-    seedSeconds = seeded.seconds;
+    const seedStartedAt = performance.now();
+    try {
+      sources = await seedHistory({ harness, views: VIEWS, anchorMs: ANCHOR_MS });
+    } finally {
+      // Timed even when the seed throws, so a failed run still says how long it took.
+      seedSeconds = (performance.now() - seedStartedAt) / 1000;
+    }
     executor = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
         ...harness.restrictedConnection(),

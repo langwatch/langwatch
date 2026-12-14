@@ -1205,6 +1205,9 @@ export async function seedEveryCatalogSource({
             row[column.name] = 1;
           } else if (column.type.startsWith("DateTime")) {
             row[column.name] = now;
+          } else if (column.type === "Date" || column.type === "Date32") {
+            // Left at its default, 1970-01-01, a day column sits below every twin's floor.
+            row[column.name] = now.slice(0, 10);
           } else if (sortKey.has(column.name) && SEEDABLE_KEY_TYPE.test(column.type)) {
             row[column.name] = `${tenant.tenantId}-${column.name}`;
           }

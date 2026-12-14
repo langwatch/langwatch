@@ -364,6 +364,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And FINAL, printed beside, is not the reference: its partition pruning drops a newer version an anchor moved back
 
   @integration
+  Scenario: A count named like traces is read through its twin and counts what the view does
+    Given traces for one tenant, bounded below on OccurredAt
+    When "SELECT count() AS traces FROM traces" with that bound runs through the floor rewrite and the restricted executor
+    Then the statement it sends reads traces__floor, and ClickHouse runs it
+    And it counts the rows the plain view counts for the same bound, which are more than none
+
+  @integration
   Scenario: The keyed floored twin of traces returns only the calling tenant's rows
     Given two tenants holding the same TraceId, tenant A's versions all before the window and tenant B's inside it
     When each reads the keyed twin as the restricted identity
@@ -450,6 +457,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the window rule and the floor rewrite read the same statement
     Then the read reports reaches-scan exactly when the rewrite sends it to its floored twin
     And a bound in PREWHERE, on the non-leftmost side of a LEFT JOIN, on a read a WITH name spells, on a qualifier a SELECT alias shares, or on a statement naming database.view.column reports after-dedup
+
+  @unit
+  Scenario: A bound on a view read through ARRAY JOIN, or beside a SELECT alias named like the view, still reaches the scan
+    Given a read bounded below on its view's time column, with the keyed floor on
+    When the view is read through an ARRAY JOIN, or a SELECT alias is named like the view
+    Then the read reports reaches-scan and the rewrite sends it to its floored twin
+    And a bound beside a SELECT alias named like the view's explicit table alias still reports after-dedup
 
   @unit
   Scenario: A spans bound only in PREWHERE applies after the whole-history read
