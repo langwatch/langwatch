@@ -7,10 +7,8 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { explainAnyError } from "@langwatch/handled-error/presentation";
 import { ChevronUp, Eye, Pencil } from "lucide-react";
 
-import {
-  useExperimentRunItems,
-  useRefetchWhenStale,
-} from "../../../behavior/experiments/use-experiment-list-runs.ts";
+import { useExperimentRunItems } from "../../../behavior/experiments/use-experiment-run-items.ts";
+import { useRefetchWhenStale } from "../../../behavior/experiments/use-refetch-when-stale.ts";
 import {
   noMetricNote,
   runCost,

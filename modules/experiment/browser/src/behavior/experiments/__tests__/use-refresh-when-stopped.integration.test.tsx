@@ -6,7 +6,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { RunStatus } from "../../../model/experiments/experiment-list-row.ts";
-import { useRefreshWhenStopped } from "../use-experiment-list-runs.ts";
+import { useRefreshWhenStopped } from "../use-refresh-when-stopped.ts";
 
 const render = (status: RunStatus) => {
   const requeue = vi.fn();

@@ -39,13 +39,11 @@ import { CreateExperimentButton } from "../../../ui/elements/experiments/create-
 import { PAGE_SIZE_OPTIONS, useNavigationFooter } from "../../../ui/elements/navigation-footer.tsx";
 import { FullWidthListPageContent } from "../../../ui/elements/ui/layouts/full-width-list-page-content.tsx";
 import { ExperimentListToolbar } from "../../blocks/experiments/experiment-list-toolbar.tsx";
+import { ExperimentListBody } from "./experiment-list-body.tsx";
+import { ExperimentListHeader } from "./experiment-list-header.tsx";
 import { ExperimentListRowSection } from "./experiment-list-row.tsx";
-import {
-  ExperimentListBody,
-  ExperimentListHeader,
-  FilteredPagination,
-} from "./experiment-list-table.tsx";
 import { LIST_COLUMN_COUNT } from "./experiment-row-details.tsx";
+import { FilteredPagination } from "./filtered-pagination.tsx";
 
 /** A narrowed read repeats for each page, so hints reach it at a slower pace. */
 const NARROWED_READ_META = readHintGap({ gapMs: 15_000 });

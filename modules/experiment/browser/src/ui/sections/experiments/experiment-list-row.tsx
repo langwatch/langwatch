@@ -8,14 +8,12 @@ import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight } from "react-feather";
 
 import type { RunSlotQueue } from "../../../behavior/experiments/run-slot-queue.ts";
-import {
-  useExperimentListRuns,
-  useRefetchWhenStale,
-  useRefreshWhenStopped,
-  useWorkbenchDatasets,
-} from "../../../behavior/experiments/use-experiment-list-runs.ts";
+import { useExperimentListRuns } from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import { useMinuteClock } from "../../../behavior/experiments/use-minute-clock.ts";
 import { usePrimaryMetricChoice } from "../../../behavior/experiments/use-primary-metric-choice.ts";
+import { useRefetchWhenStale } from "../../../behavior/experiments/use-refetch-when-stale.ts";
+import { useRefreshWhenStopped } from "../../../behavior/experiments/use-refresh-when-stopped.ts";
+import { useWorkbenchDatasets } from "../../../behavior/experiments/use-workbench-datasets.ts";
 import { experimentContextChip } from "../../../behavior/langy/langy-context-chips.ts";
 import {
   formatUsd,
@@ -43,10 +41,8 @@ import { ExperimentNameCell } from "../../blocks/experiments/experiment-name-cel
 import { ExperimentResultCell } from "../../blocks/experiments/experiment-result-cell.tsx";
 import { ExperimentRunStatus } from "../../blocks/experiments/experiment-run-status.tsx";
 import { ExperimentRunsCell } from "../../blocks/experiments/experiment-runs-cell.tsx";
-import {
-  PrimaryMetricControl,
-  PrimaryMetricLabel,
-} from "../../blocks/experiments/primary-metric-control.tsx";
+import { PrimaryMetricControl } from "../../blocks/experiments/primary-metric-control.tsx";
+import { PrimaryMetricLabel } from "../../blocks/experiments/primary-metric-label.tsx";
 import { LangyContextTarget } from "../langy/langy-context-target.tsx";
 import { ExperimentRowDetails } from "./experiment-row-details.tsx";
 

@@ -48,7 +48,7 @@ vi.mock("../../experiment-api.ts", () => ({
   },
 }));
 
-import { useExperimentRunItems } from "../use-experiment-list-runs.ts";
+import { useExperimentRunItems } from "../use-experiment-run-items.ts";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const flush = () => act(async () => void (await tick()));
