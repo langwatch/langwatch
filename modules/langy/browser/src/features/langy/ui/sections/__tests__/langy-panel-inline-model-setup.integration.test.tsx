@@ -467,15 +467,15 @@ const KICKOFF_BRIEF = "Guided onboarding kickoff.\nPath: llmops";
 const GUIDED_LINE = GUIDED_MODEL_PROMPT_LINE;
 
 /** The tour has ended: the host queues the kickoff, which waits on a model. */
-function queueKickoff() {
+function queueKickoff({ path = "llmops" }: { path?: "llmops" | "models" } = {}) {
   act(() => {
     useLangyStore.getState().queueGuidedKickoff({
       brief: KICKOFF_BRIEF,
       parts: [
         {
           type: "guided-onboarding-kickoff",
-          path: "llmops",
-          paths: ["llmops"],
+          path,
+          paths: [path],
           orgName: "ACME",
           tourStatus: "completed",
         },
@@ -553,6 +553,24 @@ describe("given a guided onboarding whose provider step was skipped", () => {
       expect(useLangyStore.getState().pendingKickoff).toBeNull();
       expect(useLangyStore.getState().isOpen).toBe(false);
       expect(sendMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the kickoff is for the models path and no provider is connected", () => {
+    /** @scenario "A models kickoff with no provider asks for a model and is sent once one is connected" */
+    it("asks for a model first, then sends the kickoff once a provider is saved", async () => {
+      const user = userEvent.setup();
+      renderPanel();
+      queueKickoff({ path: "models" });
+      const prompt = await screen.findByTestId("langy-guided-model-prompt");
+
+      expect(within(prompt).getByText(GUIDED_LINE)).toBeInTheDocument();
+      expect(sendMessage).not.toHaveBeenCalled();
+
+      await user.click(within(prompt).getByRole("button", { name: "Save and continue" }));
+
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      expect(JSON.stringify(sendMessage.mock.calls[0]?.[0])).toContain('"path":"models"');
     });
   });
 });

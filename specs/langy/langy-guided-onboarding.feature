@@ -1224,6 +1224,18 @@ Feature: Langy guides the first setup after sign-up
       And the closing line is the last thing said, right after the call returns
       And the organization's guided onboarding lists that path as done
 
+    @unit
+    Scenario: The models path says its line, closes the path and says the closing line
+      Given the path to set up now is models
+      Then Langy says "LangWatch Models are our own models for judging evals and redacting personal data. The Models page shows each one and what it is for."
+      And runs "langwatch onboarding complete-path models"
+      And says the closing line last
+
+    @unit
+    Scenario: A models kickoff names its path, its title and the missing provider
+      Given the picks are models alone and no provider is connected
+      Then the brief names "models (LangWatch Models)" as the path and "none connected yet" as the provider
+
   # ===========================================================================
   # The done marker: what complete-path shows in the panel
   # ===========================================================================

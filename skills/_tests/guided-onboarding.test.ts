@@ -51,6 +51,8 @@ const VERBATIM_LINES = {
     "Hi {firstName}, I am Langy. There are two ways to start.\n\nYou can track your own coding agent right now: one command, and in a minute your personal page shows your sessions, tokens and spend. That is also what each person in your company would see.\n\nOr you can connect a company source, like Claude or OpenAI compliance exports, to see AI spend across teams. We set that one up with you on a short call.",
   "the booking line":
     "Pick a time that works for you: [Book 20 minutes](https://cal.com/langwatch/meet-the-langwatch-team)\n\nIn the meantime, you can track your own coding agent with one command: `npx langwatch claude`.",
+  "the models line":
+    "LangWatch Models are our own models for judging evals and redacting personal data. The Models page shows each one and what it is for.",
   "the skipped tour line":
     "No worries! Everything the tour covers is in the menu on the left. I'll be right here when you need me.",
   "the mid-setup line":
@@ -283,7 +285,7 @@ describe("the guided-onboarding skill", () => {
     });
 
     it("ends every path by recording its completion", () => {
-      for (const p of ["llmops", "coding", "gateway", "governance"]) {
+      for (const p of ["llmops", "coding", "gateway", "governance", "models"]) {
         expect(rendered).toContain(`langwatch onboarding complete-path ${p}`);
       }
     });
@@ -300,6 +302,7 @@ describe("the guided-onboarding skill", () => {
         ["langwatch onboarding complete-path llmops", VERBATIM_LINES["the closing line"]],
         ["langwatch onboarding complete-path coding", VERBATIM_LINES["the coding closer"]],
         ["langwatch onboarding complete-path governance", VERBATIM_LINES["the governance line"]],
+        ["langwatch onboarding complete-path models", VERBATIM_LINES["the closing line"]],
       ];
       for (const [command, line] of endings) {
         const call = rendered.lastIndexOf(command);
@@ -316,6 +319,19 @@ describe("the guided-onboarding skill", () => {
       expect(codingCommand).toBeGreaterThan(codingOpener);
       expect(codingClose).toBeGreaterThan(codingCommand);
       expect(codingCloser).toBeGreaterThan(codingClose);
+    });
+
+    /** @scenario "The models path says its line, closes the path and says the closing line" */
+    it("says the models line, records the path and closes, with the path in both lists", () => {
+      const section = rendered.slice(rendered.indexOf("## models: LangWatch Models"));
+      const line = section.indexOf(VERBATIM_LINES["the models line"]);
+      const call = section.indexOf("langwatch onboarding complete-path models");
+      const closer = section.indexOf(VERBATIM_LINES["the closing line"]);
+      expect(line).toBeGreaterThan(-1);
+      expect(call).toBeGreaterThan(line);
+      expect(closer).toBeGreaterThan(call);
+      expect(rendered).toContain("`gateway`, `governance` or `models`.");
+      expect(rendered).toContain("`gateway`, `governance`, `models`. It is idempotent");
     });
 
     /** @scenario "The gateway snippet points at the instance's own gateway" */

@@ -141,7 +141,7 @@
 	{
 		"id": "guided-onboarding",
 		"label": "Guided onboarding",
-		"description": "Take over from the sign-up tour and set up the path the user picked (Evals & LLM Ops, Coding agents, Gateway or Governance) inside the Langy panel. Use when a user message starts with \"Guided onboarding kickoff\" or with \"Let's set up ... then.\", and never otherwise.",
+		"description": "Take over from the sign-up tour and set up the path the user picked (Evals & LLM Ops, Coding agents, Gateway, Governance or LangWatch Models) inside the Langy panel. Use when a user message starts with \"Guided onboarding kickoff\" or with \"Let's set up ... then.\", and never otherwise.",
 		"category": "skill"
 	},
 	{
