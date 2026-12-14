@@ -15,7 +15,7 @@ import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clic
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
-import { readQueryLogRun } from "./attribution-widgets-measurement.ts";
+import { readQueryLogRun } from "./stock-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
   selectRows,

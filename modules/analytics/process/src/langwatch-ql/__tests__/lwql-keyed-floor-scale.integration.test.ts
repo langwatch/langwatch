@@ -21,7 +21,7 @@ import {
   mib,
   readQueryLogRun,
   type Run,
-} from "./attribution-widgets-measurement.ts";
+} from "./stock-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
   selectRows,
