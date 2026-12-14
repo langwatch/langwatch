@@ -18,7 +18,7 @@ Coding-agent observability: sessions built from coding-agent traces, their trans
 
 | Kind                      | Name                                                                            | Declared at                                                                                         |
 | ------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| ClickHouse table (writes) | `coding_agent_session_declarations`                                             | `process/src/repositories/clickhouse/clickhouse.coding-agent-session-declarations.repository.ts:81` |
+| ClickHouse table (writes) | `coding_agent_session_declarations`                                             | `process/src/repositories/clickhouse/clickhouse.coding-agent-session-declarations.repository.ts:85` |
 | ClickHouse table (writes) | `coding_agent_session_events`                                                   | `process/src/repositories/clickhouse/clickhouse.coding-agent-session-event.repository.ts:221`       |
 | ClickHouse table (writes) | `coding_agent_sessions`                                                         | `process/src/repositories/clickhouse/clickhouse.coding-agent-session.repository.ts:644`             |
 | ClickHouse table (writes) | `coding_agent_trace_sessions`                                                   | `process/src/repositories/clickhouse/clickhouse.coding-agent-trace-session.repository.ts:134`       |
