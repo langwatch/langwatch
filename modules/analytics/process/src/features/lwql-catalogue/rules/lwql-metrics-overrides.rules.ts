@@ -1,6 +1,6 @@
 /** Overrides for metrics-related views. */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   metric_series: {
@@ -9,7 +9,9 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "LastSeenAt",
     dedup: {
       versionColumn: "LastSeenAt",
-      historyExemption: unflooredFollowUp({ reason: "floor on LastSeenAt, the version column" }),
+      // Stable: LastSeenAt is the version, so the survivor holds the highest
+      // (clickhouse.metric-data-point.mapper.ts, metricSeriesRow).
+      floorKind: "stable",
     },
   },
   metric_data_points: {
@@ -18,7 +20,9 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "TimeUnixMs",
     dedup: {
       versionColumn: "DedupVersion",
-      historyExemption: unflooredFollowUp({ reason: "TimeUnixMs is in the dedup key" }),
+      // Stable: TimeUnixMs is in the dedup key (clickhouse.metric-data-point.mapper.ts,
+      // metricRawRow).
+      floorKind: "stable",
     },
     columnUnits: {
       TimeUnixMs: "ms",
@@ -31,17 +35,18 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "BucketStart",
     dedup: {
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({ reason: "BucketStart is in the dedup key" }),
+      // Stable: BucketStart is in the dedup key (clickhouse.metric-data-point.mapper.ts,
+      // metricRollupRow).
+      floorKind: "stable",
     },
   },
   metric_usage_estimates: {
     description: "Per-tenant metric ingestion usage estimates",
     timeColumn: "AcceptedAt",
     dedup: {
+      // Keyed (the default): DedupVersion is MAX - AcceptedAt, so the winner holds the earliest
+      // AcceptedAt (clickhouse.metric-data-point.mapper.ts, metricUsageEstimateRow).
       versionColumn: "DedupVersion",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: AcceptedAt stability across versions",
-      }),
     },
   },
   session_metric_series: {
@@ -52,7 +57,9 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     // version — not the bookkeeping UpdatedAt.
     dedup: {
       versionColumn: "AsOf",
-      historyExemption: unflooredFollowUp({ reason: "floor on AsOf, the version column" }),
+      // Stable: AsOf is the version, so the survivor holds the highest
+      // (clickhouse.session-metric-series.repository.ts, ensure).
+      floorKind: "stable",
     },
   },
   simulation_run_metrics: {
@@ -63,7 +70,9 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     dedup: {
       versionColumn: "OccurredAt",
       strategy: "latest-in-order",
-      historyExemption: unflooredFollowUp({ reason: "floor on OccurredAt, the version column" }),
+      // Stable: OccurredAt is the version, so the survivor holds the highest
+      // (clickhouse.simulation-run-metrics.repository.ts, insertRows).
+      floorKind: "stable",
     },
   },
   simulation_run_metrics_rollup: {

@@ -626,3 +626,52 @@ describe("given a statement that reads coding_sessions bounded below on StartedA
     );
   });
 });
+
+describe("given the derived views' floors", () => {
+  const twinStatements = LangWatchQLViewTwinStatementsService.create();
+  const twinOf = (name: string) => {
+    const view = LWQL_VIEW_CATALOG.find((candidate) => candidate.name === name);
+    if (!view) throw new Error(`the catalog has no ${name} view`);
+    const [statement = ""] = twinStatements.flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: "langwatch",
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+    return { view, statement };
+  };
+
+  /** @scenario "A bounded read of a derived view whose writer keeps its time column reads its stable twin" */
+  it("reads logs__floor from the bound on TimeUnixMs", () => {
+    const where = `WHERE TimeUnixMs >= ${START} AND TimeUnixMs < ${END}`;
+
+    expect(send(`SELECT count() FROM logs ${where}`)).toBe(
+      `SELECT count() FROM logs__floor(lwql_floor = ${floorOf(START)}) AS logs ${where}`,
+    );
+  });
+
+  /** @scenario "A bounded read of a derived view whose writer keeps its time column reads its stable twin" */
+  it("keeps only logs' versions from the bound before taking the latest of each", () => {
+    const { view, statement } = twinOf("logs");
+
+    expect(view.dedup.floorKind).toBe("stable");
+    expect(statement).toMatch(/^CREATE OR REPLACE VIEW langwatch\.logs__floor\n/);
+    expect(statement).toContain("    WHERE `TimeUnixMs` >= {lwql_floor:DateTime64(3)}\n");
+    expect(statement).toContain("lwql_grain");
+  });
+
+  /** @scenario "A derived view whose writer can move its time column earlier takes a keyed twin" */
+  it("cuts billing_events' in-tuple set to the keys with a version from the bound", () => {
+    const { view, statement } = twinOf("billing_events");
+    const hashed = "sipHash128(`TenantId`, `OrganizationId`, `DeduplicationKeyHash`)";
+
+    expect(statement).toContain(
+      "    SELECT `OrganizationId`, `DeduplicationKeyHash`, max(`UpdatedAt`)\n" +
+        "    FROM langwatch.billable_events\n" +
+        `    WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.billable_events ` +
+        "WHERE `EventTimestamp` >= {lwql_floor:DateTime64(3)})\n" +
+        "    GROUP BY `OrganizationId`, `DeduplicationKeyHash`\n",
+    );
+    expect(view.dedup.historyExemption).toMatchObject({ kind: "debt", waives: "rowsRead" });
+  });
+});

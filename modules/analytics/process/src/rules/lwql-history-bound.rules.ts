@@ -8,22 +8,12 @@
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { hasFlooredTwin } from "./lwql-dedup-floor.rules.ts";
 import {
+  type LangWatchQLHistoryBoundClause,
   type LangWatchQLHistoryExemption,
   LWQL_DEFAULT_DEDUP_STRATEGY,
+  LWQL_HISTORY_BOUND_CLAUSES,
   LWQL_HISTORY_DEBT_ISSUE,
 } from "./lwql-view-dedup-shape.rules.ts";
-
-/** Each clause of the rule, by the name a broken one is reported under. */
-const LWQL_HISTORY_BOUND_CLAUSES = [
-  "floor-or-exemption",
-  "keyed-floor-debt",
-  "join-select",
-  "time-column",
-  "time-column-type",
-  "debt-issue",
-  "exemption-reason",
-] as const;
-export type LangWatchQLHistoryBoundClause = (typeof LWQL_HISTORY_BOUND_CLAUSES)[number];
 
 /** A view's exemption, its own or its class's, and the clauses of the rule it breaks. */
 export type LangWatchQLHistoryBound = {
@@ -46,7 +36,8 @@ const TIME_TYPE = /^(Nullable\(|LowCardinality\()*Date/;
 
 /**
  * The bound of `view` under the rule: a deduplicated view floors or is exempt, a keyed floor owes
- * rows read, a join reads only from the floor, the time column is a date, every exemption says why.
+ * rows read, a join reads only from the floor, the time column is a date, every exemption and
+ * excuse says why. A `debt` is let off only the clauses its `excuses` name.
  */
 export function historyBoundOf(view: LangWatchQLViewDefinition): LangWatchQLHistoryBound {
   if (view.postgres !== undefined) {
@@ -55,25 +46,29 @@ export function historyBoundOf(view: LangWatchQLViewDefinition): LangWatchQLHist
   const exemption = view.dedup.historyExemption;
   const strategy = view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY;
   const floored = hasFlooredTwin({ view, strategy });
-  // Owning the whole history defers the floor's own clauses to the fix that floors the view.
-  const waivesAll = exemption?.kind === "debt" && exemption.waives === "all";
+  const excuses = exemption?.kind === "debt" ? (exemption.excuses ?? []) : [];
   const select = view.join?.select;
   const timeType = view.columns.find(({ name }) => name === view.timeColumn)?.type ?? "";
   const breaks: Record<LangWatchQLHistoryBoundClause, boolean> = {
     "floor-or-exemption": strategy !== "none" && !floored && exemption === undefined,
     "keyed-floor-debt": floored && view.dedup.floorKind === "keyed" && exemption?.kind !== "debt",
     "join-select":
-      !waivesAll &&
       view.join !== undefined &&
       !(select?.(view.join.table, FLOOR_SENTINEL).includes(FLOOR_SENTINEL) ?? false),
     "time-column": !view.timeColumn && exemption === undefined,
-    "time-column-type":
-      !waivesAll && !!view.timeColumn && !view.dedup.aggregating && !TIME_TYPE.test(timeType),
+    "time-column-type": !!view.timeColumn && !view.dedup.aggregating && !TIME_TYPE.test(timeType),
     "debt-issue": exemption?.kind === "debt" && exemption.issue.trim() === "",
     "exemption-reason": exemption !== undefined && exemption.reason.trim() === "",
+    "excuse-reason": excuses.some(({ reason }) => reason.trim() === ""),
   };
+  // An excuse with no reason lets off nothing, and none lets off a missing reason.
+  const excused = new Set(
+    excuses
+      .filter(({ clause, reason }) => clause !== "excuse-reason" && reason.trim() !== "")
+      .map(({ clause }) => clause),
+  );
   return {
     ...(exemption ? { exemption } : {}),
-    broken: LWQL_HISTORY_BOUND_CLAUSES.filter((clause) => breaks[clause]),
+    broken: LWQL_HISTORY_BOUND_CLAUSES.filter((clause) => breaks[clause] && !excused.has(clause)),
   };
 }

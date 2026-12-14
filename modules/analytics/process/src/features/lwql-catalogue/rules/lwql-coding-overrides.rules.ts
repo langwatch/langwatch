@@ -5,7 +5,7 @@
 
 import type { UngatedViewDefinition } from "../../../rules/lwql-gate.rules.ts";
 import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 import { LWQL_SOURCE_ALIAS } from "./lwql-source-alias.rules.ts";
 
 export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
@@ -17,10 +17,9 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     // `ReplacingMergeTree(UpdatedAt)` (migration 00051): a re-contribution of the
     // same trace writes a newer version, collapsed on `UpdatedAt`.
     dedup: {
+      // Keyed (the default): every span or log of the trace writes a version with its own time, in
+      // any order (coding-agent-trace-sessions.projection.ts, both map handlers).
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: OccurredAt stability across versions",
-      }),
     },
   },
   stored_objects: {
@@ -31,9 +30,9 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     // `ReplacingMergeTree(inserted_at)` (migration 00023).
     dedup: {
       versionColumn: "inserted_at",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: created_at stability across versions",
-      }),
+      // Stable: a re-publish copies created_at unchanged (object-storage-migration.service.ts, the
+      // finalize loop).
+      floorKind: "stable",
     },
     descriptions: {
       TenantId: "Project the object belongs to.",
@@ -93,6 +92,7 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
       reason: "the log_records join reads every request body; WP4 floors it with a join select",
       issue: LWQL_HISTORY_DEBT_ISSUE,
       waives: "all",
+      excuses: [{ clause: "join-select", reason: "the log_records join has no select yet" }],
     },
   },
   columns: [

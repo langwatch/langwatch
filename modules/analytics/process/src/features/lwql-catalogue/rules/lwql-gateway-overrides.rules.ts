@@ -1,6 +1,6 @@
 /** Overrides for AI Gateway spend and budget tracking views. */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   gateway_spend: {
@@ -9,12 +9,11 @@ export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "OccurredAt",
     // Latest-in-order: a stock widget reads it (analytics ADR-006).
     dedup: {
+      // Keyed (the default): an outcome folded before Admitted sets OccurredAt, and Admitted then
+      // moves it earlier (gateway-spend.projection.ts, handleGatewaySpendAdmitted).
       versionColumn: "EventTimestamp",
       strategy: "latest-in-order",
       tieBreakColumns: ["Version"],
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: OccurredAt stability across versions",
-      }),
     },
   },
   gateway_budget_scope_totals: {
@@ -31,9 +30,9 @@ export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "OccurredAt",
     dedup: {
       versionColumn: "EventTimestamp",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: OccurredAt stability across versions",
-      }),
+      // Stable: a debit is written once per request, and a pulled row hashes its period start into
+      // its key (clickhouse.gateway-budget.repository.ts, insertDebit, insertPulledUsageRows).
+      floorKind: "stable",
     },
   },
   billable_events: {
@@ -41,10 +40,9 @@ export const GATEWAY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain: "one row per DeduplicationKeyHash",
     timeColumn: "EventTimestamp",
     dedup: {
+      // Keyed (the default): distinct events can share a dedup key and land out of order, each with
+      // its own createdAt (billable-events-meter.projection.ts, build().map).
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: EventTimestamp stability across versions",
-      }),
     },
   },
 };

@@ -1,6 +1,6 @@
 /** Overrides for experiment-related views. */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   experiment_runs: {
@@ -9,12 +9,12 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "StartedAt",
     // Latest-in-order: a stock widget reads it (analytics ADR-006).
     dedup: {
+      // Keyed (the default): an event folded before Started stores the fold's clock, and Started
+      // then moves StartedAt earlier (experiment-run-state.projection.ts,
+      // handleExperimentRunStarted).
       versionColumn: "UpdatedAt",
       strategy: "latest-in-order",
       tieBreakColumns: ["Version"],
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: StartedAt stability across versions",
-      }),
     },
     columnUnits: {
       TotalDurationMs: "ms",
@@ -28,7 +28,9 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     dedup: {
       versionColumn: "OccurredAt",
       strategy: "latest-in-order",
-      historyExemption: unflooredFollowUp({ reason: "floor on OccurredAt, the version column" }),
+      // Stable: OccurredAt is the version, so the survivor holds the highest
+      // (experiment-run-result-storage.projection.ts, mapExperimentRunTargetResult).
+      floorKind: "stable",
     },
     columnUnits: {
       TargetDurationMs: "ms",
@@ -41,9 +43,9 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "CreatedAt",
     dedup: {
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: CreatedAt stability across versions",
-      }),
+      // Stable: upsert keeps the first CreatedAt it read (`existing?.createdAt ??`), so a later
+      // version never moves it (clickhouse.experiment-dspy.repository.ts, upsert).
+      floorKind: "stable",
     },
   },
 };

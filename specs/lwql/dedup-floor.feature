@@ -172,13 +172,32 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And each breaks no clause of the history-bound rule: it floors or its catalog entry carries a history exemption with a reason
     And a keyed floor carries a debt that waives rows read, naming its issue
     And the views each kind of exemption covers are pinned by name, so a change to them shows in review
+    And the views still read over their whole history are counted, so a new one is a visible change
 
   @unit
   Scenario: Each clause of the history-bound rule names itself when broken
     Given a view that breaks one clause of the history-bound rule
     When its history bound is read
-    Then the clause is named: no floor and no exemption, a keyed floor with no debt, a join whose select does not read from the floor, no time column, a time column that is not a date, a debt with no issue, or an exemption with no reason
-    And a debt that waives everything defers the join and time column clauses to the fix that floors the view
+    Then the clause is named: no floor and no exemption, a keyed floor with no debt, a join whose select does not read from the floor, no time column, a time column that is not a date, a debt with no issue, an exemption with no reason, or an excuse with no reason
+    And a debt is let off only the clauses its excuses name, each with its own reason
+
+  # Derived views (analytics ADR-006): each floors on its time column. Keyed by default, which is
+  # exact whatever the writer does; stable only where the override cites a writer that never moves
+  # the time column earlier.
+
+  @unit
+  Scenario: A bounded read of a derived view whose writer keeps its time column reads its stable twin
+    Given logs, whose TimeUnixMs is in its dedup key
+    When a statement reads it bounded below on TimeUnixMs
+    Then it reads logs__floor from the bound
+    And the twin keeps only the versions from the bound, then the latest of each
+
+  @unit
+  Scenario: A derived view whose writer can move its time column earlier takes a keyed twin
+    Given billing_events, whose writer can write an older EventTimestamp in a newer version
+    When its floored twin is provisioned
+    Then the twin keeps every version of each key with a version from the bound, hashed with the tenant first
+    And its catalog entry owes rows read, naming its issue
 
   @unit
   Scenario: The PostgreSQL views share one class exemption, their count pinned

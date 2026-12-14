@@ -4,7 +4,7 @@
  * `governance_*` from the materialised-view internals).
  */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   governance_cost_rollup_1d: {
@@ -17,7 +17,8 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "Day",
     dedup: {
       versionColumn: "EventTimestamp",
-      historyExemption: unflooredFollowUp({ reason: "Day is in the dedup key" }),
+      // Stable: Day is in the dedup key (clickhouse.governance-cost-rollup.repository.ts, upsert).
+      floorKind: "stable",
     },
   },
   governance_cost_rollup_restatement_index: {
@@ -28,9 +29,9 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain: "one row per (TenantId, RestatementKey)",
     dedup: {
       versionColumn: "EventTimestamp",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: Day stability across versions",
-      }),
+      // Stable: written once per key, whose hash holds the period start
+      // (clickhouse.governance-cost-rollup.repository.ts, recordRestatementKeys).
+      floorKind: "stable",
     },
   },
   governance_kpis: {
@@ -42,7 +43,9 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     timeColumn: "HourBucket",
     dedup: {
       versionColumn: "LastEventOccurredAt",
-      historyExemption: unflooredFollowUp({ reason: "HourBucket is in the dedup key" }),
+      // Stable: HourBucket is in the dedup key (clickhouse.anomaly-spend.repository.ts,
+      // insertContribution).
+      floorKind: "stable",
     },
   },
   governance_ocsf_events: {
@@ -53,10 +56,9 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain: "one row per (TenantId, EventId)",
     timeColumn: "EventTime",
     dedup: {
+      // Keyed (the default): a trace's row takes the summary's occurredAt, a running minimum
+      // (governance-trace-facts.service.ts, ocsfEvent; span-timing-fold.ts).
       versionColumn: "LastUpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: EventTime stability across versions",
-      }),
     },
   },
 };

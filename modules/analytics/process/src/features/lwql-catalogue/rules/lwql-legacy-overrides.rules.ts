@@ -3,7 +3,7 @@
  * data is customer data" moved them off the skip list (#8085).
  */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   stored_log_records: {
@@ -13,10 +13,9 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "under its own TTL.",
     timeColumn: "TimeUnixMs",
     dedup: {
+      // Keyed (the default): no writer is left to show the time holds
+      // (clickhouse-table-ownership.ts: only a release still rolling out writes it).
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: TimeUnixMs stability across versions",
-      }),
     },
     columnUnits: {
       TimeUnixMs: "ms",
@@ -29,10 +28,9 @@ export const LEGACY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "and draining under its own TTL.",
     timeColumn: "TimeUnixMs",
     dedup: {
+      // Keyed (the default): nothing writes the table, so no writer shows the time holds
+      // (clickhouse-table-ownership.ts).
       versionColumn: "UpdatedAt",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: TimeUnixMs stability across versions",
-      }),
     },
     columnUnits: {
       TimeUnixMs: "ms",

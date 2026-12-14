@@ -2,7 +2,7 @@
  * Overrides for `log_records`, the canonical OTel log/event table (#8085 / #8116 Part B, step 5).
  */
 
-import { type DatasetOverride, unflooredFollowUp } from "./lwql-dataset-derivation.rules.ts";
+import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   log_records: {
@@ -14,7 +14,9 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
     joinKeys: ["TraceId", "SpanId"],
     dedup: {
       versionColumn: "DedupVersion",
-      historyExemption: unflooredFollowUp({ reason: "TimeUnixMs is in the dedup key" }),
+      // Stable: TimeUnixMs is in the dedup key
+      // (clickhouse.canonical-log-record-append.repository.ts, toLogRecordRow).
+      floorKind: "stable",
     },
     descriptions: {
       TraceId: "Trace this log record correlates to.",
@@ -29,10 +31,9 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
     description: "Per-tenant log ingestion usage estimates.",
     timeColumn: "AcceptedAt",
     dedup: {
+      // Keyed (the default): DedupVersion is MAX - AcceptedAt, so the winner holds the earliest
+      // AcceptedAt (clickhouse.canonical-log-record-append.repository.ts, toUsageEstimateRow).
       versionColumn: "DedupVersion",
-      historyExemption: unflooredFollowUp({
-        reason: "not analysed: AcceptedAt stability across versions",
-      }),
     },
   },
 };

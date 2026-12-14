@@ -10,7 +10,7 @@ import { contentFilteredMapSql } from "../../../rules/lwql-content-gating.rules.
 import type { LwqlGate } from "../../../rules/lwql-gate.rules.ts";
 import {
   type LangWatchQLHistoryExemption,
-  LWQL_HISTORY_DEBT_ISSUE,
+  LWQL_KEYED_FLOOR_DEBT,
 } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type {
   LangWatchQLColumnUnit,
@@ -31,6 +31,9 @@ interface DerivedDatasetDedup {
   readonly tieBreakColumns?: LangWatchQLViewDefinition["dedup"]["tieBreakColumns"];
   readonly stableColumns?: LangWatchQLViewDefinition["dedup"]["stableColumns"];
   readonly aggregating?: boolean;
+  readonly floorColumn?: string;
+  /** `stable` only where the writer, cited beside it, never moves the time column earlier. */
+  readonly floorKind?: LangWatchQLViewDefinition["dedup"]["floorKind"];
   readonly historyExemption?: LangWatchQLHistoryExemption;
 }
 
@@ -402,6 +405,8 @@ function buildDedup(
     ...(dedup.tieBreakColumns ? { tieBreakColumns: dedup.tieBreakColumns } : {}),
     ...(dedup.stableColumns ? { stableColumns: dedup.stableColumns } : {}),
     ...(dedup.aggregating ? { aggregating: dedup.aggregating } : {}),
+    ...(dedup.floorColumn ? { floorColumn: dedup.floorColumn } : {}),
+    ...(dedup.floorKind ? { floorKind: dedup.floorKind } : {}),
     ...(dedup.historyExemption ? { historyExemption: dedup.historyExemption } : {}),
   };
 }
@@ -582,10 +587,12 @@ export const AGGREGATING_ROLLUP_EXEMPTION: LangWatchQLHistoryExemption = {
 function defaultDedup({
   sortKey,
   grainColumns,
+  timeColumn,
   override,
 }: {
   sortKey: readonly string[];
   grainColumns: readonly string[];
+  timeColumn: string;
   override?: DerivedDatasetDedup;
 }): DerivedDatasetDedup {
   const aggregating = override?.aggregating === true;
@@ -593,22 +600,27 @@ function defaultDedup({
   return {
     keyColumns: sortKey,
     ...(!aggregating && narrowerThanKey ? { strategy: "in-tuple" as const } : {}),
-    ...(aggregating ? { historyExemption: AGGREGATING_ROLLUP_EXEMPTION } : {}),
+    ...defaultFloor({ timeColumn, override }),
     ...override,
   };
 }
 
 /**
- * A derived view whose floor is a follow-up: until then a bounded read of it reads the whole
- * history. `reason` says what its floor would rest on.
+ * A derived table's floor on its time column: keyed, which is exact whatever its writer does and
+ * owes rows read, unless the override says `stable`. A rollup takes none, and neither does a table
+ * whose override states its own exemption (analytics ADR-006).
  */
-export function unflooredFollowUp({ reason }: { reason: string }): LangWatchQLHistoryExemption {
-  return {
-    kind: "debt",
-    reason: `not floored yet, WP3 floors it: ${reason}`,
-    issue: LWQL_HISTORY_DEBT_ISSUE,
-    waives: "all",
-  };
+function defaultFloor({
+  timeColumn,
+  override,
+}: {
+  timeColumn: string;
+  override?: DerivedDatasetDedup;
+}): DerivedDatasetDedup {
+  if (override?.aggregating === true) return { historyExemption: AGGREGATING_ROLLUP_EXEMPTION };
+  if (override?.historyExemption !== undefined) return {};
+  if (override?.floorKind === "stable") return { floorColumn: timeColumn };
+  return { floorColumn: timeColumn, floorKind: "keyed", historyExemption: LWQL_KEYED_FLOOR_DEBT };
 }
 
 /** The default column gates for every exposed column of one derived table. */
@@ -771,6 +783,7 @@ function buildDatasetInput({
     dedup: defaultDedup({
       sortKey: shape.exposedSortKey,
       grainColumns,
+      timeColumn: shape.timeColumn,
       override: override.dedup,
     }),
     columnGates,

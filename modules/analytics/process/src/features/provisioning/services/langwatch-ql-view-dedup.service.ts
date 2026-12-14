@@ -87,7 +87,8 @@ export class LangWatchQLViewDedupService {
     // A keyed floor cuts only the GROUP BY to the keys with a version from the bound; the outer
     // match on (keys, latest version) then drops every other key (analytics ADR-006, 2026-12-11).
     if (floor !== undefined && view.dedup.floorKind === "keyed") {
-      const keyed = this.keyedFloorCondition({ view, relation, keyColumns: innerKeys, floor });
+      const keyColumns = this.tenantQualifiedGrain({ view, grain: innerKeys });
+      const keyed = this.keyedFloorCondition({ view, relation, keyColumns, floor });
       return (
         `WHERE (${[...outerKeys, sourceColumn(versionColumn)].join(", ")}) IN (\n` +
         `    SELECT ${innerKeys.join(", ")}, max(${version})\n` +
@@ -169,6 +170,24 @@ export class LangWatchQLViewDedupService {
     if (strategy !== "final" || !engineDedup || view.join) return "";
     const condition = this.floorCondition({ view, floor, column: sourceColumn });
     return condition === undefined ? "" : `\nPREWHERE ${condition}`;
+  }
+
+  /**
+   * The in-tuple grain a keyed floor hashes, the tenant first when the source key holds it: a
+   * derived view's grain leaves the tenant out, as the row policy scopes it, but the hash needs it.
+   */
+  private tenantQualifiedGrain({
+    view,
+    grain,
+  }: {
+    view: LangWatchQLViewDefinition;
+    /** The grain columns, quoted. */
+    grain: readonly string[];
+  }): string[] {
+    const tenant = view.tenantColumn ?? TENANT_COLUMN;
+    const sourceKey = view.dedup.keyColumns.map((key) => catalogShapes.physicalColumn(view, key));
+    const lead = sourceKey.includes(tenant) ? [sqlText.quotedColumn(tenant)] : [];
+    return [...new Set([...lead, ...grain])];
   }
 
   /**

@@ -77,10 +77,30 @@ export interface LangWatchQLViewDedup {
   readonly historyExemption?: LangWatchQLHistoryExemption;
 }
 
+/** Each clause of the catalog's history-bound rule, by the name a broken one is reported under. */
+export const LWQL_HISTORY_BOUND_CLAUSES = [
+  "floor-or-exemption",
+  "keyed-floor-debt",
+  "join-select",
+  "time-column",
+  "time-column-type",
+  "debt-issue",
+  "exemption-reason",
+  "excuse-reason",
+] as const;
+export type LangWatchQLHistoryBoundClause = (typeof LWQL_HISTORY_BOUND_CLAUSES)[number];
+
+/** One clause of the rule a `debt` view is let off, and why that view cannot meet it. */
+export type LangWatchQLHistoryBoundExcuse = {
+  readonly clause: LangWatchQLHistoryBoundClause;
+  readonly reason: string;
+};
+
 /**
  * `bounded`: a read stops at the window without a floor (FINAL keeps the caller's bound on the
  * read, or a rollup groups on its time column). `debt`: a read grows with history until `issue`
- * lands; `waives` names what it may grow in, rows read alone or everything.
+ * lands; `waives` names what it may grow in, rows read alone or everything, and `excuses` the
+ * clauses of the rule it is let off, each with its own reason.
  */
 export type LangWatchQLHistoryExemption =
   | { readonly kind: "bounded"; readonly reason: string }
@@ -89,10 +109,22 @@ export type LangWatchQLHistoryExemption =
       readonly reason: string;
       readonly issue: string;
       readonly waives: "rowsRead" | "all";
+      readonly excuses?: readonly LangWatchQLHistoryBoundExcuse[];
     };
 
 /** The issue each `debt` names: the id-index follow-up, whose floors bound rows read. */
 export const LWQL_HISTORY_DEBT_ISSUE = "#10583";
+
+/**
+ * A keyed floor bounds memory, not rows read: its twin still scans the tenant's whole history for
+ * the keys with a version from the bound (analytics ADR-006, amendment 2026-12-11).
+ */
+export const LWQL_KEYED_FLOOR_DEBT: LangWatchQLHistoryExemption = {
+  kind: "debt",
+  reason: "keyed floor: memory is bounded, rows read are not until the id-index floor",
+  issue: LWQL_HISTORY_DEBT_ISSUE,
+  waives: "rowsRead",
+};
 
 /** The release flag that opens the keyed floors still behind one (analytics ADR-006). */
 export const LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG = "release_lwql_keyed_floor_more_views";

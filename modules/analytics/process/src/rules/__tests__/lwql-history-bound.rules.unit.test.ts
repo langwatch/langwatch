@@ -7,13 +7,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import {
-  historyBoundOf,
-  type LangWatchQLHistoryBoundClause,
-  LWQL_POSTGRES_HISTORY_EXEMPTION,
-} from "../lwql-history-bound.rules.ts";
+import { historyBoundOf, LWQL_POSTGRES_HISTORY_EXEMPTION } from "../lwql-history-bound.rules.ts";
 import { LWQL_VIEW_CATALOG, pickLwqlViewByName } from "../lwql-view-catalog.rules.ts";
-import type { LangWatchQLHistoryExemption } from "../lwql-view-dedup-shape.rules.ts";
+import type {
+  LangWatchQLHistoryBoundClause,
+  LangWatchQLHistoryExemption,
+} from "../lwql-view-dedup-shape.rules.ts";
 
 const viewNamed = (name: string): LangWatchQLViewDefinition => {
   const view = pickLwqlViewByName(name);
@@ -41,10 +40,32 @@ describe("given every catalog view", () => {
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("owes rows read on exactly the four keyed floors", () => {
-    expect(
-      exemptNames((exemption) => exemption.kind === "debt" && exemption.waives === "rowsRead"),
-    ).toEqual(["coding_sessions", "evaluations", "simulations", "traces"]);
+  it("owes rows read on exactly the keyed floors", () => {
+    const keyed = LWQL_VIEW_CATALOG.filter((view) => view.dedup.floorKind === "keyed")
+      .map(({ name }) => name)
+      .toSorted();
+    const owing = exemptNames(
+      (exemption) => exemption.kind === "debt" && exemption.waives === "rowsRead",
+    );
+
+    expect(owing).toEqual(keyed);
+    expect(owing).toEqual([
+      "billing_events",
+      "coding_sessions",
+      "coding_trace_sessions",
+      "evaluations",
+      "experiment_run_results",
+      "gateway_request_spend",
+      "governance_security_events",
+      "langy_conversation_messages",
+      "legacy_log_records",
+      "legacy_metric_records",
+      "log_ingestion_usage",
+      "metric_ingestion_usage",
+      "simulations",
+      "test_suite_runs",
+      "traces",
+    ]);
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
@@ -61,37 +82,12 @@ describe("given every catalog view", () => {
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
   it("lists by name every view still read over its whole history", () => {
-    expect(
-      exemptNames((exemption) => exemption.kind === "debt" && exemption.waives === "all"),
-    ).toEqual([
-      "billing_events",
-      "coding_tool_results",
-      "coding_trace_sessions",
-      "dspy_optimizer_steps",
-      "experiment_items",
-      "experiment_run_results",
-      "gateway_budget_ledger",
-      "gateway_request_spend",
-      "governance_cost_restatements",
-      "governance_daily_cost_rollup",
-      "governance_hourly_kpis",
-      "governance_security_events",
-      "langy_conversation_messages",
-      "langy_usage_events",
-      "legacy_event_log",
-      "legacy_log_records",
-      "legacy_metric_records",
-      "log_ingestion_usage",
-      "logs",
-      "metric_ingestion_usage",
-      "metric_points",
-      "metric_rollups",
-      "metric_series_definitions",
-      "objects",
-      "session_metrics",
-      "simulation_trace_metrics",
-      "test_suite_runs",
-    ]);
+    const wholeHistory = exemptNames(
+      (exemption) => exemption.kind === "debt" && exemption.waives === "all",
+    );
+
+    expect(wholeHistory).toEqual(["coding_tool_results", "legacy_event_log"]);
+    expect(wholeHistory).toHaveLength(2);
   });
 });
 
@@ -151,20 +147,39 @@ describe("given a view that breaks one clause of the rule", () => {
       "an exemption with no reason",
       withDedup({ historyExemption: { kind: "bounded", reason: "" } }),
     ],
+    [
+      "excuse-reason",
+      "an excuse with no reason",
+      withDedup({
+        historyExemption: {
+          kind: "debt",
+          reason: "r",
+          issue: "#1",
+          waives: "rowsRead",
+          excuses: [{ clause: "join-select", reason: "" }],
+        },
+      }),
+    ],
   ])("names %s for %s", (clause, _shape, view) => {
     expect(historyBoundOf(view).broken).toEqual([clause]);
   });
 
   /** @scenario "Each clause of the history-bound rule names itself when broken" */
-  it("defers the join and time column clauses of a view whose debt waives everything", () => {
-    const view = {
+  it("lets a debt off only the clauses its excuses name", () => {
+    const debt = (excuses: { clause: LangWatchQLHistoryBoundClause; reason: string }[]) => ({
       ...withDedup({
-        historyExemption: { kind: "debt", reason: "r", issue: "#1", waives: "all" },
+        historyExemption: { kind: "debt", reason: "r", issue: "#1", waives: "all", excuses },
       }),
       join,
       timeColumn: "TraceId",
-    };
+    });
 
-    expect(historyBoundOf(view).broken).toEqual([]);
+    expect(historyBoundOf(debt([])).broken).toEqual(["join-select", "time-column-type"]);
+    expect(
+      historyBoundOf(debt([{ clause: "join-select", reason: "no select yet" }])).broken,
+    ).toEqual(["time-column-type"]);
+    expect(
+      historyBoundOf(debt([{ clause: "join-select", reason: " " }])).broken,
+    ).toEqual(["join-select", "time-column-type", "excuse-reason"]);
   });
 });
