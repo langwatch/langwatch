@@ -62,8 +62,14 @@ describe("given the hosted model list", () => {
       inputUsdPer1M: 0.24,
       outputUsdPer1M: 0,
       isAverage: true,
-      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
-      tiers: [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+      tiers: [
+        {
+          belowInputTokens: 8000,
+          inputUsdPer1M: 0.24,
+          routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+        },
+        { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" },
+      ],
     });
   });
 
@@ -91,21 +97,52 @@ describe("given the hosted model list", () => {
   /** @scenario "Every listed price reads as the listed price shape" */
   it("refuses tiers that do not rise to one unbounded tier, or that start at another price", () => {
     const judge = { unit: "tokens", inputUsdPer1M: 0.24, outputUsdPer1M: 0, isAverage: true };
+    const v = { routePricingVersion: "v1" };
     const refused = [
-      [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }],
+      [{ belowInputTokens: 8000, inputUsdPer1M: 0.24, ...v }],
       [
-        { belowInputTokens: 8000, inputUsdPer1M: 0.24 },
-        { belowInputTokens: 9000, inputUsdPer1M: 1 },
+        { belowInputTokens: 8000, inputUsdPer1M: 0.24, ...v },
+        { belowInputTokens: 9000, inputUsdPer1M: 1, ...v },
       ],
       [
-        { belowInputTokens: 8000, inputUsdPer1M: 0.24 },
-        { belowInputTokens: 4000, inputUsdPer1M: 1 },
-        { inputUsdPer1M: 2 },
+        { belowInputTokens: 8000, inputUsdPer1M: 0.24, ...v },
+        { belowInputTokens: 4000, inputUsdPer1M: 1, ...v },
+        { inputUsdPer1M: 2, ...v },
       ],
-      [{ belowInputTokens: 8000, inputUsdPer1M: 0.3 }, { inputUsdPer1M: 1.57 }],
+      [
+        { belowInputTokens: 8000, inputUsdPer1M: 0.3, ...v },
+        { inputUsdPer1M: 1.57, ...v },
+      ],
     ];
     for (const tiers of refused) {
       expect(langWatchHostedListedPriceSchema.validate({ ...judge, tiers })).toBe(false);
+    }
+  });
+
+  /** @scenario "Judge's price from 8,000 input tokens is listed ahead of 1 January" */
+  it("lists Judge's price from 8,000 input tokens ahead of 1 January, with no route pricing version", () => {
+    const price = hosted("langwatch/judge-preview")?.listedPrice;
+    const larger = price?.unit === "tokens" ? price.tiers?.at(-1) : undefined;
+
+    expect(larger).toEqual({ inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" });
+    expect(larger).not.toHaveProperty("routePricingVersion");
+  });
+
+  /** @scenario "Judge's price from 8,000 input tokens is listed ahead of 1 January" */
+  it("refuses one route pricing version for every tier, or an average tier naming no source", () => {
+    const judge = { unit: "tokens", inputUsdPer1M: 0.24, outputUsdPer1M: 0, isAverage: true };
+    const lower = { belowInputTokens: 8000, inputUsdPer1M: 0.24, routePricingVersion: "v1" };
+    const larger = { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" };
+
+    expect(langWatchHostedListedPriceSchema.validate({ ...judge, tiers: [lower, larger] })).toBe(
+      true,
+    );
+    for (const price of [
+      { ...judge, routePricingVersion: "v1", tiers: [lower, larger] },
+      { ...judge, tiers: [lower, { inputUsdPer1M: 1.57 }] },
+      { ...judge, tiers: [lower, { ...larger, routePricingVersion: "v1" }] },
+    ]) {
+      expect(langWatchHostedListedPriceSchema.validate(price)).toBe(false);
     }
   });
 
@@ -117,15 +154,19 @@ describe("given the hosted model list", () => {
   });
 
   /** @scenario "Evals and Judge listed prices name the route pricing they average" */
-  it("marks Evals and Judge as averages, each naming the route pricing version it came from", () => {
-    for (const id of ["langwatch/evals-preview", "langwatch/judge-preview"]) {
-      const price = hosted(id)?.listedPrice;
+  it("marks Evals and Judge as averages, naming the route pricing only where it came from", () => {
+    const evals = hosted("langwatch/evals-preview")?.listedPrice;
+    const judge = hosted("langwatch/judge-preview")?.listedPrice;
 
-      expect(price, id).toMatchObject({ unit: "tokens", isAverage: true });
-      expect(price?.unit === "tokens" ? price.routePricingVersion : undefined, id).toEqual(
-        expect.stringMatching(/\S/),
-      );
-    }
+    expect(evals).toMatchObject({ unit: "tokens", isAverage: true });
+    expect(judge).toMatchObject({ unit: "tokens", isAverage: true });
+    expect(evals?.unit === "tokens" ? evals.routePricingVersion : undefined).toEqual(
+      expect.stringMatching(/\S/),
+    );
+    expect(judge).not.toHaveProperty("routePricingVersion");
+    expect(judge?.unit === "tokens" ? judge.tiers?.[0]?.routePricingVersion : undefined).toBe(
+      LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+    );
   });
 
   /** @scenario "Only the models a public call can reach are offered on the gateway" */

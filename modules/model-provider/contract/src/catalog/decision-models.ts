@@ -153,7 +153,30 @@ export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
 const langWatchHostedPriceTierSchema = z.object({
   belowInputTokens: z.number().int().positive().optional(),
   inputUsdPer1M: z.number().nonnegative(),
+  /** The judge route pricing version this step's average was taken from. */
+  routePricingVersion: z.string().min(1).optional(),
+  /** Listed ahead of its route pricing: the day calls start to be charged this step. */
+  chargedFrom: z.iso.date().optional(),
 });
+
+/** Each step names where it comes from, at most one source, and the price names none for all. */
+function isSourcedPerTier({
+  tiers,
+  isAverage,
+  routePricingVersion,
+}: {
+  tiers: readonly z.infer<typeof langWatchHostedPriceTierSchema>[];
+  isAverage: boolean;
+  routePricingVersion: string | undefined;
+}): boolean {
+  return (
+    routePricingVersion === undefined &&
+    tiers.every((tier) => {
+      const sources = [tier.routePricingVersion, tier.chargedFrom].filter(Boolean).length;
+      return isAverage ? sources === 1 : sources <= 1;
+    })
+  );
+}
 
 /** Bounded steps rising to one unbounded step, the first at the headline input price. */
 function isWellFormedTiers({
@@ -183,7 +206,7 @@ const langWatchHostedListedPriceSchemaDefinition = z.discriminatedUnion("unit", 
       outputUsdPer1M: z.number().nonnegative(),
       /** An average of the per-call charge, which is what a call is billed. */
       isAverage: z.boolean(),
-      /** The judge route pricing version an average was taken from. */
+      /** The judge route pricing version an average was taken from; with tiers, on each tier. */
       routePricingVersion: z.string().min(1).optional(),
       /** Prices by a call's input size; the gateway reads none yet, so it refuses them. */
       tiers: z.array(langWatchHostedPriceTierSchema).readonly().optional(),
@@ -194,6 +217,15 @@ const langWatchHostedListedPriceSchemaDefinition = z.discriminatedUnion("unit", 
       {
         path: ["tiers"],
         message: "tiers must rise to one unbounded tier, the first at inputUsdPer1M",
+      },
+    )
+    .refine(
+      ({ tiers, isAverage, routePricingVersion }) =>
+        tiers === undefined || isSourcedPerTier({ tiers, isAverage, routePricingVersion }),
+      {
+        path: ["tiers"],
+        message:
+          "a tiered price names its route pricing version or chargedFrom day per tier, never once for all",
       },
     ),
   z.object({ unit: z.literal("characters"), usdPer1M: z.number().nonnegative() }),
@@ -218,27 +250,38 @@ export type LangWatchHostedModel = Readonly<{
 }>;
 
 /**
- * The judge route pricing the Evals and Judge averages were taken from. The live route pricing
- * is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
+ * The judge route pricing the Evals average and Judge's under-8,000 step were taken from. The
+ * live route pricing is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages
+ * when its version moves.
  */
 export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
 
 /** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
-const JUDGE_LISTED_PRICE_BASE = {
-  unit: "tokens",
-  outputUsdPer1M: 0,
-  isAverage: true,
+const JUDGE_LISTED_PRICE_BASE = { unit: "tokens", outputUsdPer1M: 0, isAverage: true } as const;
+
+/** Evals: one input price, output included. */
+const EVALS_LISTED_PRICE = {
+  ...JUDGE_LISTED_PRICE_BASE,
+  inputUsdPer1M: 0.37,
   routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
 } as const;
 
-/** Evals: one input price, output included. */
-const EVALS_LISTED_PRICE = { ...JUDGE_LISTED_PRICE_BASE, inputUsdPer1M: 0.37 } as const;
-
-/** Judge: one price under 8,000 input tokens, then the 1 January price for larger calls. */
+/**
+ * Judge: under 8,000 input tokens, the route pricing average. From 8,000, 1.57 is listed ahead
+ * of 1 January: until then such a call is charged less (real cost x 1.3), so that step names
+ * the day, not the route pricing version.
+ */
 const JUDGE_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
   inputUsdPer1M: 0.24,
-  tiers: [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+  tiers: [
+    {
+      belowInputTokens: 8000,
+      inputUsdPer1M: 0.24,
+      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+    },
+    { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" },
+  ],
 } as const;
 
 /**

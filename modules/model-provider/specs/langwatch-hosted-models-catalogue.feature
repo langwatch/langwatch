@@ -52,7 +52,16 @@ Feature: LangWatch's own models are one list with their listed prices
   Scenario: Evals and Judge listed prices name the route pricing they average
     When the hosted model list is read
     Then Evals and Judge are each marked as an average
-    And each names the judge route pricing version its average was taken from
+    And Evals names the judge route pricing version its average was taken from
+    And Judge's price under 8,000 input tokens names that version, and Judge as a whole names none
+
+  @unit
+  Scenario: Judge's price from 8,000 input tokens is listed ahead of 1 January
+    When the hosted model list is read
+    Then Judge's price from 8,000 input tokens names no route pricing version
+    And it names 1 January 2027 as the day calls start to be charged it
+    And a tiered price that names one route pricing version for all its tiers is refused
+    And a tiered average with a tier that names neither a version nor a day is refused
 
   @unit
   Scenario: Only the models a public call can reach are offered on the gateway
