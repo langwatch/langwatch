@@ -711,13 +711,10 @@ describe("fitInstantEvalJsonSchema answers and drafts", () => {
   it.each([undefined, "LLM", ""])("does not fill a score when the source reads %j", (source) => {
     const result = fit(scoreShape());
     if (result.outcome !== "fits") throw new Error("refused");
-    expect(
-      result.fill({
-        verdict: { questionId: "q", probability: 1 },
-        // wrong-typed input: a JavaScript caller may leave the source out or misspell it.
-        answeredBy: source as unknown as "decision",
-      }),
-    ).toEqual({ outcome: "not_filled", reason: "score_not_a_probability" });
+    const input = { verdict: { questionId: "q", probability: 1 }, answeredBy: source };
+    // @ts-expect-error a JavaScript caller may leave the source out or misspell it
+    const filled = result.fill(input);
+    expect(filled).toEqual({ outcome: "not_filled", reason: "score_not_a_probability" });
   });
 
   it("fills a verdict an LLM gave when there is no score field", () => {
