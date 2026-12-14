@@ -308,10 +308,11 @@ Feature: Prepaid credits are bought once and spent first
       And credits expiring in the next 30 days count only the first purchase's money left
 
     @unit
-    Scenario: Each purchase shows whether it is active, used, expired or disputed
-      Given an active, a spent, an expired and a disputed purchase
+    Scenario: Each purchase shows whether it is active, used, expired, disputed or refunded
+      Given an active, a spent, an expired, a disputed and a refunded purchase
       When the summary is read
-      Then each shows its status and only the active one shows money left
+      Then each shows its status
+      And the active one shows the money it has left and the expired one what it left unused
 
   Rule: Who pays is one rule
 

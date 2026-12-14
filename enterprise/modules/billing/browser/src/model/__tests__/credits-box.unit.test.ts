@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   CREDITS_ADMIN_ONLY,
   creditLimitsNote,
+  creditPurchaseRow,
   customAmountError,
   paidCreditsLanded,
 } from "../credits-box.ts";
@@ -56,5 +57,18 @@ describe("paidCreditsLanded", () => {
   it("is true once a purchase is recorded around the moment the page came back", () => {
     const fresh = purchaseAt(NOW + 3_000);
     expect(paidCreditsLanded({ purchases: [fresh], openedAt: NOW })).toBe(true);
+  });
+});
+
+describe("creditPurchaseRow", () => {
+  /** @scenario "A refunded purchase says it was refunded, not disputed" */
+  it("says a refunded purchase was refunded and pays for nothing, struck through", () => {
+    const row = creditPurchaseRow({ ...purchaseAt(NOW), remainingUsd: 0, status: "refunded" });
+
+    expect(row).toMatchObject({
+      detail: "Payment refunded, this purchase pays for nothing",
+      struck: true,
+      chip: { label: "Refunded", tone: "neutral" },
+    });
   });
 });

@@ -296,7 +296,7 @@ describe("creditPurchaseStatusAt", () => {
       state: "refunded",
       purchase: purchase({ id: "a", refundedAtMs: day(20) }),
       remainingNanoUsd: DOLLAR,
-      status: "disputed",
+      status: "refunded",
     },
     {
       state: "disputed and won",

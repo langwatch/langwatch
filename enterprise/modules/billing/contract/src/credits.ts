@@ -39,8 +39,14 @@ export interface CreditPayerReadSchema extends Named<typeof creditPayerReadSchem
 export const creditPayerReadSchema: CreditPayerReadSchema = creditPayerReadSchemaDefinition;
 export type CreditPayerRead = z.infer<typeof creditPayerReadSchema>;
 
-/** A purchase as the screens show it: still paying, spent, past its 12 months, or disputed. */
-export const creditPurchaseStatusSchema = z.enum(["active", "used", "expired", "disputed"]);
+/** A purchase as the screens show it: still paying, spent, past its 12 months, disputed or refunded. */
+export const creditPurchaseStatusSchema = z.enum([
+  "active",
+  "used",
+  "expired",
+  "disputed",
+  "refunded",
+]);
 export type CreditPurchaseStatus = z.infer<typeof creditPurchaseStatusSchema>;
 
 /** "Your current plan" on the Credits box: Pay as you go for usage-billed organisations. */

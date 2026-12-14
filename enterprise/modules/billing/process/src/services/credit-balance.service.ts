@@ -205,14 +205,13 @@ export class CreditBalanceService {
       ),
       purchases: records.toReversed().map((record) => {
         const purchase = creditAllocationPurchaseOf(record);
+        const remainingNanoUsd = allocated.remainingNanoUsdByPurchase.get(purchase.id) ?? 0;
+        const status = creditPurchaseStatusAt({ purchase, remainingNanoUsd, atMs: nowMs });
+        // An expired purchase names what it left unused; every other row what it can still pay.
         return purchaseViewOf({
           record,
-          remainingNanoUsd: leftOf(purchase),
-          status: creditPurchaseStatusAt({
-            purchase,
-            remainingNanoUsd: allocated.remainingNanoUsdByPurchase.get(purchase.id) ?? 0,
-            atMs: nowMs,
-          }),
+          remainingNanoUsd: status === "expired" ? remainingNanoUsd : leftOf(purchase),
+          status,
         });
       }),
     };

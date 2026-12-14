@@ -341,28 +341,35 @@ describe("CreditBalanceService", () => {
       });
     });
 
-    describe("given an active, a spent, an expired and a disputed purchase", () => {
-      /** @scenario "Each purchase shows whether it is active, used, expired or disputed" */
-      it("shows each status and money left only on the active one", async () => {
+    describe("given an active, a spent, an expired, a disputed and a refunded purchase", () => {
+      /** @scenario "Each purchase shows whether it is active, used, expired, disputed or refunded" */
+      it("shows each status, money left on the active one and what the expired one left unused", async () => {
         const world = creditsWorld({ nowMs: NOW_MS });
         await world.buy({ usd: 2, atMs: Date.UTC(2025, 0, 10) });
         await world.buy({ usd: 1, atMs: Date.UTC(2026, 2, 1) });
         await world.buy({ usd: 10, atMs: Date.UTC(2026, 2, 5) });
         await world.buy({ usd: 10, atMs: Date.UTC(2026, 2, 6), intent: "pi_disputed" });
+        await world.buy({ usd: 5, atMs: Date.UTC(2026, 2, 8), intent: "pi_refunded" });
         world.spend({ requestId: "r1", atMs: Date.UTC(2026, 2, 3), usd: 1 });
         await world.purchases.markDisputed({
           stripePaymentIntentId: "pi_disputed",
           at: instantOf(Date.UTC(2026, 2, 7)),
         });
 
+        await world.purchases.markRefunded({
+          stripePaymentIntentId: "pi_refunded",
+          at: instantOf(Date.UTC(2026, 2, 9)),
+        });
+
         const summary = await world.credits.summary({ ...ORG, available: true });
 
         expect(summary.purchases.map(({ status, remainingUsd }) => [status, remainingUsd])).toEqual(
           [
+            ["refunded", 0],
             ["disputed", 0],
             ["active", 10],
             ["used", 0],
-            ["expired", 0],
+            ["expired", 2],
           ],
         );
         expect(summary.balanceUsd).toBe(10);

@@ -155,7 +155,7 @@ export type CreditPurchaseRow = {
   title: string;
   detail: string;
   value: string;
-  /** Spent past use: expired or disputed money is struck through. */
+  /** Spent past use: expired, disputed or refunded money is struck through. */
   struck: boolean;
   chip: { label: string; tone: "neutral" | "bad" } | null;
 };
@@ -179,6 +179,13 @@ export function creditPurchaseRow(purchase: CreditPurchaseView): CreditPurchaseR
         detail: "Payment disputed, this purchase pays for nothing",
         struck: true,
         chip: { label: "Disputed", tone: "bad" },
+      };
+    case "refunded":
+      return {
+        ...base,
+        detail: "Payment refunded, this purchase pays for nothing",
+        struck: true,
+        chip: { label: "Refunded", tone: "neutral" },
       };
     case "used":
       return {

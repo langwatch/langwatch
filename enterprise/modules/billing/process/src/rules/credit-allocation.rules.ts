@@ -198,7 +198,8 @@ export function creditPurchaseStatusAt({
     purchase.disputedAtMs !== null &&
     atMs >= purchase.disputedAtMs &&
     (purchase.keptAtMs === null || atMs < purchase.keptAtMs);
-  if (refunded || disputed) return "disputed";
+  if (refunded) return "refunded";
+  if (disputed) return "disputed";
   if (remainingNanoUsd <= 0) return "used";
   if (atMs >= purchase.expiresAtMs) return "expired";
   return "active";

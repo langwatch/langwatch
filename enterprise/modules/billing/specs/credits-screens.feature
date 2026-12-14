@@ -127,6 +127,12 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       When an admin opens Plan & billing
       Then the purchase row is struck through and says $3.40 unused
 
+    @unit
+    Scenario: A refunded purchase says it was refunded, not disputed
+      Given a purchase whose payment Stripe refunded
+      When an admin opens Plan & billing
+      Then the purchase row is struck through, says the payment was refunded and carries a Refunded chip
+
   Rule: The Usage page shows what credits paid
 
     @integration
