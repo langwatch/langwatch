@@ -102,8 +102,8 @@ Worst case per call: a token per UTF-8 byte of the request body, at the dearer o
 long-context input rates, plus the whole output cap (the backend's own, at most 4,000), and five
 sends for the hosted classifier, which may retry. Calls run one at a time; before each, the run
 stops if the spend plus that call's worst case would pass the cap; after each, it adds what the
-call reported, or its whole worst case when usage was not read. The result is a table by fixture
-and backend (conforms, same verdict, cost) with no answer text. "Same verdict" compares the
+call reported, or its whole worst case when usage was not read. The result is a table by fixture,
+backend and role (conforms, same verdict, cost) with no answer text. "Same verdict" compares the
 schema call with the direct question on an LLM backend, and is reported, not failed: a model may
 answer differently twice.
 
@@ -117,7 +117,7 @@ takes every sendable schema and asks the fitting ones twice).
 |            | Input per call   | Output per call  | USD        |
 | ---------- | ---------------- | ---------------- | ---------- |
 | Expected   | about 700 tokens | about 400 tokens | about 0.22 |
-| Worst case | a token per byte | 4,000 tokens     | about 2.03 |
+| Worst case | a token per byte | 4,000 tokens     | about 2.04 |
 
 The figure printed by the run is the authority. A cap of **2.5 USD** clears the worst case; at 2 USD
 the run refuses to start, which is the guard working.
@@ -132,3 +132,7 @@ process rule, and `nx.json` gives `test` the input `^runtimeReads`, so a contrac
 invalidates the cached process suite. `corpus:live` is not a script name `package-suites` picks.
 One caveat: a **draft** pull request skips `package-suites`, so the corpus runs once the pull
 request is ready for review.
+
+Note: that strict mode changes nothing, and that a refused schema sends zero requests, hold by
+design (strict is not an input to the rule, and a refused schema has no question to send). The
+tests confirm the design, they do not observe an accident.

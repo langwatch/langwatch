@@ -19,6 +19,7 @@ import {
   runLiveCalls,
   startLiveRun,
 } from "./live-run.ts";
+import { TOOL } from "./run-constants.ts";
 
 const TABLE = JSON.parse(JSON.stringify(syntheticRouteTable())) as ReturnType<
   typeof syntheticRouteTable
@@ -201,7 +202,7 @@ describe("the cost of a run", () => {
     once(decisions, decisions.answer({ question, decision: yes }).body);
     once(jev, jev.answer({ question, decision: yes }).body);
     for (const fake of [anthropic, openai]) {
-      once(fake, fake.toolCall({ tool: "answer", input: { ok: true } }).body);
+      once(fake, fake.toolCall({ tool: TOOL, input: { ok: true } }).body);
       once(
         fake,
         fake.toolCall({ tool: "evaluation", input: { reasoning: "r", result: true } }).body,
@@ -210,7 +211,7 @@ describe("the cost of a run", () => {
     const code = await start();
     expect(code).toBe(0);
     const table = printed.filter((line) => line.includes(" | "));
-    expect(table[0]).toBe("fixture | backend | conforms | same verdict | cost USD");
+    expect(table[0]).toBe("fixture | backend | role | conforms | same verdict | cost USD");
     expect(table).toHaveLength(7);
     expect(table.slice(1).every((line) => line.includes("| true |"))).toBe(true);
     expect(table.filter((line) => line.includes("| true | true |"))).toHaveLength(2);
@@ -245,7 +246,7 @@ describe("calls that go wrong", () => {
     once(decisions, decisions.answer({ question, decision: { probability: 0.9 } }).body);
     once(jev, jev.answer({ question, decision: { probability: 0.9 } }).body);
     for (const fake of [anthropic, openai]) {
-      once(fake, fake.toolCall({ tool: "answer", input: { ok: true } }).body);
+      once(fake, fake.toolCall({ tool: TOOL, input: { ok: true } }).body);
       once(
         fake,
         fake.toolCall({ tool: "evaluation", input: { reasoning: "r", result: true } }).body,

@@ -192,12 +192,12 @@ function questionOf(fixture: SchemaFixture): InstantEvalQuestion | undefined {
   return fit.outcome === "fits" ? fit.question : undefined;
 }
 
-/** Every call of a whole run: the cost is known before the first send. */
 /** The output cap of one call: the live cap, or the backend's own when that is lower. */
 function outputCapOf(config: { maxOutputTokens?: number | undefined }): number {
   return Math.min(LIVE_OUTPUT_CAP_TOKENS, config.maxOutputTokens ?? LIVE_OUTPUT_CAP_TOKENS);
 }
 
+/** Every call of a whole run: the cost is known before the first send. */
 export function planLiveCalls({
   table,
   pricing,
@@ -255,7 +255,7 @@ const toUsd = (nanoUsd: number): number => nanoUsd * USD_PER_NANO;
 /** What one send reported. `usage` absent means it was not read, so the worst case is charged. */
 export interface LiveSendResult {
   readonly usage?: Readonly<{ inputTokens: number; outputTokens: number }>;
-  /** The answer valid in the caller's schema, or undefined when nothing was answered. */
+  /** Whether the answer was valid in the caller's schema. */
   readonly conforms: boolean;
   /** Which side or label the answer took, for the table's same-verdict column. */
   readonly verdict?: boolean | string;
@@ -264,6 +264,7 @@ export interface LiveSendResult {
 interface LiveRow {
   readonly fixtureId: string;
   readonly backend: string;
+  readonly role: LiveCall["role"];
   readonly conforms: boolean;
   /** Reported, never failed: a model may answer differently twice. */
   readonly sameVerdict: boolean | "n/a";
@@ -357,6 +358,7 @@ function rowOf({
   return {
     fixtureId: call.fixtureId,
     backend: call.backend,
+    role: call.role,
     conforms: result.conforms,
     sameVerdict,
     costUsd: toUsd(cost),
@@ -523,11 +525,11 @@ async function sendToLlm({
       question,
       text: LIVE_TEXT,
     });
-    if (answer.outcome !== "answered") return { conforms: false };
     const usage = usageOf({
       inputTokens: answer.inputTokens,
       outputTokens: answer.outputTokens,
     });
+    if (answer.outcome !== "answered") return { conforms: false, ...usage };
     const verdict = directVerdictOf(answer);
     return {
       conforms: verdict !== undefined,
@@ -542,8 +544,8 @@ async function sendToLlm({
     tools: [{ name: TOOL, description: "Give the answer.", parameters: schemaOf(fixture) }],
     forcedTool: TOOL,
   });
-  if (answer.outcome !== "answered") return { conforms: false };
   const usage = usageOf({ inputTokens: answer.inputTokens, outputTokens: answer.outputTokens });
+  if (answer.outcome !== "answered") return { conforms: false, ...usage };
   const checked = checkAnswerText({ schema: fixture.schema, text: JSON.stringify(answer.input) });
   if (checked.outcome !== "valid") return { conforms: false, ...usage };
   return { conforms: true, ...usage, ...verdictOf({ fixture, json: checked.json }) };
@@ -613,10 +615,10 @@ async function sendToDecision({
 
 /** The table printed at the end: by fixture and backend, no answer text. */
 function formatLiveReport(report: LiveReport): string[] {
-  const head = "fixture | backend | conforms | same verdict | cost USD";
+  const head = "fixture | backend | role | conforms | same verdict | cost USD";
   const lines = report.rows.map(
     (row) =>
-      `${row.fixtureId} | ${row.backend} | ${row.conforms} | ${row.sameVerdict} | ${row.costUsd.toFixed(6)}`,
+      `${row.fixtureId} | ${row.backend} | ${row.role} | ${row.conforms} | ${row.sameVerdict} | ${row.costUsd.toFixed(6)}`,
   );
   const stop =
     report.outcome === "stopped"

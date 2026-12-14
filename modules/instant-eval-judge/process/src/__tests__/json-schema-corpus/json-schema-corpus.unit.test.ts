@@ -416,6 +416,7 @@ describe("strict mode", () => {
           ),
         );
         expect(answers[0]?.outcome).toEqual(answers[1]?.outcome);
+        expect(answers[0]?.outcome.outcome).toBe("valid");
       }
     }
   });
