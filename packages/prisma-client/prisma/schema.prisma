@@ -8997,7 +8997,7 @@ model PiiRedactionSpendTotal {
   organizationId    String @id
   spentNanoUsd      BigInt
   /// The newest counted request ids while under the allowance, so a repeated call adds nothing.
-  recentRequestIds  String[]
+  recentRequestIds  String[] @default([])
   createdAt         Float
   updatedAt         Float
   occurredAt        Float

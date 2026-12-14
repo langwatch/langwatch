@@ -170,7 +170,8 @@ export interface DataPrivacyApi {
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
-   * accepted the price, then priced per character once per `requestKey`.
+   * accepted the price, and with `pii_free_allowance_used` for a free organization past its
+   * first $1.00 (ADR 002); otherwise priced per character once per `requestKey`.
    */
   detectPii(input: PiiCallInput): Promise<PiiDetection>;
   /** As `detectPii`, answering the text with each entity replaced by its type marker. */

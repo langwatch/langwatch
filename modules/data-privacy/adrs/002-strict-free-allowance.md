@@ -64,6 +64,9 @@ reads as free:
 - **Overshoot.** Routing caches the answer for 60 seconds and both folds are eventual, so a free
   organisation can run a few cents past $1.00. We accept it and never bill it: billing does not
   charge free organisations.
+- **Gateway reads.** The gateway door reads the allowance on every call (a flag and two primary
+  key reads), uncached, so it never answers a call past $1.00 from a stale minute. A cache is the
+  fix if those reads ever show up in latency.
 - **Tiered organisations.** Open question for the owner: uncapped and unbilled (today's
   behaviour, the default here) or capped. Flipping it is one line in the rule.
 - **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
