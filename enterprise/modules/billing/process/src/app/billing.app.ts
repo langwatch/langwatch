@@ -48,6 +48,7 @@ import {
   type BillingPricingModel,
   type BillingStripePriceFact,
   type CreditPayerRead,
+  type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
 } from "@langwatch/enterprise-billing-contract";
@@ -1177,6 +1178,29 @@ export class BillingModule
   /** Answers unknown, which routes no Strict check to the model, until the credits service lands. */
   async getCreditPayer(_input: { organizationId: string }): Promise<CreditPayerRead> {
     return { payer: "unknown", balanceNanoUsd: null };
+  }
+
+  /**
+   * The Credits box on Plan & billing (ADR-250). Billing cannot ask feature flags (a peer cycle
+   * through organization), so `released` is the caller's read of the release flag; absent, the
+   * box is unavailable. `request` decides the currency where no Growth plan names one.
+   */
+  async creditsSummary(_input: {
+    organizationId: string;
+    released?: boolean;
+    request?: CurrencyRequest;
+  }): Promise<CreditsSummary> {
+    return {
+      available: false,
+      balanceUsd: 0,
+      runningLow: false,
+      payer: "unknown",
+      planLabel: "other",
+      currency: "EUR",
+      spentFromCreditsThisMonthUsd: 0,
+      expiringIn30DaysUsd: 0,
+      purchases: [],
+    };
   }
 
   notifyResourceLimitReached(input: ResourceLimitNotifierInput): Promise<void> {
