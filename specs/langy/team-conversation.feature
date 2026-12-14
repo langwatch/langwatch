@@ -133,7 +133,7 @@ Feature: Team and private Langy conversations
       Then it is sent at once in a plain new chat with no Team marker
       And a later answer that team is on offer does not swap that chat away
 
-    # The panel keeps a teammate read-only until its composer opens for them (langwatch/tasks#1420).
+    # A hold in the panel only: the server takes a teammate's message (langwatch/tasks#1420).
     @integration @pending-signoff
     Scenario: A team member reads a team conversation someone else started but cannot post in it yet
       Given a team member's project has a team conversation a teammate started
@@ -432,12 +432,14 @@ Feature: Team and private Langy conversations
       When someone who has left the team stops the answer, the one who asked included
       Then the answer is the one a conversation that does not exist gets
       And the answer keeps running
+      And a stop naming a conversation that does not exist gets the same answer
 
     @unit
     Scenario: A membership check that fails refuses instead of answering
       Given a team conversation in the project
       When asking a person's membership fails
       Then reading and writing in team conversations is refused for them
+      And so is stopping Langy's answer in one, which keeps running
 
     @unit
     Scenario: An authz outage still lists a person's private conversations
@@ -527,7 +529,7 @@ Feature: Team and private Langy conversations
       When Langy is still asking whether that conversation is closed to them
       Then neither its messages nor the composer show yet
 
-    # Today "wrote in" means "started" (ADR-232 d9, Assumed interim).
+    # "Wrote in" means "started" until a conversation records who posted (ADR-232 d9, Assumed).
     # Under a Team group: ADR-232 d10 default (langwatch/tasks#1422).
     @integration @pending-signoff
     Scenario: Recent chats shows closed team conversations and keeps private ones
@@ -980,6 +982,7 @@ Feature: Team and private Langy conversations
       When team Langy is switched off for the organisation
       Then no team conversation is listed, and asking for one by id gets the answer a conversation that does not exist gets
       And a message sent to one is refused and no turn starts
+      And stopping Langy's answer in one is refused
       And private conversations are listed as before
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.

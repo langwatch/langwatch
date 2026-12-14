@@ -1,5 +1,6 @@
 import {
   LANGY_CONVERSATION_VISIBILITY,
+  LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
   LangyTurnNotStoppableError,
 } from "@langwatch/langy-contract";
@@ -40,7 +41,7 @@ export class LangyTurnStopService {
     const team = LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId });
     // A send's own check: a team conversation asks membership live and refuses anything but a
     // member as not found, the turn's author included once they leave (ADR-232 decision 9).
-    const target = await conversations.ensureConversation({
+    await conversations.ensureConversation({
       projectId,
       userId,
       conversationId,
@@ -59,8 +60,11 @@ export class LangyTurnStopService {
         userId,
         team,
       });
-      const isTeam = target.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
-      if (!conversation || !(conversation.isOwn || isTeam)) {
+      // An id the caller cannot see reads as missing, as a team refusal does; another person's
+      // private conversation was already refused as not owned.
+      if (!conversation) throw new LangyConversationNotFoundError(conversationId);
+      const isTeam = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+      if (!conversation.isOwn && !isTeam) {
         throw new LangyConversationNotOwnedError(conversationId);
       }
 

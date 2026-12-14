@@ -209,7 +209,7 @@ describe("LangyTurnStopService.stopTurn", () => {
       });
 
       it("refuses when the conversation has no turn in flight at all", async () => {
-        const { deps } = makeStopDeps({
+        const { deps, mocks } = makeStopDeps({
           isTurnActor: false,
           isOwn: true,
           currentTurnId: null,
@@ -218,6 +218,8 @@ describe("LangyTurnStopService.stopTurn", () => {
         await expect(LangyTurnStopService.create(deps).stopTurn(stopArgs)).rejects.toBeInstanceOf(
           LangyTurnNotStoppableError,
         );
+        expect(mocks.finalizeTurn).not.toHaveBeenCalled();
+        expect(mocks.cancel).not.toHaveBeenCalled();
       });
     });
   });
