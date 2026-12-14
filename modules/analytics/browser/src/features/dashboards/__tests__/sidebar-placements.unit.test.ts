@@ -265,41 +265,66 @@ describe("My dashboard in my sidebar", () => {
 
 describe('"Star on…"', () => {
   const OPS = { id: "proj-ops", slug: "ops", name: "Ops" };
+  const BILLING = { id: "proj-billing", slug: "billing", name: "Billing" };
   const PERSONAL = { id: "proj-mine", slug: "mine", name: "Personal Workspace" };
   const THEIRS = { id: "proj-theirs", slug: "theirs", name: "Their Workspace" };
-  const areas = (mayOpen: (area: "gateway" | "governance") => boolean) =>
-    starOnAreas({
-      boards: [
-        AGENT_HEALTH,
-        board({ id: "in-ops", project: OPS }),
-        board({ id: "x", project: PERSONAL }),
-        board({ id: "y", project: THEIRS }),
-      ],
-      // My personal project is one I may store in, so the library's store list names it too.
-      storeProjects: [SHOP, PERSONAL],
-      isPersonal: (projectId) => projectId === PERSONAL.id || projectId === THEIRS.id,
-      mayOpen,
-    }).map(({ label }) => label);
+  const isPersonal = (projectId: string) => projectId === PERSONAL.id || projectId === THEIRS.id;
+  const areas = ({
+    mayOpen = () => true,
+    onBoard = AGENT_HEALTH,
+    inView,
+    starredOn = [],
+  }: {
+    mayOpen?: (area: "gateway" | "governance") => boolean;
+    onBoard?: LibraryBoard;
+    inView?: typeof SHOP;
+    starredOn?: readonly (typeof SHOP)[];
+  } = {}) =>
+    starOnAreas({ board: onBoard, inView, starredOn, isPersonal, mayOpen }).map(
+      ({ label }) => label,
+    );
 
   /** @scenario '"Star on…" places a board on any area, for me only' */
-  it("lists Dashboards, Coding agents, Governance, Gateway and each non-personal project", () => {
-    expect(areas(() => true)).toEqual([
+  it("lists the products, the board's project, the one in view and any it is on", () => {
+    expect(areas({ inView: OPS, starredOn: [BILLING] })).toEqual([
       "Dashboards",
       "Coding agents",
       "Governance",
       "Gateway",
+      "Billing",
       "Ops",
       "Shop",
     ]);
   });
 
   /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("lists no other project of the organization, and each project once", () => {
+    expect(areas({ inView: SHOP, starredOn: [SHOP] })).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Governance",
+      "Gateway",
+      "Shop",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
+  it("never lists a personal project, mine or another member's", () => {
+    const inMine = board({ id: "x", project: PERSONAL, openProject: PERSONAL });
+    expect(areas({ onBoard: inMine, inView: PERSONAL, starredOn: [THEIRS] })).toEqual([
+      "Dashboards",
+      "Coding agents",
+      "Governance",
+      "Gateway",
+    ]);
+  });
+
+  /** @scenario '"Star on…" places a board on any area, for me only' */
   it("offers Gateway and Governance only where I may open them", () => {
-    expect(areas((area) => area === "gateway")).toEqual([
+    expect(areas({ mayOpen: (area) => area === "gateway" })).toEqual([
       "Dashboards",
       "Coding agents",
       "Gateway",
-      "Ops",
       "Shop",
     ]);
   });

@@ -190,24 +190,29 @@ export type StarOnArea = { key: string; label: string; sidebar: DashboardSidebar
 
 /**
  * What "Star on…" lists, in order: Dashboards, Coding agents, Governance and Gateway (those two
- * only where the member may open them), then each non-personal project they read, by name: the
- * projects their library names and those they may create in.
+ * only where the member may open them), then by name the non-personal projects that matter to
+ * this board: its own, the one in view, and any whose sidebar the member already starred it on.
  */
 export function starOnAreas({
-  boards,
-  storeProjects,
+  board,
+  inView,
+  starredOn,
   isPersonal,
   mayOpen,
 }: {
-  boards: readonly LibraryBoard[];
-  storeProjects: readonly DashboardProject[];
+  board: Pick<LibraryBoard, "project">;
+  /** The project in view, if any. */
+  inView: DashboardProject | undefined;
+  /** The projects whose LLM Ops sidebar the member added this board to, so it can be unticked. */
+  starredOn: readonly DashboardProject[];
   /** Whether a project is a personal one, mine or another member's; none is ever offered. */
   isPersonal: (projectId: string) => boolean;
   mayOpen: (area: "gateway" | "governance") => boolean;
 }): StarOnArea[] {
   const projects = new Map<string, DashboardProject>();
-  for (const project of [...storeProjects, ...boards.flatMap((board) => board.project ?? [])]) {
-    if (!isPersonal(project.id)) projects.set(project.id, project);
+  const offered = [board.project ?? void 0, inView, ...starredOn];
+  for (const project of offered) {
+    if (project !== void 0 && !isPersonal(project.id)) projects.set(project.id, project);
   }
   const products: StarOnArea[] = [
     { key: "dashboards", label: "Dashboards", sidebar: { area: "dashboards" } },

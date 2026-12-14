@@ -75,7 +75,7 @@ describe("libraryBoardPath", () => {
 
 describe("boardMenuActions", () => {
   describe("given an ordinary board the member may edit and delete in its project", () => {
-    it("offers Rename, Duplicate and an enabled Delete, and no Move to product", () => {
+    it("offers Rename, Duplicate and Delete, and no Move where the opener has none", () => {
       const menu = menuOf(board());
 
       expect(menu.onRename).toBe(handlers.rename);
@@ -83,6 +83,30 @@ describe("boardMenuActions", () => {
       expect(menu.onDuplicate).toBe(handlers.duplicate);
       expect(menu.duplicateLabel).toBe("Duplicate");
       expect(menu.remove).toEqual({ onDelete: handlers.delete });
+    });
+  });
+
+  describe("given an opener that offers Move to product…", () => {
+    const move = () => void 0;
+    const withMove = ({ mayEditInOwner }: { mayEditInOwner: boolean }) =>
+      boardMenuActions({
+        board: board(),
+        userId: ME,
+        mayEditInOwner,
+        mayDeleteInOwner: true,
+        on: { ...handlers, move },
+      });
+
+    /** @scenario "Move an Organization board to Gateway" */
+    it("offers Move on a board the member may edit", () => {
+      expect(withMove({ mayEditInOwner: true }).move).toEqual({ onMove: move });
+    });
+
+    /** @scenario "Move needs edit rights in the owning project" */
+    it("shows Move disabled, saying why, on a board the member may only view", () => {
+      expect(withMove({ mayEditInOwner: false }).move).toEqual({
+        refusal: "You can view this dashboard but not change it.",
+      });
     });
   });
 

@@ -662,11 +662,12 @@ describe('"Star on…"', () => {
   const both = ["virtualKeys:view", "governance:view"];
 
   /** @scenario '"Star on…" places a board on any area, for me only' */
-  it("replaces Move to product and lists every area I may open, ticked where the board is", async () => {
+  it("lists the products I may open and the board's project, ticked where it is", async () => {
     const { user } = render({ host: editor(both) });
 
     const items = await rowMenu(user, "Team spend");
     expect(items).toContain("Star on…");
+    // A sidebar row offers no move; the library's does (dashboards-organization-area.feature).
     expect(items.some((item) => item.includes("Move to product"))).toBe(false);
     await user.click(screen.getByRole("menuitem", { name: "Star on…" }));
 

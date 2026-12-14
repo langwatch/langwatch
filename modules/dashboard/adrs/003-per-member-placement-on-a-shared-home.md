@@ -157,6 +157,12 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R10. Gateway needs no security review on a board.** A member who may see Gateway may use it
   on a board; "Gateway traffic" and "All your data" no longer wait on ADR-002 decision 11's review,
   and the `@security` tags are dropped.
+- **R11. Move is back, and Star on is short (14 Dec 2026).** Members could no longer change a
+  board's home, and "Star on…" listed every project in the organization. The library row offers
+  "Move to product…" again beside "Star on…", over the `boards.move` procedure R8 kept; this
+  amends R8's "no menu changes it". "Star on…" lists the products, then only the board's own
+  project, the project in view and any project the member already starred it on, so it can be
+  unticked; personal projects are still never offered.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 

@@ -187,9 +187,13 @@ export type SidebarStarring = { isStarred: boolean; onToggle: () => void };
 /** Taking a board out of the member's own sidebar of one area; `label` names the area. */
 export type SidebarRemoval = { label: string; onRemove: () => void };
 
+/** "Move to product…": `onMove` where the member may move it, else why not, shown disabled. */
+export type BoardMenuMove = { onMove: () => void } | { refusal: string };
+
 /** What a board's "⋮" menu offers; an entry left out is not shown. */
 export type BoardMenuActions = {
   onRename?: () => void;
+  move?: BoardMenuMove;
   onDuplicate?: () => void;
   /** "Duplicate to edit" on a board the member cannot edit. */
   duplicateLabel?: string;
@@ -204,15 +208,20 @@ export type BoardMenuActions = {
 /** What each menu entry does when chosen. */
 export type BoardMenuHandlers = {
   rename: () => void;
+  /** Unset where the opener offers no move (the area sidebars). */
+  move?: () => void;
   /** Unset where there is no store project to copy into. */
   duplicate: (() => void) | undefined;
   delete: () => void;
 };
 
+/** Why a board the member may only view offers no move. */
+const VIEW_ONLY_MOVE_REFUSAL = "You can view this dashboard but not change it.";
+
 /**
  * A board's menu, in the library and the area sidebars alike, from the member's grants in the
  * project that owns it. My dashboard shows Delete disabled; a board that opens nowhere cannot be
- * copied. "Star on…" needs no grant, so the menu draws it beside these.
+ * copied; one the member cannot edit shows Move disabled. "Star on…" needs no grant.
  */
 export function boardMenuActions({
   board,
@@ -232,8 +241,11 @@ export function boardMenuActions({
   const duplicate = board.openProject !== null ? on.duplicate : void 0;
   const duplicateLabel = mayEditInOwner ? "Duplicate" : "Duplicate to edit";
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
+  const onMove = on.move;
+  const move = mayEditInOwner && onMove ? { onMove } : { refusal: VIEW_ONLY_MOVE_REFUSAL };
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
+    ...(onMove ? { move } : {}),
     ...(duplicate ? { onDuplicate: duplicate, duplicateLabel } : {}),
     ...(mayDeleteInOwner ? { remove } : {}),
   };

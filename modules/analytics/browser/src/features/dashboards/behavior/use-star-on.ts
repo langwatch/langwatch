@@ -1,11 +1,11 @@
 /**
- * "Star on…" (ADR-003, Revisions R8): every area whose sidebar the member may place a board on,
+ * "Star on…" (ADR-003, Revisions R8, R11): the areas, and the projects that matter to the board,
  * each ticked where the board is in that sidebar for them. A tick is Add existing, an untick is
  * Remove from <area>; the Dashboards tick is the library's own star, so both stay in step.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardSidebar } from "@langwatch/dashboard-contract";
+import type { DashboardProject, DashboardSidebar } from "@langwatch/dashboard-contract";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { type AnalyticsHostProject, useAnalyticsHost } from "../../../model/analytics-host.ts";
@@ -15,6 +15,7 @@ import {
 } from "../../../model/analytics-personal-project.ts";
 import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
 import {
+  type AllSidebarPlacements,
   isOnSidebar,
   placementsOn,
   type StarOnArea,
@@ -51,6 +52,22 @@ function isPersonalIn({
   return isPersonalProject({ graph, projectId });
 }
 
+/** The projects whose LLM Ops sidebar the member added the board to, named where known. */
+function starredOnProjects({
+  boardId,
+  all,
+  known,
+}: {
+  boardId: string;
+  all: AllSidebarPlacements;
+  known: readonly DashboardProject[];
+}): DashboardProject[] {
+  return all.sidebars.flatMap(({ sidebar, addedIds }) => {
+    if (sidebar.area !== "llm-ops" || !addedIds.includes(boardId)) return [];
+    return known.find((project) => project.id === sidebar.projectId) ?? [];
+  });
+}
+
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";
@@ -63,9 +80,15 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled });
   const inView = host.project();
   const userId = host.userId();
+  // The library's and store lists only name the projects a placement points at.
+  const known = [
+    ...(stores.data ?? []),
+    ...(list.data ?? []).map(libraryBoardOf).flatMap((listed) => listed.project ?? []),
+  ];
   const areas = starOnAreas({
-    boards: (list.data ?? []).map(libraryBoardOf),
-    storeProjects: stores.data ?? [],
+    board,
+    inView: inView && { id: inView.id, slug: inView.slug, name: inView.name },
+    starredOn: starredOnProjects({ boardId: board.id, all: placing.all, known }),
     isPersonal: (projectId) => isPersonalIn({ inView, graph: graph.data ?? [], projectId }),
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
