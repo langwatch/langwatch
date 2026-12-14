@@ -79,11 +79,13 @@ Feature: A query error tells the caller how to fix it
   # does not.
 
   Rule: A read of a view that reads its whole history first needs a lower bound the scan can use
+    # A view reads its whole history first when it has a floored twin or a derived join: every
+    # view whose bounded read the floor rewrite sends to a twin, whatever its dedup strategy.
 
     @unit
     Scenario: A read of a whole-history view with no usable lower bound is refused before it runs
       Given release_lwql_require_time_bound is on for every project the run reads
-      When a statement reads traces, trace_metrics, evaluations, simulations, coding_session_events or another latest-in-order view
+      When a statement reads traces, spans, trace_metrics, evaluations, coding_session_events or another view with a floored twin
       And the SELECT that reads it has no lower bound on the view's time column the scan can use
       Then the run is refused with HTTP 400 lwql_not_permitted before any statement is sent
       And meta.violations holds one TIME_RANGE_REQUIRED entry per such read, naming the view and its time column
@@ -92,10 +94,18 @@ Feature: A query error tells the caller how to fix it
     @unit
     Scenario: Reads with a lower bound the scan can use run as before
       Given release_lwql_require_time_bound is on
-      When the bound is a literal, a parameter, now() minus an interval, subtractDays(now(), N), > or >=, written either way round, in WHERE or PREWHERE, in a CTE body, or BETWEEN
+      When the bound is a literal, a parameter, now() minus an interval, subtractDays(now(), N), > or >=, written either way round, in WHERE, in a CTE body, or BETWEEN
       And the same holds for coding_session_events narrowed by a SessionId literal
-      And for a view that keeps FINAL, such as spans, with no bound
+      And for a view with no floored twin, such as trace_metrics_by_minute, with no bound
       Then the statement is sent and answers
+
+    @unit
+    Scenario: A bound that reaches a whole-history view only after its whole-history read is refused
+      Given release_lwql_require_time_bound is on for every project the run reads
+      When traces is bounded below on OccurredAt in PREWHERE, on the right side of a LEFT JOIN, through database.traces.column, through a qualifier a SELECT alias shares, or while a WITH spells its name
+      Then the run is refused with TIME_RANGE_REQUIRED naming traces and OccurredAt, before any statement is sent
+      And the hint says to move the bound into WHERE of the SELECT that reads traces
+      And with the flag off the same statement runs as before
 
     @unit
     Scenario: A hidden view stays unnameable, whatever the flag says

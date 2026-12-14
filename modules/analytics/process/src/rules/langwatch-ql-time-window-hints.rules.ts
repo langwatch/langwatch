@@ -10,9 +10,9 @@ import {
 } from "@langwatch/analytics-contract";
 
 import {
+  hasHistoryFloor,
   isUnboundedWindow,
   type LangWatchQLTimeWindowReach,
-  requiresTimeWindow,
   type TimeWindowRead,
 } from "./langwatch-ql-diagnostics-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS } from "./langwatch-ql-violations.rules.ts";
@@ -116,9 +116,42 @@ export function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): st
   ].flatMap(readHints);
 }
 
+/** What a refusal says of one read: that it has no usable bound, or one written past its floor. */
+function refusalText({
+  view,
+  timeColumn,
+  window,
+  isVisible,
+}: {
+  view: string;
+  timeColumn: string;
+  window: LangWatchQLTimeWindowReach;
+  isVisible: boolean;
+}): { message: string; hint: string } {
+  const column = isVisible ? timeColumn : "its time column";
+  if (window !== "after-dedup") {
+    return {
+      message:
+        `${view} reads its whole history unless the SELECT that reads it bounds ` +
+        `${column} below.`,
+      hint: isVisible
+        ? `Add a lower bound on ${view}.${timeColumn}: ${lowerBoundRewrite(timeColumn)}.`
+        : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED,
+    };
+  }
+  return {
+    message: `${view} applies the bound on ${column} only after reading its whole history.`,
+    hint: isVisible
+      ? `Move it into WHERE of the SELECT that reads ${view}, not PREWHERE or the right side of ` +
+        `a LEFT JOIN, qualified by the view's alias only: ${lowerBoundRewrite(timeColumn)}.`
+      : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED,
+  };
+}
+
 /**
- * One `TIME_RANGE_REQUIRED` violation per read of a view that needs a bound and has none its
- * scan can use. The column is named only when the caller may see it; never the caller's SQL.
+ * One `TIME_RANGE_REQUIRED` violation per read of a view with a history floor that has no bound
+ * its scan can use, or a bound only its whole-history read sees. The column is named only when
+ * the caller may see it; never the caller's SQL.
  */
 export function timeRangeRequiredViolations({
   reads,
@@ -128,19 +161,17 @@ export function timeRangeRequiredViolations({
   gatedColumns: readonly string[];
 }): LangWatchQLViolation[] {
   return reads
-    .filter((read) => requiresTimeWindow(read.view) && isUnboundedWindow(read))
-    .map(({ viewName, timeColumn }) => {
+    .filter(
+      (read) =>
+        hasHistoryFloor(read.view) && (isUnboundedWindow(read) || read.window === "after-dedup"),
+    )
+    .map(({ viewName, timeColumn, window }) => {
       const view = bareViewName(viewName);
       const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });
       return {
         code: "TIME_RANGE_REQUIRED",
         clause: "filter",
-        message: isVisible
-          ? `${view} reads its whole history unless the SELECT that reads it bounds ${timeColumn} below.`
-          : `${view} reads its whole history unless the SELECT that reads it bounds its time column below.`,
-        hint: isVisible
-          ? `Add a lower bound on ${view}.${timeColumn}: ${lowerBoundRewrite(timeColumn)}.`
-          : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED,
+        ...refusalText({ view, timeColumn, window, isVisible }),
         view,
         ...(isVisible ? { timeColumn } : {}),
       };

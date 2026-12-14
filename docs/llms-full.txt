@@ -44922,13 +44922,13 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views keep each row's latest version, or join in a session's declarations or a trace's request bodies, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend`, `coding_session_events` and `coding_tool_results`.
+These views deduplicate rows, or join in other rows, over the project's whole history unless a lower bound on their time column reaches the read: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics` and `traces`.
 
-A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
+A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
-On `traces`, the bound narrows what is deduplicated only where the keyed floor is switched on for your project. On `evaluations`, `simulations` and `coding_sessions`, it does so only where a separate keyed floor for those views is switched on, which stays off until its memory saving is measured. Elsewhere the bound applies after the whole-history read.
+On `evaluations`, `simulations` and `coding_sessions`, the bound narrows what is deduplicated only where the keyed floor for those views is switched on, which stays off until its memory saving is measured. There, until it is, the bound applies after the whole-history read.
 
-Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there. A bound in `PREWHERE` counts as a bound, but only one in `WHERE` narrows what the view deduplicates:
+Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there. A bound in `PREWHERE`, on the right side of a `LEFT JOIN`, written as `database.view.column`, on a qualifier a `SELECT` alias also names, or on a view whose name a `WITH` also spells, applies only after the whole-history read. Write it in `WHERE`:
 
 ```sql
 SELECT count() AS traces
@@ -44942,7 +44942,7 @@ A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a
 
 On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
 
-A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
+A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. So is a read whose only bound applies after the whole-history read, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
 
 A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip names the fix.
 

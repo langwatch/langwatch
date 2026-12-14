@@ -14,10 +14,10 @@ import type {
   AcceptedLangWatchQL,
   LangWatchQLQueryBlock,
 } from "./langwatch-ql-validation-shape.rules.ts";
-import { isFloorable } from "./lwql-dedup-floor.rules.ts";
+import { hasFlooredTwin, isFloorable } from "./lwql-dedup-floor.rules.ts";
 import {
-  FLOORED_DEDUP_STRATEGIES,
   type LangWatchQLKeyedFloorGate,
+  LWQL_DEFAULT_DEDUP_STRATEGY,
 } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
@@ -191,23 +191,17 @@ export function unboundedReadsOnce({
   return [...byView.values()];
 }
 
-/** Whether the view dedups or joins over every version before a caller's filter applies. */
-function readsHistoryFirst(view: LangWatchQLViewDefinition): boolean {
-  const { strategy } = view.dedup;
-  return (strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy)) || !!view.join?.select;
-}
-
 /**
- * Whether a read of `view` must carry a bound when `release_lwql_require_time_bound` is on: a
- * ClickHouse view with a time column whose latest-in-order dedup or derived join reads the
- * project's whole history unless a bound reaches it (analytics ADR-006, ADR-010).
+ * Whether `view` reads the project's whole history unless a bound reaches its floor: a ClickHouse
+ * view with a time column and a floored twin or a derived join. Its reads must carry that bound
+ * when `release_lwql_require_time_bound` is on (analytics ADR-005, ADR-010).
  */
-export function requiresTimeWindow(view: LangWatchQLViewDefinition): boolean {
-  // In-tuple and settled views stay out: ADR-010 names only these as whole-history scans.
+export function hasHistoryFloor(view: LangWatchQLViewDefinition): boolean {
+  const strategy = view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY;
   return (
     view.postgres === undefined &&
     view.timeColumn !== undefined &&
-    (view.dedup.strategy === "latest-in-order" || view.join?.select !== undefined)
+    (hasFlooredTwin({ view, strategy }) || view.join?.select !== undefined)
   );
 }
 
@@ -237,7 +231,7 @@ function windowOf({
 }): LangWatchQLTimeWindowReach {
   if (!isFiltered) return "none";
   if (!isUsable) return "not-usable";
-  if (readsHistoryFirst(view) && !isFloored) return "after-dedup";
+  if (hasHistoryFloor(view) && !isFloored) return "after-dedup";
   return "reaches-scan";
 }
 
