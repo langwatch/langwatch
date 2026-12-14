@@ -69,6 +69,11 @@ Feature: What to evaluate in the online evaluation editor
     And the menu offers only the input, the output and the trace, which are read on arrival
 
   @integration
+  Scenario: Show query in Variables opens the statement under the rows
+    When the member turns on Show query in the Variables tab
+    Then the statement shows under the variables, editable as in the Query tab
+
+  @integration
   Scenario: A condition the field's form cannot write shows its SQL instead of a form
     When the statement holds "TotalCost = 0", an operator the Cost form does not offer
     Then Plain words names it by its kind, "Trace condition"
@@ -217,3 +222,9 @@ Feature: What to evaluate in the online evaluation editor
     Then it is "span_output(TraceId, 'get_order', '$.items[0].sku')" named after the path's last key
     And reading that expression gives back the span and the path
     And a path that does not start with $ is a problem the form names
+
+  @unit
+  Scenario: The Query view tints the selections and the filters of a statement
+    Given a statement over several lines, and one on a single line
+    Then the lines inside SELECT are tinted as what the judge reads
+    And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included
