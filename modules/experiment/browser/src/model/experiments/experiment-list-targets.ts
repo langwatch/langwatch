@@ -308,10 +308,8 @@ export function scoreGapOf({ delta }: { delta: number }): string {
 }
 
 /**
- * Whether the run's items cost more than the run itself did. The run's cost (dataset plus
- * evaluation, own work only) leaves out cells carried over from earlier runs, which the items
- * keep, so a larger total means the run reused earlier results. Every item counts, whether it
- * names a target or not.
+ * Whether every item of the run, named after a target or not, costs more than the run itself.
+ * The run's own cost leaves out cells carried over from earlier runs, which the items keep.
  */
 export function costsExceedRun({
   run,
