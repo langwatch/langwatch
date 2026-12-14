@@ -59,6 +59,7 @@ function answeringFetch({
 export type RenderedModelsScreen = ReturnType<typeof renderWithGatewayHost> & {
   host: FakeGatewayHost;
   calls: ProcedureCall[];
+  queryClient: QueryClient;
 };
 
 /** Mounts a Models screen. A flag not named is still loading; a procedure not answered fails. */
@@ -89,5 +90,5 @@ export function renderModelsScreen({
     </UiHostServiceProvider>,
     { host },
   );
-  return Object.assign(rendered, { host, calls });
+  return Object.assign(rendered, { host, calls, queryClient });
 }

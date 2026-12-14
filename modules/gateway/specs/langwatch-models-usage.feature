@@ -163,6 +163,11 @@ Feature: LangWatch Models usage
       And the days without usage carry no figure
 
     @unit
+    Scenario: A spend below the shown precision does not read as zero
+      Given a spend of 0.0000001 USD
+      Then it is shown as "< 0.000001 USD"
+
+    @unit
     Scenario: A model keeps one colour on the cards, the chart and the legend
       Given a hosted model
       Then its card icon, its bars and its legend entry use one chart colour

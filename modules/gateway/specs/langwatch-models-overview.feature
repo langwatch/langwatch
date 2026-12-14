@@ -88,6 +88,12 @@ Feature: LangWatch Models overview
       Then "Spent this month" is left out with one short line, not shown as 0
 
     @unit
+    Scenario: A failed refetch hides the month's old figure
+      Given "Spent this month" is shown
+      When a later read of the spend fails
+      Then the old figure is gone and the short line is shown
+
+    @unit
     Scenario: No credit balance is shown anywhere
       Given an administrator opens the Models overview
       Then no credit balance, top-up or zero balance is shown
@@ -118,3 +124,11 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then the summary strip shows skeletons
       And no "could not be read" line is shown
+
+  Rule: The same links are named in the sidebar and on the page
+
+    @unit
+    Scenario: The sidebar and the page agree on the Docs and API keys links
+      Given the Models sidebar entries and the quickstart links
+      Then the Docs address is the same in both
+      And the API keys path is the same in both

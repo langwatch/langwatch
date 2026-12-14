@@ -1,9 +1,13 @@
+import { installedModuleScreens } from "@langwatch/browser/module-screens";
 /**
  * Every destination the menus name, written as a link or declared as data, must resolve to a
  * route the table registers rather than the catch-all.
  * Spec: specs/navigation/destination-route-registration.feature
  */
-import { installedModuleScreens } from "@langwatch/browser/module-screens";
+import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+} from "@langwatch/gateway-contract";
 import { navigationWeb } from "@langwatch/navigation-browser/declaration";
 import { matchRoutes } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -101,5 +105,15 @@ describe("given the destinations the application declares as data", () => {
         );
       },
     );
+  });
+});
+
+describe("given the Models links named in the sidebar and in the gateway contract", () => {
+  /** @scenario The sidebar and the page agree on the Docs and API keys links */
+  it("keeps the Docs address and the API keys path equal in both places", () => {
+    const hrefOf = (label: string) => modelsNavItems.find((item) => item.label === label)?.href;
+
+    expect(hrefOf("Docs")).toBe(LANGWATCH_MODELS_DOCS_URL);
+    expect(hrefOf("API keys")).toBe(LANGWATCH_MODELS_API_KEYS_PATH);
   });
 });

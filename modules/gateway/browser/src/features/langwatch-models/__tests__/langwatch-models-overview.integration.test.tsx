@@ -233,6 +233,24 @@ describe("given the summary strip", () => {
     await waitFor(() => expect(screen.queryByText(/\$0\.00|USD 0/)).toBeNull());
   });
 
+  /** @scenario "A failed refetch hides the month's old figure" */
+  it("drops the old month figure when a later read fails", async () => {
+    let down = false;
+    const rendered = open({
+      answer: (call) => {
+        if (down && call.path === "gatewayUsage.langwatchModels") throw new Error("down");
+        return answers()(call);
+      },
+    });
+    await screen.findByText("12.50 USD");
+
+    down = true;
+    await rendered.queryClient.refetchQueries({ queryKey: [["gatewayUsage", "langwatchModels"]] });
+
+    expect(await screen.findByText("Spend this month could not be read just now.")).toBeVisible();
+    expect(screen.queryByText("12.50 USD")).toBeNull();
+  });
+
   it("reads the month's usage once, for whole UTC days, from the first of the month", async () => {
     const rendered = open();
 

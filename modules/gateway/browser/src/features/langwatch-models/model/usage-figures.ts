@@ -25,6 +25,8 @@ export function dayTickText({ day }: { day: string }): string {
   return `${Number(date)} ${name}`;
 }
 
+const SMALLEST_SHOWN_USD = 0.000001;
+
 const AMOUNT = new Intl.NumberFormat("en-GB", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
@@ -32,6 +34,8 @@ const AMOUNT = new Intl.NumberFormat("en-GB", {
 
 /** A dollar amount without its currency, for a column or axis that names USD once. */
 export function usdAmountText({ usd }: { usd: number }): string {
+  // A spend below the precision must not read as nothing.
+  if (usd > 0 && usd < SMALLEST_SHOWN_USD) return `< ${AMOUNT.format(SMALLEST_SHOWN_USD)}`;
   return AMOUNT.format(usd);
 }
 

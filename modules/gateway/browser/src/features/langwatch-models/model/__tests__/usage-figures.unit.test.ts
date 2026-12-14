@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { usdAxisText } from "../usage-figures.ts";
+import { usdAxisText, usdText } from "../usage-figures.ts";
 
 describe("usdAxisText", () => {
   /** @scenario A day with no usage is a gap, not a zero */
@@ -14,5 +14,14 @@ describe("usdAxisText", () => {
     expect(new Set(ticks).size).toBe(ticks.length);
     expect(ticks[0]).toBe("0");
     for (const tick of ticks.slice(1)) expect(Number(tick)).toBeGreaterThan(0);
+  });
+});
+
+describe("usdText", () => {
+  /** @scenario A spend below the shown precision does not read as zero */
+  it("shows a non-zero spend under the precision as a bound, and zero as zero", () => {
+    expect(usdText({ usd: 0.0000001 })).toBe("< 0.000001 USD");
+    expect(usdText({ usd: 0 })).toBe("0.00 USD");
+    expect(usdText({ usd: 0.62 })).toBe("0.62 USD");
   });
 });

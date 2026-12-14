@@ -23,7 +23,8 @@ function spentFigureOf({
   query: ReturnType<typeof useLangWatchModelsUsage>;
 }): StripFigure<SpentFigure> {
   if (query.isPending) return { state: "loading" };
-  if (query.data === void 0) return { state: "unavailable" };
+  // A failed refetch hides the old figure, as the allowance tile and Usage do.
+  if (query.isError || query.data === void 0) return { state: "unavailable" };
   return {
     state: "read",
     value: { totalUsd: query.data.totalUsd, isPartial: query.data.coverage === "visible_projects" },
