@@ -26,7 +26,14 @@ function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
       />
       <Text fontSize="sm" color="fg.muted">
         Use a LangWatch API key made for one project, with permission to call models.{" "}
-        <Link href={LANGWATCH_MODELS_API_KEYS_PATH}>API keys</Link>
+        <Link
+          href={LANGWATCH_MODELS_API_KEYS_PATH}
+          color="fg"
+          textDecoration="underline"
+          fontWeight="medium"
+        >
+          Create an API key
+        </Link>
       </Text>
     </VStack>
   );
@@ -34,18 +41,24 @@ function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
 
 /** The first call: one Decisions request. Without the models API there is one line and no key. */
 export function ModelsQuickstart({ availability }: { availability: ModelsApiAvailability }) {
+  const isAvailable = availability.state === "available";
   return (
     <Card
       variant="panel"
-      title="Make your first call"
+      title={isAvailable ? "Make your first call" : "Models API"}
       titleLevel={2}
-      description="One request to LangWatch Instant."
+      description={isAvailable ? "One request to LangWatch Instant." : undefined}
       data-testid="models-quickstart"
     >
       {availability.state === "loading" && <Skeleton height="40" width="full" />}
       {availability.state === "not-enabled" && (
         <Text fontSize="sm" color="fg.muted">
           The models API is not enabled for this organization yet.
+        </Text>
+      )}
+      {availability.state === "not-on-cloud" && (
+        <Text fontSize="sm" color="fg.muted">
+          The models API is available on LangWatch cloud.
         </Text>
       )}
       {availability.state === "available" && (

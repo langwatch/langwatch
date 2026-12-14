@@ -21,6 +21,11 @@ export function quickstartEndpointOf({ gatewayBaseUrl }: { gatewayBaseUrl: strin
 /** The one request body, written the same way in every snippet. */
 export const QUICKSTART_BODY_TEXT = JSON.stringify(LANGWATCH_MODELS_QUICKSTART_BODY, null, 2);
 
+/** The body with every line after the first pushed in, so it sits under the line that opens it. */
+function bodyIndented({ spaces }: { spaces: number }): string {
+  return QUICKSTART_BODY_TEXT.replaceAll("\n", `\n${" ".repeat(spaces)}`);
+}
+
 /** The curl, Python and TypeScript snippets of the one call; the key comes from the environment. */
 export function quickstartSnippetsOf({
   endpoint,
@@ -50,7 +55,7 @@ export function quickstartSnippetsOf({
         "response = requests.post(",
         `    "${endpoint}",`,
         `    headers={"Authorization": f"Bearer {os.environ['LANGWATCH_API_KEY']}"},`,
-        `    json=${QUICKSTART_BODY_TEXT},`,
+        `    json=${bodyIndented({ spaces: 4 })},`,
         ")",
         "print(response.json())",
       ].join("\n"),
@@ -66,7 +71,7 @@ export function quickstartSnippetsOf({
         "    Authorization: `Bearer ${process.env.LANGWATCH_API_KEY}`,",
         `    "Content-Type": "application/json",`,
         "  },",
-        `  body: JSON.stringify(${QUICKSTART_BODY_TEXT}),`,
+        `  body: JSON.stringify(${bodyIndented({ spaces: 2 })}),`,
         "});",
         "console.log(await response.json());",
       ].join("\n"),

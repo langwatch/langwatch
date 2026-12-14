@@ -1,9 +1,9 @@
-import { Money } from "@langwatch/design-system/money";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
 
 import { freeAllowanceText } from "../../model/free-allowance-text.ts";
 import type { ModelsCreditBalance } from "../../model/models-credit.ts";
+import { usdText } from "../../model/usage-figures.ts";
 import { ModelsCreditSlot } from "../elements/models-credit-slot.tsx";
 
 /** One figure of the strip: on its way, not available, or read. Never a zero in place of either. */
@@ -43,9 +43,7 @@ export function ModelsSummaryStrip({
         {spent.state === "loading" && <FigureSkeleton label="Spent this month" />}
         {spent.state === "read" && (
           <StatTile variant="showcase" label="Spent this month">
-            <StatTileFigure>
-              <Money amount={Number(spent.value.totalUsd)} currency="USD" />
-            </StatTileFigure>
+            <StatTileFigure>{usdText({ usd: Number(spent.value.totalUsd) })}</StatTileFigure>
           </StatTile>
         )}
         {allowance.state === "loading" && <FigureSkeleton label="Free for evals" />}

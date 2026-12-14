@@ -7,13 +7,15 @@ import { useGatewayHost } from "../../../model/gateway-host.ts";
 export type ModelsApiAvailability =
   | Readonly<{ state: "loading" }>
   | Readonly<{ state: "not-enabled" }>
+  | Readonly<{ state: "not-on-cloud" }>
   | Readonly<{ state: "available"; gatewayBaseUrl: string }>;
 
 /** The models API is on for the organization, and this is LangWatch cloud, where the gateway is. */
 export function useModelsApiAvailability(): ModelsApiAvailability {
   const { isSaas, gatewayBaseUrl } = useGatewayHost().deployment();
   const flag = useUiFlags().flag(FrontendFlags.release_langwatch_models_api);
+  if (!isSaas) return { state: "not-on-cloud" };
   if (flag === void 0) return { state: "loading" };
-  if (!flag || !isSaas || gatewayBaseUrl === void 0) return { state: "not-enabled" };
+  if (!flag || gatewayBaseUrl === void 0) return { state: "not-enabled" };
   return { state: "available", gatewayBaseUrl };
 }

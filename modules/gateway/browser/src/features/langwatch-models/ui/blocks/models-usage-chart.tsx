@@ -18,10 +18,18 @@ import {
   chartSummaryOf,
   type DayRow,
 } from "../../model/usage-chart-data.ts";
-import { dayTickText, usdText } from "../../model/usage-figures.ts";
+import { dayTickText, usdAxisText, usdText } from "../../model/usage-figures.ts";
 
 const MUTED = "var(--chakra-colors-fg-muted)";
 const TICK = { fontSize: TYPE_SCALE_PX.micro, fill: MUTED } as const;
+const TOOLTIP_STYLE = {
+  background: "var(--chakra-colors-bg-panel)",
+  border: "1px solid var(--chakra-colors-border)",
+  borderRadius: 6,
+  color: "var(--chakra-colors-fg)",
+  fontSize: TYPE_SCALE_PX.caption,
+} as const;
+const TOOLTIP_TEXT = { color: "var(--chakra-colors-fg)" } as const;
 
 /** Spend per day, stacked by model. A day with no usage is a gap, never a zero-height bar. */
 export function ModelsUsageChart({
@@ -49,7 +57,10 @@ export function ModelsUsageChart({
         height="100%"
         initialDimension={{ width: 640, height: 240 }}
       >
-        <BarChart data={[...chartRowsOf({ days, byDay })]} margin={{ top: 8, right: 8, left: 0 }}>
+        <BarChart
+          data={[...chartRowsOf({ days, byDay })]}
+          margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+        >
           <CartesianGrid
             strokeDasharray="3 3"
             stroke="var(--chakra-colors-border-subtle)"
@@ -63,8 +74,14 @@ export function ModelsUsageChart({
           />
           <YAxis
             tick={TICK}
-            tickFormatter={(value: number) => usdText({ usd: value })}
-            width={72}
+            tickFormatter={(value: number) => usdAxisText({ usd: value })}
+            width={56}
+            label={{
+              value: "USD",
+              angle: -90,
+              position: "insideLeft",
+              style: { ...TICK, textAnchor: "middle" },
+            }}
           />
           <Tooltip
             formatter={(value, name) => [
@@ -72,7 +89,10 @@ export function ModelsUsageChart({
               hostedModelLabel({ id: String(name) }),
             ]}
             labelFormatter={(label) => dayTickText({ day: String(label ?? "") })}
-            contentStyle={{ fontSize: TYPE_SCALE_PX.caption }}
+            cursor={{ fill: "var(--chakra-colors-bg-muted)" }}
+            contentStyle={TOOLTIP_STYLE}
+            labelStyle={TOOLTIP_TEXT}
+            itemStyle={TOOLTIP_TEXT}
           />
           <Legend formatter={(name) => hostedModelLabel({ id: String(name) })} />
           {models.map((model) => (

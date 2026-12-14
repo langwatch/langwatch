@@ -58,6 +58,7 @@ Feature: LangWatch Models overview
       Given the organization has the models API but the deployment is self-hosted
       When an administrator opens the Models overview
       Then no snippet is shown
+      And the page says the models API is available on LangWatch cloud
 
   Rule: The summary strip never invents a figure
 

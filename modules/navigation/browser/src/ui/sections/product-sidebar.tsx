@@ -319,7 +319,7 @@ function SectionItemsNav({
       showLabel={showExpanded}
       tourId={item.tourId}
       rightElement={
-        item.isExternal || isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : (
+        !item.isExternal && isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : (
           <OutboundArrow />
         )
       }

@@ -1,9 +1,13 @@
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 
+/** Orange, teal, purple, blue: far apart in hue, so neighbouring bars never blur together. */
+const CATALOGUE_COLOURS = ["chart.1", "chart.6", "chart.5", "chart.2"] as const;
+const OTHER_COLOUR = "chart.8";
+
 /** The chart colour of a model: its place in the catalogue, so a card, a bar and a legend agree. */
 export function hostedModelColourToken({ id }: { id: string }): string {
   const place = LANGWATCH_HOSTED_MODELS.findIndex((model) => model.id === id);
-  return `chart.${(place < 0 ? LANGWATCH_HOSTED_MODELS.length : place) + 1}`;
+  return CATALOGUE_COLOURS[place] ?? OTHER_COLOUR;
 }
 
 /** The same colour as a CSS variable, for a chart library that takes a string. */

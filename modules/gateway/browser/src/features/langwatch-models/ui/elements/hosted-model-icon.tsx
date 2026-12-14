@@ -1,10 +1,10 @@
 import { Box } from "@langwatch/design-system/primitives";
 import type { LangWatchHostedModel } from "@langwatch/model-provider-contract";
-import { Gavel, ShieldCheck, Sparkles, Zap } from "lucide-react";
+import { Gavel, ShieldCheck, SquareCheckBig, Zap } from "lucide-react";
 
 import { hostedModelColourToken } from "../../model/hosted-model-look.ts";
 
-const ICONS = { instant: Zap, evals: Sparkles, judge: Gavel, pii: ShieldCheck } as const;
+const ICONS = { instant: Zap, evals: SquareCheckBig, judge: Gavel, pii: ShieldCheck } as const;
 
 /** A model's mark: its own icon in the colour its bars and legend use on the Usage page. */
 export function HostedModelIcon({ model }: { model: LangWatchHostedModel }) {

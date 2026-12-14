@@ -25,15 +25,24 @@ export function dayTickText({ day }: { day: string }): string {
   return `${Number(date)} ${name}`;
 }
 
-const USD = new Intl.NumberFormat("en-GB", {
-  style: "currency",
-  currency: "USD",
-  currencyDisplay: "code",
+const AMOUNT = new Intl.NumberFormat("en-GB", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 6,
 });
 
-/** A dollar amount for a tooltip or a sentence: "USD 0.62". Small amounts keep their digits. */
+/** A dollar amount without its currency, for a column or axis that names USD once. */
+export function usdAmountText({ usd }: { usd: number }): string {
+  return AMOUNT.format(usd);
+}
+
+/** A dollar amount in the one written form of both pages: "0.62 USD". Small amounts keep digits. */
 export function usdText({ usd }: { usd: number }): string {
-  return USD.format(usd).replace(/\s/g, " ");
+  return `${usdAmountText({ usd })} USD`;
+}
+
+const AXIS = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 4 });
+
+/** A short axis label: no currency, no padding zeros, so sub-cent values stay on one line. */
+export function usdAxisText({ usd }: { usd: number }): string {
+  return AXIS.format(usd);
 }

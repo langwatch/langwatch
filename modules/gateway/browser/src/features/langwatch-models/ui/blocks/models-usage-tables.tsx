@@ -1,13 +1,12 @@
 import { Card } from "@langwatch/design-system/card";
 import { InlineCode } from "@langwatch/design-system/inline-code";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { Money } from "@langwatch/design-system/money";
 import { Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import type { GatewayLangWatchModelsUsage } from "@langwatch/gateway-contract";
 import { findLangWatchHostedModel } from "@langwatch/model-provider-contract";
 
 import { hostedModelLabel } from "../../model/hosted-model-look.ts";
-import { callsText, volumeText } from "../../model/usage-figures.ts";
+import { callsText, usdAmountText, volumeText } from "../../model/usage-figures.ts";
 import { HostedModelIcon } from "../elements/hosted-model-icon.tsx";
 
 /** Spend by model, then by project: the same total cut two ways. */
@@ -45,7 +44,7 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
                       {volumeText({ volume: row.volume })}
                     </ListTable.Cell>
                     <ListTable.Cell align="end">
-                      <Money amount={Number(row.usd)} currency="USD" plain />
+                      {usdAmountText({ usd: Number(row.usd) })}
                     </ListTable.Cell>
                   </ListTable.Row>
                 );
@@ -71,7 +70,7 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
                   <ListTable.Cell>{row.name}</ListTable.Cell>
                   <ListTable.Cell align="end">{callsText({ calls: row.calls })}</ListTable.Cell>
                   <ListTable.Cell align="end">
-                    <Money amount={Number(row.usd)} currency="USD" plain />
+                    {usdAmountText({ usd: Number(row.usd) })}
                   </ListTable.Cell>
                 </ListTable.Row>
               ))}

@@ -1,5 +1,4 @@
 import { FilterChips } from "@langwatch/design-system/filter-chips";
-import { Money } from "@langwatch/design-system/money";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Text, VStack } from "@langwatch/design-system/primitives";
@@ -17,7 +16,7 @@ import { GatewayErrorPanel } from "../../../../ui/elements/gateway-error-panel.t
 import { ListSkeleton } from "../../../../ui/elements/list-skeleton.tsx";
 import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
 import { useLangWatchModelsUsage } from "../../behavior/use-langwatch-models-usage.ts";
-import { callsText } from "../../model/usage-figures.ts";
+import { callsText, usdText } from "../../model/usage-figures.ts";
 import { USAGE_RANGES, usageDaysOf, usageRangeOf, usageWindowOf } from "../../model/usage-range.ts";
 import { ModelsUsageChart } from "../blocks/models-usage-chart.tsx";
 import { ModelsUsageTables } from "../blocks/models-usage-tables.tsx";
@@ -79,9 +78,7 @@ export default function LangWatchModelsUsageScreen() {
               <>
                 <StatTileGrid columns={3}>
                   <StatTile variant="showcase" label="Spend">
-                    <StatTileFigure>
-                      <Money amount={Number(usage.totalUsd)} currency="USD" />
-                    </StatTileFigure>
+                    <StatTileFigure>{usdText({ usd: Number(usage.totalUsd) })}</StatTileFigure>
                   </StatTile>
                   <StatTile variant="showcase" label="Calls">
                     <StatTileFigure>{callsText({ calls: usage.totalCalls })}</StatTileFigure>
