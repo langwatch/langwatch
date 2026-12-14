@@ -50,8 +50,8 @@ import { QUIET_SIDEBAR_CHIP } from "../../model/quiet-chip-style.ts";
 import { resolveSettingsBackTarget } from "../../model/resolve-settings-back-target.ts";
 import {
   gatewayNavItems,
-  modelsNavItems,
   governanceNavItems,
+  modelsNavItems,
   type SectionNavItemData,
 } from "../../model/section-nav-items.ts";
 import {
