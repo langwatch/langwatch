@@ -43,13 +43,13 @@ import { UsagePlanStrip } from "../blocks/usage-plan-strip.tsx";
 import { UsageProjectsCard } from "../blocks/usage-projects-card.tsx";
 import { UsageSeatsCard } from "../blocks/usage-seats-card.tsx";
 import { UsageTypesCard } from "../blocks/usage-types-card.tsx";
+import { UsageCreditsSection } from "./credits-section.tsx";
 import {
   mapLicenseStatusToLimits,
   mapUsageToLimits,
   RESOURCE_LABELS,
   ResourceLimitsDisplay,
 } from "./resource-limits/resource-limits-display.tsx";
-import { UsageCreditsSection } from "./credits-section.tsx";
 import { SaasPageOpened } from "./saas-page-opened.tsx";
 import { useSubscriptionCurrency } from "./use-subscription-currency.ts";
 
