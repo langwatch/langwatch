@@ -284,6 +284,44 @@ describe("given the dataset page's reading tools", () => {
     });
   });
 
+  describe("when I am on a later page", () => {
+    const goToPageTwo = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(await screen.findByRole("button", { name: "Open row 50" }));
+      await user.click(await screen.findByRole("button", { name: "Next row" }));
+      await screen.findByText("Row 51 of 120");
+    };
+
+    let user: ReturnType<typeof userEvent.setup>;
+    let requests: Request[];
+    beforeEach(async () => {
+      user = userEvent.setup();
+      requests = serve(manyRows);
+      renderEditor();
+      await goToPageTwo(user);
+      await user.click(screen.getByLabelText("Select row 2"));
+    });
+
+    /** @scenario Filters wait for pending saves */
+    it("stays on the page when Apply is pressed with an empty box", async () => {
+      await user.click(await screen.findByRole("button", { name: "Filter label" }));
+      await user.click(await screen.findByRole("button", { name: "Apply" }));
+
+      expect(requests.at(-1)?.page).toBe(2);
+      expect(screen.getByTestId("dataset-selection-bar")).toHaveTextContent("1 selected");
+    });
+
+    /** @scenario Two filters and a search narrow together and each can be removed */
+    it("returns to that page and drops ticked rows around a filter", async () => {
+      await applyContains(user, "label", "spam");
+      await waitFor(() => expect(requests.at(-1)?.page).toBe(1));
+      expect(screen.queryByTestId("dataset-selection-bar")).toBeNull();
+
+      await user.click(await screen.findByRole("button", { name: "Clear filters" }));
+      await waitFor(() => expect(requests.at(-1)?.page).toBe(2));
+      expect(requests.at(-1)?.columnFilters).toBeUndefined();
+    });
+  });
+
   describe("when a column filter is on", () => {
     /** @scenario No way to add a row is offered while filtered */
     it("withdraws Add row and Add rows", async () => {

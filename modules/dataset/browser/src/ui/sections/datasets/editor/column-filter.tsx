@@ -80,8 +80,8 @@ function ColumnFilterForm({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (disabled) return;
-    // An exact-value filter reopened with a blank box stays; Remove filter is the way out.
-    if (filter?.operator === "is" && text.trim() === "") {
+    // A blank box changes nothing; Remove filter is the way out of an active filter.
+    if (text.trim() === "" && filter?.operator !== "contains") {
       onDone();
       return;
     }
