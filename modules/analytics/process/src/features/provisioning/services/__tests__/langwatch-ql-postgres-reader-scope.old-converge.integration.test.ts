@@ -35,16 +35,10 @@ describe("given the scoped copies and the group's grants on them", () => {
   let readerA: RowsByView;
   let organizations: Record<string, string>;
 
-  const columnsOf = async ({ schema, view }: { schema: string; view: string }) =>
-    (
-      await harness.admin(
-        `SELECT string_agg(column_name::text, ',' ORDER BY ordinal_position) ` +
-          `FROM information_schema.columns ` +
-          `WHERE table_schema = '${schema}' AND table_name = '${view.replaceAll("'", "''")}'`,
-      )
-    )
-      .split(",")
-      .filter(Boolean);
+  /** Every view's columns in both schemas, read once after the older converge ran. */
+  let columns: Record<string, string[]>;
+  const columnsOf = ({ schema, view }: { schema: string; view: string }) =>
+    columns[`${schema}.${view}`] ?? [];
 
   beforeAll(async () => {
     harness = await startScopeHarness();
@@ -52,6 +46,15 @@ describe("given the scoped copies and the group's grants on them", () => {
     replaced = await harness.applyOlderConverge();
     after = await harness.scopedCopyDefinitions();
     unscoped = await harness.unscopedSelectable(GROUP);
+    columns = JSON.parse(
+      await harness.admin(
+        `SELECT coalesce(json_object_agg(k, c), '{}'::json) FROM (` +
+          `SELECT table_schema || '.' || table_name AS k, ` +
+          `json_agg(column_name::text ORDER BY ordinal_position) AS c ` +
+          `FROM information_schema.columns ` +
+          `WHERE table_schema IN ('${SCHEMA}', '${SCOPED}') GROUP BY 1) s`,
+      ),
+    );
     [shared, readerA, organizations] = await Promise.all([
       harness.readAllViews({ user: SHARED_READER, schema: SCHEMA }),
       harness.readAllViews({ user: READER_A, schema: SCOPED }),
@@ -101,8 +104,8 @@ describe("given the scoped copies and the group's grants on them", () => {
     it.each(VIEW_NAMES)(
       "%s: the org_a login's copy rows equal the shared rows filtered to org_a",
       async (view) => {
-        const sharedColumns = await columnsOf({ schema: SCHEMA, view });
-        const copyColumns = await columnsOf({ schema: SCOPED, view });
+        const sharedColumns = columnsOf({ schema: SCHEMA, view });
+        const copyColumns = columnsOf({ schema: SCOPED, view });
         // The frozen older converge leaves shared views without columns the current copy adds, so
         // the copy must cover the shared columns and is compared on those alone.
         const missing = sharedColumns.filter((column) => !copyColumns.includes(column));

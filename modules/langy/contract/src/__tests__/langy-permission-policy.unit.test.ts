@@ -10,6 +10,7 @@ import { assert, describe, expect, it } from "vitest";
 import {
   classifyForLangy,
   LANGY_AUTH_SCOPE_FAMILY_NAMES,
+  LANGY_TEAM_KEY_PERMISSIONS,
   langyCandidatePermissions,
   langyUnattendedPermissions,
   splitPermission,
@@ -289,5 +290,14 @@ describe("braiding", () => {
     expect(classifyForLangy("braids:manage").disposition).toBe("excluded");
     expect(langyCandidatePermissions()).not.toContain("braids:manage");
     expect(langyUnattendedPermissions()).not.toContain("braids:manage");
+  });
+});
+
+describe("given the team key's permission set (ADR-232 decision 6)", () => {
+  it("is never empty, since membership is holding every permission in it", () => {
+    expect(LANGY_TEAM_KEY_PERMISSIONS.length).toBeGreaterThan(0);
+    for (const permission of LANGY_TEAM_KEY_PERMISSIONS) {
+      expect(langyCandidatePermissions()).toContain(permission);
+    }
   });
 });

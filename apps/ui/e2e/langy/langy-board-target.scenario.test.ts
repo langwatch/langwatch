@@ -11,7 +11,7 @@ import { makeLangyAdapter, type PageContextChip } from "./langy-agent";
 import { runScenarioAndLog } from "./scenario-logger";
 
 // Chat completions, so a gateway virtual key and any provider behind it can run the judge.
-const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-5-mini");
+const model = openai.chat(process.env.LANGY_SCENARIO_MODEL ?? "gpt-6-luna");
 
 /** The chip the board screen attaches: name, id and period, as boardContextChip writes it. */
 function boardChip({ id, name }: { id: string; name: string }): PageContextChip {

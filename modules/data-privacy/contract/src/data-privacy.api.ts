@@ -13,6 +13,8 @@ import type {
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
   DataPrivacyScope,
+  PiiModelScope,
+  PiiModelScopeWrite,
   PiiRedactionOutcomeCount,
   PiiRedactionOutcomeQuery,
   PiiRedactionUsageCount,
@@ -107,6 +109,18 @@ export interface DataPrivacyApi {
     projectId: string;
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void>;
+
+  /**
+   * The project's resolved model scope, for a staff session of its organization (ADR-202).
+   * @throws {ProjectNotFoundError} for a project of another organization, as for none
+   */
+  getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope>;
+  /**
+   * Sets the model fields and skipped categories on one existing Strict or Custom rule above the
+   * project, keeping every other field, and answers the project's scope after (ADR-202).
+   * @throws {PiiModelScopeNeedsStrictError} when that rule sets no Strict or Custom level
+   */
+  setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
 
   /**
    * The privacy settings surface. Each operation authorizes the caller against
