@@ -1,5 +1,4 @@
 import {
-  QueryTimeoutError,
   type AnalyticsApi,
   type LangWatchQLPassWindow,
   type LangWatchQLRunCaller,
@@ -38,8 +37,10 @@ import {
   TIMED_OUT,
   TOO_LARGE,
   TRACE_LEVEL_ONLY,
+  withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
@@ -70,33 +71,6 @@ type EvaluationDraftTestDeps = Readonly<{
   now?: () => number;
   deadlineMs?: number;
 }>;
-
-/** Settles as out of time once the test's deadline passes. */
-function outOfTimeWhen(signal: AbortSignal): Promise<SingleEvaluationResult> {
-  return new Promise((resolve) => {
-    if (signal.aborted) resolve(TIMED_OUT);
-    else signal.addEventListener("abort", () => resolve(TIMED_OUT), { once: true });
-  });
-}
-
-/** The read, or a refusal as too slow once the test's deadline passes first. */
-function beforeDeadline<T>({
-  read,
-  signal,
-  deadlineMs,
-}: {
-  read: Promise<T>;
-  signal: AbortSignal;
-  deadlineMs: number;
-}): Promise<T> {
-  read.catch(() => undefined);
-  const late = new Promise<never>((_, reject) => {
-    const refuse = () => reject(new QueryTimeoutError(deadlineMs));
-    if (signal.aborted) refuse();
-    else signal.addEventListener("abort", refuse, { once: true });
-  });
-  return Promise.race([read, late]);
-}
 
 /** A thrown run as that trace's error: a handled refusal says why, anything else a reference. */
 function failedRun({
@@ -135,15 +109,6 @@ type DraftRead = Readonly<{
 /** The traces a test would judge, each with its variables, and the window they were read in. */
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
-
-/** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */
-function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestResult {
-  return {
-    ...result,
-    totalCostUsd: null,
-    traces: result.traces.map((trace) => ({ ...trace, costUsd: null })),
-  };
-}
 
 /**
  * Runs an unsaved online evaluation on a few traces of the last 7 days its query matches, as the
@@ -271,9 +236,8 @@ export class EvaluationDraftTestService {
     if (traceIds.length === 0) return { window, traces: [], hasMore, tooLarge: new Set() };
 
     const byTrace = new Map<string, Record<string, unknown>>();
-    // A page cut at the hydrated-bytes ceiling leaves out rows that still match: read those ids
-    // again, until a page is complete or a read brings no new row. Ids still missing after a cut
-    // page are too large to read alone: they are listed and answered as that, never dropped.
+    // A cut page leaves out rows that still match: read those ids again until a page is complete.
+    // Ids no read brings back are too large to read alone, and are answered as that, not dropped.
     let pending = traceIds;
     let tooLarge = new Set<string>();
     while (pending.length > 0) {
