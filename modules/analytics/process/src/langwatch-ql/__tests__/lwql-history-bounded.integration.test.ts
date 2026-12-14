@@ -21,13 +21,12 @@ import {
   floorLangWatchQLDedup,
   isFloorable,
 } from "../../rules/lwql-dedup-floor.rules.ts";
-import { LWQL_VIEW_CATALOG, TENANT_COLUMN } from "../../rules/lwql-view-catalog.rules.ts";
-import { LWQL_DEFAULT_DEDUP_STRATEGY } from "../../rules/lwql-view-dedup-shape.rules.ts";
+import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLCatalogShapesService,
   type LangWatchQLViewDefinition,
 } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import { median, mib, readQueryLogRun, type Run } from "./attribution-widgets-measurement.ts";
+import { readQueryLogRun } from "./attribution-widgets-measurement.ts";
 import {
   type LangWatchQLClickHouseHarness,
   selectRows,
@@ -35,8 +34,29 @@ import {
 } from "./lwql-clickhouse-harness.ts";
 import { mapConcurrently } from "./lwql-concurrent-reads.ts";
 import {
+  type Answer,
+  answered,
+  answerOf,
+  controlFailures,
+  debtOf,
+  equalityFailures,
+  type HistoryPeaks,
+  JOIN_PROBES,
+  joinFailures,
+  type Measured,
+  memoryFailures,
+  type Read,
+  recordSlopes,
+  type Report,
+  type RowComparison,
+  slopeFailures,
+  staleDebtFailures,
+  type WidePeaks,
+  wideFailures,
+  windowed,
+} from "./lwql-history-bounded-checks.ts";
+import {
   type HistoryTenant,
-  instantAs,
   LONG_HISTORY,
   type SeededSource,
   seedHistory,
@@ -49,15 +69,6 @@ const catalogShapes = LangWatchQLCatalogShapesService.create();
 /** The PostgreSQL views take one class exemption, so only ClickHouse's are measured here. */
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view));
 
-/** The share of the extra history a bounded read may read again; an unbounded one reads ~1. */
-const MAX_SLOPE = 0.2;
-/** Below this the seed does not make a floored view's plain read grow, so proves nothing. */
-const MIN_CONTROL_SLOPE = 0.5;
-/** A debt whose waived metric grows less than this no longer owes anything. */
-const STALE_DEBT_SLOPE = 0.05;
-const MAX_MEMORY_RATIO = 1.5;
-/** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
-const MEMORY_FLOOR_BYTES = 16 * 2 ** 20;
 const MEMORY_RUNS = 3;
 const WIDE_WINDOW_DAYS = 90;
 const CASE_TIMEOUT_MS = 900_000;
@@ -65,126 +76,67 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** Every row and read is placed by it: the start of this hour, fixed for the file's run. */
 const ANCHOR_MS = Math.floor(Date.now() / HOUR_MS) * HOUR_MS;
+const HOUR_FROM = ANCHOR_MS - HOUR_MS;
 /** Made once per file run, so a reused container's query log cannot answer for this one. */
 const INVOCATION = randomUUID().replaceAll("-", "");
 
-/** Per joined view, a count only its join fills: a row's own columns cannot fake it. */
-const JOIN_PROBES: Readonly<Record<string, string>> = {
-  coding_tool_results: "countIf(SessionId != '')",
-  coding_session_events: "countIf(EventKind = 'model_call' AND notEmpty(Attributes))",
-};
-
-type Answer = { rows: number; hash: string; joined: number };
-type Read = Run & { answer?: Answer };
-type ByTenant<T> = { short: T; long: T };
-
-/** One view's reads over the hour: as a caller sends it, and as written for the reference. */
-interface Measured {
-  readonly view: LangWatchQLViewDefinition;
-  readonly isFloored: boolean;
-  /** Whether a floored view's statement was sent to its twin. */
-  readonly isRewritten: boolean;
-  readonly served: ByTenant<Read>;
-  readonly reference: ByTenant<Read>;
-  readonly source: SeededSource;
-}
-
-const instant = (ms: number) =>
-  `toDateTime64('${new Date(ms).toISOString().slice(0, 23).replace("T", " ")}', 3, 'UTC')`;
-
-const debtOf = (view: LangWatchQLViewDefinition) => {
-  const exemption = view.dedup.historyExemption;
-  return exemption?.kind === "debt" ? exemption : undefined;
-};
-
-/** The exposed column holding the view's tenant, for a read made without a row policy. */
-function tenantColumnOf(view: LangWatchQLViewDefinition): string {
-  const physical = view.tenantColumn ?? TENANT_COLUMN;
-  const column = view.columns.find(
-    ({ sourceColumns }) => sourceColumns.length === 1 && sourceColumns[0] === physical,
-  );
-  return column?.name ?? TENANT_COLUMN;
-}
-
-/** `SELECT *` of `view` from `from` on its time column, and only `tenantId`'s rows if given. */
-function windowed({
-  view,
-  from,
-  database,
-  tenantId,
+/** Each measurement once per file run, shared by every case that reads it. */
+function onceIn<T>({
+  phases,
+  name,
+  measure,
 }: {
-  view: LangWatchQLViewDefinition;
-  from: number;
-  database?: string;
-  tenantId?: string;
-}): string {
-  const time = view.columns.find((column) => column.name === view.timeColumn);
-  if (time === undefined) throw new Error(`${view.name} has no time column to bound a read on`);
-  const relation = database === undefined ? view.name : `${database}.${view.name}`;
-  const tenant = tenantId === undefined ? "" : `${tenantColumnOf(view)} = '${tenantId}' AND `;
-  const bound = instantAs({ type: time.type, instant: instant(from) });
-  return `SELECT * FROM ${relation} WHERE ${tenant}${time.name} >= ${bound}`;
+  phases: Map<string, Promise<unknown>>;
+  name: string;
+  measure: () => Promise<T>;
+}): Promise<T> {
+  const known = phases.get(name) as Promise<T> | undefined;
+  if (known) return known;
+  const pending = measure();
+  phases.set(name, pending);
+  return pending;
 }
 
-/** Every column read, so bytes read and memory follow the payload, and the join's own count. */
-const answered = ({ view, sql }: { view: LangWatchQLViewDefinition; sql: string }) =>
-  `SELECT count() AS n, sum(cityHash64(*)) AS h, ${JOIN_PROBES[view.name] ?? "0"} AS joined\n` +
-  `FROM (\n${sql}\n)`;
+/** The file's reads: as a caller sends them, or as the administrator for the reference. */
+class HistoryReader {
+  private runCount = 0;
 
-const answerOf = (row: Record<string, unknown> | undefined): Answer => ({
-  rows: Number(row?.n),
-  hash: String(row?.h),
-  joined: Number(row?.joined),
-});
-
-const slopeOf = ({ short, long, extra }: { short: number; long: number; extra: number }) =>
-  (long - short) / extra;
-
-/** Rows and bytes read past the shorter history's, as shares of the rows the longer one adds. */
-function slopes({ served, reference, source }: Measured) {
-  const extra = source.long - source.short;
-  const bytesPerRow = reference.long.bytesRead / Math.max(reference.long.rowsRead, 1);
-  return {
-    rows: slopeOf({ short: served.short.rowsRead, long: served.long.rowsRead, extra }),
-    bytes: slopeOf({
-      short: served.short.bytesRead,
-      long: served.long.bytesRead,
-      extra: extra * bytesPerRow,
-    }),
-    control: slopeOf({ short: reference.short.rowsRead, long: reference.long.rowsRead, extra }),
-  };
-}
-
-describe("given every ClickHouse view over a 30-day and a 300-day history", () => {
-  let harness: LangWatchQLClickHouseHarness;
-  let executor: ClickHouseLangWatchQLExecutorRepository;
-  let database: string;
-  let sources: Map<string, SeededSource>;
-  let seedSeconds = Number.NaN;
-  let runCount = 0;
-  const phases = new Map<string, Promise<unknown>>();
-  const report: Record<string, Record<string, unknown>> = {};
-
-  /** Each measurement once per file run, shared by every case that reads it. */
-  function once<T>(name: string, measure: () => Promise<T>): Promise<T> {
-    const known = phases.get(name) as Promise<T> | undefined;
-    if (known) return known;
-    const pending = measure();
-    phases.set(name, pending);
-    return pending;
+  static create({
+    harness,
+    executor,
+  }: {
+    harness: LangWatchQLClickHouseHarness;
+    executor: ClickHouseLangWatchQLExecutorRepository;
+  }): HistoryReader {
+    return new HistoryReader(harness, executor);
   }
 
-  const sent = (sql: string) =>
-    floorLangWatchQLDedup({ sql, database, views: VIEWS, keyedFloor: true });
+  private constructor(
+    private readonly harness: LangWatchQLClickHouseHarness,
+    private readonly executor: ClickHouseLangWatchQLExecutorRepository,
+  ) {}
+
+  private get database(): string {
+    return this.harness.names.database;
+  }
+
+  /** `sql` as the executor's floor rewrite sends it, every keyed twin open. */
+  sent(sql: string): string {
+    return floorLangWatchQLDedup({ sql, database: this.database, views: VIEWS, keyedFloor: true });
+  }
+
+  private projectIds({ tenant, kind }: { tenant: HistoryTenant; kind: string }): string[] {
+    this.runCount += 1;
+    return [`${tenant.fixture.tenantId}-${kind}-${INVOCATION}-${this.runCount}`];
+  }
 
   /** One read as the restricted identity under the shipped limits, its cost from the log. */
-  async function asCaller({ tenant, sql }: { tenant: HistoryTenant; sql: string }) {
-    runCount += 1;
-    const projectIds = [`${tenant.fixture.tenantId}-bounded-${INVOCATION}-${runCount}`];
+  async asCaller({ tenant, sql }: { tenant: HistoryTenant; sql: string }): Promise<Read> {
+    const projectIds = this.projectIds({ tenant, kind: "bounded" });
     let answer: Answer | undefined;
     let refusal: string | undefined;
     try {
-      const result = await executor.execute({
+      const result = await this.executor.execute({
         sql,
         tenantCapability: tenant.fixture.keyHash,
         projectIds,
@@ -193,60 +145,167 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
     } catch (error) {
       refusal = String((error as { code?: unknown } | null)?.code ?? error);
     }
-    const run = await readQueryLogRun({ harness, comment: lwqlLogComment({ projectIds }) });
-    return { ...run, ...(refusal === undefined ? {} : { refusal }), answer } satisfies Read;
+    const comment = lwqlLogComment({ projectIds });
+    const run = await readQueryLogRun({ harness: this.harness, comment });
+    return { ...run, ...(refusal === undefined ? {} : { refusal }), answer };
   }
 
   /** One read as the administrator, who has no cap: the reference a twin is held to. */
-  async function asAdmin({ tenant, sql }: { tenant: HistoryTenant; sql: string }) {
-    runCount += 1;
-    const projectIds = [`${tenant.fixture.tenantId}-reference-${INVOCATION}-${runCount}`];
-    const comment = lwqlLogComment({ projectIds });
+  async asAdmin({ tenant, sql }: { tenant: HistoryTenant; sql: string }): Promise<Read> {
+    const comment = lwqlLogComment({ projectIds: this.projectIds({ tenant, kind: "reference" }) });
     const [row] = await selectRows<Record<string, unknown>>(
-      harness.admin,
+      this.harness.admin,
       `${sql}\nSETTINGS log_comment = '${comment}'`,
     );
-    const run = await readQueryLogRun({ harness, comment });
-    return { ...run, answer: answerOf(row) } satisfies Read;
+    const run = await readQueryLogRun({ harness: this.harness, comment });
+    return { ...run, answer: answerOf(row) };
   }
 
-  async function measure(view: LangWatchQLViewDefinition): Promise<Measured> {
-    const from = ANCHOR_MS - HOUR_MS;
-    const isFloored = isFloorable({ view, keyedFloor: true });
-    const written = windowed({ view, from });
-    const statement = isFloored ? sent(written) : written;
-    const byTenant = async (read: (tenant: HistoryTenant) => Promise<Read>) => ({
-      short: await read(SHORT_HISTORY),
-      long: await read(LONG_HISTORY),
-    });
-    const served = await byTenant((tenant) =>
-      asCaller({ tenant, sql: answered({ view, sql: statement }) }),
-    );
-    const reference = isFloored
-      ? await byTenant((tenant) =>
-          asAdmin({
-            tenant,
-            sql: answered({
-              view,
-              sql: windowed({ view, from, database, tenantId: tenant.fixture.tenantId }),
-            }),
-          }),
-        )
-      : served;
-    const source = sources.get(view.name);
+  private async byTenant(read: (tenant: HistoryTenant) => Promise<Read>) {
+    return { short: await read(SHORT_HISTORY), long: await read(LONG_HISTORY) };
+  }
+
+  /** The plain view's own rows over the hour for `tenant`, read as the administrator. */
+  private reference({ view, tenant }: { view: LangWatchQLViewDefinition; tenant: HistoryTenant }) {
+    const { database } = this;
+    const tenantId = tenant.fixture.tenantId;
+    const sql = answered({ view, sql: windowed({ view, from: HOUR_FROM, database, tenantId }) });
+    return this.asAdmin({ tenant, sql });
+  }
+
+  /** `view` over the hour for both tenants: as sent, and as written for a floored one. */
+  async measure({
+    view,
+    source,
+  }: {
+    view: LangWatchQLViewDefinition;
+    source: SeededSource | undefined;
+  }): Promise<Measured> {
     if (source === undefined) throw new Error(`${view.name}: the seed counted no source rows`);
+    const isFloored = isFloorable({ view, keyedFloor: true });
+    const written = windowed({ view, from: HOUR_FROM });
+    const statement = isFloored ? this.sent(written) : written;
+    const sql = answered({ view, sql: statement });
+    const served = await this.byTenant((tenant) => this.asCaller({ tenant, sql }));
+    const reference = isFloored
+      ? await this.byTenant((tenant) => this.reference({ view, tenant }))
+      : served;
     const isRewritten = statement.includes(`${flooredViewName(view.name)}(`);
     return { view, isFloored, isRewritten, served, reference, source };
   }
 
-  const measured = () =>
-    once("hour", () => mapConcurrently({ items: VIEWS, run: (view) => measure(view) }));
+  private async repeated({ tenant, sql }: { tenant: HistoryTenant; sql: string }) {
+    const taken: Read[] = [];
+    for (let n = 0; n < MEMORY_RUNS; n++) taken.push(await this.asCaller({ tenant, sql }));
+    return taken;
+  }
 
+  /** Each view's twin over the hour, three times a tenant, one view at a time. */
+  async historyPeaks(views: readonly LangWatchQLViewDefinition[]): Promise<HistoryPeaks[]> {
+    const results: HistoryPeaks[] = [];
+    // One view at a time, so none of this file's reads shares the server with a peak.
+    for (const view of views) {
+      const sql = answered({ view, sql: this.sent(windowed({ view, from: HOUR_FROM })) });
+      const short = await this.repeated({ tenant: SHORT_HISTORY, sql });
+      const long = await this.repeated({ tenant: LONG_HISTORY, sql });
+      results.push({ name: view.name, short, long });
+    }
+    return results;
+  }
+
+  /** Each view over 90 days, longer history: three times through its twin, then as written. */
+  async widePeaks(views: readonly LangWatchQLViewDefinition[]): Promise<WidePeaks[]> {
+    const results: WidePeaks[] = [];
+    for (const view of views) {
+      const written = windowed({ view, from: ANCHOR_MS - WIDE_WINDOW_DAYS * DAY_MS });
+      const longRuns = (sql: string) =>
+        this.repeated({ tenant: LONG_HISTORY, sql: answered({ view, sql }) });
+      const twin = await longRuns(this.sent(written));
+      results.push({ name: view.name, twin, plain: await longRuns(written) });
+    }
+    return results;
+  }
+
+  private async count(sql: string): Promise<number> {
+    const [row] = await selectRows<{ n: string }>(
+      this.harness.admin,
+      `SELECT count() AS n FROM (${sql})`,
+    );
+    return Number(row?.n);
+  }
+
+  /** `view`'s twin against its plain view over the hour, for the longer history. */
+  async compareRows(view: LangWatchQLViewDefinition): Promise<RowComparison> {
+    const { database } = this;
+    const tenantId = LONG_HISTORY.fixture.tenantId;
+    const plain = windowed({ view, database, tenantId, from: HOUR_FROM });
+    const twin = this.sent(plain);
+    const hashed = (sql: string) => `SELECT cityHash64(*) AS h FROM (${sql})`;
+    return {
+      name: view.name,
+      isRewritten: twin !== plain,
+      twinRows: await this.count(twin),
+      onlyTwin: await this.count(`${hashed(twin)} EXCEPT ALL ${hashed(plain)}`),
+      onlyPlain: await this.count(`${hashed(plain)} EXCEPT ALL ${hashed(twin)}`),
+    };
+  }
+
+  /** Marks the declarations copy filled and provisions `view` again, as reconvergence does. */
+  async markCopy(view: LangWatchQLViewDefinition): Promise<void> {
+    const facts = this.harness.factDatabase;
+    await this.harness.applyAsAdmin([
+      `INSERT INTO ${facts}.${CODING_AGENT_SESSION_DECLARATIONS_TABLE} ` +
+        `(TenantId, SessionId, _retention_days) ` +
+        `VALUES ('', '${SESSION_DECLARATIONS_FILLED_MARKER}', 0)`,
+      ...viewProvisioning.setupStatements({
+        names: this.harness.names,
+        sourceDatabase: facts,
+        views: [view],
+        dedup: SHIPPED_LWQL_DEDUP,
+        filledTables: new Set([CODING_AGENT_SESSION_DECLARATIONS_TABLE]),
+      }),
+    ]);
+  }
+
+  /** The bodies of `view` and its twin, as the server holds them. */
+  async bodies(view: LangWatchQLViewDefinition): Promise<string[]> {
+    const rows = await selectRows<{ body: string }>(
+      this.harness.admin,
+      `SELECT create_table_query AS body FROM system.tables WHERE database = '${this.database}' ` +
+        `AND name IN ('${view.name}', '${flooredViewName(view.name)}')`,
+    );
+    return rows.map(({ body }) => body);
+  }
+
+  /** `sql` over `view` for the longer history, as the administrator answers it. */
+  async longAnswer({ view, sql }: { view: LangWatchQLViewDefinition; sql: string }) {
+    return (await this.asAdmin({ tenant: LONG_HISTORY, sql: answered({ view, sql }) })).answer;
+  }
+}
+
+describe("given every ClickHouse view over a 30-day and a 300-day history", () => {
+  let harness: LangWatchQLClickHouseHarness;
+  let executor: ClickHouseLangWatchQLExecutorRepository;
+  let reader: HistoryReader;
+  let sources: Map<string, SeededSource>;
+  let seedSeconds = Number.NaN;
+  const phases = new Map<string, Promise<unknown>>();
+  const report: Report = {};
+
+  const measured = () =>
+    onceIn({
+      phases,
+      name: "hour",
+      measure: () =>
+        mapConcurrently({
+          items: VIEWS,
+          run: (view) => reader.measure({ view, source: sources.get(view.name) }),
+        }),
+    });
   const floored = async () => (await measured()).filter((entry) => entry.isFloored);
 
   beforeAll(async () => {
     harness = await startLangWatchQLClickHouse({ suite: "history-bounded", facts: "migrated" });
-    database = harness.names.database;
     const facts = harness.factDatabase;
     await harness.applyAsAdmin(
       viewProvisioning.setupStatements({
@@ -267,27 +326,16 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
     executor = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
         ...harness.restrictedConnection(),
-        database,
+        database: harness.names.database,
         tenantSetting: harness.names.tenantSetting,
       },
     });
+    reader = HistoryReader.create({ harness, executor });
   }, 600_000);
 
   afterAll(async () => {
-    const hour = (await phases.get("hour")?.catch(() => [])) as Measured[] | undefined;
-    for (const entry of hour ?? []) {
-      const { rows, bytes, control } = slopes(entry);
-      report[entry.view.name] = {
-        ...report[entry.view.name],
-        floored: entry.isFloored,
-        exemption: entry.view.dedup.historyExemption?.kind ?? "",
-        rowsSlope: Number(rows.toFixed(3)),
-        bytesSlope: Number(bytes.toFixed(3)),
-        controlSlope: Number(control.toFixed(3)),
-        longRowsRead: entry.served.long.rowsRead,
-        refusal: entry.served.long.refusal ?? "",
-      };
-    }
+    const hour = await phases.get("hour")?.catch(() => []);
+    recordSlopes({ entries: (hour ?? []) as Measured[], report });
     console.table(report);
     console.table({ seed: { seconds: Number(seedSeconds.toFixed(1)), views: VIEWS.length } });
     await executor?.close();
@@ -298,26 +346,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "reads at most 0.2 of the extra history, and a rows-read debt's twin no more than its view",
     async () => {
-      const failures = (await measured()).flatMap((entry) => {
-        const waives = debtOf(entry.view)?.waives;
-        const { rows, bytes } = slopes(entry);
-        const refusal = entry.served.long.refusal ?? entry.served.short.refusal;
-        // A rows-read debt waives bytes too, which follow the rows its twin keeps; a twin
-        // reading more bytes than its plain view for either tenant is worse than no twin.
-        const aboveView = [SHORT_HISTORY, LONG_HISTORY].filter(
-          ({ name }) => entry.served[name].bytesRead > entry.reference[name].bytesRead,
-        );
-        const broken = [
-          entry.isFloored && !entry.isRewritten ? "not sent to its twin" : "",
-          refusal !== undefined && waives !== "all" ? `refused (${refusal})` : "",
-          waives === undefined && rows > MAX_SLOPE ? `rows ${rows.toFixed(3)}` : "",
-          waives === undefined && bytes > MAX_SLOPE ? `bytes ${bytes.toFixed(3)}` : "",
-          waives === "rowsRead" && aboveView.length > 0
-            ? `bytes above the plain view's for ${aboveView.map(({ name }) => name).join(", ")}`
-            : "",
-        ].filter((reason) => reason !== "");
-        return broken.length === 0 ? [] : [`${entry.view.name}: ${broken.join(", ")}`];
-      });
+      const failures = slopeFailures(await measured());
 
       expect(VIEWS.length).toBeGreaterThan(30);
       expect(failures, failures.join("\n")).toEqual([]);
@@ -329,13 +358,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "reads at least half the extra history in each floored view as written",
     async () => {
-      const failures = (await floored()).flatMap((entry) => {
-        // FINAL keeps the caller's bound at the partitions, so its plain read cannot grow.
-        const strategy = entry.view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY;
-        if (strategy === "final" && entry.view.join === undefined) return [];
-        const { control } = slopes(entry);
-        return control < MIN_CONTROL_SLOPE ? [`${entry.view.name}: ${control.toFixed(3)}`] : [];
-      });
+      const failures = controlFailures(await floored());
 
       expect(failures, failures.join("\n")).toEqual([]);
     },
@@ -346,37 +369,14 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "returns the rows each floored view returns, EXCEPT ALL empty both ways",
     async () => {
-      const tenantId = LONG_HISTORY.fixture.tenantId;
-      const compared = await once("equality", async () =>
-        mapConcurrently({
-          items: await floored(),
-          run: async ({ view }) => {
-            const plain = windowed({ view, database, tenantId, from: ANCHOR_MS - HOUR_MS });
-            const twin = sent(plain);
-            const count = async (sql: string) => {
-              const [row] = await selectRows<{ n: string }>(
-                harness.admin,
-                `SELECT count() AS n FROM (${sql})`,
-              );
-              return Number(row?.n);
-            };
-            const hashed = (sql: string) => `SELECT cityHash64(*) AS h FROM (${sql})`;
-            return {
-              name: view.name,
-              isRewritten: twin !== plain,
-              twinRows: await count(twin),
-              onlyTwin: await count(`${hashed(twin)} EXCEPT ALL ${hashed(plain)}`),
-              onlyPlain: await count(`${hashed(plain)} EXCEPT ALL ${hashed(twin)}`),
-            };
-          },
-        }),
-      );
+      const items = (await floored()).map(({ view }) => view);
+      const compared = await onceIn({
+        phases,
+        name: "equality",
+        measure: () => mapConcurrently({ items, run: (view) => reader.compareRows(view) }),
+      });
 
-      const failures = compared.flatMap((result) =>
-        result.isRewritten && result.twinRows > 0 && result.onlyTwin + result.onlyPlain === 0
-          ? []
-          : [JSON.stringify(result)],
-      );
+      const failures = equalityFailures(compared);
       expect(compared.length).toBeGreaterThan(0);
       expect(failures, failures.join("\n")).toEqual([]);
     },
@@ -388,11 +388,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
     "fills each joined view's joined columns for both tenants",
     async () => {
       const joined = (await measured()).filter((entry) => entry.view.join !== undefined);
-      const failures = joined.flatMap(({ view, served }) =>
-        [served.short, served.long].some((read) => !((read.answer?.joined ?? 0) > 0))
-          ? [`${view.name}: ${served.short.answer?.joined} / ${served.long.answer?.joined}`]
-          : [],
-      );
+      const failures = joinFailures(joined);
 
       expect(joined.map(({ view }) => view.name).toSorted()).toEqual(
         Object.keys(JOIN_PROBES).toSorted(),
@@ -406,31 +402,16 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "peaks at most 1.5 times higher for the longer history, once above 16 MiB",
     async () => {
-      const waiving = (await floored()).filter(({ view }) => debtOf(view)?.waives === "rowsRead");
-      const peaks = await once("memory", async () => {
-        const results: { name: string; short: Read[]; long: Read[] }[] = [];
-        // One view at a time, so none of this file's reads shares the server with a peak.
-        for (const { view } of waiving) {
-          const statement = sent(windowed({ view, from: ANCHOR_MS - HOUR_MS }));
-          const sql = answered({ view, sql: statement });
-          const runs = async (tenant: HistoryTenant) => {
-            const taken: Read[] = [];
-            for (let n = 0; n < MEMORY_RUNS; n++) taken.push(await asCaller({ tenant, sql }));
-            return taken;
-          };
-          const short = await runs(SHORT_HISTORY);
-          results.push({ name: view.name, short, long: await runs(LONG_HISTORY) });
-        }
-        return results;
+      const waiving = (await floored()).flatMap(({ view }) =>
+        debtOf(view)?.waives === "rowsRead" ? [view] : [],
+      );
+      const peaks = await onceIn({
+        phases,
+        name: "memory",
+        measure: () => reader.historyPeaks(waiving),
       });
 
-      const failures = peaks.flatMap(({ name, short, long }) => {
-        const [shortPeak, longPeak] = [median(short), median(long)];
-        report[name] = { ...report[name], shortMiB: mib(shortPeak), longMiB: mib(longPeak) };
-        const refused = [...short, ...long].some((run) => run.refusal !== undefined);
-        const grows = longPeak > MEMORY_FLOOR_BYTES && longPeak > MAX_MEMORY_RATIO * shortPeak;
-        return refused || grows ? [`${name}: ${mib(shortPeak)} → ${mib(longPeak)} MiB`] : [];
-      });
+      const failures = memoryFailures({ measured: peaks, report });
       expect(waiving.length).toBeGreaterThan(0);
       expect(failures, failures.join("\n")).toEqual([]);
     },
@@ -441,34 +422,16 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "peaks no higher through its twin than as written over 90 days, and is refused only if that is",
     async () => {
-      const wide = (await floored()).filter(
-        ({ view }) => view.dedup.floorKind === "keyed" || view.join !== undefined,
+      const wide = (await floored()).flatMap(({ view }) =>
+        view.dedup.floorKind === "keyed" || view.join !== undefined ? [view] : [],
       );
-      const compared = await once("wide", async () => {
-        const results: { name: string; twin: Read[]; plain: Read[] }[] = [];
-        for (const { view } of wide) {
-          const written = windowed({ view, from: ANCHOR_MS - WIDE_WINDOW_DAYS * DAY_MS });
-          const runs = async (sql: string) => {
-            const taken: Read[] = [];
-            for (let n = 0; n < MEMORY_RUNS; n++) {
-              taken.push(await asCaller({ tenant: LONG_HISTORY, sql: answered({ view, sql }) }));
-            }
-            return taken;
-          };
-          const twin = await runs(sent(written));
-          results.push({ name: view.name, twin, plain: await runs(written) });
-        }
-        return results;
+      const compared = await onceIn({
+        phases,
+        name: "wide",
+        measure: () => reader.widePeaks(wide),
       });
 
-      const failures = compared.flatMap(({ name, twin, plain }) => {
-        const isRefused = (runs: readonly Read[]) => runs.some((run) => run.refusal !== undefined);
-        const [twinPeak, plainPeak] = [median(twin), median(plain)];
-        report[name] = { ...report[name], wideTwinMiB: mib(twinPeak), wideMiB: mib(plainPeak) };
-        if (isRefused(twin) && !isRefused(plain)) return [`${name}: refused only through its twin`];
-        if (isRefused(twin) || isRefused(plain) || twinPeak <= plainPeak) return [];
-        return [`${name}: twin ${mib(twinPeak)} MiB above plain ${mib(plainPeak)} MiB`];
-      });
+      const failures = wideFailures({ measured: compared, report });
       expect(wide.length).toBeGreaterThan(0);
       expect(failures, failures.join("\n")).toEqual([]);
     },
@@ -479,15 +442,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "fails each debt whose waived metric reads at most 0.05 of the extra history",
     async () => {
-      const failures = (await measured()).flatMap((entry) => {
-        const debt = debtOf(entry.view);
-        if (debt === undefined || entry.served.long.refusal !== undefined) return [];
-        const { rows, bytes } = slopes(entry);
-        const waived = debt.waives === "all" ? [rows, bytes] : [rows];
-        return waived.every((slope) => slope <= STALE_DEBT_SLOPE)
-          ? [`${entry.view.name}: waives ${debt.waives} but reads ${rows.toFixed(3)}; delete it`]
-          : [];
-      });
+      const failures = staleDebtFailures(await measured());
 
       expect(failures, failures.join("\n")).toEqual([]);
     },
@@ -501,39 +456,23 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
       const entry = (await measured()).find(({ view }) => view.name === "coding_session_events");
       if (entry === undefined) throw new Error("coding_session_events was not measured");
       const { view } = entry;
-      const facts = harness.factDatabase;
-      await harness.applyAsAdmin([
-        `INSERT INTO ${facts}.${CODING_AGENT_SESSION_DECLARATIONS_TABLE} ` +
-          `(TenantId, SessionId, _retention_days) ` +
-          `VALUES ('', '${SESSION_DECLARATIONS_FILLED_MARKER}', 0)`,
-        ...viewProvisioning.setupStatements({
-          names: harness.names,
-          sourceDatabase: facts,
-          views: [view],
-          dedup: SHIPPED_LWQL_DEDUP,
-          filledTables: new Set([CODING_AGENT_SESSION_DECLARATIONS_TABLE]),
-        }),
-      ]);
+      await reader.markCopy(view);
       const plain = windowed({
         view,
-        database,
+        database: harness.names.database,
         tenantId: LONG_HISTORY.fixture.tenantId,
-        from: ANCHOR_MS - HOUR_MS,
+        from: HOUR_FROM,
       });
-      const bodies = await selectRows<{ body: string }>(
-        harness.admin,
-        `SELECT create_table_query AS body FROM system.tables WHERE database = '${database}' ` +
-          `AND name IN ('${view.name}', '${flooredViewName(view.name)}')`,
-      );
-      const answer = async (sql: string) =>
-        (await asAdmin({ tenant: LONG_HISTORY, sql: answered({ view, sql }) })).answer;
+      const bodies = await reader.bodies(view);
 
       expect(
-        bodies.map(({ body }) => body.includes(CODING_AGENT_SESSION_DECLARATIONS_TABLE)),
+        bodies.map((body) => body.includes(CODING_AGENT_SESSION_DECLARATIONS_TABLE)),
       ).toEqual([true, true]);
       expect(entry.reference.long.answer?.rows).toBeGreaterThan(0);
-      expect(await answer(plain)).toEqual(entry.reference.long.answer);
-      expect(await answer(sent(plain))).toEqual(entry.reference.long.answer);
+      expect(await reader.longAnswer({ view, sql: plain })).toEqual(entry.reference.long.answer);
+      expect(await reader.longAnswer({ view, sql: reader.sent(plain) })).toEqual(
+        entry.reference.long.answer,
+      );
     },
     CASE_TIMEOUT_MS,
   );
