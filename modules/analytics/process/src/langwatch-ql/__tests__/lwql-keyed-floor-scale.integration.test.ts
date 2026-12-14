@@ -15,14 +15,6 @@ import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clic
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
 import {
-  described,
-  median,
-  MEMORY_LIMIT_EXCEEDED,
-  mib,
-  readQueryLogRun,
-  type Run,
-} from "./stock-widgets-measurement.ts";
-import {
   type LangWatchQLClickHouseHarness,
   selectRows,
   startLangWatchQLClickHouse,
@@ -37,6 +29,14 @@ import {
   TENANT,
   VIEWS,
 } from "./lwql-latest-in-order-memory-seed.ts";
+import {
+  described,
+  median,
+  MEMORY_LIMIT_EXCEEDED,
+  mib,
+  readQueryLogRun,
+  type Run,
+} from "./stock-widgets-measurement.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
 
