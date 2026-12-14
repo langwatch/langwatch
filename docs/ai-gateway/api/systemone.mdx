@@ -129,20 +129,20 @@ A charged refusal:
 
 ### Errors
 
-| `code`                       | HTTP | Cause                                                                                                                                            |
-| ---------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                 |
-| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                              |
-| `project_required`           | 400  | The key reaches more than one project: a team, organization or multi-project key. Use a key bound to one project.                                |
-| `bad_request`                | 400  | The body is not JSON.                                                                                                                            |
-| `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions. |
-| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                              |
-| `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                         |
-| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                 |
-| `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                                                   |
-| `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                             |
-| `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                           |
-| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                 |
+| `code`                       | HTTP | Cause                                                                                                                                                                                    |
+| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
+| `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
+| `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
+| `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
+| `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
+| `model_not_allowed`          | 400  | The model is not a LangWatch model this key can call, or a virtual key named a `langwatch/*` model.                                                                                      |
+| `operation_unsupported`      | 400  | The body asks to stream.                                                                                                                                                                 |
+| `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent, or the organization used its free LangWatch models allowance.                                                                         |
+| `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
+| `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
+| `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
+| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                                                         |
 
 Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 

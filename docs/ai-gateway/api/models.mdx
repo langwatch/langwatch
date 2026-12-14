@@ -124,7 +124,7 @@ curl https://gateway.langwatch.ai/v1/models \
 | `langwatch/instant-preview` | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | 0.0546 per 1M input tokens. Output tokens are free.          |
 | `langwatch/instant-evals`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | The older name of `langwatch/instant-preview`, at its price. |
 | `langwatch/evals-preview`   | [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions) | On average 0.13 per 1M input and 0.65 per 1M output tokens.  |
-| `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii)                                    | 0.50 per 1M characters.                                      |
+| `langwatch/pii-redaction-1` | [PII detect and redact](/ai-gateway/api/pii)                                    | 0.50 per 1M characters, counted as UTF-16 code units.        |
 
 PII Redaction 1 is charged exactly its listed price, except where it is included for your organization or self-hosted, where `usage.cost_usd` is `0`.
 
@@ -132,13 +132,13 @@ Each Evals call is charged from what it costs LangWatch to answer it; the listed
 
 The `pricing` object holds only the prices its unit has, and an explicit `0` stays in it:
 
-| Field                      | What it is                                                                          |
-| -------------------------- | ----------------------------------------------------------------------------------- |
-| `input_per_1m_tokens_usd`  | US dollars per 1M input tokens.                                                     |
-| `output_per_1m_tokens_usd` | US dollars per 1M output tokens.                                                    |
-| `per_1m_characters_usd`    | US dollars per 1M characters of text, for the PII model.                            |
-| `is_average`               | `true` when the prices are an average of per-call charges rather than a fixed rate. |
-| `pricing_version`          | Present on an average: the version of the judge pricing the average was taken from. |
+| Field                      | What it is                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `input_per_1m_tokens_usd`  | US dollars per 1M input tokens.                                                        |
+| `output_per_1m_tokens_usd` | US dollars per 1M output tokens.                                                       |
+| `per_1m_characters_usd`    | US dollars per 1M characters of text, for the PII model, counted as UTF-16 code units. |
+| `is_average`               | `true` when the prices are an average of per-call charges rather than a fixed rate.    |
+| `pricing_version`          | Present on an average: the version of the judge pricing the average was taken from.    |
 
 ## Incomplete discovery
 
@@ -157,14 +157,14 @@ The header is absent when the list is complete, and when the key sets a literal 
 
 ## Errors
 
-| Code                   | Status | Cause                                                                                                                                          |
-| ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key, or LangWatch models are off for the organization of a LangWatch API key. |
-| `virtual_key_revoked`  | 403    | The key was revoked.                                                                                                                           |
-| `virtual_key_disabled` | 403    | The key was disabled.                                                                                                                          |
-| `virtual_key_expired`  | 403    | The key's expiration date has passed.                                                                                                          |
-| `permission_denied`    | 403    | A LangWatch API key does not hold `models:call`, or it is a legacy project key.                                                                |
-| `project_required`     | 400    | A LangWatch API key reaches more than one project. Use a key bound to one project.                                                             |
+| Code                   | Status | Cause                                                                                                                                                                                                |
+| ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key, or LangWatch models are off for the organization of a LangWatch API key.                                                       |
+| `virtual_key_revoked`  | 403    | The key was revoked.                                                                                                                                                                                 |
+| `virtual_key_disabled` | 403    | The key was disabled.                                                                                                                                                                                |
+| `virtual_key_expired`  | 403    | The key's expiration date has passed.                                                                                                                                                                |
+| `permission_denied`    | 403    | A LangWatch API key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
+| `project_required`     | 400    | A LangWatch API key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 
 The full table is on [Errors](/ai-gateway/api/errors).
 
