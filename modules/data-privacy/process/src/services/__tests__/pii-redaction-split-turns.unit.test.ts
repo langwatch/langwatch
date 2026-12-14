@@ -422,6 +422,76 @@ describe("given one organization flooding the split slots while another has a sp
     });
   });
 
+  describe("when the flood's spans are small and leave nothing but the room kept", () => {
+    for (const length of [10_000, 95_000, 100_000]) {
+      /** @scenario "The room kept for an organization can be used by it while another one floods" */
+      it(`answers the other organization's next span of ${length} characters`, async () => {
+        const process = processOverModel();
+        const running = process.span(filler(50_000, 1_000_000), "org-b");
+        // Spans of about 10,500 characters a call set: org A fills its room to within one span.
+        const flood = Array.from({ length: 260 }, (_, at) =>
+          process.span(filler(10_000, 2_000_000 + at * 100_000), "org-a"),
+        );
+        const next = process.span(filler(length, 60_000_000), "org-b");
+        await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+
+        expect((await running).outcome.kind).toBe("answered");
+        const { outcome, endedMs } = await next;
+        expect(outcome.kind).toBe("answered");
+        expect(endedMs).toBeLessThan(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+        const outcomes = (await Promise.all(flood)).map((one) => one.outcome);
+        const shedOutcomes = outcomes.filter((one) => one.kind === "failed");
+        expect(shedOutcomes.length).toBeGreaterThan(0);
+        expect(shedOutcomes).toEqual(shedOutcomes.map(() => shed));
+      });
+    }
+  });
+
+  describe("when twenty other organizations with a small span each send their next one", () => {
+    /** Org A floods beside spans of `heldBy(at)` characters; the twenty's next spans' outcomes. */
+    const nextBeside = async ({
+      heldBy,
+      next,
+    }: {
+      heldBy: (at: number) => number;
+      next: number;
+    }) => {
+      const process = processOverModel();
+      const others = Array.from({ length: 20 }, (_, at) =>
+        process.span(filler(heldBy(at), (at + 1) * 1_000_000), `org-${at}`),
+      );
+      const flood = Array.from({ length: 150 }, (_, at) =>
+        process.span(filler(10_000, 40_000_000 + at * 100_000), "org-a"),
+      );
+      const nexts = Array.from({ length: 20 }, (_, at) =>
+        process.span(filler(next, 80_000_000 + at * 1_000_000), `org-${at}`),
+      );
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+      await Promise.all(others);
+      const flooded = (await Promise.all(flood)).filter(({ outcome }) => outcome.kind === "failed");
+      expect(flooded.length).toBeGreaterThan(0);
+      return (await Promise.all(nexts)).map(({ outcome }) => outcome.kind);
+    };
+
+    /** @scenario "The room kept for an organization can be used by it while another one floods" */
+    it("answers each one's next span of 10,000 characters", async () => {
+      const outcomes = await nextBeside({ heldBy: () => 10_000, next: 10_000 });
+      expect(outcomes).toEqual(Array(20).fill("answered"));
+    });
+
+    /** @scenario "The room kept for an organization can be used by it while another one floods" */
+    it("answers each one's next span when they hold different amounts", async () => {
+      const outcomes = await nextBeside({ heldBy: (at) => 10_000 + at * 500, next: 20_000 });
+      expect(outcomes).toEqual(Array(20).fill("answered"));
+    });
+
+    /** @scenario "The room kept for an organization can be used by it while another one floods" */
+    it("answers the first ones' next long spans, not none of them", async () => {
+      const outcomes = await nextBeside({ heldBy: () => 10_000, next: 95_000 });
+      expect(outcomes.slice(0, 8)).toEqual(Array(8).fill("answered"));
+    });
+  });
+
   describe("when other organizations sent spans lately that already ended", () => {
     /** @scenario "One organization's spans leave each other organization on the slots its spans and a reserve" */
     it("does not cap the organization on idle slots", async () => {

@@ -353,6 +353,46 @@ describe("given split slots shared by long spans", () => {
   });
 });
 
+describe("given a split span that takes nearly all of the slots' next 15 minutes", () => {
+  describe("when a long span that cannot finish behind it arrives, and then one that can", () => {
+    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    it("clears the first by Presidio at once, logged as busy with backlog, and prices only the others", async () => {
+      const process = setup({
+        slots: new ConcurrencyLimiter({ maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0 }),
+        splitTurnOf: (texts) => ({ slowMs: texts.join("").length * 2.5 }),
+      });
+      // Presidio reads a long text in windows, several to a request: an answer for each.
+      for (let batch = 0; batch < 3; batch++) process.presidio.answerWith(presidioAnswer(1_000));
+      const tooLate = filler(600_000, 3_000_000);
+      const ahead = process.clear([filler(2_000_000)]);
+      await flush();
+
+      const late = process.clear([tooLate]);
+      const fitting = process.clear([filler(300_000, 4_000_000)]);
+      await flush();
+
+      // No time has passed: Presidio answered it while the span before it still runs.
+      const [cleared] = await late;
+      expect(cleared?.startsWith(PRESIDIO_MASK)).toBe(true);
+      expect(process.presidioCalls().length).toBeGreaterThan(0);
+      expect(process.fallbacks).toEqual(["busy"]);
+      expect(process.fallbackDetails).toEqual(["backlog"]);
+      expect(process.usage).toEqual([
+        expect.objectContaining({ outcome: "busy", detail: "backlog", characters: 600_000 }),
+      ]);
+      expect(process.priced).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+      await Promise.all([ahead, fitting]);
+
+      const sentOfLate = process.splitModel.calls.flat().filter((piece) => tooLate.includes(piece));
+      expect(sentOfLate).toEqual([]);
+      expect(process.usage.slice(1).map((line) => line.outcome)).toEqual(["ok", "ok"]);
+      expect(process.priced.map((fact) => fact.characters)).toEqual([2_000_000, 300_000]);
+    });
+  });
+});
+
 describe("given a split span that reaches its 15 minutes", () => {
   /** @scenario "A long batch that gets no split slot within 15 minutes goes to Presidio as busy" */
   it("falls back as busy, calling nothing, when no slot was freed", async () => {

@@ -61,35 +61,52 @@ export function finishesWithin({
 }
 
 /**
- * The room kept for each other organization with a span on the slots, past what it holds: one
- * more long span of about 100,000 characters, so a flood of one organization leaves it that.
+ * The most room one organization leaves each other one that holds less, past what that one holds:
+ * one more long span of about 100,000 characters as sent, so a flood of one leaves the others that.
  */
 export const PII_REDACTION_SPLIT_ORGANIZATION_RESERVE = 100_000;
 
-/** The most of the backlog the reserves of all other organizations together may keep. */
+/** The most of the backlog, less what larger holders have, that those reserves together keep. */
 export const PII_REDACTION_SPLIT_RESERVES_SHARE = 0.5;
 
-/**
- * The characters one organization may hold on `slots` slots: the backlog (85% of what the
- * process clears in `deadlineMs`) less what the `others` organizations with spans on the slots
- * hold and their reserves, at most half the backlog in all. It caps further spans, not the only.
- */
-export function organizationRoomOf({
+/** The characters `slots` slots clear in `deadlineMs`, the estimate kept to its share. */
+export function splitBacklogOf({
   slots,
   deadlineMs,
-  others,
-  othersHeld,
 }: {
   slots: number;
   deadlineMs: number;
-  others: number;
-  othersHeld: number;
 }): number {
-  const backlog =
-    (deadlineMs * PII_REDACTION_SPLIT_BACKLOG_SHARE * slots) / PII_REDACTION_MODEL_MS_PER_CHARACTER;
-  const reserves = Math.min(
-    others * PII_REDACTION_SPLIT_ORGANIZATION_RESERVE,
-    backlog * PII_REDACTION_SPLIT_RESERVES_SHARE,
+  return (
+    (deadlineMs * PII_REDACTION_SPLIT_BACKLOG_SHARE * slots) / PII_REDACTION_MODEL_MS_PER_CHARACTER
   );
-  return backlog - othersHeld - reserves;
+}
+
+/**
+ * Whether an organization may hold `held` characters, its next span included, beside the `others`
+ * on the slots: each that holds less must still have room to catch up with it, up to the reserve.
+ * Nothing is kept for one that holds as much or more, so the larger holder yields to the smaller.
+ */
+export function leavesOthersRoom({
+  held,
+  others,
+  backlog,
+}: {
+  held: number;
+  /** What each other organization with a span on the slots holds. */
+  others: Iterable<number>;
+  backlog: number;
+}): boolean {
+  let left = backlog;
+  let used = held;
+  let reserves = 0;
+  for (const other of others) {
+    if (other >= held) {
+      left -= other;
+      continue;
+    }
+    used += other;
+    reserves += Math.min(held - other, PII_REDACTION_SPLIT_ORGANIZATION_RESERVE);
+  }
+  return used + Math.min(reserves, left * PII_REDACTION_SPLIT_RESERVES_SHARE) <= left;
 }

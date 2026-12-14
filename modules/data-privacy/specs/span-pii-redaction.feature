@@ -848,14 +848,22 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
     Given other organizations have split spans on the process's slots, running or waiting
-    When one organization's next split span would eat into the room kept for them: what each holds and a reserve of 100,000 characters, the reserves together at most half the backlog
+    When one organization's next split span would leave one that holds less no room to catch up with it: what each holds and a reserve of up to 100,000 characters as sent, the reserves together at most half the backlog
     Then that span goes to Presidio as busy with the detail backlog, before any call
-    And each of those organizations' next span of up to the reserve is answered by the model within its 15 minutes, even while the other floods
     But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
     And an organization with no span on the slots may admit one span past its room when it fits the backlog
     And with no other organization's span on the slots, one organization may use the whole backlog
     And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
     And many other organizations with one small span each never keep more than half the backlog from it
+
+  @unit
+  Scenario: The room kept for an organization can be used by it while another one floods
+    Given an organization with spans on the process's slots that has filled all the room the others leave it
+    When another organization that holds less sends its next split span, level with it or below and no longer than the reserve kept for it
+    Then the model answers that span within its 15 minutes, as nothing is kept for an organization that holds more
+    And with many smaller organizations on the slots, each one's next short span is answered, and long ones while the room kept lasts
+    And organizations that hold the same may each go ahead by a span, past half the backlog too
+    And the spans admitted never add up to more than the backlog
 
   @unit
   Scenario: A waiting span is shed at its first turn when the spans before it took longer than estimated

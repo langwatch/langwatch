@@ -129,10 +129,12 @@ organization.
   the batches before it, at 2.5 ms a character on eight slots with 15% to spare, goes to Presidio
   when it arrives, or at its first turn if the batches before it ran slower than that, as `busy`
   with the detail `backlog`, before any call is spent on it; a short batch behind a long backlog is
-  shed so too. While other organizations have batches on the slots, a batch that would eat into the
-  room kept for them (what each holds and a reserve of 100,000 characters, the reserves together at
-  most half of the backlog, which is 85% of what the process clears in 15 minutes) is shed the same
-  way. An organization with no batch on the slots may always admit one that fits the backlog, however
+  shed so too. While other organizations have batches on the slots, a batch is shed the same way
+  when it would not leave each organization holding less than its own would then hold room to catch
+  up with it, by up to 100,000 characters each (as sent, overlaps included). The room kept is at
+  most half of the backlog (85% of what the process clears in 15 minutes) less what larger holders
+  have, and nothing is kept for a larger holder, so the organizations the room is kept for can use
+  it. An organization with no batch on the slots may always admit one that fits the backlog, however
   long, and an organization alone on the slots is not capped. The estimate is per process: throttles
   caused by other pods on the same model can still make an admitted batch run out of time.
   A piece that times out or is refused is sent again by itself, three tries in all; a throttle uses

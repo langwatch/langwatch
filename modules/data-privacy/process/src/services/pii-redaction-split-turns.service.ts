@@ -3,8 +3,9 @@ import { AcquireAbortedError } from "@langwatch/limiter";
 import {
   charactersAheadOf,
   finishesWithin,
-  organizationRoomOf,
+  leavesOthersRoom,
   type QueuedSpan,
+  splitBacklogOf,
   splitCallCharactersOf,
 } from "../rules/pii-redaction-split-backlog.rules.ts";
 import type { SplitCall } from "../rules/pii-redaction-split.rules.ts";
@@ -74,7 +75,7 @@ export class PiiRedactionSplitTurnsService {
   /**
    * A redaction span on the split slots (`queue` given, on those slots), or `backlog` when what
    * waits before it leaves it no time to finish, or it would eat into the room kept for another
-   * organization with a span on the slots, running or waiting; none for an evaluator's text.
+   * organization on the slots that holds less; none for an evaluator's text.
    */
   admit({
     onSplitSlots,
@@ -100,32 +101,25 @@ export class PiiRedactionSplitTurnsService {
   }
 
   /**
-   * Whether the span would eat into the room kept for the other organizations with a span on the
-   * slots, running or waiting: what each holds and a reserve of about one more long span. No cap
-   * while no other organization has one, nor on an organization's only span.
+   * Whether the span would eat into the room kept for another organization with a span on the
+   * slots, running or waiting, that holds less. No cap while no other organization has one, nor
+   * on an organization's only span.
    */
   #overCap({ span, deadlineMs }: { span: SpanTurns; deadlineMs: number }): boolean {
-    const others = new Set<string>();
+    const others = new Map<string, number>();
     let held = span.remaining;
-    let othersHeld = 0;
     let holdsOne = false;
-    for (const one of this.spans) {
-      if (one.organizationId !== span.organizationId) {
-        others.add(one.organizationId);
-        othersHeld += one.remaining;
+    for (const { organizationId, remaining } of this.spans) {
+      if (organizationId !== span.organizationId) {
+        others.set(organizationId, (others.get(organizationId) ?? 0) + remaining);
         continue;
       }
-      held += one.remaining;
+      held += remaining;
       holdsOne = true;
     }
     if (!holdsOne || others.size === 0) return false;
-    const room = organizationRoomOf({
-      slots: this.slots,
-      deadlineMs,
-      others: others.size,
-      othersHeld,
-    });
-    return held > room;
+    const backlog = splitBacklogOf({ slots: this.slots, deadlineMs });
+    return !leavesOthersRoom({ held, others: others.values(), backlog });
   }
 
   /** Whether the span still finishes in `withinMs`, behind the spans it waits for. */
