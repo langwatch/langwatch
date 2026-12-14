@@ -21,7 +21,10 @@ export async function loadRemainingPages<Row>({
   const end = Math.min(total, NARROWED_MAX_EXPERIMENTS);
   for (let offset = NARROWED_PAGE_SIZE; offset < end; offset += NARROWED_PAGE_SIZE) {
     signal?.throwIfAborted();
-    rows.push(...(await fetchPage(offset)));
+    const page = await fetchPage(offset);
+    rows.push(...page);
+    // A short page is the last one: the list ended (or shrank) since the first read.
+    if (page.length < NARROWED_PAGE_SIZE) break;
   }
   signal?.throwIfAborted();
   return rows;

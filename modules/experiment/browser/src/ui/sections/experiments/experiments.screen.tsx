@@ -126,7 +126,7 @@ export function ExperimentsPage() {
 
   navigationFooter.useUpdateTotalHits(experiments);
 
-  const loaded = useNarrowedExperiments({
+  const narrowedRead = useNarrowedExperiments({
     projectId: project?.id ?? "",
     narrowed,
     first: {
@@ -136,7 +136,9 @@ export function ExperimentsPage() {
       placeholder: experiments.isPlaceholderData === true,
     },
   });
+  const loaded = narrowedRead.rows;
   const { matching, shown, groups, page } = useVisibleExperiments({ rows: loaded, controls });
+  const loadingMore = narrowedRead.loadingMore;
 
   const deleteExperimentMutation = useDeleteExperiment({ projectId: project?.id ?? "" });
 
@@ -180,6 +182,16 @@ export function ExperimentsPage() {
             />
           )}
           {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
+          {narrowedRead.failed && (
+            <Banner
+              status="error"
+              placement="inline"
+              title="Couldn't read every experiment"
+              action={<BannerAction onClick={narrowedRead.retry}>Try again</BannerAction>}
+            >
+              The matches found so far are shown. Try again to read the rest.
+            </Banner>
+          )}
           {experiments.isError && (
             <Banner
               status="error"
@@ -222,6 +234,7 @@ export function ExperimentsPage() {
                         groups={groups}
                         matching={matching}
                         grouped={controls.grouping === "kind"}
+                        partial={loadingMore}
                         collapsed={controls.collapsed}
                         onToggleGroup={controls.toggleGroup}
                         renderRow={(experiment) => (
@@ -255,12 +268,20 @@ export function ExperimentsPage() {
                   </Table.Body>
                 </ListTable>
               </Box>
-              {narrowed && (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
+              {loadingMore && (
                 <Text textStyle="bodySm" color="fg.muted">
-                  Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
-                  {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
+                  Reading more experiments: {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
+                  {experiments.data?.totalHits?.toLocaleString("en-US")} so far.
                 </Text>
               )}
+              {narrowed &&
+                !loadingMore &&
+                (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
+                  <Text textStyle="bodySm" color="fg.muted">
+                    Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
+                    {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
+                  </Text>
+                )}
               <RunsCutNote narrowed={narrowed} rows={loaded ?? []} />
               {narrowed ? (
                 <FilteredPagination
@@ -268,6 +289,7 @@ export function ExperimentsPage() {
                   page={page}
                   total={matching.length}
                   visible={shown.length}
+                  partial={loadingMore}
                   isLoading={experiments.isFetching}
                 />
               ) : (

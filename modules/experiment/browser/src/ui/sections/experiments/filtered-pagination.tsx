@@ -10,6 +10,7 @@ export function FilteredPagination({
   total,
   visible,
   isLoading,
+  partial = false,
 }: {
   controls: ExperimentListControls;
   /** The page being shown, kept inside the last one. */
@@ -17,6 +18,8 @@ export function FilteredPagination({
   total: number;
   visible: number;
   isLoading: boolean;
+  /** More matches may still arrive: the count reads "so far". */
+  partial?: boolean;
 }) {
   return (
     <Pagination
@@ -24,7 +27,7 @@ export function FilteredPagination({
       pageSize={controls.paging.pageSize}
       totalCount={total}
       visibleCount={visible}
-      unitLabel="experiments"
+      unitLabel={partial ? "experiments so far" : "experiments"}
       pageSizeOptions={PAGE_SIZE_OPTIONS}
       isLoading={isLoading}
       onPageChange={controls.goToPage}

@@ -68,4 +68,18 @@ describe("given a narrowed list read after its first page of 100", () => {
     });
     expect(rows).toEqual([]);
   });
+
+  /** @scenario A search reads the list in bounded pages, one after the other */
+  it("stops at a short page, as the list ended since the first read", async () => {
+    const asked: number[] = [];
+    const rows = await loadRemainingPages({
+      total: 900,
+      fetchPage: async (offset: number) => {
+        asked.push(offset);
+        return offset === 200 ? [1, 2, 3] : Array.from({ length: 100 }, () => 0);
+      },
+    });
+    expect(asked).toEqual([100, 200]);
+    expect(rows).toHaveLength(103);
+  });
 });

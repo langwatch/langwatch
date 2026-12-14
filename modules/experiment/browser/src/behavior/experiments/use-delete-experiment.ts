@@ -1,5 +1,6 @@
 import { isHandledByGlobalHandler } from "@langwatch/browser-host/errors";
 import { toaster } from "@langwatch/browser-host/toaster";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { experimentApi } from "../experiment-api.ts";
 
@@ -17,12 +18,18 @@ export function withoutExperiment<
 /** Deletes an experiment and takes it out of every cached page of the list at once. */
 export function useDeleteExperiment({ projectId }: { projectId: string }) {
   const utils = experimentApi.useUtils();
+  const queryClient = useQueryClient();
   return experimentApi.experiments.deleteExperiment.useMutation({
     onSuccess: (_, { experimentId }) => {
       // Cached pages are drawn while the list reloads, so the row leaves them first. An input
       // with only the project matches its every page.
       utils.experiments.getAllForEvaluationsList.setQueriesData({ projectId }, {}, (page) =>
         page ? withoutExperiment({ page, experimentId }) : page,
+      );
+      // The later pages of a search are held apart from the list's own cache.
+      queryClient.setQueriesData<{ id: string }[]>(
+        { queryKey: ["experiments", "narrowed-rest", projectId] },
+        (rows) => rows?.filter((row) => row.id !== experimentId),
       );
       void utils.experiments.getAllForEvaluationsList.invalidate();
       toaster.create({

@@ -435,6 +435,27 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And a read hint refetches the first page alone, at most every 15 seconds, and the rest follow in turn
 
   @integration
+  Scenario: A search says it is still reading until every page is in
+    Given a search over more experiments than one page
+    When later pages are still being read
+    Then the matches found so far are shown with a muted line saying more are being read
+    And nothing says no experiment matches, and the counts read "so far"
+    And the "Showing the first" note only appears once every page is in
+
+  @integration
+  Scenario: A page that fails keeps what was read and can be tried again
+    Given a search over more experiments than one page
+    When a later page fails
+    Then the rows read before it stay, with an error banner and Try again
+    And Try again reads the pages after the first once more, one at a time
+
+  @integration
+  Scenario: A read hint refetches the first page of a search, not every page together
+    Given a search is open
+    When two read hints arrive within 15 seconds
+    Then the first page is read once, and the later pages are read again one at a time
+
+  @integration
   Scenario: Paging a search happens here and starts over with each new search
     Given a search with 26 matches
     Then the first 25 are shown and the count reads 26

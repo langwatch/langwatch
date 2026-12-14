@@ -1,5 +1,5 @@
 import { readableDate } from "@langwatch/time";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 
 import {
   loadRemainingPages,
@@ -12,6 +12,16 @@ import { experimentApi } from "../experiment-api.ts";
 const withoutRepeats = (rows: ExperimentListRow[]) => [
   ...new Map(rows.map((row) => [row.id, row])).values(),
 ];
+
+export type NarrowedExperiments = {
+  rows: ExperimentListRow[] | undefined;
+  /** Later pages are still being read: the rows are the matches found so far. */
+  loadingMore: boolean;
+  /** A later page failed; the rows read before it are kept. */
+  failed: boolean;
+  /** Reads the pages after the first again. */
+  retry: () => void;
+};
 
 /**
  * The first page of a narrowed list plus the pages after it, read one after the other. The rest
@@ -32,12 +42,14 @@ export function useNarrowedExperiments({
     /** The rows are those of an earlier read, kept while this one is on its way. */
     placeholder: boolean;
   };
-}): ExperimentListRow[] | undefined {
+}): NarrowedExperiments {
   const utils = experimentApi.useUtils();
-  const query = useQuery({
-    queryKey: ["experiments", "narrowed-rest", projectId, first.readAt],
+  const query = useQuery<ExperimentListRow[]>({
+    queryKey: ["experiments", "narrowed-rest", projectId, narrowed, first.readAt],
     enabled: narrowed && !first.placeholder && !!first.rows && first.total > NARROWED_PAGE_SIZE,
-    placeholderData: keepPreviousData,
+    // Rows held while the next read is on its way are the same project's, never another's.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === projectId ? previous : undefined,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
@@ -59,6 +71,15 @@ export function useNarrowedExperiments({
         },
       }),
   });
-  if (!narrowed || !first.rows) return first.rows;
-  return withoutRepeats([...first.rows, ...(query.data ?? [])]);
+  if (!narrowed || !first.rows) {
+    return { rows: first.rows, loadingMore: false, failed: false, retry: () => undefined };
+  }
+  const more = first.total > NARROWED_PAGE_SIZE;
+  return {
+    rows: withoutRepeats([...first.rows, ...(query.data ?? [])]),
+    // The first page is itself held from an earlier read, or the rest is not in yet.
+    loadingMore: first.placeholder || (more && !query.isError && query.isFetching),
+    failed: more && query.isError && !first.placeholder,
+    retry: () => void query.refetch(),
+  };
 }

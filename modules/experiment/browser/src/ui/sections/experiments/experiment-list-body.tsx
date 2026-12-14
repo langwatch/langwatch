@@ -12,6 +12,7 @@ export function ExperimentListBody({
   groups,
   matching,
   grouped,
+  partial,
   collapsed,
   onToggleGroup,
   renderRow,
@@ -19,13 +20,15 @@ export function ExperimentListBody({
   groups: ExperimentGroup[];
   matching: ExperimentListRow[];
   grouped: boolean;
+  /** More experiments are still being read: counts are so far, and "none" is not final. */
+  partial?: boolean;
   collapsed: string[];
   onToggleGroup: (key: string) => void;
   renderRow: (experiment: ExperimentListRow) => ReactNode;
 }) {
   return (
     <>
-      {matching.length === 0 && (
+      {matching.length === 0 && !partial && (
         <ListTable.SpanRow columns={LIST_COLUMN_COUNT}>
           <Text textStyle="bodySm" color="fg.muted" padding={6} textAlign="center">
             No experiments match these filters.
@@ -37,6 +40,7 @@ export function ExperimentListBody({
           key={group.key || "all"}
           group={group}
           grouped={grouped}
+          partial={partial}
           collapsed={collapsed.includes(group.key)}
           onToggleGroup={() => onToggleGroup(group.key)}
           renderRow={renderRow}
@@ -50,12 +54,14 @@ export function ExperimentListBody({
 function ExperimentGroupRows({
   group,
   grouped,
+  partial,
   collapsed,
   onToggleGroup,
   renderRow,
 }: {
   group: ExperimentGroup;
   grouped: boolean;
+  partial?: boolean;
   collapsed: boolean;
   onToggleGroup: () => void;
   renderRow: (experiment: ExperimentListRow) => ReactNode;
@@ -79,6 +85,7 @@ function ExperimentGroupRows({
             <Text textStyle="label">{group.key}</Text>
             <Text textStyle="caption" color="fg.muted">
               {group.rows.length} {group.rows.length === 1 ? "experiment" : "experiments"}
+              {partial ? " so far" : ""}
             </Text>
           </HStack>
         </ListTable.SpanRow>

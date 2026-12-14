@@ -5,6 +5,7 @@
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,9 +55,6 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
 }));
-vi.mock("../../../../behavior/experiments/use-narrowed-experiments.ts", () => ({
-  useNarrowedExperiments: ({ first }: { first: { rows: unknown } }) => first.rows,
-}));
 vi.mock("../../../../behavior/experiments/use-copy-experiment.ts", () => ({
   useCopyExperiment: () => ({ copyExperimentTo: vi.fn(), isCopying: false }),
 }));
@@ -67,7 +65,21 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
     useUtils: () => ({
       experiments: {
-        getAllForEvaluationsList: { invalidate: listInvalidate, setQueriesData: vi.fn() },
+        getAllForEvaluationsList: {
+          invalidate: listInvalidate,
+          setQueriesData: vi.fn(),
+          // The later pages of a search come from the same list the first page does.
+          fetch: (input: { pageOffset: number; pageSize: number }) => {
+            const list = server.list.data as { experiments: unknown[]; totalHits: number };
+            return Promise.resolve({
+              experiments: list.experiments.slice(
+                input.pageOffset,
+                input.pageOffset + input.pageSize,
+              ),
+              totalHits: list.totalHits,
+            });
+          },
+        },
         getExperimentBatchEvaluationRuns: {
           invalidate: runsInvalidate,
           fetch: () => Promise.resolve(),
@@ -146,6 +158,17 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
 
 import ExperimentsPage from "../experiments.screen.tsx";
 
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+/** Re-rendered with the test's rerender: the compiler must not hold its element. */
+const Page = () => {
+  "use no memo";
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ExperimentsPage />
+    </QueryClientProvider>
+  );
+};
+
 const NOW = Date.now();
 
 /** A list row's timestamps always carry the run's start and last touch. */
@@ -207,6 +230,7 @@ function publishWorkflowHost(permissions: Record<string, boolean>) {
 }
 
 beforeEach(() => {
+  queryClient.clear();
   localStorage.clear();
   server.list = {
     isLoading: false,
@@ -253,13 +277,13 @@ describe("given the experiments list", () => {
         many.map((entry) => [entry.id, [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)]]),
       );
       server.held = new Set(many.map((entry) => entry.id));
-      const view = renderWithDesignSystem(<ExperimentsPage />);
+      const view = renderWithDesignSystem(<Page />);
       // before any runs call answers, the list alone draws every row
       expect(screen.getAllByText("80.0%")).toHaveLength(25);
       expect(screen.getAllByText("Primary metric:")).toHaveLength(25);
       expect(screen.queryByText(/vs run/)).toBeNull();
       server.held = new Set();
-      view.rerender(<ExperimentsPage />);
+      view.rerender(<Page />);
       const asked = server.runsCalls.filter((call) => call.enabled);
       expect(new Set(asked.map((call) => call.experimentId)).size).toBe(25);
       const row = screen.getByTestId("experiment-row-e3");
@@ -273,7 +297,7 @@ describe("given the experiments list", () => {
     /** @scenario A row has one headline, open or closed */
     it("keeps the same headline when opened, and puts the run history in the panel", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       const row = screen.getByTestId("experiment-row-e1");
       expect(within(row).getByText("80.0%")).toBeTruthy();
       expect(within(row).getByText("10.0 pt better")).toBeTruthy();
@@ -289,7 +313,7 @@ describe("given the experiments list", () => {
     /** @scenario Closing a row never leaves a stale headline */
     it("keeps the headline when a loaded row is closed again", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       await user.click(screen.getByTestId("experiment-row-e1"));
       expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
@@ -299,7 +323,7 @@ describe("given the experiments list", () => {
     /** @scenario Closing a row never leaves a stale headline */
     it("shows the fresh list value after open, close and a list refetch", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const view = renderWithDesignSystem(<ExperimentsPage />);
+      const view = renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       await user.click(screen.getByTestId("experiment-row-e1"));
       server.list.data = {
@@ -314,14 +338,14 @@ describe("given the experiments list", () => {
         ],
         totalHits: 1,
       };
-      view.rerender(<ExperimentsPage />);
+      view.rerender(<Page />);
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("95.0%")).toBeTruthy();
     });
 
     /** @scenario An open panel refetches when the list has moved past its runs */
     it("requeues an open panel whose cached runs the list has moved past", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const view = renderWithDesignSystem(<ExperimentsPage />);
+      const view = renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const before = runsInvalidate.mock.calls.length;
       server.list.data = {
@@ -336,15 +360,15 @@ describe("given the experiments list", () => {
         ],
         totalHits: 1,
       };
-      view.rerender(<ExperimentsPage />);
+      view.rerender(<Page />);
       expect(runsInvalidate).toHaveBeenCalledTimes(before + 1);
-      view.rerender(<ExperimentsPage />);
+      view.rerender(<Page />);
       expect(runsInvalidate).toHaveBeenCalledTimes(before + 1);
     });
 
     /** @scenario The experiment's name leads to its page in the same tab */
     it("links the name to the results page in the same tab", () => {
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       const link = screen.getByRole("link", { name: "Ticket routing" });
       expect(link.getAttribute("href")).toBe("/proj/experiments/tickets");
       expect(link.getAttribute("target")).toBeNull();
@@ -353,7 +377,7 @@ describe("given the experiments list", () => {
     /** @scenario The experiment's name leads to its page in the same tab */
     it("links a workbench experiment's name to the workbench", () => {
       server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByRole("link", { name: "Ticket routing" }).getAttribute("href")).toBe(
         "/proj/experiments/workbench/tickets",
       );
@@ -367,13 +391,13 @@ describe("given the experiments list", () => {
         experiments: [listRow({ dataset: { id: "ds1", name: "tickets-v2" } })],
         totalHits: 1,
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByText("tickets-v2")).toBeTruthy();
     });
 
     /** @scenario A row shows its dataset only when one is recorded */
     it("shows no dataset line when none is recorded", () => {
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.queryByText("Dataset")).toBeNull();
     });
   });
@@ -404,7 +428,7 @@ describe("given the experiments list", () => {
           { evaluator: "c", targetId: "t2", status: "processed", index, passed: index === 0 },
         ]),
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("gpt-5")).toBeTruthy();
@@ -432,7 +456,7 @@ describe("given the experiments list", () => {
           },
         })),
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("80.0%")).toBeTruthy();
       await user.click(screen.getByRole("button", { name: /Primary metric: correct/ }));
       // the menu explains itself in one line; the reason for the default is in the (i) tip
@@ -456,7 +480,7 @@ describe("given the experiments list", () => {
     /** @scenario Every row action keeps working */
     it("does not toggle the row when its padding is clicked", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       const menu = await screen.findByRole("menu");
       await user.click(menu);
@@ -468,7 +492,7 @@ describe("given the experiments list", () => {
     /** @scenario The chevron button is the keyboard path */
     it("opens with Enter on the labelled chevron, and the row itself is not a tab stop", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByTestId("experiment-row-e1").getAttribute("tabindex")).toBeNull();
       const toggle = screen.getByRole("button", { name: "Details of Ticket routing" });
       toggle.focus();
@@ -490,13 +514,13 @@ describe("given the experiments list", () => {
       );
       server.list.data = { experiments: many, totalHits: 25 };
       server.held = new Set(many.map((entry) => entry.id));
-      const view = renderWithDesignSystem(<ExperimentsPage />);
+      const view = renderWithDesignSystem(<Page />);
       const inFlight = () =>
         [...server.enabledNow].filter(([id, enabled]) => enabled && server.held.has(id));
       expect(inFlight().map(([id]) => id)).toEqual(["e1", "e2", "e3", "e4"]);
 
       server.held.delete("e1");
-      view.rerender(<ExperimentsPage />);
+      view.rerender(<Page />);
       expect(inFlight().map(([id]) => id)).toEqual(["e2", "e3", "e4", "e5"]);
     });
 
@@ -511,7 +535,7 @@ describe("given the experiments list", () => {
         e2: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)],
       };
       server.failing = new Set(["e1"]);
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       const failed = screen.getByTestId("experiment-row-e1");
       expect(within(failed).getByText("80.0%")).toBeTruthy();
       expect(within(failed).queryByRole("button", { name: /Primary metric/ })).toBeNull();
@@ -523,7 +547,7 @@ describe("given the experiments list", () => {
     /** @scenario Clicking the name or the menu does not open the row */
     it("does not open a row when the name or the menu is clicked", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("link", { name: "Ticket routing" }));
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
@@ -536,7 +560,7 @@ describe("given the experiments list", () => {
         experiments: [listRow({ dataset: { id: "ds1", name: "tickets-v2" } })],
         totalHits: 1,
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("link", { name: "tickets-v2" }));
       expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
     });
@@ -552,7 +576,7 @@ describe("given the experiments list", () => {
 
     it("marks the empty values and says there are no runs when opened, without asking for any", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       const row = screen.getByTestId("experiment-row-e1");
       expect(row.querySelectorAll("[data-empty-value]").length).toBeGreaterThanOrEqual(2);
       await user.click(row);
@@ -579,7 +603,7 @@ describe("given the experiments list", () => {
       server.runs = {
         e1: [runOf("r1", 1000, 0.9), { ...runOf("r2", NOW - 1000, 0.5), timestamps: live }],
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("still running")).toBeTruthy();
@@ -597,7 +621,7 @@ describe("given the experiments list", () => {
         ],
         totalHits: 1,
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("Running")).toBeTruthy();
     });
 
@@ -612,7 +636,7 @@ describe("given the experiments list", () => {
         ],
         totalHits: 1,
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(within(screen.getByTestId("experiment-row-e1")).getByText("Stopped")).toBeTruthy();
     });
   });
@@ -622,7 +646,7 @@ describe("given the experiments list", () => {
     it("shows an error, not 'no scored runs', and keeps the list's result", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       server.runsError = true;
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
@@ -638,7 +662,7 @@ describe("given the experiments list", () => {
       server.runsError = true;
       server.keepDataOnError = true;
       server.runs = { e1: [runOf("r1", 1000, 0.7)] };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText("Couldn't load the runs of this experiment")).toBeTruthy();
@@ -650,7 +674,7 @@ describe("given the experiments list", () => {
     it("says no scored runs", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       server.runs = { e1: [{ ...runOf("r1", 1000, 0.8), summary: { evaluations: {} } }] };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       expect(
         within(screen.getByTestId("experiment-details-e1")).getByText("No scored runs yet."),
@@ -680,7 +704,7 @@ describe("given the experiments list", () => {
           summary: { evaluations: { k: { name: "label", averageScore: null } } },
         })),
       };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByTestId("experiment-row-e1"));
       const details = screen.getByTestId("experiment-details-e1");
       expect(within(details).getByText(/No numeric results/)).toBeTruthy();
@@ -690,7 +714,7 @@ describe("given the experiments list", () => {
 
   describe("when the table is read by a screen reader", () => {
     it("names the first header cell and the open control", () => {
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByRole("columnheader", { name: "Open or close the row" })).toBeTruthy();
       const toggle = screen.getByRole("button", { name: "Details of Ticket routing" });
       expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -701,7 +725,7 @@ describe("given the experiments list", () => {
     /** @scenario Every row action keeps working */
     it("offers every action the person has permission for", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       expect(await screen.findByText("View results")).toBeTruthy();
       expect(screen.getByText("Replicate to another project")).toBeTruthy();
@@ -712,7 +736,7 @@ describe("given the experiments list", () => {
     it("offers Edit and View results for a workbench experiment", async () => {
       server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       expect(await screen.findByText("Edit")).toBeTruthy();
       expect(screen.getByText("View results")).toBeTruthy();
@@ -722,7 +746,7 @@ describe("given the experiments list", () => {
     it("makes Edit and View results real links, so a new tab can open them", async () => {
       server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       for (const label of ["Edit", "View results"]) {
         const link = (await screen.findByText(label)).closest("a");
@@ -734,7 +758,7 @@ describe("given the experiments list", () => {
     it("hides replicate and delete without their permissions", async () => {
       publishWorkflowHost({});
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       expect(await screen.findByText("View results")).toBeTruthy();
       expect(screen.queryByText("Replicate to another project")).toBeNull();
@@ -745,7 +769,7 @@ describe("given the experiments list", () => {
     it("invalidates every key of the list after a delete, so Reset cannot bring the row back", async () => {
       listInvalidate.mockClear();
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       await user.click(await screen.findByText("Delete"));
       await user.click(await screen.findByRole("button", { name: "Delete" }));
@@ -755,7 +779,7 @@ describe("given the experiments list", () => {
     /** @scenario Every row action keeps working */
     it("asks before deleting", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
       await user.click(await screen.findByText("Delete"));
       expect(
@@ -769,7 +793,7 @@ describe("given the experiments list", () => {
     it("shows the empty state with create", () => {
       publishWorkflowHost({ "experiments:update": true });
       server.list.data = { experiments: [], totalHits: 0 };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByText("No experiments yet")).toBeTruthy();
       expect(screen.getByText("New experiment")).toBeTruthy();
     });
@@ -777,7 +801,7 @@ describe("given the experiments list", () => {
     /** @scenario An empty project and a failed load say so */
     it("says so when loading fails", () => {
       server.list = { ...server.list, isError: true, data: undefined };
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(screen.getByText("Couldn't load experiments")).toBeTruthy();
     });
   });
@@ -804,7 +828,7 @@ describe("given the toolbar above the list", () => {
     /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("loads every experiment in one call and shows only the matching rows", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       expect(server.listInputs.at(-1)).toMatchObject({ pageOffset: 0, pageSize: 25 });
       await user.type(screen.getByRole("searchbox", { name: "Search experiments" }), "tickets");
       expect(server.listInputs.at(-1)).toMatchObject({ pageOffset: 0, pageSize: 100 });
@@ -820,7 +844,7 @@ describe("given the toolbar above the list", () => {
     /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("says so when nothing matches", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.type(screen.getByRole("searchbox", { name: "Search experiments" }), "zzz");
       expect(screen.getByText("No experiments match these filters.")).toBeTruthy();
     });
@@ -830,7 +854,7 @@ describe("given the toolbar above the list", () => {
     /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("keeps only the experiments of that kind", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByRole("button", { name: "Ran via: All" }));
       await user.click(await screen.findByRole("menuitemcheckbox", { name: "Workbench" }));
       expect(screen.getByTestId("experiment-row-e2")).toBeTruthy();
@@ -842,7 +866,7 @@ describe("given the toolbar above the list", () => {
     /** @scenario Rows can be grouped by how they ran */
     it("shows a heading per kind with its count, and a heading collapses its rows", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
       await user.click(screen.getByText("How it ran"));
       const sdk = screen.getByRole("button", { name: /SDK.*2 experiments/ });
       expect(screen.getByRole("button", { name: /Workbench.*1 experiment/ })).toBeTruthy();
@@ -889,7 +913,7 @@ describe("given an opened row with several targets", () => {
       dataset: parts.flatMap((part) => part.dataset),
       evaluations: parts.flatMap((part) => part.evaluations),
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     return screen.getByTestId("experiment-details-e1");
   };
@@ -906,7 +930,7 @@ describe("given an opened row with several targets", () => {
       dataset: part.dataset.map((row) => ({ ...row, targetId: null })),
       evaluations: part.evaluations.map((result) => ({ ...result, targetId: null })),
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     const details = screen.getByTestId("experiment-details-e1");
     expect(within(details).getByText("Tested on")).toBeTruthy();
@@ -963,7 +987,7 @@ describe("given an opened row with several targets", () => {
       dataset: [...big.dataset, ...keep(small.dataset)],
       evaluations: [...big.evaluations, ...keep(small.evaluations)],
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     const details = screen.getByTestId("experiment-details-e1");
     expect(within(details).queryByText("best")).toBeNull();
@@ -1013,7 +1037,7 @@ describe("given a workbench run that is still going", () => {
         },
       ],
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("Running")).toBeTruthy();
     expect(within(row).queryByText(/cells/)).toBeNull();
@@ -1024,7 +1048,7 @@ describe("given the list is loading", () => {
   /** @scenario The table keeps its header while loading */
   it("keeps the column headers and shows placeholder rows", () => {
     server.list = { isLoading: true, isFetching: true, isError: false, data: undefined };
-    const { container } = renderWithDesignSystem(<ExperimentsPage />);
+    const { container } = renderWithDesignSystem(<Page />);
     expect(screen.getByRole("columnheader", { name: "Experiment" })).toBeTruthy();
     expect(screen.getByRole("columnheader", { name: "Last run started" })).toBeTruthy();
     expect(container.querySelectorAll("[data-loading-row]").length).toBeGreaterThan(0);
@@ -1035,7 +1059,7 @@ describe("given the list refetches in the background", () => {
   /** @scenario A background refetch keeps the rows */
   it("keeps the rows instead of swapping them for placeholders", () => {
     server.list = { ...server.list, isFetching: true, isLoading: false };
-    const { container } = renderWithDesignSystem(<ExperimentsPage />);
+    const { container } = renderWithDesignSystem(<Page />);
     expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
     expect(container.querySelectorAll("[data-loading-row]").length).toBe(0);
   });
@@ -1046,7 +1070,7 @@ describe("given a Status filter whose refresh fails after the list loaded", () =
   it("keeps the rows and offers a retry beside them", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.list = { ...server.list, isError: true, isLoading: false };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
     expect(screen.getByText(/couldn.t load experiments/i)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -1070,7 +1094,7 @@ describe("given an opened row whose cached runs the list has moved past", () => 
       ],
       totalHits: 1,
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     expect(server.itemCalls.length).toBeGreaterThan(0);
     expect(server.itemCalls.every((call) => !call.enabled)).toBe(true);
@@ -1092,7 +1116,7 @@ describe("given an opened row whose cached runs the list has moved past", () => 
       totalHits: 1,
     };
     server.runs = { e1: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8)] };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     await waitFor(() => expect(server.itemCalls.some((call) => call.enabled)).toBe(true));
   });
@@ -1111,7 +1135,7 @@ describe("given a run that started on 25 September", () => {
       ],
       totalHits: 1,
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     expect(within(screen.getByTestId("experiment-row-e1")).getByText("Sep 25")).toBeTruthy();
   });
 
@@ -1122,7 +1146,7 @@ describe("given a run that started on 25 September", () => {
       experiments: [listRow({ updatedAt: updated, runsSummary: { count: 0, latestRun: {} } })],
       totalHits: 1,
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const shown = within(screen.getByTestId("experiment-row-e1"));
     expect(shown.queryByText("Sep 25")).toBeNull();
     // The date is the last cell before the actions.
@@ -1143,7 +1167,7 @@ describe("given a row whose runs have not been asked for yet", () => {
     );
     server.list.data = { experiments: many, totalHits: 6 };
     server.held = new Set(many.map((entry) => entry.id));
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     // e6 has no slot yet: four are in flight and e5 waits ahead of it
     const waiting = screen.getByTestId("experiment-row-e6");
     expect(within(waiting).queryByText("No result yet")).toBeNull();
@@ -1173,7 +1197,7 @@ describe("given a closed row whose evaluators report categories only", () => {
         summary: { evaluations: { k: { name: "label", averageScore: null } } },
       })),
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("No numeric results")).toBeTruthy();
     expect(within(row).queryByText(/No evaluators/)).toBeNull();
@@ -1196,7 +1220,7 @@ describe("given a run that was never finished", () => {
       ],
       totalHits: 1,
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("Stopped")).toBeTruthy();
     expect(within(row).queryByText("Finished")).toBeNull();
@@ -1206,7 +1230,7 @@ describe("given a run that was never finished", () => {
 describe("given a closed row whose runs fell behind the list", () => {
   /** @scenario A closed row whose runs fell behind goes back through the slots */
   it("queues the row again instead of refetching it past the slots", () => {
-    const view = renderWithDesignSystem(<ExperimentsPage />);
+    const view = renderWithDesignSystem(<Page />);
     expect(runsInvalidate).not.toHaveBeenCalled();
     server.list.data = {
       experiments: [
@@ -1220,10 +1244,10 @@ describe("given a closed row whose runs fell behind the list", () => {
       ],
       totalHits: 1,
     };
-    view.rerender(<ExperimentsPage />);
+    view.rerender(<Page />);
     expect(runsInvalidate).toHaveBeenCalledTimes(1);
     expect(runsRefetch).not.toHaveBeenCalled();
-    view.rerender(<ExperimentsPage />);
+    view.rerender(<Page />);
     expect(runsInvalidate).toHaveBeenCalledTimes(1);
   });
 });
@@ -1232,7 +1256,7 @@ describe("given an opened row that is closed again", () => {
   /** @scenario Closing the panel returns focus to the row's button */
   it("puts focus back on the row's button, with one name throughout", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const toggle = screen.getByRole("button", { name: "Details of Ticket routing" });
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -1265,7 +1289,7 @@ describe("given a row with a run history", () => {
     server.runs = {
       e1: [runOf("r1", 1000, 0.7), runOf("r2", 2000, 0.8), runOf("r3", 3000, 0.9)],
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("pass rate across 3 scored runs")).toBeTruthy();
     expect(
@@ -1309,7 +1333,7 @@ describe("given the Status filter", () => {
   it("keeps only the experiments in the chosen state, and Reset brings them back", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.list.data = { experiments: rows, totalHits: 4 };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByRole("button", { name: "Status: All" }));
     await user.click(await screen.findByRole("menuitemcheckbox", { name: "Running" }));
     expect(screen.getByTestId("experiment-row-e2")).toBeTruthy();
@@ -1350,7 +1374,7 @@ describe("given a search with more matches than a page", () => {
   /** @scenario Paging a search happens here and starts over with each new search */
   it("pages the matches here, counts them, and starts at page 1 on a new search", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await search(user, "Match");
     expect(indicator()).toContain("26 experiments");
     expect(screen.getAllByTestId(/^experiment-row-/)).toHaveLength(25);
@@ -1366,7 +1390,7 @@ describe("given a search with more matches than a page", () => {
   /** @scenario Paging a search happens here and starts over with each new search */
   it("returns to the server's paging once the search is reset", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await search(user, "Match");
     await user.click(screen.getByTestId("pagination-next"));
     await user.click(screen.getByRole("button", { name: "Reset" }));
@@ -1377,12 +1401,12 @@ describe("given a search with more matches than a page", () => {
   /** @scenario Deleting the last row of a filtered page does not leave a blank table */
   it("falls back to the last page when the page it was on empties", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const view = renderWithDesignSystem(<ExperimentsPage />);
+    const view = renderWithDesignSystem(<Page />);
     await search(user, "Match");
     await user.click(screen.getByTestId("pagination-next"));
     expect(screen.getAllByTestId(/^experiment-row-/)).toHaveLength(1);
     server.list.data = { experiments: [...matches.slice(0, 25), ...others], totalHits: 26 };
-    view.rerender(<ExperimentsPage />);
+    view.rerender(<Page />);
     expect(screen.getAllByTestId(/^experiment-row-/)).toHaveLength(25);
     expect(indicator()).toContain("25 experiments");
   });
@@ -1391,7 +1415,7 @@ describe("given a search with more matches than a page", () => {
   it("pages by the page size chosen in the footer, not a fixed 25", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.query = { pageSize: "10" };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await search(user, "Match");
     expect(screen.getAllByTestId(/^experiment-row-/)).toHaveLength(10);
     expect((screen.getByTestId("pagination-page-size") as HTMLSelectElement).value).toBe("10");
@@ -1400,7 +1424,7 @@ describe("given a search with more matches than a page", () => {
   /** @scenario A search keeps the page size the person chose */
   it("hands a page size change to the shared footer state", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await search(user, "Match");
     await user.selectOptions(screen.getByTestId("pagination-page-size"), "50");
     expect(push).toHaveBeenCalledWith(
@@ -1414,10 +1438,10 @@ describe("given a search whose load of every experiment fails", () => {
   /** @scenario A failed search load keeps the toolbar so Reset works */
   it("keeps the toolbar and Reset beside the error", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const view = renderWithDesignSystem(<ExperimentsPage />);
+    const view = renderWithDesignSystem(<Page />);
     await user.type(screen.getByRole("searchbox", { name: "Search experiments" }), "tickets");
     server.list = { isLoading: false, isFetching: false, isError: true, data: undefined };
-    view.rerender(<ExperimentsPage />);
+    view.rerender(<Page />);
     expect(screen.getByText("Couldn't load experiments")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 25 });
@@ -1451,7 +1475,7 @@ describe("given a workbench row whose latest run recorded its targets", () => {
     server.runs = {
       e1: workbenchRuns({ targets: [targetOf("a"), targetOf("b")], total: 800, repeat: 2 }),
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("2 targets")).toBeTruthy();
     expect(within(row).queryByText(/items/)).toBeNull();
@@ -1462,7 +1486,7 @@ describe("given a workbench row whose latest run recorded its targets", () => {
   it("shows no target or item count when the run recorded no targets", () => {
     server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
     server.runs = { e1: workbenchRuns({ total: 800 }) };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).queryByText(/items/)).toBeNull();
     expect(within(row).queryByText(/targets/)).toBeNull();
@@ -1485,7 +1509,7 @@ describe("given a workbench row the list names no dataset for", () => {
         { id: "d2", name: "second" },
       ],
     };
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     expect(server.setupCalls.every((call) => !call.enabled)).toBe(true);
     expect(screen.queryByText("second")).toBeNull();
     await user.click(screen.getByTestId("experiment-row-e9"));
@@ -1496,7 +1520,7 @@ describe("given a workbench row the list names no dataset for", () => {
   /** @scenario A row shows its dataset only when one is recorded */
   it("never reads a setup for an SDK row", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     expect(server.setupCalls.every((call) => !call.enabled)).toBe(true);
     expect(screen.queryByText("Dataset")).toBeNull();
@@ -1508,7 +1532,7 @@ describe("given an opened row whose run with items fails to load", () => {
   it("offers to try again and never says there are no targets", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.runFails = true;
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     await user.click(screen.getByTestId("experiment-row-e1"));
     const details = screen.getByTestId("experiment-details-e1");
     expect(within(details).getByText("Couldn't load the results of this run")).toBeTruthy();
@@ -1522,7 +1546,7 @@ describe("given a row opened and a row left closed", () => {
   /** @scenario A closed row draws from the list first and is completed by its runs */
   it("asks for the run with items only for the opened row", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
-    renderWithDesignSystem(<ExperimentsPage />);
+    renderWithDesignSystem(<Page />);
     expect(server.itemCalls.filter((call) => call.enabled)).toHaveLength(0);
     await user.click(screen.getByTestId("experiment-row-e1"));
     expect(server.itemCalls.some((call) => call.enabled)).toBe(true);
