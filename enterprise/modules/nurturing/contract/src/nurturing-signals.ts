@@ -333,6 +333,18 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     resumesAt: z.number().int().nonnegative(),
   }),
   z.object({
+    /** A prepaid credits purchase was paid (ADR-250); once per purchase. */
+    kind: z.literal("credits_purchased"),
+    ...signalSource,
+    organizationId: id,
+    purchaseId: id,
+    amountUsdCents: z.number().int().positive(),
+    chargedAmountMinor: z.number().int().positive(),
+    chargedCurrency: id,
+    /** The member who bought them; absent when no signed-in member did. */
+    userId: id.optional(),
+  }),
+  z.object({
     kind: z.literal("checkout_completed"),
     ...signalSource,
     organizationId: id,
