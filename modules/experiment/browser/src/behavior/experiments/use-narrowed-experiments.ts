@@ -1,3 +1,4 @@
+import { readableDate } from "@langwatch/time";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import {
@@ -52,8 +53,8 @@ export function useNarrowedExperiments({
           // The wire types carry dates as text; the list's rows hold dates.
           return page.experiments.map((row) => ({
             ...row,
-            createdAt: new Date(row.createdAt),
-            archivedAt: row.archivedAt === null ? null : new Date(row.archivedAt),
+            createdAt: readableDate(row.createdAt),
+            archivedAt: row.archivedAt === null ? null : readableDate(row.archivedAt),
           }));
         },
       }),
