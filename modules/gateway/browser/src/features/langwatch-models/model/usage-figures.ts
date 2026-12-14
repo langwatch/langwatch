@@ -38,7 +38,8 @@ const LARGE_AMOUNT = new Intl.NumberFormat("en-GB", {
 
 // Below 1 USD up to six decimals keep small spends readable; from 1 USD up, exactly two.
 const AMOUNT = {
-  format: (usd: number): string => (Math.abs(usd) >= 1 ? LARGE_AMOUNT : SMALL_AMOUNT).format(usd),
+  format: (usd: number): string =>
+    (Math.abs(usd) >= 0.01 ? LARGE_AMOUNT : SMALL_AMOUNT).format(usd),
 };
 
 /** A dollar amount without its currency, for a column or axis that names USD once. */
@@ -48,7 +49,7 @@ export function usdAmountText({ usd }: { usd: number }): string {
   return AMOUNT.format(usd);
 }
 
-/** A dollar amount in the one written form of both pages: "0.62 USD". Amounts below 1 USD keep up to six digits. */
+/** A dollar amount in the one written form of both pages: "0.62 USD". Amounts below a cent keep up to six digits. */
 export function usdText({ usd }: { usd: number }): string {
   return `${usdAmountText({ usd })} USD`;
 }

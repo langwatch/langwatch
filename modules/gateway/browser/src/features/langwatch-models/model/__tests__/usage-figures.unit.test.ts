@@ -26,5 +26,7 @@ describe("usdText", () => {
     expect(usdText({ usd: 39.433 })).toBe("39.43 USD");
     expect(usdText({ usd: 1234.567891 })).toBe("1,234.57 USD");
     expect(usdText({ usd: 0.001023 })).toBe("0.001023 USD");
+    expect(usdText({ usd: 0.855 })).toBe("0.86 USD");
+    expect(usdText({ usd: 0.01 })).toBe("0.01 USD");
   });
 });

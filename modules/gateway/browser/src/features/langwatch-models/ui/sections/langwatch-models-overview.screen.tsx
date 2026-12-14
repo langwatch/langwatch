@@ -66,7 +66,7 @@ export default function LangWatchModelsOverviewScreen() {
               spent={spentFigureOf({ query: usage })}
               allowance={allowanceFigureOf({ query: allowance })}
             />
-            <SimpleGrid columns={{ base: 1, md: 2 }} gap={3} data-testid="hosted-models">
+            <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} gap={3} data-testid="hosted-models">
               {LANGWATCH_HOSTED_MODELS.map((model) => (
                 <HostedModelCard key={model.id} model={model} />
               ))}

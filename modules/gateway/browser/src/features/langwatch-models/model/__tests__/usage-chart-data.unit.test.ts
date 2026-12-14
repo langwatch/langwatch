@@ -41,7 +41,7 @@ describe("given usage on two of three days", () => {
     const summary = chartSummaryOf({ days: DAYS, byDay: BY_DAY });
 
     expect(summary).toContain("over 3 days, with usage on 2");
-    expect(summary).toContain("LangWatch Instant (preview) 0.375 USD");
+    expect(summary).toContain("LangWatch Instant (preview) 0.38 USD");
     expect(summary).toContain("PII Redaction 1 0.50 USD");
   });
 
@@ -49,6 +49,6 @@ describe("given usage on two of three days", () => {
   it("gives each hosted model its own chart colour by catalogue place", () => {
     expect(
       LANGWATCH_HOSTED_MODELS.map((model) => hostedModelColourToken({ id: model.id })),
-    ).toEqual(["chart.1", "chart.6", "chart.5", "chart.2"]);
+    ).toEqual(["chart.6", "chart.1", "chart.5", "chart.2"]);
   });
 });

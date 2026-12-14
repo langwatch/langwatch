@@ -1,7 +1,7 @@
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 
-/** Orange, teal, purple, blue: far apart in hue, so neighbouring bars never blur together. */
-const CATALOGUE_COLOURS = ["chart.1", "chart.6", "chart.5", "chart.2"] as const;
+/** Teal, orange, purple, blue: far apart in hue, so neighbouring bars never blur together. */
+const CATALOGUE_COLOURS = ["chart.6", "chart.1", "chart.5", "chart.2"] as const;
 const OTHER_COLOUR = "chart.8";
 
 /** The chart colour of a model: its place in the catalogue, so a card, a bar and a legend agree. */
