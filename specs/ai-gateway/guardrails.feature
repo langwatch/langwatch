@@ -117,6 +117,13 @@ Feature: Guardrails wrap every gateway dispatch
       And the check never answers allow
 
     @unit
+    Scenario: a workflow evaluator's engine call stops at the guardrail deadline
+      Given a guardrail whose evaluator is a workflow, still running at the check's deadline
+      When the check stops waiting for it
+      Then the workflow's engine call is aborted with the check's signal
+      And the evaluator answers an error result, never a verdict
+
+    @unit
     Scenario: the control plane stops a response-direction check at 5 seconds
       Given a response-direction guardrail, not PII detection, whose evaluator is still running after 5 seconds
       Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503

@@ -277,14 +277,7 @@ export class PiiRedactionPolicyService {
 
     return {
       kind: "native",
-      policy: {
-        ...resolved,
-        pii: {
-          level,
-          entities: resolved.pii.entities,
-          exceptPatterns: resolved.pii.exceptPatterns,
-        },
-      },
+      policy: { ...resolved, pii: { ...resolved.pii, level } },
       level,
     };
   }

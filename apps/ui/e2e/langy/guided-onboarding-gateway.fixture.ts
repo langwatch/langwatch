@@ -28,7 +28,7 @@ import { makeLangyAdapter } from "./langy-agent";
 import { runScenarioAndLog } from "./scenario-logger";
 import { allAssistantText } from "./scenario-transcript";
 
-export const model = openai("gpt-5-mini");
+export const model = openai("gpt-6-luna");
 
 export const KEY_NAME = "production-app";
 

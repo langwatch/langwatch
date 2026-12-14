@@ -11,11 +11,7 @@
  * Spec: enterprise/modules/governance/specs/ocsf-event-pages.feature
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { prismaDouble } from "@langwatch/test-harness/client-doubles/prisma";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -159,29 +155,12 @@ async function rewriteTheThirteenthEvent(tenantId: string): Promise<string> {
 
 describe.skipIf(!enabled)("the cost of one governance_ocsf_events page", () => {
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-ocsf-page-cost",
-      names: ["pages"],
+      name: "pages",
       environment: process.env,
     });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the page suite");
     endpointUrl = endpoint.url;
-
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        // CLICKHOUSE_CLUSTER switches every engine to a Replicated form no test server can run.
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
-    });
 
     client = createClient({
       url: endpoint.url,
