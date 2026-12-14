@@ -44,7 +44,13 @@ LangWatch can also turn on routed Instant for your organization; it is off until
 
 Only calls whose questions are all yes or no, at most 20 of them, are routed. A score, a category, a mix of kinds, a guardrail check, or a call on your own decision model keeps the single call and the rate above.
 
-A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more. Most runs cost less. When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them. Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget. A run whose maximum does not fit in what is left runs unrouted at the rate above, and the estimate then shows that price; it is refused with `instant_eval_free_budget_exhausted` only when that price does not fit either. A routed single call that does not fit in what is left of the free budget is answered as it is today, not refused, until the free budget is spent.
+A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more. Most runs cost less.
+
+When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them.
+
+Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget. A run whose maximum does not fit in what is left runs unrouted at the rate above, and the estimate then shows that price; it is refused with `instant_eval_free_budget_exhausted` only when that price does not fit either.
+
+A routed single call that does not fit in what is left of the free budget is answered as it is today, not refused, until the free budget is spent.
 
 ## Reading the cost before you start
 
