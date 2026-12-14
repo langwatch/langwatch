@@ -784,6 +784,32 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
     });
   });
 
+  describe("given a guardrail on LangWatch Instant (preview) with the flag on", () => {
+    /** @scenario "A guardrail on LangWatch Instant sends no route" */
+    it.each(["request", "response"] as const)(
+      "sends no route on the %s direction and asks the table nothing",
+      async (direction) => {
+        const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+          isInstantRouted: true,
+        });
+        const { check } = guardrailCheckWith(service);
+
+        await check.check({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          settings: { ...BOOLEAN_SETTINGS, model: INSTANT_PREVIEW },
+          data: { input: "hello", output: "hi" },
+          direction,
+          guardrail,
+        });
+
+        expect(calls[0]).not.toHaveProperty("route");
+        expect(isInstantRouted).not.toHaveBeenCalled();
+        expect(routedSearchCall).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe("given the flag is off", () => {
     /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
     it("sends no route and asks the table nothing", async () => {

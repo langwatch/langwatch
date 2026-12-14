@@ -239,6 +239,7 @@ export class EvaluationJudgingService {
       inputs,
       resolved,
       isRoutable,
+      isGuardrail: guardrailDirection !== undefined,
       text: request.text,
       questions: request.questions,
     });
@@ -288,16 +289,18 @@ export class EvaluationJudgingService {
   private async recalled({
     resolved,
     isRoutable,
+    isGuardrail,
     text,
     questions,
     ...call
   }: Omit<RecallCall, "judgeModel"> & {
     resolved: DecisionResolution;
     isRoutable: boolean;
+    isGuardrail: boolean;
     text: string;
     questions: readonly InstantEvalQuestion[];
   }) {
-    const route = await this.routeOf({ resolved, isRoutable, text, questions, call });
+    const route = await this.routeOf({ resolved, isRoutable, isGuardrail, text, questions, call });
     const recall = await this.deps.monitorJudgments.recall({
       ...call,
       judgeModel: instantEvalJudgeModelOf({
@@ -311,12 +314,14 @@ export class EvaluationJudgingService {
   private async routeOf({
     resolved,
     isRoutable,
+    isGuardrail,
     text,
     questions,
     call,
   }: {
     resolved: DecisionResolution;
     isRoutable: boolean;
+    isGuardrail: boolean;
     text: string;
     questions: readonly InstantEvalQuestion[];
     call: Pick<RecallCall, "projectId" | "organizationOf">;
@@ -325,6 +330,8 @@ export class EvaluationJudgingService {
     if (resolved.kind !== "langwatch") return undefined;
     const target = { projectId: call.projectId, organizationId: await call.organizationOf() };
     if (isRoutable && (await this.deps.judgeRouting.isRouted(target))) return LLM_JUDGE_ROUTE;
+    // A guardrail has 0.8 s or 5 s to answer: it keeps the single call (ADR-190 decision 14).
+    if (isGuardrail) return undefined;
     return this.instantRouteOf({ target, text, questions });
   }
 

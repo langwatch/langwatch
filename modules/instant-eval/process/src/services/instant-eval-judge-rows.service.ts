@@ -9,9 +9,8 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalClassifierUnavailableError,
   InstantEvalJudgeStoppedError,
-  estimateJudgedTextTokens,
+  instantEvalClassifierSendWorstCaseTokens,
   instantEvalCostUsd,
-  instantEvalQuestionTokens,
   instantEvalSkipped,
   NANO_USD_PER_USD,
   pickInstantEvalJudgementRoutedSpend,
@@ -252,20 +251,21 @@ export class InstantEvalJudgeRowsService {
     }
   }
 
-  /** What one classifier send can cost us, from the text and the state cap. */
+  /** What one classifier send can cost us: the leaf's own bound, one token per byte plus slack. */
   #classifierWorstCaseNanoUsd({
     unit,
     questions,
   }: {
     unit: InstantEvalJudgementUnit;
-    questions: Parameters<typeof instantEvalQuestionTokens>[0];
+    questions: unknown;
   }): number {
-    const { limits } = this.judge;
-    const tokens = Math.min(
-      limits.stateTokens,
-      estimateJudgedTextTokens({ text: unit.text, limits }) + instantEvalQuestionTokens(questions),
+    const encoder = new TextEncoder();
+    return this.#classifierCostNanoUsd(
+      instantEvalClassifierSendWorstCaseTokens({
+        textBytes: encoder.encode(unit.text).length,
+        questionsBytes: encoder.encode(JSON.stringify(questions)).length,
+      }),
     );
-    return this.#classifierCostNanoUsd(tokens);
   }
 
   #classifierCostNanoUsd(inputTokens: number): number {

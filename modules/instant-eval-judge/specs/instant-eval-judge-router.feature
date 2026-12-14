@@ -543,6 +543,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own model reads no flag and asks the table nothing
 
   @unit
+  Scenario: A guardrail on LangWatch Instant sends no route
+    Given the routed Instant flag is on for the project's organization
+    And a request or response guardrail whose judge is LangWatch Instant (preview)
+    When the guardrail runs
+    Then the judge call carries no route
+    And neither the flag nor the table is read, because a guardrail has 0.8 s or 5 s to answer
+
+  @unit
   Scenario: With the routed Instant flag off a judge on LangWatch Instant sends no route
     Given the routed Instant flag is off for the project's organization
     When an LLM judge evaluation whose model is LangWatch Instant (preview) runs

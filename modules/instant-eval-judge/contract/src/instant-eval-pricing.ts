@@ -225,3 +225,17 @@ export function instantEvalSpentPriceUsd({
   const costUsd = instantEvalSpentCostUsd({ inputTokens, costNanoUsd, routedInputTokens, pricing });
   return instantEvalPriceUsd({ costUsd, pricing });
 }
+
+/** Tokens added to every classifier send's bytes, for overhead and dense text. */
+export const INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS = 1_024;
+
+/** The most input tokens a classifier send can bill: a token per byte, plus slack. */
+export function instantEvalClassifierSendWorstCaseTokens({
+  textBytes,
+  questionsBytes,
+}: {
+  textBytes: number;
+  questionsBytes: number;
+}): number {
+  return textBytes + questionsBytes + INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS;
+}

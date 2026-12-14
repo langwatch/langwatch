@@ -14,7 +14,9 @@ import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   InstantEvalClassifierUnavailableError,
   InstantEvalFreeBudgetExhaustedError,
+  instantEvalCostUsd,
   instantEvalSkipped,
+  NANO_USD_PER_USD,
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
@@ -1001,6 +1003,32 @@ describe("given a page of a routed run", () => {
     expect(judge.requests).toHaveLength(0);
     expect(outcome).toMatchObject({ failed: 0, skipped: 2 });
     expect(judgments.written[0]?.[0]).toMatchObject({ Error: "query_cost_ceiling" });
+  });
+
+  /** @scenario "A routed run on an own model or a table that no longer routes judges unrouted" */
+  it("holds a real worst case on a fallback page, so the spend stays within the ceiling", async () => {
+    const REMAINING_NANO_USD = 60_000;
+    const { service, judge } = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: true,
+      // Billed tokens include the request overhead the old estimate left out.
+      answer: async () => judged(0.9, 1_000),
+    });
+
+    const outcome = await service.judgePage({
+      ...routedInput,
+      routed: { ceilingNanoUsd: REMAINING_NANO_USD, spentNanoUsd: 0 },
+    });
+
+    expect(judge.requests).toHaveLength(1);
+    expect(outcome).toMatchObject({ skipped: 1 });
+    const billedNanoUsd = Math.ceil(
+      instantEvalCostUsd({ inputTokens: outcome.inputTokens, pricing: INSTANT_EVAL_PRICING }) *
+        NANO_USD_PER_USD,
+    );
+    expect(billedNanoUsd).toBeGreaterThan(0);
+    expect(billedNanoUsd).toBeLessThanOrEqual(REMAINING_NANO_USD);
   });
 
   /** @scenario "A routed run's budget check is its exact spend at the markup" */

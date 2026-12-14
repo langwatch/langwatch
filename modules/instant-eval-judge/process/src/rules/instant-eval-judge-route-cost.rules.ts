@@ -5,6 +5,7 @@
  */
 
 import {
+  instantEvalClassifierSendWorstCaseTokens,
   instantEvalCostUsd,
   type InstantEvalJudgeJob,
   type InstantEvalJudgeRoutePricing,
@@ -211,9 +212,10 @@ export function instantEvalJudgeClassifierWorstCaseNanoUsd({
     const [backend] = priced;
     return instantEvalJudgeSendWorstCaseNanoUsd({ backend, table, pricing, job, text, questions });
   }
-  const bytes =
-    fittedClassifierBytesOf({ text, questions }) + utf8BytesOf(JSON.stringify(questions));
-  const inputTokens = bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS;
+  const inputTokens = instantEvalClassifierSendWorstCaseTokens({
+    textBytes: fittedClassifierBytesOf({ text, questions }),
+    questionsBytes: utf8BytesOf(JSON.stringify(questions)),
+  });
   return ceilNanoUsd(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
 }
 
