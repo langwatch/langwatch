@@ -467,14 +467,14 @@ describe("the LangWatch models door's decisions operation", () => {
 
   describe("when a decisions call names an end user", () => {
     /** @scenario "An end-user id on a LangWatch model is refused, not dropped" */
-    it("refuses safety_identifier with 400 saying end users are not attributed yet", async () => {
+    it("refuses safety_identifier with 400 unsupported_parameter naming the field", async () => {
       const { judge, call } = doorOver();
 
       const answered = await call(decisions({ safety_identifier: "member-42" }));
 
       expect(answered.status).toBe(400);
       expect(errorCodeOf(answered)).toBe("unsupported_parameter");
-      expect(messageOf(answered)).toContain("end user");
+      expect(messageOf(answered)).toContain("safety_identifier");
       expect(judge.judge).not.toHaveBeenCalled();
     });
   });

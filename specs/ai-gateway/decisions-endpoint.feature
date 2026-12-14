@@ -158,7 +158,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     @unit
     Scenario: An end-user id on a LangWatch model is refused, not dropped
       When the client POSTs /v1/decisions on a LangWatch model with "safety_identifier" set or an X-LangWatch-End-User-Id header
-      Then the response is 400 saying LangWatch models do not attribute calls to an end user yet
+      Then the response is 400 with code "unsupported_parameter" naming the field or header to drop
       And nothing is charged
 
     @unit
