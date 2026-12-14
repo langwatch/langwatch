@@ -458,15 +458,13 @@ export class InstantEvalRunService {
     rowLimit: number;
   }): Promise<InstantEvalEstimate | undefined> {
     if (!(await this.#isRouted({ projectId, accepted }))) return undefined;
-    const estimate = await this.units.estimates.estimateRun({
+    return this.units.estimates.estimateRun({
       caller: caller.project,
       protections: caller.protections,
       accepted,
       rowLimit,
       isRouted: true,
     });
-
-    return estimate;
   }
 
   /**

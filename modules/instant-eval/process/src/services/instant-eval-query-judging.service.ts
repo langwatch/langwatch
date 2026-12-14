@@ -147,8 +147,9 @@ export class InstantEvalQueryJudgingService {
   }
 
   /**
-   * Routed behind the project's own flag, under a fresh ceiling for this query alone. A project on
-   * its own decision model is never routed (ADR-190 decision 13), so it is not held at the ceiling.
+   * Routed behind the queries flag, or the routed flag where the leaf says the questions route,
+   * under a fresh ceiling for this query alone. A project on its own decision model
+   * is never routed (ADR-190 decision 13), so it is not held at the ceiling.
    */
   async #routingOf({
     projectId,
