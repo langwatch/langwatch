@@ -2632,7 +2632,7 @@ FROM (
 }
 
 /** The declarations as the session events hold them: every partition a session's events are in. */
-function attributeDeclarationsSql(table: string, floor?: string): string {
+function attributeDeclarationsSql({ table, floor }: { table: string; floor?: string }): string {
   return declarationsOf({ from: table, sessions: table, floor });
 }
 
