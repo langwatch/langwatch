@@ -405,7 +405,7 @@ function buildFit({
   const fillers = fields.flatMap((field) =>
     fillerOf({ field, verdict, isScore: field.name === scoreField }),
   );
-  const question = questionOf({ root, verdict, questionId, instructions });
+  const question = questionOf({ root, fields, verdict, questionId, instructions });
   return {
     outcome: "fits",
     question,
@@ -540,11 +540,13 @@ function findAnswerProblem({
 /** The caller's instructions, then the property the answer fills and the words they wrote on it. */
 function questionOf({
   root,
+  fields,
   verdict,
   questionId,
   instructions,
 }: {
   root: Root;
+  fields: readonly Field[];
   verdict: Field;
   questionId: string;
   instructions: string;
@@ -558,9 +560,22 @@ function questionOf({
     const isTelling = typeof title === "string" && title !== "" && !isOwnTitle({ field });
     return isTelling ? [`Title of the field ${JSON.stringify(field.name)}: ${title}`] : [];
   };
+  const rootTitle = own({ record: root.schema, key: "title" });
+  const isRootTitleTelling =
+    typeof rootTitle === "string" && rootTitle !== "" && squash(rootTitle) !== squash(verdict.name);
+  const constants = fields.flatMap((field) =>
+    field.shape.kind === "constant" && field.isRequired
+      ? [
+          `The answer also says ${JSON.stringify(field.name)}: ${JSON.stringify(field.shape.value)}`,
+          ...described(`About the field ${JSON.stringify(field.name)}`, field.schema),
+        ]
+      : [],
+  );
   const text = [
     instructions,
     `The answer fills the field ${JSON.stringify(verdict.name)}.`,
+    ...(isRootTitleTelling ? [`Title of the whole answer: ${rootTitle}`] : []),
+    ...constants,
     ...described("About the whole answer", root.schema),
     ...titled(verdict),
     ...described(`About the field ${JSON.stringify(verdict.name)}`, verdict.schema),

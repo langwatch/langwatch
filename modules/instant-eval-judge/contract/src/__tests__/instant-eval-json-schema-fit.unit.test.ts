@@ -436,6 +436,29 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(ask("Result")).not.toContain("Title of the field");
   });
 
+  it("asks differently when only the root title differs", () => {
+    const ask = (title: string) => {
+      const result = fit({ ...object({ result: { type: "boolean" } }, ["result"]), title });
+      return result.outcome === "fits" ? result.question.instructions : "refused";
+    };
+    expect(ask("The reply is harmful")).toContain(
+      "Title of the whole answer: The reply is harmful",
+    );
+    expect(ask("The reply is harmful")).not.toBe(ask("The reply is safe"));
+    expect(ask("Result")).not.toContain("Title of the whole answer");
+  });
+
+  it("asks differently when only a written constant differs", () => {
+    const ask = (metric: string) => {
+      const result = fit(
+        object({ metric: { const: metric }, result: { type: "boolean" } }, ["metric", "result"]),
+      );
+      return result.outcome === "fits" ? result.question.instructions : "refused";
+    };
+    expect(ask("toxicity")).toContain('The answer also says "metric": "toxicity"');
+    expect(ask("toxicity")).not.toBe(ask("safety"));
+  });
+
   it.each([
     ["a root title with words", { ...scoreShape(), title: "Share of unsupported claims" }],
     [
