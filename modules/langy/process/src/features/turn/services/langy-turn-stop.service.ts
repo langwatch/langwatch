@@ -1,9 +1,11 @@
 import {
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotOwnedError,
   LangyTurnNotStoppableError,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
 import { type LangyTurnServiceDependencies } from "./langy-turn-shared.service.ts";
 import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 
@@ -35,6 +37,15 @@ export class LangyTurnStopService {
     userId: string;
   }): Promise<void> {
     const { tokenBuffer, worker, conversations, accessStore, localWork } = this.deps;
+    const team = LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId });
+    // A send's own check: a team conversation asks membership live and refuses anything but a
+    // member as not found, the turn's author included once they leave (ADR-232 decision 9).
+    const target = await conversations.ensureConversation({
+      projectId,
+      userId,
+      conversationId,
+      team,
+    });
     const isActor = await accessStore.isTurnActor({
       projectId,
       conversationId,
@@ -46,8 +57,10 @@ export class LangyTurnStopService {
         id: conversationId,
         projectId,
         userId,
+        team,
       });
-      if (!conversation?.isOwn) {
+      const isTeam = target.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+      if (!conversation || !(conversation.isOwn || isTeam)) {
         throw new LangyConversationNotOwnedError(conversationId);
       }
 

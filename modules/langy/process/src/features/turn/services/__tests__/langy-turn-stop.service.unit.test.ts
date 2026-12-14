@@ -41,6 +41,11 @@ function makeStopDeps(
       currentTurnId: over.currentTurnId === undefined ? "turn-1" : over.currentTurnId,
     }),
   );
+  const ensureConversation = vi.fn(async () => ({
+    id: "conv-1",
+    isNew: false,
+    visibility: "private" as const,
+  }));
   const isTurnActor = vi.fn(async () => over.isTurnActor ?? true);
   const markEnd = vi.fn(async () => ({ backstopped: false }));
   const cancel = vi.fn(async () => {
@@ -55,7 +60,7 @@ function makeStopDeps(
   }));
 
   const deps = langyTurnDependencies({
-    conversations: { finalizeTurn, findByIdVisible },
+    conversations: { finalizeTurn, findByIdVisible, ensureConversation },
     credentials: {},
     worker: { cancel },
     tokenBuffer: over.emptyBuffer ? undefined : { readTail, markEnd },
@@ -154,7 +159,7 @@ describe("LangyTurnStopService.stopTurn", () => {
       expect(mocks.cancel).toHaveBeenCalledWith(
         expect.objectContaining({ conversationId: "conv-1", turnId: "turn-1" }),
       );
-      // The actor short-circuits the ownership read.
+      // The actor skips the in-flight turn read; only the write check runs.
       expect(mocks.findByIdVisible).not.toHaveBeenCalled();
     });
   });
