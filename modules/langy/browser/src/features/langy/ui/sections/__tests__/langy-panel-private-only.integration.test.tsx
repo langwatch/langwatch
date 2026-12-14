@@ -624,6 +624,13 @@ describe("given team is on offer in the project", () => {
     return useLangyStore.getState().draftVisibility;
   }
 
+  async function startPrivateFromNewChat() {
+    const user = userEvent.setup();
+    await user.click(await newChatButton());
+    await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+    expect(useLangyStore.getState().draftVisibility).toBe("private");
+  }
+
   /** @scenario "A question asked from a page starts a private conversation, even where team is on offer" */
   it("creates the page question's conversation as private, and New chat still starts a team one", async () => {
     expect(await askAndCreate({ askedFrom: "trace-page" })).toMatchObject({
@@ -696,6 +703,85 @@ describe("given team is on offer in the project", () => {
     seedThenDrop();
 
     expect(useLangyStore.getState().draftVisibility).toBe("team");
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
+  /** @scenario "A dropped page draft does not keep the new conversation private" */
+  it("keeps a private pick from New chat once a page draft it was given is dropped", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    await startPrivateFromNewChat();
+
+    seedThenDrop();
+
+    expect(useLangyStore.getState().draftVisibility).toBe("private");
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "private" });
+    expect(teamMarker()).toBeNull();
+  });
+
+  /** @scenario "A dropped page draft does not keep the new conversation private" */
+  it("goes back to team once a second page draft replaces the first and is dropped", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const costs = { ref: "board-costs" };
+    const latency = { ref: "board-latency" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about: costs });
+      ask.onScreen(costs);
+      ask.ask({ draft: 'Follow up on the insight "Latency rose": ', about: latency });
+      ask.onScreen(latency);
+    });
+    expect(teamMarker()).toBeNull();
+
+    act(() => ask.onScreen({ ref: "board-errors" }));
+
+    expect(useLangyStore.getState().draft).toBe("");
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
+  /** @scenario "A page draft leaves a later new chat as the person started it" */
+  it("keeps the words and the private pick of a chat started after the page draft", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const about = { ref: "board-costs" };
+    const draft = 'Follow up on the insight "Costs doubled": ';
+    act(() => {
+      ask.ask({ draft, about });
+      ask.onScreen(about);
+    });
+    await startPrivateFromNewChat();
+    act(() => useLangyStore.getState().setDraft(draft));
+
+    act(() => ask.onScreen({ ref: "board-latency" }));
+
+    expect(useLangyStore.getState().draft).toBe(draft);
+    expect(useLangyStore.getState().draftVisibility).toBe("private");
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario "A page draft cleared by hand does not keep the new conversation private" */
+  it("starts the person's own question as team once they clear the draft", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const about = { ref: "board-costs" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
+      ask.onScreen(about);
+    });
+    expect(teamMarker()).toBeNull();
+    act(() => useLangyStore.getState().setDraft(""));
+
+    act(() => ask.onScreen({ ref: "board-latency" }));
+
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "team" });
   });

@@ -1,6 +1,10 @@
 import type { LangyAsk } from "@langwatch/langy-client";
 import type { LangyAskRequest, LangyDraftAbout } from "@langwatch/langy-contract";
 
+import {
+  selectHasQueuedForNewChat,
+  useLangyMessageQueue,
+} from "../features/composer/behavior/langy-message-queue.store.ts";
 import { followScreen, isOnScreen, maySeed, type SeededDraft } from "../model/langy-draft-scope.ts";
 import { useLangyPageContextStore } from "./langy-page-context.store.ts";
 import { PAGE_STARTED_VISIBILITY, useLangyStore } from "./langy.store.ts";
@@ -36,6 +40,7 @@ function seedDraft({
     about,
     contextIds,
     ...(startsChat ? { visibilityBefore } : {}),
+    epoch: langy.conversationEpoch,
     shown: isOnScreen({ about, onScreen: screen }),
   };
 }
@@ -67,6 +72,18 @@ function attachAskContext(item: NonNullable<LangyAskRequest["context"]>[number])
   return [];
 }
 
+/** The seed while its chat is still the one open; a new chat or scope lets it go untouched. */
+function current(seeded: SeededDraft | null): SeededDraft | null {
+  return seeded?.epoch === useLangyStore.getState().conversationEpoch ? seeded : null;
+}
+
+/** The person emptied the composer themselves: nothing was sent, and nothing waits to be. */
+function clearedByHand(): boolean {
+  const { draft, activeConversationId, turnPhase } = useLangyStore.getState();
+  if (draft.trim() !== "" || activeConversationId !== null || turnPhase !== "idle") return false;
+  return !selectHasQueuedForNewChat(useLangyMessageQueue.getState());
+}
+
 /** Takes off the chips a dropped seed chose, leaving the rest as the reader set them. */
 function unchooseChips(ids: readonly string[]): void {
   if (ids.length === 0) return;
@@ -75,6 +92,20 @@ function unchooseChips(ids: readonly string[]): void {
     for (const id of ids) chosen.delete(id);
     return { chosenChipIds: chosen };
   });
+}
+
+/** A seed the screen let go: dropped with its context, or emptied by hand, or kept as typed. */
+function letSeedGo({ seed, drop }: { seed: SeededDraft; drop: boolean }): void {
+  const langy = useLangyStore.getState();
+  if (drop) {
+    langy.setDraft("");
+    for (const id of seed.contextIds) langy.detachContext(id);
+    unchooseChips(seed.chipIds ?? []);
+  } else if (!clearedByHand()) return;
+  // The person's own next question starts as they or the default would have started it.
+  if (seed.visibilityBefore !== void 0) {
+    useLangyStore.setState({ draftVisibility: seed.visibilityBefore });
+  }
 }
 
 /**
@@ -90,6 +121,7 @@ export function createLangyAsk(): LangyAsk {
       const langy = useLangyStore.getState();
       const prompt = request.question?.trim() ?? "";
 
+      seeded = current(seeded);
       const before = seeded;
       if (prompt) {
         langy.askLangy(prompt, request.askedFrom);
@@ -111,22 +143,11 @@ export function createLangyAsk(): LangyAsk {
     startChat: (start) => useLangyStore.getState().startChatAbout(start),
     onScreen: (about) => {
       screen = about;
-      const followed = followScreen({
-        seeded,
-        composer: useLangyStore.getState().draft,
-        onScreen: about,
-      });
-      const dropped = seeded;
+      const kept = current(seeded);
+      const composer = useLangyStore.getState().draft;
+      const followed = followScreen({ seeded: kept, composer, onScreen: about });
       seeded = followed.seeded;
-      if (!followed.drop || !dropped) return;
-      const langy = useLangyStore.getState();
-      langy.setDraft("");
-      for (const id of dropped.contextIds) langy.detachContext(id);
-      unchooseChips(dropped.chipIds ?? []);
-      // The person's own next question starts as they or the default would have started it.
-      if (dropped.visibilityBefore !== void 0) {
-        useLangyStore.setState({ draftVisibility: dropped.visibilityBefore });
-      }
+      if (kept && !followed.seeded) letSeedGo({ seed: kept, drop: followed.drop });
     },
   };
 }

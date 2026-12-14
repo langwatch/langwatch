@@ -18,6 +18,8 @@ export type SeededDraft = {
   chipIds?: readonly string[];
   /** The new chat's pick before the seed made it page-started; absent when the seed kept it. */
   visibilityBefore?: LangyConversationVisibility | null;
+  /** The `conversationEpoch` it was seeded in: a new chat or scope is not the seed's. */
+  epoch: number;
   shown: boolean;
 };
 
