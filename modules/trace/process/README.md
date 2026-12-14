@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:211`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:215`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -129,6 +129,14 @@ getEvaluationSpans(input: EvaluationTraceReadInput): Promise<EvaluationTraceSpan
 
 ```typescript
 getEvaluationEvents(input: EvaluationTraceReadInput): Promise<EvaluationTraceEvent[]>;
+```
+
+#### `getEvaluationMatchSpans`
+
+One trace's span names, types and statuses, for `matchesFilterQuery` (ADR-239).
+
+```typescript
+getEvaluationMatchSpans(input: EvaluationTraceReadInput): Promise<TraceMatchSpans>;
 ```
 
 #### `getById`
@@ -1156,7 +1164,7 @@ deriveScenarioRoleMetrics(input: ScenarioRoleMetricsInput): Promise<ScenarioRole
 A saved query against one folded trace, in memory; fails closed on anything it cannot read.
 
 ```typescript
-matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; }): boolean;
+matchesFilterQuery(input: { query: string; foldState: TraceSummaryData; evaluations: TraceQueryEvaluationRun[] | null; events: DerivedTraceEvent[] | null; /** The trace's spans; absent or null, span fields fail closed. */ spans?: TraceQuerySpanRow[] | null; }): boolean;
 ```
 
 #### `matchesTraceFilters`

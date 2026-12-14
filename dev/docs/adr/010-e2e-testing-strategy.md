@@ -107,7 +107,7 @@ SDK, the `langwatch` CLI and the MCP server. Eight decisions fix their shape.
    must complete. A journey does not accept a failed run.
 6. **The model provider is a step, not a precondition.** A fresh self-hosted
    organization has no provider even with a key in the environment. The journey
-   adds one, and chooses `openai/gpt-5-mini` wherever a model is asked for.
+   adds one, and chooses `openai/gpt-6-luna` wherever a model is asked for.
    Without the key, the run leg and the monitor leg skip with a named reason,
    and every other leg still runs.
 7. **A known platform gap fails by name.** A test that covers an unmounted
