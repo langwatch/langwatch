@@ -381,6 +381,8 @@ beforeEach(() => {
   mutation.mockReset();
   mutation.mockResolvedValue({ conversationId: "conv-new", turnId: "turn-1" });
   useLangyMessageQueue.getState().clear();
+  // A chip one test put on the page would otherwise turn a later test's context into a chip.
+  useLangyPageContextStore.getState().clear();
   window.localStorage.clear();
   // A person arriving in the project with nothing chosen yet, as on a first open.
   useLangyStore.setState({
@@ -394,6 +396,9 @@ beforeEach(() => {
     pendingPrompt: null,
     pendingKickoff: null,
     chatStart: null,
+    // What a test chose or attached is that test's, like the chip it put on the page.
+    chosenChipIds: new Set<string>(),
+    attachedContext: [],
     unconfirmedConversations: {},
     startedVisibility: {},
     turnPhase: "idle",
