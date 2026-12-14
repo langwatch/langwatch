@@ -107,6 +107,19 @@ describe("ValueScreen with LangWatch Models", () => {
     expect(screen.queryByText("New")).not.toBeInTheDocument();
   });
 
+  /** @scenario "With either flag off, or while the flags load, the value and provider screens are as before" */
+  it("renders each of the four titles as a bare paragraph, with no wrapper", () => {
+    render(ui({}));
+    typeOut();
+    for (const title of cardTitles()) {
+      const p = screen.getByText(title ?? "");
+      expect(p.tagName).toBe("P");
+      expect(p.nextElementSibling?.tagName).toBe("P");
+      expect(p.parentElement?.tagName).toBe("DIV");
+      expect(p.parentElement?.children).toHaveLength(2);
+    }
+  });
+
   /** @scenario "A flag that answers after the question is typed does not change the cards" */
   it("keeps the cards as they were when the flags answer after the typing ends", () => {
     const { rerender } = render(ui({ modelsOffered: false }));

@@ -167,11 +167,11 @@ export function ValueScreen({
               </Flex>
               <PathTile id={id} />
               <Box minW={0}>
-                <Flex align="center" gap={2}>
-                  <Text textStyle="takeoverCardTitle" color="fg">
-                    {GUIDED_PATH_TITLES[id]}
-                  </Text>
-                  {id === "models" && (
+                {id === "models" ? (
+                  <Flex align="center" gap={2}>
+                    <Text textStyle="takeoverCardTitle" color="fg">
+                      {GUIDED_PATH_TITLES[id]}
+                    </Text>
                     <Text
                       as="span"
                       textStyle="takeoverBadge"
@@ -182,8 +182,12 @@ export function ValueScreen({
                     >
                       New
                     </Text>
-                  )}
-                </Flex>
+                  </Flex>
+                ) : (
+                  <Text textStyle="takeoverCardTitle" color="fg">
+                    {GUIDED_PATH_TITLES[id]}
+                  </Text>
+                )}
                 <Text mt={0.5} textStyle="takeoverCardBody" color="fg.muted">
                   {GUIDED_PATH_DESCRIPTIONS[id]}
                 </Text>

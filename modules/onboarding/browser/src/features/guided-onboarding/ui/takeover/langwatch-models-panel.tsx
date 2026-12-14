@@ -58,7 +58,16 @@ export function LangwatchModelsPanel({
         in Langy&apos;s panel.
       </Text>
       <Box mt={5}>
-        <Button size="md" disabled={isSaving} onClick={onContinue}>
+        <Button
+          size="md"
+          maxW="full"
+          h="auto"
+          py={2}
+          whiteSpace="normal"
+          textAlign="center"
+          disabled={isSaving}
+          onClick={onContinue}
+        >
           Continue without a chat model
         </Button>
       </Box>
