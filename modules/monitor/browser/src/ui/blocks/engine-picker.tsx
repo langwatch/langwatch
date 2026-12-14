@@ -20,7 +20,7 @@ const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: 
 };
 
 /** The rounded square an engine's icon sits in, in that engine's colour. */
-export function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
+function EngineIcon({ kind, size = 28 }: { kind: EngineKind; size?: number }) {
   const { icon: Icon, fill, ink } = LOOKS[kind];
   return (
     <Box

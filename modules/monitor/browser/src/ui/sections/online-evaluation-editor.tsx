@@ -33,8 +33,9 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
+import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
-import { CostStrip, pricePerThousandOf } from "../blocks/cost-strip.tsx";
+import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
@@ -393,8 +394,10 @@ export function OnlineEvaluationEditor({
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
                 modelPrice={
-                  estimate.status === "estimated" && estimate.engine === form.judge.engine
-                    ? pricePerThousandOf(estimate)
+                  estimate.status === "estimated" &&
+                  estimate.engine === form.judge.engine &&
+                  estimate.engine !== "code"
+                    ? pricePerThousand(estimate.estimate.costPerCallUsd)
                     : undefined
                 }
                 isActive={active === "how"}

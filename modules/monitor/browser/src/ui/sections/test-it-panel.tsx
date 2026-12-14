@@ -206,6 +206,13 @@ function RowEnd({
   if (trace.row?.status === "running") {
     return <Spinner size="xs" color="fg.muted" data-testid={`test-running-${trace.traceId}`} />;
   }
+  if (trace.row?.status === "gone") {
+    return (
+      <Text textStyle="2xs" color="fg.muted" data-testid={`test-gone-${trace.traceId}`}>
+        No longer matches the query
+      </Text>
+    );
+  }
   return (
     <HStack gap={2}>
       {trace.row?.status === "failed" && (

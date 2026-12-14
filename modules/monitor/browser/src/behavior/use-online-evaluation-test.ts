@@ -25,11 +25,13 @@ export type RowRun =
   | Readonly<{ status: "running" }>
   | Readonly<{
       status: "done";
-      trace: OnlineEvaluationTestTrace | undefined;
+      trace: OnlineEvaluationTestTrace;
       /** A call still running when the test stopped may add to the cost. */
       hasLateCosts: boolean;
     }>
-  | Readonly<{ status: "failed"; error: unknown }>;
+  | Readonly<{ status: "failed"; error: unknown }>
+  /** The query no longer matches the trace, so the test left it out. */
+  | Readonly<{ status: "gone" }>;
 
 type Draft = Readonly<{ statement: string; write: JudgeWrite }>;
 
@@ -103,7 +105,10 @@ function useRowRuns({
       const result = await call(input, [input.traceId]);
       const trace = result.traces.find((one) => one.traceId === input.traceId);
       if (isCurrent()) {
-        set(input.traceId, { status: "done", trace, hasLateCosts: result.hasLateCosts });
+        set(
+          input.traceId,
+          trace ? { status: "done", trace, hasLateCosts: result.hasLateCosts } : { status: "gone" },
+        );
       }
     } catch (error) {
       if (isCurrent()) set(input.traceId, { status: "failed", error });

@@ -221,11 +221,23 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the other traces keep their Run
 
   @integration
+  Scenario: Test it says when a listed trace no longer matches the query
+    Given Test it lists a trace the query has since stopped matching
+    When the member presses Run on that trace
+    Then its row says it no longer matches the query instead of offering Run again
+
+  @integration
   Scenario: Test it off for the project says so
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
 
   # Save
+
+  @integration
+  Scenario: The Sample slider sets the share of matches judged
+    Given an LLM judge on Every match, where the slider is off
+    When the member picks Sample and moves the slider two steps up from 50%
+    Then the share field reads 52 and Save writes a sample of 0.52
 
   @integration
   Scenario: Saving a new evaluation writes its evaluator and the online evaluation
@@ -398,3 +410,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved evaluation with versions 1 and 2, where version 2 changed the prompt
     When the member opens History and compares v2
     Then the dialog shows the prompt's words before and after
+
+  @unit
+  Scenario: A judge's price per 1,000 reads in dollars, or under a cent
+    Given a judge's estimated cost per call
+    Then its price reads as dollars per 1,000 judged traces
+    And a price below one cent per 1,000 reads "under $0.01 per 1,000"

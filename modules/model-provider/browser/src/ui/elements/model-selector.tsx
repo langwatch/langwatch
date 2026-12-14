@@ -219,6 +219,8 @@ function SelectedModelValue({
         />
       )}
       <Box
+        data-testid="model-selector-name"
+        data-name-font={nameFont}
         textStyle={nameStyle}
         flexShrink={1}
         minWidth="3ch"
@@ -230,7 +232,15 @@ function SelectedModelValue({
         {label}
       </Box>
       {detail && (
-        <Box as="span" textStyle="xs" color="fg.subtle" minWidth={0} flexShrink={4} truncate>
+        <Box
+          as="span"
+          data-testid="model-selector-detail"
+          textStyle="xs"
+          color="fg.subtle"
+          minWidth={0}
+          flexShrink={4}
+          truncate
+        >
           {detail}
         </Box>
       )}

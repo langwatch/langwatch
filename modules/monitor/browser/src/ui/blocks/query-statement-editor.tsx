@@ -7,19 +7,10 @@ import { Alert, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useId } from "react";
 
-const CLAUSE = /^\s*(SELECT|FROM|WHERE|GROUP|ORDER|HAVING|LIMIT)\b/i;
+import { queryLineRoles, type QueryLineRole } from "../../model/online-evaluation-query-roles.ts";
 
-/** Tints what the judge reads (the selections) orange and the filters (WHERE) blue. */
-export function queryLineTones(statement: string): (CodeLineTone | undefined)[] {
-  let clause = "";
-  return statement.split("\n").map((line) => {
-    const opened = CLAUSE.exec(line)?.[1]?.toUpperCase();
-    if (opened) clause = opened;
-    if (clause === "WHERE") return "blue";
-    if (clause === "SELECT" && !(opened === "SELECT" && line.trim().length <= 6)) return "orange";
-    return undefined;
-  });
-}
+/** What the judge reads (the selections) is orange, the filters (WHERE) blue. */
+const ROLE_TONE: Record<QueryLineRole, CodeLineTone> = { selection: "orange", filter: "blue" };
 
 export function QueryStatementEditor({
   statement,
@@ -30,7 +21,7 @@ export function QueryStatementEditor({
   issues: readonly MonitorQueryIssue[];
   onChange: (statement: string) => void;
 }) {
-  const tones = queryLineTones(statement);
+  const tones = queryLineRoles(statement).map((role) => (role ? ROLE_TONE[role] : undefined));
   const idPrefix = useId();
   const issueIds = issues.map((_, index) => `${idPrefix}-issue-${index}`);
 

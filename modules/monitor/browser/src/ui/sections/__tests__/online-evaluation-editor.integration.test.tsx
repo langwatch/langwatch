@@ -857,6 +857,23 @@ describe("given Test it", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ traceIds: ["trace_2"] });
     expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
   });
+
+  /** @scenario "Test it says when a listed trace no longer matches the query" */
+  it("marks the row when the test leaves the trace out", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [{ traceId: "trace_gone", variables: { input: "Where is it?", output: "Here." } }],
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_gone"));
+
+    expect(await screen.findByTestId("test-gone-trace_gone")).toHaveTextContent(
+      "No longer matches the query",
+    );
+    expect(screen.queryByTestId("test-run-trace_gone")).toBeNull();
+  });
 });
 
 describe("given Save on a new evaluation", () => {
@@ -892,6 +909,24 @@ describe("given Save on a new evaluation", () => {
     });
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
+  });
+
+  /** @scenario "The Sample slider sets the share of matches judged" */
+  it("is off under Every match and writes the share it is moved to", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-disabled", "true");
+
+    await user().click(screen.getByText("Sample", { selector: "span" }));
+    const slider = screen.getByRole("slider");
+    slider.focus();
+    await user().keyboard("{ArrowRight}{ArrowRight}");
+    expect(screen.getByTestId("sample-percent")).toHaveValue("52");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
   /** @scenario "Save names what is missing" */

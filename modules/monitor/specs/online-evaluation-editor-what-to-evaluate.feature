@@ -222,3 +222,9 @@ Feature: What to evaluate in the online evaluation editor
     Then it is "span_output(TraceId, 'get_order', '$.items[0].sku')" named after the path's last key
     And reading that expression gives back the span and the path
     And a path that does not start with $ is a problem the form names
+
+  @unit
+  Scenario: The Query view tints the selections and the filters of a statement
+    Given a statement over several lines, and one on a single line
+    Then the lines inside SELECT are tinted as what the judge reads
+    And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included

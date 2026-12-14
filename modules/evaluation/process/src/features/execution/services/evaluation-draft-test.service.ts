@@ -106,7 +106,6 @@ type DraftRead = Readonly<{
   window: LangWatchQLPassWindow;
 }>;
 
-/** The traces a test would judge, each with its variables, and the window they were read in. */
 /** The listed traces, and those whose texts alone are past the page's bytes ceiling. */
 type MatchedTraces = OnlineEvaluationTestPreview & Readonly<{ tooLarge: ReadonlySet<string> }>;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { splitCodeLines, tokeniseCode } from "../code-textarea.tsx";
+import { splitCodeLines, tokeniseCode } from "../code-tokens.ts";
 
 const joined = (tokens: readonly { text: string }[]) => tokens.map((token) => token.text).join("");
 const marked = (tokens: readonly { kind: string; text: string }[]) =>
