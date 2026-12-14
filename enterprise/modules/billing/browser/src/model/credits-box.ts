@@ -92,6 +92,9 @@ export function customAmountError(amountUsd: number | null): string | null {
 
 export const CREDITS_PAYMENT_RECEIVED = "Payment received";
 export const CREDITS_APPEARING_SOON = "Your credits will appear shortly.";
+export const CREDITS_PAYMENT_UNCONFIRMED = "Payment not confirmed yet";
+export const CREDITS_UNCONFIRMED_DETAIL =
+  "Your bank is still confirming this payment. Credits are added once it clears. If it fails, no credits are added and nothing is charged.";
 export const CREDITS_POLL_INTERVAL_MS = 2_000;
 export const CREDITS_POLL_WINDOW_MS = 30_000;
 const CREDITS_LANDING_SKEW_MS = 5 * 60_000;

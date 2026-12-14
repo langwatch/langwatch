@@ -13,7 +13,7 @@ import type {
   StripeEnvironment,
 } from "@langwatch/enterprise-billing-contract";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,7 @@ import {
   BillingHostProvider,
   type BillingHostOrganization,
 } from "../../../model/billing-host.ts";
+import { CREDITS_POLL_WINDOW_MS } from "../../../model/credits-box.ts";
 import { CreditsSection, UsageCreditsSection } from "../credits-section.tsx";
 
 const state = vi.hoisted(() => ({
@@ -409,6 +410,27 @@ describe("coming back from checkout", () => {
     expect(banner.textContent).toContain("Your credits will appear shortly.");
     expect(banner.textContent).not.toContain("$0.00");
     expect(state.queryOptions).toMatchObject({ refetchInterval: expect.any(Function) });
+  });
+
+  /** @scenario A paid checkout still unconfirmed after the wait says what happens next */
+  it("says the bank is still confirming once the wait ends, and that a failure charges nothing", () => {
+    vi.useFakeTimers();
+    try {
+      state.summary = summaryWith({ balanceUsd: 0 });
+      render_({ query: { credits: "paid" } });
+
+      act(() => {
+        vi.advanceTimersByTime(CREDITS_POLL_WINDOW_MS + 1);
+      });
+
+      const banner = screen.getByTestId("credits-paid");
+      expect(banner.textContent).toContain("Payment not confirmed yet");
+      expect(banner.textContent).toContain(
+        "If it fails, no credits are added and nothing is charged.",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not poll the summary when the page did not come back from a paid checkout", () => {

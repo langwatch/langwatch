@@ -14,12 +14,15 @@ import {
   useBuyCredits,
   useCreditsReleased,
   useCreditsSummary,
+  useCreditsWaitEnded,
 } from "../../behavior/use-credits.ts";
 import { useBillingHost } from "../../model/billing-host.ts";
 import {
   CREDITS_APPEARING_SOON,
   CREDITS_CANCELLED,
   CREDITS_PAYMENT_RECEIVED,
+  CREDITS_PAYMENT_UNCONFIRMED,
+  CREDITS_UNCONFIRMED_DETAIL,
   CREDITS_UNREADABLE,
   creditPlanText,
   creditPurchaseRows,
@@ -54,6 +57,37 @@ function CreditsUnavailable({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/** Back from a paid checkout: landed, still waiting, or not confirmed once the wait ended. */
+function PaidCheckoutBanner({
+  landed,
+  waitEnded,
+  balanceUsd,
+}: {
+  landed: boolean;
+  waitEnded: boolean;
+  balanceUsd: number;
+}) {
+  if (landed) {
+    return (
+      <Banner status="success" title="Credits added" data-testid="credits-paid">
+        Your balance is {formatCreditUsd(balanceUsd)}.
+      </Banner>
+    );
+  }
+  if (waitEnded) {
+    return (
+      <Banner status="info" title={CREDITS_PAYMENT_UNCONFIRMED} data-testid="credits-paid">
+        {CREDITS_UNCONFIRMED_DETAIL}
+      </Banner>
+    );
+  }
+  return (
+    <Banner status="info" title={CREDITS_PAYMENT_RECEIVED} data-testid="credits-paid">
+      {CREDITS_APPEARING_SOON}
+    </Banner>
+  );
+}
+
 /** Nothing, and no read, unless credits are released for this organisation on Cloud. */
 export function CreditsSection(props: CreditsSectionProps) {
   return useCreditsReleased() ? <ReleasedCreditsSection {...props} /> : null;
@@ -73,6 +107,9 @@ function ReleasedCreditsSection({
     organizationId,
     awaitingPurchaseSince: address.outcome === "paid" ? openedAt : undefined,
   });
+  const waitEnded = useCreditsWaitEnded({
+    since: address.outcome === "paid" ? openedAt : undefined,
+  });
   const buy = useBuyCredits({ organizationId });
   if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
@@ -84,16 +121,13 @@ function ReleasedCreditsSection({
 
   return (
     <>
-      {address.outcome === "paid" &&
-        (paidCreditsLanded({ purchases: summary.purchases, openedAt }) ? (
-          <Banner status="success" title="Credits added" data-testid="credits-paid">
-            Your balance is {formatCreditUsd(summary.balanceUsd)}.
-          </Banner>
-        ) : (
-          <Banner status="info" title={CREDITS_PAYMENT_RECEIVED} data-testid="credits-paid">
-            {CREDITS_APPEARING_SOON}
-          </Banner>
-        ))}
+      {address.outcome === "paid" && (
+        <PaidCheckoutBanner
+          landed={paidCreditsLanded({ purchases: summary.purchases, openedAt })}
+          waitEnded={waitEnded}
+          balanceUsd={summary.balanceUsd}
+        />
+      )}
       {address.outcome === "cancelled" && (
         <Banner status="info" data-testid="credits-cancelled">
           {CREDITS_CANCELLED}

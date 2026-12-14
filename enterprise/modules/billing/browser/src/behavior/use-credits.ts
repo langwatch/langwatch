@@ -11,6 +11,7 @@ import type {
 } from "@langwatch/enterprise-billing-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { nowEpochMs } from "@langwatch/time";
+import { useEffect, useState } from "react";
 
 import { useBillingHost } from "../model/billing-host.ts";
 import {
@@ -89,4 +90,16 @@ export function useBuyCredits({ organizationId }: { organizationId: string | und
       );
     },
   };
+}
+
+/** True once the bounded wait for a paid checkout's purchase has passed without it landing. */
+export function useCreditsWaitEnded({ since }: { since: number | undefined }): boolean {
+  const [ended, setEnded] = useState(false);
+  useEffect(() => {
+    if (since === undefined) return;
+    const left = Math.max(since + CREDITS_POLL_WINDOW_MS - nowEpochMs(), 0);
+    const timer = setTimeout(() => setEnded(true), left);
+    return () => clearTimeout(timer);
+  }, [since]);
+  return ended;
 }
