@@ -32,6 +32,13 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
     .withPermission(["evaluations:manage", "traces:view"])
     .handle(({ app, input, actor }) => app.testOnlineEvaluation(input, { id: actor.id }))
 
+    // The test's own gate: the preview reads the same traces and content as the member.
+    .procedure("previewOnlineEvaluationTest")
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) =>
+      app.previewOnlineEvaluationTest({ input, by: { id: actor.id } }),
+    )
+
     .procedure("warmupLambda")
     .runsCode()
     .withPermission("evaluations:view")

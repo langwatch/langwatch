@@ -32,6 +32,10 @@ const store = vi.hoisted(() => ({
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
+  preview: undefined as unknown,
+  previewFails: false,
+  previewRetries: 0,
+  previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
     | { kind: "fail" },
@@ -42,6 +46,7 @@ const store = vi.hoisted(() => ({
     | { kind: "found"; monitor: unknown },
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
+  estimate: undefined as unknown,
   refetched: [] as string[],
 }));
 
@@ -197,13 +202,36 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
                 store.estimated.push(input);
-                return answered(undefined);
+                return answered(store.estimate);
               },
             },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", () => {
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", (input) => {
               if (store.test.kind === "fail") throw new Error(store.test.message);
-              return store.test.result;
+              const result = store.test.result as { traces: { traceId: string }[] };
+              const only = input.traceIds as string[] | undefined;
+              if (!only) return result;
+              return {
+                ...result,
+                traces: result.traces.filter((trace) => only.includes(trace.traceId)),
+              };
             }),
+            previewOnlineEvaluationTest: {
+              useQuery: (input: unknown, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                store.previewed.push(input);
+                if (store.previewFails) {
+                  return {
+                    ...answered(undefined),
+                    isError: true,
+                    refetch: () => {
+                      store.previewRetries += 1;
+                      return Promise.resolve();
+                    },
+                  };
+                }
+                return answered(store.preview);
+              },
+            },
           } as never,
           "monitorApi.evaluations",
         ),
@@ -296,10 +324,15 @@ beforeEach(() => {
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
   store.test = { kind: "answer", result: TEST_RESULT };
+  store.preview = undefined;
+  store.previewFails = false;
+  store.previewRetries = 0;
+  store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
+  store.estimate = undefined;
   store.refetched = [];
 });
 
@@ -574,6 +607,39 @@ describe("given a new online evaluation", () => {
   });
 });
 
+describe("given a priced model", () => {
+  /** @scenario "The model shows what it costs per 1,000 judged traces" */
+  it("shows the decision model's price per 1,000 next to it", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.04,
+      pricing: { basis: "decision_rate", tokensPerCall: 300, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    expect(
+      await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "The answers read as coloured chips next to a Skip chip" */
+  it("shows the failing answer in red, the passing one in green and a Skip chip", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("answer-false")).toHaveTextContent("false");
+    expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
+    expect(answer("false")).toHaveAttribute("aria-pressed", "true");
+    expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+});
+
 describe("given Test it", () => {
   /** @scenario "Test it runs the draft on recent traces and shows each verdict" */
   it("runs the draft and shows each verdict with the fails and the cost", async () => {
@@ -749,6 +815,77 @@ describe("given Test it", () => {
       "Test it is not on for this project.",
     );
   });
+
+  /** @scenario "Test it lists the matching traces before anything runs" */
+  it("lists each matching trace with its input and reply before a run", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: true,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+
+    const rows = await screen.findByTestId("test-rows");
+    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("Where is my order?");
+    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("It ships tomorrow.");
+    expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
+    expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
+    expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it says when it cannot list the matching traces and offers Retry" */
+  it("names the failed listing and reads it again on Retry", async () => {
+    store.previewFails = true;
+    renderNew();
+    await pickEngine("llm_judge");
+
+    const failed = await screen.findByTestId("test-preview-failed");
+    expect(failed).toHaveTextContent("Couldn't list the traces the query matches.");
+    await user().click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(store.previewRetries).toBe(1);
+    expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it runs one listed trace on its own" */
+  it("runs only the trace whose Run was pressed", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_2"));
+
+    const rows = screen.getByTestId("test-rows");
+    await waitFor(() =>
+      expect(
+        within(rows)
+          .getAllByTestId("test-verdict")
+          .map((chip) => chip.textContent),
+      ).toEqual(["fail"]),
+    );
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ traceIds: ["trace_2"] });
+    expect(within(rows).getByTestId("test-run-trace_1")).toBeEnabled();
+  });
+
+  /** @scenario "Test it says when a listed trace no longer matches the query" */
+  it("marks the row when the test leaves the trace out", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [{ traceId: "trace_gone", variables: { input: "Where is it?", output: "Here." } }],
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("test-run-trace_gone"));
+
+    expect(await screen.findByTestId("test-gone-trace_gone")).toHaveTextContent(
+      "No longer matches the query",
+    );
+    expect(screen.queryByTestId("test-run-trace_gone")).toBeNull();
+  });
 });
 
 describe("given Save on a new evaluation", () => {
@@ -784,6 +921,24 @@ describe("given Save on a new evaluation", () => {
     });
     expect(host.successes).toEqual([{ title: "Online evaluation saved" }]);
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
+  });
+
+  /** @scenario "The Sample slider sets the share of matches judged" */
+  it("is off under Every match and writes the share it is moved to", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByRole("slider")).toHaveAttribute("aria-disabled", "true");
+
+    await user().click(screen.getByText("Sample", { selector: "span" }));
+    const slider = screen.getByRole("slider");
+    slider.focus();
+    await user().keyboard("{ArrowRight}{ArrowRight}");
+    expect(screen.getByTestId("sample-percent")).toHaveValue("52");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
   /** @scenario "Save names what is missing" */
@@ -1293,7 +1448,15 @@ describe("given the micro-batch is on for the project", () => {
     expect(body).toHaveTextContent("No model is called");
     expect(screen.getByTestId("query-column")).toHaveValue("matched");
     expect(within(body).getByText("Matched or No match", { selector: "span" })).toBeVisible();
-    expect(within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox")).toBeChecked();
+    const failOnMatch = screen.getByTestId("query-fail-on-match");
+    expect(within(failOnMatch).getByRole("checkbox")).toBeChecked();
+    expect(failOnMatch).toHaveTextContent("Matched counts as a fail");
+    expect(screen.getByTestId("query-result-matched")).toHaveAttribute("data-fail", "true");
+    expect(screen.getByTestId("query-result-no-match")).toHaveAttribute("data-fail", "false");
+
+    await user().click(within(failOnMatch).getByRole("checkbox"));
+    expect(screen.getByTestId("query-result-matched")).toHaveAttribute("data-fail", "false");
+    expect(screen.getByTestId("query-result-no-match")).toHaveAttribute("data-fail", "true");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({ engine: { kind: "query" } }),
     );
