@@ -26,8 +26,7 @@ export function guidedPathForSpace(space: GuidedSpace): GuidedPath {
   const entry = (Object.entries(GUIDED_PATH_SPACE) as [GuidedPath, GuidedSpace | null][]).find(
     ([, s]) => s === space,
   );
-  // Every space has exactly one path; Models has no space, so
-  // it never matches.
+  // Every space has exactly one path; Models has no space, so it never matches.
   return entry![0];
 }
 

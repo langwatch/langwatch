@@ -54,7 +54,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer()).toEqual({
       offered: true,
       areaAvailable: true,
-      isLoading: false,
       areaLoading: false,
     });
     expect(flagReads).toHaveBeenCalledWith(
@@ -69,7 +68,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer()).toEqual({
       offered: false,
       areaAvailable: true,
-      isLoading: false,
       areaLoading: false,
     });
     flagAnswers[AREA] = { enabled: false, isLoading: false };
@@ -77,7 +75,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer()).toEqual({
       offered: false,
       areaAvailable: false,
-      isLoading: false,
       areaLoading: false,
     });
   });
@@ -89,7 +86,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer()).toEqual({
       offered: false,
       areaAvailable: false,
-      isLoading: true,
       areaLoading: true,
     });
   });
@@ -101,7 +97,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer(null)).toEqual({
       offered: false,
       areaAvailable: false,
-      isLoading: false,
       areaLoading: false,
     });
     expect(flagReads).toHaveBeenCalledWith(AREA, expect.objectContaining({ enabled: false }));
@@ -115,7 +110,6 @@ describe("useLangwatchModelsOffer", () => {
     expect(offer()).toEqual({
       offered: false,
       areaAvailable: false,
-      isLoading: false,
       areaLoading: false,
     });
     for (const [, options] of flagReads.mock.calls) {
@@ -163,7 +157,6 @@ describe("LangwatchModelsOfferGate", () => {
     expect(offer()).toEqual({
       offered: false,
       areaAvailable: true,
-      isLoading: true,
       areaLoading: false,
     });
   });

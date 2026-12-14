@@ -13,10 +13,15 @@ export interface LangwatchModelsOffer {
   offered: boolean;
   /** The Models Overview is there to land on, whatever the card flag says. */
   areaAvailable: boolean;
-  isLoading: boolean;
   /** The Models area flag alone is still loading: all a landing on Models waits for. */
   areaLoading: boolean;
 }
+
+export const NOT_OFFERED: LangwatchModelsOffer = {
+  offered: false,
+  areaAvailable: false,
+  areaLoading: false,
+};
 
 export function useLangwatchModelsOffer({
   organizationId,
@@ -35,13 +40,11 @@ export function useLangwatchModelsOffer({
     projectId: NOT_TARGETED,
     enabled,
   });
-  if (!enabled)
-    return { offered: false, areaAvailable: false, isLoading: false, areaLoading: false };
+  if (!enabled) return NOT_OFFERED;
   const areaAvailable = area.enabled;
   return {
     offered: areaAvailable && card.enabled,
     areaAvailable,
-    isLoading: area.isLoading || card.isLoading,
     areaLoading: area.isLoading,
   };
 }

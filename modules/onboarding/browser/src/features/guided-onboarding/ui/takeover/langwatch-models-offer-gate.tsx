@@ -8,15 +8,9 @@ import type { ReactNode } from "react";
 
 import {
   type LangwatchModelsOffer,
+  NOT_OFFERED,
   useLangwatchModelsOffer,
 } from "../../behavior/use-langwatch-models-offer.ts";
-
-const NOT_OFFERED: LangwatchModelsOffer = {
-  offered: false,
-  areaAvailable: false,
-  isLoading: false,
-  areaLoading: false,
-};
 
 function OfferReader({
   organizationId,
