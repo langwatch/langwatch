@@ -263,14 +263,16 @@ describe("creditRowsReadStart", () => {
   });
 });
 
+type StatusCase = {
+  state: string;
+  purchase: CreditAllocationPurchase;
+  remainingNanoUsd: number;
+  status: string;
+};
+
 describe("creditPurchaseStatusAt", () => {
   /** @scenario "Each purchase shows whether it is active, used, expired or disputed" */
-  it.each<{
-    state: string;
-    purchase: CreditAllocationPurchase;
-    remainingNanoUsd: number;
-    status: string;
-  }>([
+  it.each<StatusCase>([
     {
       state: "with money left",
       purchase: purchase({ id: "a" }),

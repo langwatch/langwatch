@@ -54,7 +54,7 @@ Events fired: `checkout.session.completed`, `customer.subscription.created|updat
 | fail the next charges         | `POST payment-failures {"customer","times","kind"}`      | `haven sim payment fault --customer cus_…` |
 | retry an open invoice         | `POST invoices/{id}/retry`                               |                                            |
 | refunds given, with invoice   | `GET refunds`                                            | `haven sim payment refunds`                |
-| refund a charge (any amount)  | `POST charges/{ch_ or pi_}/refund {"amount"}`           |                                            |
+| refund a charge (any amount)  | `POST charges/{ch_ or pi_}/refund {"amount"}`            |                                            |
 | raise a dispute               | `POST charges/{id}/dispute {"reason","amount"}`          |                                            |
 | close a dispute               | `POST disputes/{dp_}/close {"status":"won"}` or `"lost"` |                                            |
 | disputes raised               | `GET disputes`                                           |                                            |
