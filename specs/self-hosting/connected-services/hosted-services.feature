@@ -99,6 +99,7 @@ Feature: Hosted services on the gateway host
     When the gateway forwards a classify call for a resolved customer organization
     Then the door asks whether that organization holds a confirmed member before it is judged
     And an organization holding none is refused with code "email_confirmation_required"
+    And a call that also names a project is judged by the organization it is charged to
 
   # ============================================================================
   # GET /v1/usage

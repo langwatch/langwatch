@@ -1,7 +1,8 @@
 /**
  * @vitest-environment node
  * The LangWatch models door behind the family's HMAC gate, over real HTTP.
- * Spec: specs/ai-gateway/langwatch-models-catalogue.feature
+ * Spec: specs/ai-gateway/langwatch-models-catalogue.feature,
+ * specs/ai-gateway/systemone-langwatch-models.feature
  */
 import type { Authorize } from "@langwatch/api/access";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";

@@ -117,6 +117,7 @@ function mailSendingAuthorization() {
   const asked: Parameters<Authorize["assertEmailConfirmed"]>[0][] = [];
   const authorize: Authorize = {
     ...restTestAuthorization().forRequest(),
+    organizationOf: async () => "org-of-the-project",
     assertEmailConfirmed: async (subject) => {
       asked.push(subject);
       if (subject.organizationId !== "org-acme") throw new EmailConfirmationRequired();
@@ -202,6 +203,37 @@ describe("a hosted call on the gateway's control plane", () => {
       { userId: null, projectId: null, organizationId: "org-acme" },
       { userId: null, projectId: null, organizationId: "org-unconfirmed" },
     ]);
+  });
+
+  /** @scenario A classify call is judged by the customer organization the gateway resolved */
+  it("asks about the organization it charges, not the project's, when the gateway names a project", async () => {
+    const classifyForHostedCaller = vi.fn().mockResolvedValue({
+      verdicts: [],
+      input_tokens: 0,
+      is_text_truncated: false,
+      charged_usd: 0,
+    });
+    const { asked, authorization } = mailSendingAuthorization();
+    const call = mount({ classifyForHostedCaller }, gatewayDoor, authorization);
+    const payload = { text: "t", questions: [] };
+
+    const served = await call("instant-evals-classify", {
+      ...CALLER,
+      project_id: "project-acme",
+      payload,
+    });
+
+    expect(served.status).toBe(200);
+    expect(classifyForHostedCaller).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caller: {
+          virtualKeyId: "vk-license-acme",
+          organizationId: "org-acme",
+          projectId: "project-acme",
+        },
+      }),
+    );
+    expect(asked).toEqual([{ userId: null, projectId: null, organizationId: "org-acme" }]);
   });
 
   /** @scenario A caller cannot name another customer's key in its request */

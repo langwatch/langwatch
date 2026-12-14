@@ -48,14 +48,10 @@ function envelopeOf(raw: string) {
   return parsed.data;
 }
 
-/** The account gates judge the customer the gateway resolved and signed (ADR-220 decision 11). */
+/** The account gates judge the organization the call charges, as signed (ADR-220 decision 11). */
 const signedCustomer: RestSignedTenant = (raw) => {
   const envelope = envelopeOfText.safeParse(raw);
-  if (!envelope.success) return null;
-  const { project_id: projectId, organization_id: organizationId } = envelope.data;
-  return projectId
-    ? { tier: "project", id: projectId }
-    : { tier: "organization", id: organizationId };
+  return envelope.success ? { tier: "organization", id: envelope.data.organization_id } : null;
 };
 
 /** The caller the gateway resolved, never one the body claims for itself. */

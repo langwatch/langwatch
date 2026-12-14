@@ -104,8 +104,9 @@
     gateway's own call to the control plane (a LangWatch models call, a hosted Connect classify)
     carries no person and no scope, so the door had nobody to ask and refused it whenever mail was
     configured (langwatch/langwatch#10598). Such a route declares `withSignedTenant(reader)`: the
-    door reads the project (else organization) from the body the secret's signature covers and
-    judges it as decision 4 judges an ownerless key, for both gates. Only an `internal_secret`
+    door reads the tenant the call is charged to (the models call's project, the hosted
+    classify's organization) from the body the secret's signature covers and judges it as
+    decision 4 judges an ownerless key, for both gates. Only an `internal_secret`
     route with a raw text body may declare it; any other caller is judged by itself, and a body
     naming no tenant is still refused. Trade-off: the presented LangWatch key's own person is not
     asked, because the gateway resolves every key to its project's ownerless managed key before
