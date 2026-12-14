@@ -220,6 +220,63 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then each takes the one class debt exemption, as none is measured yet
     And their count is pinned, so a new PostgreSQL view is a deliberate change
 
+  # The history bound, measured (lwql-history-bounded.integration.test.ts): two projects with the
+  # same last hour before a fixed anchor, then 30 and 300 days of history at 1,000 rows a day, in
+  # every source the ClickHouse views read. A slope is the rows or bytes a read takes past the
+  # 30-day project's, as a share of the rows the 300-day one adds: an unbounded read scores about 1.
+
+  @integration
+  Scenario: A bounded read of every ClickHouse view reads no more for a longer history, unless a debt waives it
+    Given the two projects
+    When every ClickHouse view is read over the hour as a caller sends it, to its twin where it has one, under the shipped limits
+    Then its rows read and its bytes read each have a slope of at most 0.2
+    And only the metric its debt waives goes unchecked, and it is refused for neither project
+
+  @integration
+  Scenario: The plain view of every floored view reads the longer history
+    Given the two projects
+    When each floored view is read over the hour as written
+    Then its rows read have a slope of at least 0.5, so the seed exercises what its twin bounds
+    And a FINAL view without a join is left out, as its partitions already keep the caller's bound
+
+  @integration
+  Scenario: Every floored twin returns its plain view's rows over a long history
+    Given the 300-day project
+    When each floored view is read over the hour through its twin and as written
+    Then the twin returns rows, and EXCEPT ALL is empty both ways
+
+  @integration
+  Scenario: Every joined view's twin joins rows for both projects
+    Given the two projects
+    When each joined view is read over the hour through its twin
+    Then for each project some rows carry a value only its join can give
+
+  @integration
+  Scenario: A view whose debt waives rows read keeps its memory flat as history grows
+    Given the two projects
+    When each such view is read over the hour three times per project, one view at a time
+    Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
+
+  @integration
+  Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view
+    Given the 300-day project
+    When each keyed or joined view is read over 90 days three times through its twin and as written
+    Then the twin's median peak memory is no more than the plain view's
+    And the twin is refused only where the plain view is refused too
+
+  @integration
+  Scenario: A history debt the measurement no longer needs fails, asking for its entry to be deleted
+    Given the two projects
+    When each view with a debt is read over the hour
+    Then a debt whose every waived metric has a slope of at most 0.05 fails, naming the view
+
+  @integration
+  Scenario: coding_session_events returns the same rows from the declarations copy once it is marked
+    Given sessions of ten events with three declarations each, one session straddling the hour's start
+    When coding-agent's declarations copy is marked filled and coding_session_events is provisioned again
+    Then the view and its twin both read the copy
+    And both return, for the 300-day project over the hour, the rows the view gave from the session events
+
   # Keyed floor (analytics ADR-006, amendment 2026-12-11): traces.OccurredAt can fall between
   # versions, so its twin keeps every version of each key with any version from the bound.
 
