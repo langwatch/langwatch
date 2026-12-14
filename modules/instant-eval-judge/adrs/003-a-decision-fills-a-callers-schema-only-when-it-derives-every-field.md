@@ -27,13 +27,14 @@ catches, while a refusal costs one LLM call.
 3. **Names are used for one thing: whether a number is the probability of yes.** `{"passed": true,
 "score": 0.94}` qualifies when the verdict is a boolean named `passed`, `pass` or `success`,
    the number is `score` between 0 and 1 with no other constraint, and the caller wrote no
-   description on the root or on any property, no other constant sits beside the score,
-   and the verdict's title, if any, is its own name. `is_toxic` with `score`, `confidence`,
+   description on the root or on any property, no other constant or list of choices sits beside the score,
+   no title says more than its property's name, and the root title is a single word. `is_toxic` with `score`, `confidence`,
    `probability` or a described score can each mean something else, so they are refused.
 4. **Null is never filled.** A nullable verdict is a third answer the model cannot give, and null on
    another field says "there is none", which a decision does not know.
 5. **The caller's words travel.** A decision model never sees the schema, so the question carries the
-   caller's instructions, the property name and the descriptions verbatim. The rule does not
+   caller's instructions, the property name, the descriptions and any title that says more than the
+   name, verbatim. The rule does not
    interpret them.
 6. **Probabilities are not rounded or clamped.** Yes is a probability of 0.5 or more, as everywhere
    else. An answer that is missing, inconclusive, not finite or outside 0 to 1 is not written.

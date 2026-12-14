@@ -427,18 +427,35 @@ function findScoreField({
   );
   const isAlone = fields.every((f) => f === verdict || f === score || f.shape.kind !== "constant");
   if (isDescribed || !isAlone || !isOwnTitle({ field: verdict })) return undefined;
+  if (hasOtherMeaning({ root, fields, score })) return undefined;
   if (!isPlainUnitScore(score.schema)) return undefined;
   return score.name;
+}
+
+/** Words elsewhere in the schema that may give the number another meaning. */
+function hasOtherMeaning({
+  root,
+  fields,
+  score,
+}: {
+  root: Root;
+  fields: readonly Field[];
+  score: Field;
+}): boolean {
+  const rootTitle = own({ record: root.schema, key: "title" });
+  if (typeof rootTitle === "string" && /\s/.test(rootTitle.trim())) return true;
+  return fields.some(
+    (f) => f !== score && (f.shape.kind === "choices" || !isOwnTitle({ field: f })),
+  );
 }
 
 /** A title that says more than the property's own name may carry a meaning for the number. */
 function isOwnTitle({ field }: { field: Field }): boolean {
   const title = own({ record: field.schema, key: "title" });
-  return (
-    title === undefined ||
-    (typeof title === "string" && title.toLowerCase() === field.name.toLowerCase())
-  );
+  return title === undefined || (typeof title === "string" && squash(title) === squash(field.name));
 }
+
+const squash = (text: string): string => text.toLowerCase().replace(/[\s_]+/g, "");
 
 function isPlainUnitScore(schema: Json): boolean {
   const title = own({ record: schema, key: "title" });
@@ -530,10 +547,16 @@ function questionOf({
     const text = own({ record: schema, key: "description" });
     return typeof text === "string" && text !== "" ? [`${label}: ${text}`] : [];
   };
+  const titled = (field: Field): string[] => {
+    const title = own({ record: field.schema, key: "title" });
+    const isTelling = typeof title === "string" && title !== "" && !isOwnTitle({ field });
+    return isTelling ? [`Title of the field ${JSON.stringify(field.name)}: ${title}`] : [];
+  };
   const text = [
     instructions,
     `The answer fills the field ${JSON.stringify(verdict.name)}.`,
     ...described("About the whole answer", root.schema),
+    ...titled(verdict),
     ...described(`About the field ${JSON.stringify(verdict.name)}`, verdict.schema),
   ]
     .filter((part) => part !== "")

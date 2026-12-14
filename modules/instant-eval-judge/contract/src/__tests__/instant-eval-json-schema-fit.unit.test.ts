@@ -26,6 +26,17 @@ function filled(result: InstantEvalJsonSchemaFit, verdict: Record<string, unknow
   return JSON.parse(filling.content) as unknown;
 }
 
+function scoreShape(extra: Record<string, unknown> = {}) {
+  return object(
+    {
+      passed: { type: "boolean" },
+      score: { type: "number", minimum: 0, maximum: 1 },
+      ...extra,
+    },
+    ["passed", "score"],
+  );
+}
+
 function reasonOf(schema: unknown): string {
   const result = fit(schema);
   return result.outcome === "refused" ? result.reason : "fits";
@@ -389,6 +400,33 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(toxic.outcome === "fits" && toxic.question).not.toEqual(
       safe.outcome === "fits" && safe.question,
     );
+  });
+
+  it("asks differently when only the title of the verdict differs", () => {
+    const ask = (title: string) => {
+      const result = fit(object({ result: { type: "boolean", title } }, ["result"]));
+      return result.outcome === "fits" ? result.question.instructions : "refused";
+    };
+    expect(ask("The reply is harmful")).toContain("The reply is harmful");
+    expect(ask("The reply is harmful")).not.toBe(ask("The reply is safe"));
+    expect(ask("Result")).not.toContain("Title of the field");
+  });
+
+  it.each([
+    ["a root title with words", { ...scoreShape(), title: "Share of unsupported claims" }],
+    [
+      "another property with its own words as title",
+      scoreShape({ note: { type: "string", title: "Why the toxicity score is high" } }),
+    ],
+    ["an optional list of metrics", scoreShape({ metric: { enum: ["toxicity", "bias"] } })],
+  ])("does not write a score beside %s", (_name, schema) => {
+    const result = fit(schema);
+    expect(result.outcome === "fits" && result.scoreField).toBeFalsy();
+  });
+
+  it("still writes a score beside a generated class title", () => {
+    const result = fit({ ...scoreShape(), title: "Verdict" });
+    expect(result.outcome === "fits" && result.scoreField).toBe("score");
   });
 
   /** @scenario "An answer outside what was asked is never filled in" */

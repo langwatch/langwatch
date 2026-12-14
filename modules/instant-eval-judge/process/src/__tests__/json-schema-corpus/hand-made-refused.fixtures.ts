@@ -368,6 +368,47 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
   },
   {
     ...base,
+    id: "hand-made/score-under-worded-root-title",
+    family: "score",
+    schema: {
+      ...unscored({ passed: { type: "boolean" }, score: unit }),
+      title: "Share of unsupported claims",
+    },
+    expected: { outcome: "refused", reason: "number_meaning_unknown" },
+    examples: [{ json: { passed: true, score: 0.25 } }],
+  },
+  {
+    ...base,
+    id: "hand-made/score-beside-worded-title",
+    family: "score",
+    schema: objectSchema({
+      properties: {
+        passed: { type: "boolean" },
+        score: unit,
+        note: { type: "string", title: "Why the toxicity score is high" },
+      },
+      required: ["passed", "score"],
+    }),
+    expected: { outcome: "refused", reason: "number_meaning_unknown" },
+    examples: [{ json: { passed: true, score: 0.25 } }],
+  },
+  {
+    ...base,
+    id: "hand-made/score-beside-optional-metric-list",
+    family: "score",
+    schema: objectSchema({
+      properties: {
+        passed: { type: "boolean" },
+        score: unit,
+        metric: { enum: ["toxicity", "bias"] },
+      },
+      required: ["passed", "score"],
+    }),
+    expected: { outcome: "refused", reason: "number_meaning_unknown" },
+    examples: [{ json: { passed: true, score: 0.25 } }],
+  },
+  {
+    ...base,
     id: "hand-made/score-beside-described-constant",
     family: "score",
     schema: unscored({
