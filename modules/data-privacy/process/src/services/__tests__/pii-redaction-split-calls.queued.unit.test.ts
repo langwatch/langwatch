@@ -69,7 +69,7 @@ function busyProcess({
     splitCalls: PiiRedactionSplitCallsService.create({
       model,
       breakers,
-      metrics: { modelPressure: () => undefined },
+      metrics: { modelPressure: () => undefined, slotWaitStarted: () => () => undefined },
       checkSlots: slots,
     }),
   });

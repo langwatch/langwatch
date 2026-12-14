@@ -7,16 +7,17 @@ import { InMemoryProcessStore } from "@langwatch/eventing/testing";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 
-import { MemorySignupAnnouncementChannel } from "../../../channels/memory/memory.organization.channels.ts";
+import { MemoryBlockedSignUpChannel } from "../../../channels/memory/memory.blocked-sign-up.channel.ts";
+import { MemorySignUpCardChannel } from "../../../channels/memory/memory.sign-up-card.channel.ts";
 import { MemorySignUpScreeningTraceChannel } from "../../../channels/memory/memory.sign-up-screening-trace.channel.ts";
 import { MemorySignUpAttemptRepository } from "../../../repositories/memory/memory.sign-up-attempt.repository.ts";
+import { MemorySignUpCardRepository } from "../../../repositories/memory/memory.sign-up-card.repository.ts";
 import { MemorySignUpReviewRepository } from "../../../repositories/memory/memory.sign-up-review.repository.ts";
 import type { SignUpAttemptRow } from "../../../repositories/sign-up-attempt.repository.ts";
+import { SignUpCardService } from "../../../services/sign-up-card.service.ts";
 import { SignUpReviewService } from "../../../services/sign-up-review.service.ts";
-import { SignUpScreeningAnnouncementService } from "../../../services/sign-up-screening-announcement.service.ts";
 import { SignUpScreeningTraceService } from "../../../services/sign-up-screening-trace.service.ts";
 import { SignUpScreeningService } from "../../../services/sign-up-screening.service.ts";
-import { SignupAnnouncementService } from "../../../services/signup-announcement.service.ts";
 import type {
   RecordSignUpScreenedCommandData,
   RecordSignUpScreeningSwitchedOffCommandData,
@@ -28,7 +29,8 @@ export const NOW = Temporal.Instant.from("2026-12-04T12:00:00Z");
 /** The pipeline over the real services, on the memory attempt store and process store. */
 export function built() {
   const attempts = MemorySignUpAttemptRepository.create();
-  const channel = MemorySignupAnnouncementChannel.create();
+  const channel = MemorySignUpCardChannel.create();
+  const cardRows = MemorySignUpCardRepository.create();
   const retention = InMemoryProcessStore.createForTesting();
   const holds = MemorySignUpReviewRepository.create();
   const screening = SignUpScreeningService.create({
@@ -46,15 +48,20 @@ export function built() {
     now: () => NOW,
     newId: () => "screening_unused",
   });
-  const announcements = SignUpScreeningAnnouncementService.create({
-    attempts,
-    announcements: SignupAnnouncementService.create({
-      channel,
-      publicBaseUrl: "https://app.langwatch.example",
-      logger: createTestLogger().logger,
-    }),
-    companySeries: { windowHours: 48 },
-    mode: "watch",
+  const cards = SignUpCardService.create({
+    cards: cardRows,
+    channel,
+    blockedSignUps: MemoryBlockedSignUpChannel.create(),
+    appUrl: "https://app.langwatch.example",
+    now: () => NOW,
+    logger: createTestLogger().logger,
+  });
+  cards.useScreening({ attempts, companySeriesWindowHours: 48, mode: "watch" });
+  /** The card lane runs at once here, as the worker would run signup_card's subscriber. */
+  cards.connect({
+    send: async (data) => {
+      await cards.sync({ event: data });
+    },
   });
   const reviews = SignUpReviewService.create({ attempts, holds, now: () => NOW });
   const switchedOff: RecordSignUpScreeningSwitchedOffCommandData[] = [];
@@ -69,7 +76,7 @@ export function built() {
   });
   const definition = buildSignUpScreeningPipeline({
     attempts: screening,
-    announcements,
+    cards,
     reviews,
     traces,
     retention,
@@ -81,7 +88,7 @@ export function built() {
   };
   for (const projection of definition.globalProjections ?? [])
     projection.register(registry as never);
-  return { attempts, channel, traceChannel, switchedOff, definition, subscribers };
+  return { attempts, cardRows, channel, traceChannel, switchedOff, definition, subscribers };
 }
 
 /** One stored attempt, as the door's screening leaves it. */

@@ -20,7 +20,7 @@ export type OrganizationModuleSetup = Parameters<typeof OrganizationModule.creat
 
 type Peers = OrganizationModuleSetup["dependencies"];
 
-/** No secret resolves: the sign-up announcement composes with no channel. */
+/** No secret resolves: the sign-up cards compose with no channel. */
 const noSecrets = new ScopedSecrets(async (_handle, build) => build(undefined));
 
 /**
@@ -44,6 +44,7 @@ export function organizationModuleSetup(
       licensing: peers.licensing ?? createApiFixture<LicensingApi>({}, "LicensingApi"),
     },
     config: {
+      slackApiBase: "https://slack.com/api",
       signUp: {
         mode: "open",
         allowedDomains: [],
@@ -55,6 +56,7 @@ export function organizationModuleSetup(
         companySeriesWindowHours: 48,
         companySeriesMinMatches: 2,
         runnerGate: true,
+        slackChannelId: undefined,
         restrictEmailAliases: false,
       },
       publicBaseUrl: "https://app.langwatch.test",

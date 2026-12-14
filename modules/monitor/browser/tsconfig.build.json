@@ -27,7 +27,19 @@
       "path": "../../trace/client/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/time/tsconfig.build.json"
+    },
+    {
       "path": "../contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../model-provider/client/tsconfig.build.json"
+    },
+    {
+      "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
       "path": "../../experiment/contract/tsconfig.build.json"
@@ -42,6 +54,9 @@
       "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/error-views/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/browser-host/tsconfig.build.json"
     },
     {
@@ -54,7 +69,7 @@
   // Dependencies the build does not import get no reference; tsconfig.test.json holds test-only ones (tsconfig-shape-codemod).
   "nx": {
     "sync": {
-      "ignoredDependencies": ["@langwatch/vitest-config"]
+      "ignoredDependencies": ["@langwatch/test-harness", "@langwatch/vitest-config"]
     }
   }
 }

@@ -1,5 +1,5 @@
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   PiiAnalysisMetricsOtelService,
@@ -9,6 +9,7 @@ import {
   PII_CHECKS_METRIC_NAME,
   PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
   PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
+  PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME,
 } from "../pii-analysis-metrics-otel.service.ts";
 
 /**
@@ -136,5 +137,37 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
 
     expect(PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME).toBe("pii_redaction_model_repeats_held");
     expect(metrics.valueOf("pii_redaction_model_repeats_held", {})).toBe(3);
+  });
+
+  /** @scenario "Each split or check call records how long it queued for a slot" */
+  it("observes each slot wait by context and outcome only", () => {
+    const adapter = PiiAnalysisMetricsOtelService.create();
+
+    adapter.slotWaited({ context: "split", outcome: "granted", waitedMs: 600_000 });
+    adapter.slotWaited({ context: "check", outcome: "timeout", waitedMs: 15_000 });
+
+    const series = "pii_redaction_model_slot_wait_milliseconds";
+    expect(PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME).toBe(series);
+    expect(metrics.valuesOf(series, { context: "split", outcome: "granted" })).toEqual([600_000]);
+    expect(metrics.valuesOf(series, { context: "check", outcome: "timeout" })).toEqual([15_000]);
+  });
+
+  /** @scenario "A wait that ends without a slot still records how long it waited" */
+  it("times a wait from its start until it ends", () => {
+    vi.useFakeTimers();
+    try {
+      const waited = PiiAnalysisMetricsOtelService.create().slotWaitStarted("split");
+      vi.advanceTimersByTime(5_000);
+      waited("abandoned");
+
+      expect(
+        metrics.valuesOf("pii_redaction_model_slot_wait_milliseconds", {
+          context: "split",
+          outcome: "abandoned",
+        }),
+      ).toEqual([5_000]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

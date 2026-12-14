@@ -14,6 +14,10 @@ on:
     types: [labeled]
   workflow_dispatch:
 
+# Every job only reads the repository; none writes, comments or pushes.
+permissions:
+  contents: read
+
 concurrency:
   # A pull_request_target label other than `approved-ci` gets its own group.
   group: langevals-ci-${{ github.event_name }}-${{ (github.event_name == 'pull_request_target' && github.event.label.name != 'approved-ci') && format('label-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
@@ -30,6 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       relevant: ${{ steps.detect.outputs.relevant }}
+      # The evaluators lambda-boot starts: the budget file's, one per image.
+      evaluators: ${{ steps.budgets.outputs.evaluators }}
       # Draft PRs keep the cheap signal and release the runner slots;
       # everything heavy returns on ready_for_review and in the merge queue.
       # A PR labelled `ci:full` runs it all, draft or not.
@@ -38,12 +44,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
           # The gate reads no working-tree content: the changed paths come
-          # from git trees (.github/actions/detect-changes),
-          # and every file this job needs on disk lives under .github/.
-          # Checking out the rest of the tree is pure runner time.
-          sparse-checkout: .github
+          # from git trees (.github/actions/detect-changes). It needs .github/
+          # and the evaluator memory budgets under infra/docker/ on disk;
+          # checking out the rest of the tree is pure runner time.
+          sparse-checkout: |
+            .github
+            infra/docker
           # No token left on disk: every fetch in this job is anonymous.
           persist-credentials: false
+      # The checkout above is the revision lambda-boot builds: the merge commit
+      # on a pull request (lambda-boot skips pull_request_target).
+      # Fails rather than boot fewer evaluators than have a budget (tools/ciguard lambda-memory-budgets).
+      - name: Read the evaluator memory budgets
+        id: budgets
+        run: |
+          budgets=infra/docker/langevals-lambda-memory.json
+          all=$(jq -c '.evaluators | keys' "$budgets")
+          bootable=$(jq -c '[.evaluators | keys[] | select(test("^[a-z_]+$"))]' "$budgets")
+          if [ "$all" != "$bootable" ]; then
+            echo "::error file=$budgets::lambda-boot can only start evaluators named ^[a-z_]+\$; $all has others"
+            exit 1
+          fi
+          echo "evaluators=$bootable" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/detect-changes
         id: detect
         with:
@@ -55,21 +77,27 @@ jobs:
               - 'services/langevals/**'
               - 'modules/model-provider/contract/src/catalog/model-catalog*.json'
               - 'infra/docker/Dockerfile.langevals'
+              - 'infra/docker/Dockerfile.langevals.lambda'
+              - 'infra/docker/langevals-lambda-memory.json'
+              - 'tools/lambdaboot/**'
+              - 'cmd/lambdaboot/**'
               - '.github/workflows/langevals-ci.yml'
 
   lint:
     needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
     if: >
       needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
+      && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Setup UV
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
@@ -184,17 +212,19 @@ jobs:
 
   docker-build:
     needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
     if: >
       needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
-      && (github.event_name != 'pull_request_target'
-          || github.event.label.name == 'approved-ci')
+      && github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
@@ -213,13 +243,79 @@ jobs:
           cache-from: type=gha,scope=langevals
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=langevals' || '' }}
 
+  # Every evaluator's Lambda image must start in the memory its function is given,
+  # with a sixth to spare (specs/setup/langevals-lambda-memory.feature). The list
+  # is the budget file's; ciguard checks it names every image built.
+  lambda-boot:
+    needs: changes
+    # Needs no secret, so a fork's pull request runs it through pr.yml's
+    # pull_request; the pinned checkout refuses a fork's code under
+    # pull_request_target (allow-unsafe-pr-checkout), so that event skips it.
+    if: >
+      needs.changes.outputs.relevant == 'true' && needs.changes.outputs.heavy == 'true'
+      && github.event_name != 'pull_request_target'
+    strategy:
+      fail-fast: false
+      matrix:
+        evaluator: ${{ fromJSON(needs.changes.outputs.evaluators) }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@bb05f3f5519dd87d3ba754cc423b652a5edd6d2c # v4.2.0
+
+      # Read-only on publish-docker-ecr's cache for the same image, so an
+      # unchanged layer is not rebuilt here.
+      - name: Build the ${{ matrix.evaluator }} Lambda image
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
+        with:
+          context: .
+          file: infra/docker/Dockerfile.langevals.lambda
+          push: false
+          load: true
+          platforms: linux/arm64
+          provenance: false
+          sbom: false
+          build-args: |
+            EVALUATOR=${{ matrix.evaluator }}
+          tags: langwatch-eval-${{ matrix.evaluator }}:ci
+          cache-from: type=gha,scope=ecr-langwatch-eval-${{ matrix.evaluator }}-arm64
+
+      - name: Download the AWS Lambda runtime interface emulator
+        env:
+          RIE_URL: https://github.com/aws/aws-lambda-runtime-interface-emulator/releases/download/v1.38/aws-lambda-rie-arm64
+          RIE_SHA256: 65ade4687c22c308ff7acac6974d088d8aafaadea59e61985a083bad86f921d2
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/aws-lambda-rie" "$RIE_URL"
+          echo "$RIE_SHA256  $RUNNER_TEMP/aws-lambda-rie" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/aws-lambda-rie"
+
+      # No Go cache: this job builds a pull request's code, and a cache it saved
+      # could be restored on main.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache: false
+
+      - name: Start ${{ matrix.evaluator }} in its Lambda memory
+        env:
+          EVALUATOR: ${{ matrix.evaluator }}
+        run: go run ./cmd/lambdaboot -evaluator "$EVALUATOR" -image "langwatch-eval-$EVALUATOR:ci" -emulator "$RUNNER_TEMP/aws-lambda-rie"
+
   langevals-complete:
     timeout-minutes: 5
-    needs: [changes, lint, test, docker-build]
+    needs: [changes, lint, test, docker-build, lambda-boot]
     if: always() && (github.event_name != 'pull_request_target' || github.event.label.name == 'approved-ci')
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: lint, test, docker-build
+          allowed-skips: lint, test, docker-build, lambda-boot

@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:68`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:71`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -72,6 +72,22 @@ Writes the level into the project's own rule, keeping every other field it sets.
 
 ```typescript
 setPiiRedactionLevel(input: { projectId: string; level: DataPrivacyPiiRedactionLevel; }): Promise<void>;
+```
+
+#### `getPiiModelScope`
+
+The project's resolved model scope, for a staff session of its organization (ADR-202).
+
+```typescript
+getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope>;
+```
+
+#### `setPiiModelScope`
+
+Sets the model fields and skipped categories on one existing Strict or Custom rule above the project, keeping every other field, and answers the project's scope after (ADR-202).
+
+```typescript
+setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
 ```
 
 #### `getSnapshot`
@@ -132,6 +148,14 @@ Every organization's tallied PII redaction model outcomes per UTC day over the r
 
 ```typescript
 countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
+```
+
+#### `findPiiRedactionUsage`
+
+Every organization's tallied PII redaction model usage per UTC day, use and outcome over the range, with characters, calls and held repeats. Tallied from release 2026-12-09 on.
+
+```typescript
+findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 ```
 
 #### `redactLog`
@@ -205,7 +229,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForScope
 // Input: z.object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }) (inline, ../contract/src/data-privacy.trpc.ts:72)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:242
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:262
 
 // dataPrivacy.removeForScope
 // Input: dataPrivacyScopeTargetInputSchema, ../contract/src/data-privacy.trpc.ts:53
@@ -243,10 +267,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:35`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:157`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:159`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:160`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:161`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:159`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:161`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:162`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:163`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:11` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:16` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:18` |

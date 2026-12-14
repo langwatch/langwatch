@@ -34,6 +34,8 @@ import type {
   ModelProviderExecution,
   ModelProviderExecutionParameters,
   ModelProviderExecutionPrepareInput,
+  ModelProviderJudgeStructuredInput,
+  ModelProviderJudgeStructuredResult,
   ModelProviderStructuredGenerationInput,
   ModelProviderTextGenerationInput,
   ModelProviderListOrganizationInput,
@@ -47,6 +49,20 @@ import type {
   TranslateOutput,
 } from "./model-provider.ts";
 import type { BuiltInModel } from "./model-selection.ts";
+import type {
+  LangevalsModelCall,
+  OrganizationPrivateModelEndpoint,
+  PrivateEndpointBindingWire,
+  PrivateEndpointsHeaders,
+  PrivateModelEndpointBinding,
+  PrivateModelEndpointBindInput,
+  PrivateModelEndpointRebindInput,
+  PrivateModelEndpointRegisterInput,
+  PrivateModelEndpointRemoveInput,
+  PrivateModelEndpointUnbindInput,
+  PrivateModelEndpointUpdateInput,
+  StaffPrivateModelEndpoint,
+} from "./private-model-endpoint.ts";
 
 export interface ModelProviderCaller {
   readonly id: string;
@@ -58,6 +74,12 @@ export interface ModelProviderEvaluatorModelEnvInput {
   model: string;
   embeddings: boolean;
   settings?: Readonly<Record<string, unknown>>;
+}
+
+/** An evaluator's model block, and the headers langevals must be posted to with for it. */
+export interface ModelProviderEvaluatorModelEnv {
+  env: Record<string, string>;
+  headers: Record<string, string>;
 }
 
 export interface ModelProviderWriteRequest {
@@ -259,14 +281,28 @@ export interface ModelProviderApi {
     input: ModelProviderExecutionPrepareInput,
   ): Promise<ModelProviderExecutionParameters>;
   /**
-   * The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with; throws
-   * `EvaluatorConfigError` when the provider is unconfigured, disabled or does not serve the model.
+   * The parameters langevals calls `model` with, and the headers to post to langevals with. A
+   * call whose base URL host is bound goes through nlpgo's proxy (ADR-203); any other is unchanged.
+   */
+  prepareLangevalsExecution(input: ModelProviderExecutionPrepareInput): Promise<LangevalsModelCall>;
+  /**
+   * The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model` with, and the
+   * headers to post to langevals with; throws `EvaluatorConfigError` when the provider is
+   * unconfigured, disabled or does not serve the model.
    */
   prepareEvaluatorModelEnv(
     input: ModelProviderEvaluatorModelEnvInput,
-  ): Promise<Record<string, string>>;
+  ): Promise<ModelProviderEvaluatorModelEnv>;
   /** Resolves a feature's configured model and returns schema-validated structured data. */
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown>;
+  /**
+   * One judge verdict (ADR-236): the object parsed by `schema`, the usage, the model and the cost
+   * priced by the project's rules then the catalogue. Media to a text-only model refuses as
+   * `model_input_unsupported`; a provider or schema failure as `ai_call_failed`.
+   */
+  judgeStructured<Schema extends z.ZodType>(
+    input: ModelProviderJudgeStructuredInput<Schema>,
+  ): Promise<ModelProviderJudgeStructuredResult<z.infer<Schema>>>;
   /**
    * Runs a feature's plain-text completion on its configured model. Throws
    * `ModelNotConfiguredError` when nothing resolves, `AiCallFailedError` when the provider fails.
@@ -425,6 +461,52 @@ export interface ModelProviderApi {
    * config version moves before a session expires. Empty for an organization with none.
    */
   getGatewayKeysEpoch(input: { organizationId: string }): string;
+
+  // ── private model endpoints (ADR-203) ───────────────────────────────────
+  /**
+   * The organization's hostname bindings in the wire shape nlpgo and the gateway read; empty when
+   * it has none. Only model calls send these: never HTTP blocks, webhooks or agent targets.
+   */
+  privateEndpointBindingsForOrganization(input: {
+    organizationId: string;
+  }): Promise<PrivateEndpointBindingWire[]>;
+  /** The same, for the organization a project belongs to; empty for an unknown project. */
+  privateEndpointBindingsForProject(input: {
+    projectId: string;
+  }): Promise<PrivateEndpointBindingWire[]>;
+  /**
+   * A project's bindings for nlpgo (ADR-203), signed for it, plus the project id; valid for
+   * `ttlSeconds` (default 15 min). Empty when nothing is bound; throws
+   * `private_model_endpoints_unavailable` when bindings exist and no signing key is set.
+   */
+  privateEndpointsHeadersForProject(input: {
+    projectId: string;
+    ttlSeconds?: number | undefined;
+  }): Promise<PrivateEndpointsHeaders>;
+  /** The organization's endpoints and bound hostnames, never their addresses. */
+  listPrivateEndpointsForOrganization(input: {
+    organizationId: string;
+  }): Promise<OrganizationPrivateModelEndpoint[]>;
+  /** Binds a hostname to one of the organization's own endpoints; another's is not found. */
+  bindPrivateEndpointHostname(
+    input: PrivateModelEndpointBindInput,
+    by: ModelProviderCaller,
+  ): Promise<PrivateModelEndpointBinding>;
+  rebindPrivateEndpointHostname(
+    input: PrivateModelEndpointRebindInput,
+  ): Promise<PrivateModelEndpointBinding>;
+  unbindPrivateEndpointHostname(input: PrivateModelEndpointUnbindInput): Promise<{ id: string }>;
+  /** Ops: one organization's endpoints with their addresses. */
+  listPrivateEndpointsForStaff(input: {
+    organizationId: string;
+  }): Promise<StaffPrivateModelEndpoint[]>;
+  registerPrivateEndpoint(
+    input: PrivateModelEndpointRegisterInput,
+    by: ModelProviderCaller,
+  ): Promise<StaffPrivateModelEndpoint>;
+  updatePrivateEndpoint(input: PrivateModelEndpointUpdateInput): Promise<StaffPrivateModelEndpoint>;
+  /** Removes the endpoint and every binding to it. */
+  removePrivateEndpoint(input: PrivateModelEndpointRemoveInput): Promise<{ id: string }>;
 }
 
 export const ModelProviderApi = moduleApi<ModelProviderApi>()("model-provider");

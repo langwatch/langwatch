@@ -122,6 +122,7 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         checkSignUp: async () => ({ allowed: true, via: "open" }),
         screenSignUp: async () => ({ outcome: "off" }),
         linkSignUpScreening: async () => undefined,
+        linkSignUpAccount: async () => undefined,
       }),
       entitlements: createApiFixture<EntitlementApi>(),
       notifications: createApiFixture<NotificationService>(),

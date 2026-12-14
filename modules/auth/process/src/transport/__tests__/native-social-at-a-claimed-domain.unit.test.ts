@@ -166,6 +166,7 @@ describe("a native social sign-in on an already-linked account", () => {
       afterAccountUpdate({
         repo: repoFor().repo,
         account: accountFor("google"),
+        assertedEmail: null,
         collaborators: collaborators({ admit }),
         findGoverningConnections: acmeGoverned,
       }),
@@ -180,6 +181,7 @@ describe("a native social sign-in on an already-linked account", () => {
     await afterAccountUpdate({
       repo: repoFor().repo,
       account: accountFor(CONNECTION),
+      assertedEmail: null,
       collaborators: collaborators({ admit }),
       findGoverningConnections: acmeGoverned,
     });
@@ -227,6 +229,7 @@ describe("the legacy ssoDomain columns", () => {
       afterAccountUpdate({
         repo,
         account: accountFor("google"),
+        assertedEmail: null,
         collaborators: collaborators({ organizations }),
         findGoverningConnections: nobodyGoverns,
       }),
@@ -248,6 +251,7 @@ describe("the legacy ssoDomain columns", () => {
     await afterAccountUpdate({
       repo,
       account: accountFor("google"),
+      assertedEmail: null,
       collaborators: collaborators({ organizations }),
       findGoverningConnections: nobodyGoverns,
     });

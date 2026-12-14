@@ -3,6 +3,10 @@
  * The PII redaction outcome tally: sums in memory, one write per flush, kept on a failed write.
  * Spec: modules/data-privacy/specs/pii-redaction-outcome-tally.feature
  */
+import type {
+  PiiRedactionOutcomeCount,
+  PiiRedactionUsageCount,
+} from "@langwatch/data-privacy-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
@@ -19,6 +23,21 @@ import {
 const DAY = Date.UTC(2026, 11, 2);
 const NOON = DAY + 12 * 60 * 60 * 1000;
 const ACME = "organization-acme";
+
+/** ACME's trace masking row for the day with `batches` and no sizes. */
+const usageRow = ({ outcome, batches }: { outcome: string; batches: number }) => ({
+  day: DAY,
+  organizationId: ACME,
+  use: "trace_masking",
+  outcome,
+  batches,
+  texts: 0,
+  characters: 0,
+  calls: 0,
+  heldTexts: 0,
+  heldCalls: 0,
+  oversizedBatches: 0,
+});
 
 /** A repository that records each write and refuses the ones it is told to. */
 class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
@@ -39,8 +58,12 @@ class RecordingOutcomeRepository extends PiiRedactionOutcomeRepository {
     await this.rows.addTallies(tallies);
   }
 
-  findTallies(range: { since: number; until: number }): Promise<PiiRedactionOutcomeTally[]> {
+  findTallies(range: { since: number; until: number }): Promise<PiiRedactionOutcomeCount[]> {
     return this.rows.findTallies(range);
+  }
+
+  findUsage(range: { since: number; until: number }): Promise<PiiRedactionUsageCount[]> {
+    return this.rows.findUsage(range);
   }
 }
 
@@ -73,6 +96,51 @@ describe("given the PII redaction outcome tally", () => {
     });
   });
 
+  describe("when ACME's batches carry sizes and one evaluator check times out", () => {
+    /** @scenario "Each batch's sizes are tallied per day, organization, use and outcome" */
+    it("sums texts, characters, calls, held repeats and oversized batches per use and outcome", async () => {
+      const { tally, metrics } = setup();
+      const split = { texts: 3, characters: 9_000, calls: 2, heldCalls: 1, oversizedBatches: 1 };
+      metrics.modelCleared({ organizationId: ACME, outcome: "ok", sizes: split });
+      metrics.modelCleared({ organizationId: ACME, outcome: "ok", sizes: { texts: 1, calls: 1 } });
+      metrics.modelCleared({ organizationId: ACME, outcome: "held", sizes: { heldTexts: 2 } });
+      metrics.modelFellBack("timeout", {
+        organizationId: ACME,
+        sizes: { texts: 1, characters: 40, calls: 1 },
+      });
+      metrics.evaluationTallied({
+        organizationId: ACME,
+        outcome: "timeout",
+        sizes: { texts: 1, characters: 500, calls: 1 },
+      });
+
+      await expect(tally.findUsage({ since: DAY, until: DAY + 1 })).resolves.toEqual([
+        {
+          ...usageRow({ outcome: "timeout", batches: 1 }),
+          use: "evaluator",
+          texts: 1,
+          characters: 500,
+          calls: 1,
+        },
+        { ...usageRow({ outcome: "held", batches: 1 }), heldTexts: 2 },
+        {
+          ...usageRow({ outcome: "ok", batches: 2 }),
+          texts: 4,
+          characters: 9_000,
+          calls: 3,
+          heldCalls: 1,
+          oversizedBatches: 1,
+        },
+        { ...usageRow({ outcome: "timeout", batches: 1 }), texts: 1, characters: 40, calls: 1 },
+      ]);
+      await expect(tally.findOutcomes({ since: DAY, until: DAY + 1 })).resolves.toEqual([
+        { day: DAY, organizationId: ACME, outcome: "held", batches: 1 },
+        { day: DAY, organizationId: ACME, outcome: "ok", batches: 2 },
+        { day: DAY, organizationId: ACME, outcome: "timeout", batches: 1 },
+      ]);
+    });
+  });
+
   describe("when 100 ACME batches end as ok", () => {
     /** @scenario "The tally writes once per flush, not once per batch" */
     it("adds 100 ok to ACME's row in one write", async () => {
@@ -83,9 +151,7 @@ describe("given the PII redaction outcome tally", () => {
 
       await tally.flush();
 
-      expect(repository.writes).toEqual([
-        [{ day: DAY, organizationId: ACME, outcome: "ok", batches: 100 }],
-      ]);
+      expect(repository.writes).toEqual([[usageRow({ outcome: "ok", batches: 100 })]]);
     });
   });
 
@@ -100,9 +166,7 @@ describe("given the PII redaction outcome tally", () => {
 
       await tally.flush();
 
-      expect(repository.writes.at(-1)).toEqual([
-        { day: DAY, organizationId: ACME, outcome: "busy", batches: 2 },
-      ]);
+      expect(repository.writes.at(-1)).toEqual([usageRow({ outcome: "busy", batches: 2 })]);
       expect(warnings).toHaveLength(1);
     });
   });
@@ -144,9 +208,7 @@ describe("given the PII redaction outcome tally", () => {
       await tally.close();
       await tally.close();
 
-      expect(repository.writes).toEqual([
-        [{ day: DAY, organizationId: ACME, outcome: "busy", batches: 1 }],
-      ]);
+      expect(repository.writes).toEqual([[usageRow({ outcome: "busy", batches: 1 })]]);
     });
 
     /** @scenario "A process that stops cleanly writes its pending tally" */
@@ -234,7 +296,7 @@ describe("given the PII redaction outcome tally", () => {
       const first = tally.flush();
       metrics.modelFellBack("busy", { organizationId: ACME });
       const newer = tally.flush();
-      let read: PiiRedactionOutcomeTally[] | undefined;
+      let read: PiiRedactionOutcomeCount[] | undefined;
       const reading = tally.findOutcomes({ since: DAY, until: DAY + 1 }).then((rows) => {
         read = rows;
       });

@@ -2,16 +2,14 @@ import { formatPiiMarker } from "@langwatch/redaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import { clearingOfAnswer } from "../../rules/pii-analysis.rules.ts";
 import { PII_REDACTION_MODEL_TIMEOUT_MS } from "../../rules/pii-redaction-model.rules.ts";
 import {
   piiRedactionCostNanoUsd,
   piiRedactionSpendRequestId,
 } from "../../rules/pii-redaction-spend.rules.ts";
-import {
-  clearSplitSpan,
-  PII_REDACTION_MODEL_PIECE_CHARACTERS,
-} from "../../rules/pii-redaction-split.rules.ts";
+import { PII_REDACTION_MODEL_PIECE_CHARACTERS } from "../../rules/pii-redaction-split.rules.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import {
   PROJECT_ID,
@@ -24,7 +22,12 @@ import {
   setup,
   piecesOf,
 } from "./pii-redaction-model.split-setup.fixture.ts";
-import { type FakeTurn, filler, plantedText } from "./pii-redaction-split.fixture.ts";
+import {
+  clearSplitSpan,
+  type FakeTurn,
+  filler,
+  plantedText,
+} from "./pii-redaction-split.fixture.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -132,9 +135,30 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(usage.map((line) => line.outcome)).toEqual(["ok", "ok"]);
   });
 
+  /** @scenario "A long batch of only whitespace is cleared without a call" */
+  it("sends no call for 5,000 spaces beside a 9,000-character text, priced on all 14,000", async () => {
+    const { clear, priced, splitModel } = setup();
+    const spaces = " ".repeat(5_000);
+    const text = filler(9_000);
+
+    const cleared = await clear([text, spaces]);
+
+    expect(cleared).toEqual([null, null]);
+    expect(splitModel.calls.flat().some((piece) => piece.trim() === "")).toBe(false);
+    expect(splitModel.calls.flat().join("").length).toBe(
+      planSpanCalls([text])
+        .flatMap((call) => call.pieces)
+        .reduce((total, piece) => total + piece.end - piece.start, 0),
+    );
+    expect(planSpanCalls([text, spaces])).toEqual(planSpanCalls([text]));
+    expect(priced.map((fact) => fact.characters)).toEqual([14_000]);
+  });
+
   /** @scenario "The whole span passes the size limits before held texts are left out" */
   it("prices a held text beside new whitespace on the whole span, calling no model", async () => {
-    const { clear, priced, splitModel } = setup();
+    const { clear, priced, splitModel } = setup({
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
     const held = filler(9_000);
     await clear([held], { recordKey: "trace:first" });
     const sent = splitModel.calls.length;
@@ -162,7 +186,9 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
 
   /** @scenario "The whole span passes the size limits before held texts are left out" */
   it("prices a span whose every text is held on all its characters, calling no model", async () => {
-    const { clear, priced, single } = setup();
+    const { clear, priced, single } = setup({
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
     const text = filler(6_000);
     await clear([text], { recordKey: "trace-1:span-1" });
 
@@ -174,17 +200,42 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(priced[1]?.requestId).toBe(priced[0]?.requestId);
   });
 
-  /** @scenario "A text cut only because its span was long is not reused where it would go whole" */
-  it("sends a text cut beside another again in one call when it comes back alone", async () => {
-    const { clear, single, splitModel } = setup();
-    const text = filler(5_500);
-    await clear([text, filler(4_000, 9_000)]);
-    const cutCalls = splitModel.calls.filter((call) => call.some((piece) => text.includes(piece)));
+  /** @scenario "A long text in a split span is sent whole, so it is cleared once and reused" */
+  it("sends a 6,000-character system prompt shared by ten 30,000-character spans once, whole", async () => {
+    const { text: prompt, planted } = plantedText([
+      filler(3_900),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(2_082, 50_000),
+    ]);
+    const { clear, splitModel, priced } = setup({
+      planted,
+      pieceAnswers: MemoryPiiPieceAnswerRepository.create(),
+    });
+    const spans = Array.from({ length: 10 }, (_, span) => [
+      prompt,
+      filler(24_000, 100_000 * (span + 1)),
+    ]);
 
-    await clear([text]);
+    const cleared = [];
+    for (const [index, texts] of spans.entries()) {
+      cleared.push(await clear(texts, { recordKey: `trace:${index}` }));
+    }
 
-    expect(cutCalls.length).toBeGreaterThan(1);
-    expect(single.calls).toHaveLength(1);
+    const promptCalls = splitModel.calls.filter((call) => call.includes(prompt));
+    const sent = splitModel.calls.flat().reduce((total, piece) => total + piece.length, 0);
+    const alone = await setup({ planted }).clear([prompt]);
+    expect(prompt).toHaveLength(6_000);
+    expect(promptCalls).toEqual([[prompt]]);
+    expect(splitModel.calls.flat().filter((piece) => prompt.includes(piece))).toEqual([prompt]);
+    expect(cleared.map((texts) => texts[0])).toEqual(Array.from({ length: 10 }, () => alone[0]));
+    expect(alone[0]).toContain(formatPiiMarker("PERSON"));
+    expect(priced.map((fact) => fact.characters)).toEqual(Array.from({ length: 10 }, () => 30_000));
+    // 258,170 characters sent, against 314,190 when the prompt was cut on every span (ADR-207 v12).
+    const newText = spans.flatMap(([, text = ""]) =>
+      planSpanCalls([text]).flatMap((call) => call.pieces.map((p) => p.end - p.start)),
+    );
+    expect(sent).toBe(6_000 + newText.reduce((total, length) => total + length, 0));
+    expect(sent).toBe(258_170);
   });
 
   /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
@@ -347,6 +398,32 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     ]);
     expect(splitModel.calls.length).toBeGreaterThan(1);
   });
+
+  /** @scenario "An answered split span is tallied with its calls and as oversized" */
+  it("tallies the answered span once with its characters, its calls and as one oversized batch", async () => {
+    const { text, planted } = plantedText([
+      filler(1_000),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(11_000),
+    ]);
+    const { clear, splitModel, cleared } = setup({ planted });
+
+    await clear([text]);
+
+    expect(cleared).toEqual([
+      {
+        outcome: "ok",
+        sizes: {
+          texts: 1,
+          characters: text.length,
+          calls: splitModel.calls.length,
+          heldTexts: 0,
+          heldCalls: 0,
+          oversizedBatches: 1,
+        },
+      },
+    ]);
+  });
 });
 
 /** A whitespace-free address of exactly `length` characters that no padding repeats. */
@@ -356,7 +433,7 @@ function longToken(length: number): string {
   return token.slice(0, length);
 }
 
-describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v13)", () => {
+describe("PiiRedactionModelService, a whitespace-free value across a hard cut (ADR-207 v15)", () => {
   const CUT = PII_REDACTION_MODEL_PIECE_CHARACTERS;
   /** Where `inRun` starts its run: under half a piece in, so the first cut is a hard one. */
   const RUN_START = 1_500;
@@ -483,6 +560,22 @@ describe("PiiRedactionModelService, where splitting is on (ADR-207 v3)", () => {
 
     expect(afterShort).toBe(0);
     expect(flagReads()).toBe(1);
+  });
+
+  /** @scenario "With splitting on, only the 8,000 character limit routes a batch, to one call or to split calls" */
+  it("sends 8,000 characters in one call and every longer batch in split calls", async () => {
+    const { clear, contexts, fallbacks } = setup();
+
+    await clear([filler(8_000)]);
+    const afterShort = [...contexts];
+    await clear([filler(8_001)]);
+    await clear([filler(4_000), filler(4_001)]);
+    await clear([filler(32_001)]);
+
+    expect(afterShort).toEqual(["single"]);
+    expect(contexts.slice(1).every((context) => context === "split")).toBe(true);
+    expect(contexts.length).toBeGreaterThan(4);
+    expect(fallbacks).toEqual([]);
   });
 
   /** @scenario "Split calls go to the model's one endpoint, each naming its context" */

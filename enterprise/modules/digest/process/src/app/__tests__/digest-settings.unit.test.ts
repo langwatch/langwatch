@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * @vitest-environment node
- * The operator's switches through the real digest, with ops admitting the operator: each answers
- * the settings as they now stand and leaves the audience so. Spec: digest.feature.
+ * A person's own digest preference through the real digest: each call answers the choice as it
+ * now stands and leaves the audience so. Spec: digest.feature.
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OpsApi, OpsOperator } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -39,6 +40,7 @@ async function digestAdmittingOperators() {
       projects: createApiFixture<ProjectApi>({}, "ProjectApi"),
       users: createApiFixture<UserApi>({}, "UserApi"),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
+      featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
     },
     config: {
       publicBaseUrl: "https://app.langwatch.test",
@@ -53,21 +55,6 @@ async function digestAdmittingOperators() {
 
   return { digest, audience: repositories.audience };
 }
-
-describe("the digest's operator switch", () => {
-  describe("when an admitted operator arms and disarms the send", () => {
-    /** @scenario "An operator arms and disarms the weekly send" */
-    it("answers the switch as set, and the audience settings hold it", async () => {
-      const { digest, audience } = await digestAdmittingOperators();
-
-      await expect(digest.setArmed({ operator, armed: true })).resolves.toEqual({ armed: true });
-      expect((await audience.getSettings()).armed).toBe(true);
-
-      await expect(digest.setArmed({ operator, armed: false })).resolves.toEqual({ armed: false });
-      expect((await audience.getSettings()).armed).toBe(false);
-    });
-  });
-});
 
 describe("a person's own digest preference", () => {
   /** @scenario "A person turns the weekly digest off and on in their settings" */

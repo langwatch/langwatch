@@ -6,7 +6,7 @@ import type {
 } from "@langwatch/automation-contract";
 import type { EvaluationApi, EvaluationStatus } from "@langwatch/evaluation-contract";
 import type { TraceSummaryData, TraceSummaryLookupInput } from "@langwatch/trace-contract";
-import { passesTraceOriginGuards } from "@langwatch/trace-contract";
+import { passesTraceOriginGuards, withResolvedOrigin } from "@langwatch/trace-contract";
 
 import { handleEvaluationAlertTriggerMatch } from "../eventing/evaluation-alert-trigger-match.subscriber.ts";
 import { handleGraphTriggerActivity } from "../eventing/graph-trigger-activity.subscriber.ts";
@@ -46,21 +46,32 @@ export class AutomationEvaluationSubscriberService {
     },
   ) {}
 
-  /** Trace's span or origin event, settled: guards on the folded summary, then matches. */
+  /**
+   * Trace's span or origin event, settled: guards on the folded summary, then matches. An
+   * origin event's own origin stands in until the summary has folded it.
+   */
   async handleTraceActivity(input: {
     projectId: string;
     traceId: string;
     eventType: string;
     occurredAt: number;
+    createdAt?: number;
+    origin?: string;
   }): Promise<void> {
-    const { projectId, traceId, occurredAt } = input;
-    const summary = await this.deps.traces.findSummary({
+    const { projectId, traceId, occurredAt, createdAt } = input;
+    const folded = await this.deps.traces.findSummary({
       projectId,
       traceId,
       occurredAtMs: occurredAt,
     });
-    if (!summary) return;
-    if (!passesTraceOriginGuards({ type: input.eventType, occurredAt }, summary)) return;
+    if (!folded) return;
+    const summary = withResolvedOrigin(folded, input.origin);
+    const event = {
+      type: input.eventType,
+      occurredAt,
+      ...(createdAt === undefined ? {} : { createdAt }),
+    };
+    if (!passesTraceOriginGuards(event, summary)) return;
     await this.handleTraceTriggerMatch(
       { occurredAt },
       { tenantId: projectId, aggregateId: traceId },

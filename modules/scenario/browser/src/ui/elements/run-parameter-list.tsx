@@ -1,13 +1,13 @@
 /**
- * Every parameter a run was given, one row each: plain values as text, fixtures as JSON
+ * Every parameter a run was given, one row each: plain values as text, objects and lists as JSON
  * that opens in place, secrets as a mask.
  * @see modules/scenario/specs/run-drawer-parameters.feature
  */
 
 import { Text, VStack } from "@langwatch/design-system/primitives";
-import { isFixtureValue, type ScenarioParameterValue } from "@langwatch/scenario-contract";
+import { isJsonParameterValue, type ScenarioParameterValue } from "@langwatch/scenario-contract";
 
-import { FixtureValue } from "./fixture-value.tsx";
+import { JsonValue } from "./json-value.tsx";
 import { ParameterRow, SECRET_VALUE_MASK } from "./parameter-row.tsx";
 
 /** Shows nothing for a run that recorded no parameters. */
@@ -23,9 +23,9 @@ export function RunParameterList({
   return (
     <VStack align="stretch" gap={1.5} data-testid="run-parameters">
       {parameters.map(([name, value]) =>
-        isFixtureValue(value) ? (
-          <ParameterRow key={name} name={name} source="fixture">
-            <FixtureValue name={name} value={value} />
+        isJsonParameterValue(value) ? (
+          <ParameterRow key={name} name={name} source="json">
+            <JsonValue name={name} value={value} />
           </ParameterRow>
         ) : (
           <ParameterRow key={name} name={name} source="value">

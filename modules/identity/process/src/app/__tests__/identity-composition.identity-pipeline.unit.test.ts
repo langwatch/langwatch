@@ -167,6 +167,7 @@ describe("composeIdentityPipeline", () => {
         "consumeBackupCode",
         "regenerateBackupCodes",
         "recordMfaVerificationFailure",
+        "recordSsoJoined",
       ]);
       // Two folds on ONE aggregate (D06): an enrollment belongs to exactly
       // the person the identifiers belong to, so both share a per-person lane.

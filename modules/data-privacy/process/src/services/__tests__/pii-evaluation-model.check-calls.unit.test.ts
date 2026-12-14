@@ -160,7 +160,8 @@ describe("given the breakers of checks and of trace redaction", () => {
       const process = setup({ splitTurnOf: () => "throttle" });
       process.presidio.answerWith(presidioAnswer(1));
       const clearing = process.clear([filler(40_000)]);
-      await vi.advanceTimersByTimeAsync(60_000);
+      // Eight throttles open the split breaker within 30 s; its probe waits a minute after that.
+      await vi.advanceTimersByTimeAsync(30_000);
       const sent = process.splitModel.calls.length;
       await vi.advanceTimersByTimeAsync(10_000);
       // No call in 10 s: the split breaker is open.

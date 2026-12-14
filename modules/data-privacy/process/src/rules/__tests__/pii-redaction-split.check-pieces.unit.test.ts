@@ -181,7 +181,7 @@ describe("planEvaluationText", () => {
 
   describe("when the model's channel cannot split", () => {
     /** @scenario "A model endpoint that takes one request at a time gets long pieces" */
-    it("repeats exactly 200 characters at each cut of a text with no spaces, as before v13", () => {
+    it("repeats exactly 200 characters at each cut of a text with no spaces, as before v15", () => {
       const text = "x".repeat(20_000);
 
       expect(overlapsOf(text, { splitting: false })).toEqual(

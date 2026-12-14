@@ -12,6 +12,8 @@ import { EvaluationErasedTraceService } from "../../../services/evaluation-erase
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
+import type { EvaluationConfirmedOrganizationService } from "./evaluation-confirmed-organization.service.ts";
+import type { EvaluationDailyCapService } from "./evaluation-daily-cap.service.ts";
 import { EvaluationExecutionOutcomeService } from "./evaluation-execution-outcome.service.ts";
 import {
   EvaluationExecutionPreparationService,
@@ -20,6 +22,8 @@ import {
 } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
+import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
+import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
@@ -42,9 +46,12 @@ export class EvaluationExecutionIntentService {
         retries: deps.retries,
         retryWindowMs: deps.retryWindowMs,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
+        ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
+        ...(deps.dailyCap ? { dailyCap: deps.dailyCap } : {}),
       }),
       reportedEvents,
       erasedTraces,
+      ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
     });
   }
 
@@ -54,6 +61,7 @@ export class EvaluationExecutionIntentService {
       outcome: EvaluationExecutionOutcomeService;
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+      resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     },
   ) {}
 
@@ -96,7 +104,7 @@ export class EvaluationExecutionIntentService {
   }
 
   /** A skip after the monitor was read names the engine and version it resolved. */
-  private reportSkip({
+  private async reportSkip({
     data,
     details,
     resolved,
@@ -105,10 +113,20 @@ export class EvaluationExecutionIntentService {
     details: string;
     resolved: ResolvedEvaluatorVersion | undefined;
   }): Promise<EvaluationProcessingEvent[]> {
-    return this.parts.reportedEvents.emit(
-      resolved ? { ...data, evaluatorType: resolved.evaluatorType } : data,
-      { status: "skipped", details, evaluatorVersion: resolved?.evaluatorVersion ?? null },
-    );
+    const evaluatorType = resolved?.evaluatorType ?? data.evaluatorType;
+    const columns = await this.parts.resultColumns?.forOnlineRun({
+      projectId: data.tenantId,
+      evaluatorType,
+      engine: resolved?.engine,
+      threadId: data.threadId,
+      judged: false,
+    });
+    return this.parts.reportedEvents.emit(resolved ? { ...data, evaluatorType } : data, {
+      status: "skipped",
+      details,
+      evaluatorVersion: resolved?.evaluatorVersion ?? null,
+      ...(columns ? { columns } : {}),
+    });
   }
 }
 
@@ -119,6 +137,8 @@ export interface ExecuteEvaluationCommandDeps {
   executionReceipt: Pick<EvaluationExecutionReceiptService, "execute">;
   azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
+  /** Unattended runs spend only for an organization holding a confirmed member (ADR-220). */
+  confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   inputsOffload: EvaluationInputsOffload;
   /** How long an evaluator service that is not up is retried (evaluatorRetryWindowMinutes). */
   retryWindowMs: number;
@@ -126,4 +146,10 @@ export interface ExecuteEvaluationCommandDeps {
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   /** Counts each settled run toward its monitor's error rate; absent where nothing counts. */
   monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+  /** The result columns an online run records; absent, runs record none. */
+  resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
+  /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
+  queryMatch?: Pick<EvaluationQueryMatchService, "decide">;
+  /** Holds part of a monitor's daily cap around its judge call (ADR-241). */
+  dailyCap?: Pick<EvaluationDailyCapService, "hold" | "settle" | "release">;
 }

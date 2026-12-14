@@ -826,6 +826,7 @@ Feature: The Results tab
     When Stop all is chosen for the run
     Then every queued and running scenario stops
     And scenarios that already finished keep their verdict
+    And a suite run queues none of the runs it still holds back
 
   @integration
   Scenario: Stop is not offered for a scenario that already finished

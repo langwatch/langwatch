@@ -6,7 +6,6 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
 import { OrganizationSignalsService } from "../organization-signals.service.ts";
-import { SignupAnnouncementService } from "../signup-announcement.service.ts";
 
 describe("OrganizationSignalsService", () => {
   describe("when a surface reports a failure with tags", () => {
@@ -15,11 +14,7 @@ describe("OrganizationSignalsService", () => {
       const { logger, lines } = createTestLogger();
       const signals = OrganizationSignalsService.create({
         logger,
-        signupAnnouncements: SignupAnnouncementService.create({
-          channel: undefined,
-          publicBaseUrl: undefined,
-          logger,
-        }),
+        cards: { record: async () => undefined },
       });
 
       signals.reportError(new Error("prompt read timed out"), {

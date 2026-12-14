@@ -1,20 +1,35 @@
 /**
- * One product's boards for its sidebar's Dashboards section, off `boards.listInOrganization`
- * (the library's own read, which a create or a move refreshes), for the project in view, in the
- * member's own order (`boards.sidebarOrder`), which a drag rewrites at once. ADR-002, decision 8.
+ * One area's boards for its sidebar's Dashboards section, off `boards.listInOrganization`, for
+ * the project in view, in the member's own order, which a drag rewrites at once, with their own
+ * placements on it (ADR-003, Revisions R3 and R8). Dashboards lists the member's stars.
  */
 
-import type { DashboardHomeProduct } from "@langwatch/dashboard-contract";
+import type { DashboardSidebar, DashboardSidebarArea } from "@langwatch/dashboard-contract";
 import { useRef, useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
 import { nextSidebarOrder, productSidebarBoards } from "../model/product-dashboards.ts";
+import {
+  NO_SIDEBAR_PLACEMENTS,
+  placementsOn,
+  sidebarLabel,
+  sidebarOf,
+} from "../model/sidebar-placements.ts";
+import { type SidebarPlacing, useSidebarPlacements } from "./use-sidebar-placements.ts";
 
 type SaveQueue = { confirmed: readonly string[]; isSaving: boolean; waiting?: string[] };
 
-export function useProductDashboards({ product }: { product: DashboardHomeProduct }): {
+/** The section's own sidebar, what it is called, and the member's placements on it. */
+export type SectionSidebar = {
+  sidebar: DashboardSidebar;
+  /** "Coding agents", "Gateway", a project's name, or "Dashboards". */
+  label: string;
+  placing: SidebarPlacing;
+};
+
+export function useProductDashboards({ product }: { product: DashboardSidebarArea }): {
   boards: readonly LibraryBoard[];
   /** Every board the library lists, for numbering a new one in any product. */
   allBoards: readonly LibraryBoard[];
@@ -25,6 +40,8 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
    * Unset until the stored order loads, so a save cannot drop another project's slots.
    */
   reorder: ((shownIds: readonly string[]) => void) | undefined;
+  /** Add existing and Remove from <area>; unset in LLM Ops with no project in view. */
+  area: SectionSidebar | undefined;
 } {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";
@@ -39,6 +56,9 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     enabled: organizationId !== "",
   });
   const save = analyticsApi.boards.reorderSidebar.useMutation();
+  const placing = useSidebarPlacements();
+  const inView = host.project();
+  const sidebar = sidebarOf({ area: product, projectId: inView?.id });
   // While saves are out, the section shows the latest drag's order from here, not the read.
   const [unsaved, setUnsaved] = useState<Readonly<Record<string, readonly string[]>>>({});
   // Per organization and product: the order the server last confirmed, whether a save is out,
@@ -51,8 +71,9 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     boards: allBoards,
     product,
     userId: host.userId(),
-    projectId: host.project()?.id,
+    projectId: inView?.id,
     order: shown,
+    placements: sidebar ? placementsOn({ all: placing.all, sidebar }) : NO_SIDEBAR_PLACEMENTS,
   });
 
   const reorder = (shownIds: readonly string[]) => {
@@ -96,5 +117,10 @@ export function useProductDashboards({ product }: { product: DashboardHomeProduc
     allBoards,
     isLoaded: list.data !== void 0 && isOrderSettled,
     reorder: order.data !== void 0 ? reorder : void 0,
+    area: sidebar && {
+      sidebar,
+      label: sidebarLabel({ sidebar, projectName: inView?.name }),
+      placing,
+    },
   };
 }

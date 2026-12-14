@@ -214,6 +214,15 @@ export interface Authorize {
     scope: AuthzDeclaredScopeId;
   }): Promise<void>;
   /**
+   * Refuses an unconfirmed address behind a gated declaration (ADR-220): the person, or for an
+   * ownerless key (no `userId`) the organization the door resolved, else `projectId`'s.
+   */
+  assertEmailConfirmed(input: {
+    userId: string | null;
+    projectId: string | null;
+    organizationId: string | null;
+  }): Promise<void>;
+  /**
    * Refuses a gated declaration while the account behind it waits on sign-up review (ADR-223): a
    * person by id, or a key with no person behind it by the organization it acts in.
    */
@@ -718,41 +727,121 @@ export async function assertSecondFactor({
   });
 }
 
-/**
- * ADR-223 decision 3: asked by both runtimes for a declaration that spends, mints a credential,
- * sends to a caller's URL or runs code. A person is asked by id, a key with no person behind it by
- * its organization; system and internal actors pass. A mint fails closed; runsCode asks the gate.
- */
-export async function assertReviewSettled({
-  actor,
-  scope,
-  authorize,
-  mintsCredential,
-  runsCode,
-}: {
-  actor: Actor | null;
-  scope: AuthzDeclaredScopeId | null;
-  authorize: Authorize;
-  mintsCredential: boolean;
-  runsCode: boolean;
-}): Promise<void> {
-  const closed = {
-    ...(mintsCredential ? { failClosed: true as const } : {}),
-    ...(runsCode ? { runsCode: true as const } : {}),
+/** The marks the account gates read off a declaration (ADR-220, ADR-223). */
+export type AccountGateMarks = Readonly<{
+  spends?: true;
+  mintsCredential?: true;
+  runsCode?: true;
+  sendsToUrl?: SendsToUrlMark;
+  /** Read by the address gate alone: creating a tenant waits on no review (ADR-223). */
+  createsTenant?: true;
+}>;
+
+/** A `sendsToUrl` mark holds unless an input object says otherwise: an unread input gates. */
+function sendsToUrlHolds({ mark, input }: { mark: SendsToUrlMark; input: unknown }): boolean {
+  if (typeof input !== "object" || input === null) return true;
+  return mark.when(input as Readonly<Record<string, unknown>>);
+}
+
+/** Which gates a declaration's marks ask for this input: the address, the review, or both. */
+function gatesOf({ marks, input }: { marks: AccountGateMarks; input: unknown }) {
+  const outbound =
+    marks.sendsToUrl !== undefined && sendsToUrlHolds({ mark: marks.sendsToUrl, input });
+  const costly = marks.spends === true || marks.mintsCredential === true || outbound;
+
+  return {
+    confirms: costly || marks.createsTenant === true,
+    reviews: costly || marks.runsCode === true,
   };
-  if (actor?.type === "user") {
-    return authorize.assertReviewSettled({ userId: actor.id, ...closed });
-  }
-  if (actor !== null && actor.type !== "api_key") return;
-  if (scope === null) return;
+}
 
-  const organizationId =
-    scope.tier === "organization"
-      ? scope.id
-      : await authorize.organizationOf({ tier: scope.tier, id: scope.id });
-  if (organizationId === null) return;
+type EmailSubject = Parameters<Authorize["assertEmailConfirmed"]>[0];
 
-  await authorize.assertReviewSettled({ organizationId, ...closed });
+/**
+ * After access and its second factor, both runtimes ask the address (ADR-220), then the sign-up
+ * review (ADR-223), each at its own marks: one subject, the person or a key's organization
+ * resolved once; system and internal actors pass both (ADR-220 decision 10).
+ */
+export async function assertAccountGates({
+  actor,
+  scopes,
+  marks,
+  input,
+  authorize,
+}: {
+  /** As identified, before ids are required: a system caller stays one, not an ownerless key. */
+  actor: Actor | null;
+  /** The scope access resolved first, then the caller's own. */
+  scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
+  marks: AccountGateMarks;
+  input: unknown;
+  authorize: Authorize;
+}): Promise<void> {
+  const { confirms, reviews } = gatesOf({ marks, input });
+  if (!confirms && !reviews) return;
+  if (actor?.type === "system" || actor?.type === "internal") return;
+
+  const subject: EmailSubject =
+    actor?.type === "user"
+      ? { userId: actor.id, projectId: null, organizationId: null }
+      : await keySubject({ scopes, authorize });
+  if (confirms) await authorize.assertEmailConfirmed(subject);
+  if (!reviews) return;
+
+  const held = reviewSubjectOf({ subject, marks });
+  if (held !== null) await authorize.assertReviewSettled(held);
+}
+
+/** A key with no person behind it: its project, and the organization it acts in. */
+async function keySubject({
+  scopes,
+  authorize,
+}: {
+  scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
+  authorize: Authorize;
+}): Promise<EmailSubject> {
+  const named = scopes.filter(
+    (scope): scope is AuthzDeclaredScopeId => scope !== null && scope !== undefined,
+  );
+
+  return {
+    userId: null,
+    projectId: named.find((scope) => scope.tier === "project")?.id ?? null,
+    organizationId: await organizationActedIn({ named, authorize }),
+  };
+}
+
+/** Whose review the call waits on; a key acting in no known organization waits on none. */
+function reviewSubjectOf({
+  subject,
+  marks,
+}: {
+  subject: EmailSubject;
+  marks: AccountGateMarks;
+}): ReviewSubject | null {
+  const flags = {
+    ...(marks.mintsCredential ? { failClosed: true as const } : {}),
+    ...(marks.runsCode ? { runsCode: true as const } : {}),
+  };
+  if (subject.userId !== null) return { userId: subject.userId, ...flags };
+  if (subject.organizationId !== null) return { organizationId: subject.organizationId, ...flags };
+
+  return null;
+}
+
+/** The organization a key with no person behind it acts in: its first named scope's. */
+async function organizationActedIn({
+  named,
+  authorize,
+}: {
+  named: readonly AuthzDeclaredScopeId[];
+  authorize: Authorize;
+}): Promise<string | null> {
+  const [scope] = named;
+  if (scope === undefined) return null;
+  if (scope.tier === "organization") return scope.id;
+
+  return authorize.organizationOf({ tier: scope.tier, id: scope.id });
 }
 
 /**

@@ -2,16 +2,14 @@ import {
   signUpDoorSchema,
   signUpScreeningDeciderSchema,
   signUpScreeningDecisionSchema,
-  type SignUpScreeningDecision,
   signUpSignalIdSchema,
 } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
-import { fromDate, type Instant, toDate } from "@langwatch/time";
+import { fromDate, toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import type {
-  SignUpAttemptAnnouncement,
   SignUpAttemptRepository,
   SignUpAttemptReview,
   SignUpAttemptRow,
@@ -19,6 +17,24 @@ import type {
 } from "../sign-up-attempt.repository.ts";
 
 type PrismaSignUpAttemptDatabase = Pick<PrismaClient, "signUpAttempt">;
+
+/** A null column is kept as the memory twin keeps it: SQL's <> alone would drop it. */
+function seriesExclusions({
+  excludingUserId,
+  excludingName,
+}: {
+  excludingUserId: string | null;
+  excludingName: string | null;
+}) {
+  return [
+    ...(excludingUserId === null
+      ? []
+      : [{ OR: [{ userId: null }, { userId: { not: excludingUserId } }] }]),
+    ...(excludingName === null
+      ? []
+      : [{ OR: [{ companyFoldedName: null }, { companyFoldedName: { not: excludingName } }] }]),
+  ];
+}
 
 type StoredRow = Readonly<{
   screeningId: string;
@@ -34,16 +50,11 @@ type StoredRow = Readonly<{
   companySeriesKey?: string | null;
   companyFoldedName?: string | null;
   runnerDecision?: string | null;
-  announcement?: string | null;
   review?: string | null;
   createdAt: Date;
 }>;
 
 /** A value a newer release may have stored that this one does not know reads as none. */
-const storedAnnouncementSchema: z.ZodType<SignUpAttemptAnnouncement | null> = z
-  .enum(["card", "held", "digest"])
-  .nullable()
-  .catch(null);
 const storedReviewSchema: z.ZodType<SignUpAttemptReview | null> = z
   .enum(["accepted", "switched_off"])
   .nullable()
@@ -147,45 +158,6 @@ export class PrismaSignUpAttemptRepository
     return row ? stateOf(row) : null;
   }
 
-  async recordAnnouncement({
-    screeningIds,
-    announcement,
-  }: {
-    screeningIds: readonly string[];
-    announcement: SignUpAttemptAnnouncement;
-  }): Promise<void> {
-    if (screeningIds.length === 0) return;
-    await this.prisma.signUpAttempt.updateMany({
-      where: { screeningId: { in: [...screeningIds] } },
-      data: { announcement },
-    });
-  }
-
-  /** One count on the createdAt index. */
-  async countDecidedBetween({
-    decision,
-    from,
-    to,
-  }: {
-    decision: SignUpScreeningDecision;
-    from: Instant;
-    to: Instant;
-  }): Promise<number> {
-    return this.prisma.signUpAttempt.count({
-      where: { decision, createdAt: { gte: toDate(from), lte: toDate(to) } },
-    });
-  }
-
-  /** One read on the (announcement, createdAt) index. */
-  async findHeld({ limit }: { limit: number }): Promise<SignUpAttemptRow[]> {
-    const rows = await this.prisma.signUpAttempt.findMany({
-      where: { announcement: "held" },
-      orderBy: { createdAt: "asc" },
-      take: limit,
-    });
-    return rows.map(rowOf);
-  }
-
   /** One read on the userId index, newest first; the first row per account wins. */
   async findLatestForUsers({
     userIds,
@@ -253,6 +225,29 @@ export class PrismaSignUpAttemptRepository
     return rows.map(rowOf);
   }
 
+  /** One count on the (companySeriesKey, createdAt) index, with the same exclusions. */
+  async countCompanySeries({
+    seriesKey,
+    since,
+    before,
+    excludingUserId,
+    excludingName,
+  }: {
+    seriesKey: string;
+    since: SignUpAttemptRow["createdAt"];
+    before: SignUpAttemptRow["createdAt"];
+    excludingUserId: string | null;
+    excludingName: string | null;
+  }): Promise<number> {
+    return this.prisma.signUpAttempt.count({
+      where: {
+        companySeriesKey: seriesKey,
+        createdAt: { gte: toDate(since), lt: toDate(before) },
+        AND: seriesExclusions({ excludingUserId, excludingName }),
+      },
+    });
+  }
+
   /** One read on the (companySeriesKey, createdAt) index; a row with no account is counted. */
   async findCompanySeriesNames({
     seriesKey,
@@ -269,15 +264,7 @@ export class PrismaSignUpAttemptRepository
     excludingName: string | null;
     limit: number;
   }): Promise<string[]> {
-    // A null column is kept as the memory twin keeps it: SQL's <> alone would drop it.
-    const excluding = [
-      ...(excludingUserId === null
-        ? []
-        : [{ OR: [{ userId: null }, { userId: { not: excludingUserId } }] }]),
-      ...(excludingName === null
-        ? []
-        : [{ OR: [{ companyFoldedName: null }, { companyFoldedName: { not: excludingName } }] }]),
-    ];
+    const excluding = seriesExclusions({ excludingUserId, excludingName });
     const rows = await this.prisma.signUpAttempt.findMany({
       where: {
         companySeriesKey: seriesKey,
@@ -324,7 +311,6 @@ function runnerDecisionOf(stored: string | null | undefined): Partial<SignUpAtte
 function stateOf(row: StoredRow): SignUpAttemptState {
   return {
     row: rowOf(row),
-    announcement: storedAnnouncementSchema.parse(row.announcement ?? null),
     review: storedReviewSchema.parse(row.review ?? null),
   };
 }

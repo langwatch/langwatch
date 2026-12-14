@@ -40,6 +40,7 @@ const boardTrpcSummarySchemaDefinition = z
     ...dashboardTrpcSummarySchema.shape,
     homeProduct: dashboardHomeProductSchema,
     myDashboardOfUserId: boardSchema.shape.myDashboardOfUserId,
+    dataFrom: boardSchema.shape.dataFrom,
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
     ownerProject: dashboardProjectSchema.nullable(),

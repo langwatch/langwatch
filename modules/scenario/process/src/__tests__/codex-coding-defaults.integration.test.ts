@@ -37,6 +37,7 @@ const modelProviders = createApiFixture<ModelProviderApi>({
     }
     return { model, api_key: "sk-openai-test" };
   },
+  privateEndpointsHeadersForProject: async () => ({}),
 });
 
 describe("given a project whose FAST role default is a codex model", () => {

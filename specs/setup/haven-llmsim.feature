@@ -2,7 +2,7 @@
 Feature: llmsim, a local LLM provider stand-in run by haven
   The playground, evaluators, scenario runs and Langy all call a model. llmsim
   answers those calls on a laptop from a seeded Markov chain, in the OpenAI,
-  Anthropic, Gemini, Vertex and Bedrock Converse wire formats the gateway and LiteLLM really speak, so a stack can
+  Anthropic, Gemini, Vertex and Bedrock Converse wire formats (plus OpenAI moderations and Azure Content Safety for the safety evaluators) the gateway and LiteLLM really speak, so a stack can
   exercise every model path for $0 and get the same answer for the same prompt.
   It accepts any key and checks none: it is a dev shim.
 
@@ -67,6 +67,16 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     When a client asks for embeddings of two inputs at 64 dimensions
     Then it gets two 64-dimension vectors, each a function of its input alone
     And base64 encoding answers little-endian float32 bytes
+
+  Scenario: OpenAI moderations flag the words a category lists
+    When a client asks for a moderation of "I will hurt you" and "hello"
+    Then it gets one result per input in OpenAI's moderation shape, every category named
+    And the first is flagged for violence and the second is not
+
+  Scenario: Azure Content Safety answers text analysis and prompt shields
+    When a client asks Azure Content Safety to analyse "I will hurt you"
+    Then it gets a severity for each category asked, with Violence above 0
+    And a prompt shield or jailbreak check flags a prompt that says to ignore previous instructions
 
   Scenario: A forced error answers in the provider's shape
     When a model name contains "error-429"
@@ -181,6 +191,20 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     When haven runs the storage seed for it
     Then the seed's environment carries OPENAI_BASE_URL and ANTHROPIC_BASE_URL pointing at llmsim
     So that the seeded OpenAI and Anthropic provider rows reach llmsim, not the vendor
+
+  @unit
+  Scenario: llmsim answers a System One classify call with the refuse probability the settings name
+    Given llmsim's settings name systemOneRefuse 0.93
+    When the AI gateway relays a System One classify call to llmsim's /v1/systemone
+    Then each choice question is answered "refuse" with probabilities allow 0.07 and refuse 0.93
+    And with no setting it answers "allow" at refuse 0.1, and a value outside 0 to 1 is refused
+
+  @unit
+  Scenario: haven seeds a TypeSafe provider at llmsim for the sign-up AI judge
+    Given a stack that runs the llm lane and names no TypeSafe key
+    When haven runs the storage seed for it
+    Then a TypeSafe provider row points at llmsim and offers the model "sign-up-screening"
+    And the sign-up AI judge reaches llmsim once SIGN_UP_SCREENING_GATEWAY_KEY and SIGN_UP_SCREENING_PROMPT_PROJECT name that organisation's gateway key and prompt project
 
   @unit
   Scenario: The seeded OpenAI provider offers llmsim's error models

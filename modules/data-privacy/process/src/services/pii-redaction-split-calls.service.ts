@@ -13,36 +13,13 @@ import {
   type PieceAnswer,
   pieceTextOf,
   type SplitCall,
+  type SplitFailureReason,
+  type SplitOutcome,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
-
-/** Why a run ended without every answer. */
-type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
-
-/**
- * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
- * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
- */
-export type SplitOutcome =
-  | Readonly<{
-      kind: "answered";
-      answers: PieceAnswer[];
-      callDurationsMs: number[];
-      retried: boolean;
-      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
-      held?: number;
-    }>
-  | Readonly<{
-      kind: "failed";
-      reason: SplitFailureReason;
-      retried: boolean;
-      retryOutcome?: SplitFailureReason;
-      atDeadline?: true;
-      error?: unknown;
-    }>;
 
 /** What a run's calls send of its batch. */
 type SplitCallsInput = {
@@ -65,6 +42,12 @@ function slotsOf(context: PieceCallContext): ConcurrencyLimiter {
   });
 }
 
+/** Why a call's wait for a slot ended without one: a full queue, the run's end, or the breaker. */
+function unsentCallOf({ error, run }: { error: unknown; run: SplitRun }): UnsentCall {
+  if (error instanceof QueueFullError) return { kind: "full" };
+  return { kind: run.ended ? "over" : "refused" };
+}
+
 /** One `run`'s calls and how they are tried. */
 type SplitRunInput = {
   input: SplitCallsInput;
@@ -73,6 +56,8 @@ type SplitRunInput = {
   rules: SplitRunRules;
   /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
   isReadable?: (answer: PieceAnswer) => boolean;
+  /** False when the caller keeps its own earlier answers, as redaction does by line. */
+  reuseAnswers?: boolean;
 };
 
 /** A try the model did not answer. */
@@ -124,7 +109,7 @@ export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
     /** Evaluator checks' slots. */
@@ -143,7 +128,10 @@ export class PiiRedactionSplitCallsService {
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
-  private readonly metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+  private readonly metrics: Pick<
+    PiiAnalysisMetricsOtelService,
+    "modelPressure" | "slotWaitStarted"
+  >;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
@@ -156,7 +144,7 @@ export class PiiRedactionSplitCallsService {
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure">;
+    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
     pieceAnswers?: PiiPieceAnswersService | undefined;
   }) {
@@ -179,7 +167,7 @@ export class PiiRedactionSplitCallsService {
   run(input: SplitRunInput): Promise<SplitOutcome> {
     const { pieceAnswers } = this;
     const { projectId } = input.input;
-    if (!pieceAnswers || !projectId) return this.#runCalls(input);
+    if (!pieceAnswers || !projectId || input.reuseAnswers === false) return this.#runCalls(input);
     return this.#runAfterEarlierAnswers({ input, pieceAnswers, projectId });
   }
 
@@ -365,8 +353,10 @@ export class PiiRedactionSplitCallsService {
         stopListening();
         run.over.signal.removeEventListener("abort", leave);
       };
+      const waited = this.metrics.slotWaitStarted(context);
       const task = async () => {
         left();
+        waited("granted");
         // Monotonic, as the single call's: a wall-clock step never makes a duration or hold wrong.
         const startedAt = performance.now();
         const outcome = await this.#call({ run, splitCall, isRetry, startedAt });
@@ -376,8 +366,10 @@ export class PiiRedactionSplitCallsService {
       };
       run.slots.run({ task, signal: queued.signal }).catch((error: unknown) => {
         left();
-        if (error instanceof QueueFullError) return settle({ kind: "full" });
-        settle({ kind: run.ended ? "over" : "refused" });
+        const unsent = unsentCallOf({ error, run });
+        // A full queue refuses at once, so that call never waited.
+        if (unsent.kind !== "full") waited(run.deadline.aborted ? "timeout" : "abandoned");
+        settle(unsent);
       });
     });
   }

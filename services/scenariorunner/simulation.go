@@ -28,16 +28,17 @@ type Runtime struct {
 // events, and only an error returns one here.
 func RunSimulation(ctx context.Context, job *SimulationJob, rt Runtime) (SimulationResult, error) {
 	target, err := targets.Build(targets.BuildInput{
-		Data:              job.AdapterData,
-		ModelParams:       job.ModelParams,
-		NLPServiceURL:     job.NLPServiceURL,
-		NLPInternalSecret: rt.NLPInternalSecret,
-		ProjectAPIKey:     rt.APIKey,
-		Route:             job.ExecuteSyncRoute,
-		Parameters:        job.Parameters,
-		HTTP:              rt.HTTP,
-		Timeouts:          rt.NLPTimeouts,
-		Logger:            rt.Logger,
+		Data:                    job.AdapterData,
+		ModelParams:             job.ModelParams,
+		NLPServiceURL:           job.NLPServiceURL,
+		NLPInternalSecret:       rt.NLPInternalSecret,
+		ProjectAPIKey:           rt.APIKey,
+		Route:                   job.ExecuteSyncRoute,
+		Parameters:              job.Parameters,
+		HTTP:                    rt.HTTP,
+		Timeouts:                rt.NLPTimeouts,
+		Logger:                  rt.Logger,
+		PrivateEndpointsHeaders: job.PrivateEndpointsHeaders,
 	})
 	if err != nil {
 		return SimulationResult{}, err
@@ -136,7 +137,8 @@ func roleModels(job *SimulationJob, rt Runtime) (*llm.Client, *llm.Client, error
 		return nil, nil, errors.New("Job payload carries no model params for the user simulator or the judge, and no modelParams to fall back to")
 	}
 	opts := func(p targets.LiteLLMParams) llm.Options {
-		return llm.Options{Params: p, NLPServiceURL: job.NLPServiceURL, Secret: rt.NLPInternalSecret}
+		return llm.Options{Params: p, NLPServiceURL: job.NLPServiceURL, Secret: rt.NLPInternalSecret,
+			PrivateEndpointsHeaders: job.PrivateEndpointsHeaders}
 	}
 	return llm.New(opts(simulator)), llm.NewJudge(opts(judge)), nil
 }

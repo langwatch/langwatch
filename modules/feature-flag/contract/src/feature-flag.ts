@@ -160,6 +160,13 @@ export const FEATURE_FLAGS = [
 
   // ----- PRODUCT -----
   {
+    key: "release_weekly_digest_enabled",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends an organization's members the weekly digest email, one per member each Monday (enterprise/modules/digest, ADR-006). Off by default; enable per organization through an operator rule { organizationId } in /ops/feature-flags, then for everyone. Read when the week is planned and again when each email is sent, so switching it off stops that organization's emails not yet sent. Turned on mid-week, the organization starts with the next Monday's email. Staff test sends ignore it. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_weekly_digest_enabled.",
+  },
+  {
     key: "release_pii_redaction_model_enabled",
     scope: "PRODUCT",
     defaultValue: false,
@@ -194,6 +201,27 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     description:
       "Keeps every trace-linked Instant Evals result in eval_results and recalls it before judging (ADR-189): a quick eval(), a run or a dashboard widget asking the same question of the same trace text with the same judge reuses the stored verdict instead of paying for a new judge call. Off by default; enable per project or organization via a targeting rule. Off, nothing reads or writes eval_results and every judgement is made as today. The usage report counts judged results only for organizations with it on.",
+  },
+  {
+    key: "release_online_evaluations_foundations",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Records the result columns on every online evaluation run of a project: why it ran (Origin), the kind of evaluator (Engine), what the judge read (JudgedOn), the reason code on a fail (Reason), the conversation (ConversationId) and the cost in US dollars (CostUsd), queryable on the LangWatchQL evaluations view (spec: modules/evaluation/specs/evaluation-result-columns.feature). It also records the engine each evaluator save derives on the evaluator and its new version (ADR-234, modules/evaluator/specs/evaluator-engine.feature). It also gives the project's online evaluations their query fields (query, level conversation or batch, end rule, schedule, daily cap and match plan, ADR-235); off, monitor reads omit them and writes that send them are refused. Off by default; enable per project or organization via a targeting rule. Off, runs record none of them and the columns read as null, and saves record no engine (readers derive it); verdicts, alerts and pass rates are the same either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_foundations.",
+  },
+  {
+    key: "release_online_evaluations_editor",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs an online evaluation whose evaluator version is an LLM judge on LangWatch's own TypeScript judge instead of the langevals service (ADR-238, spec: modules/evaluation/specs/online-evaluation-llm-judge.feature): one judge for pass/fail, score and category results, the failing answers marked on the evaluator (failOn) deciding the verdict, the cost priced at the call. It also lets a trace-level online evaluation's stored match plan decide which settled traces it judges, checked in memory in the trace filter language instead of the preconditions (ADR-239, spec: modules/evaluation/specs/online-evaluation-trace-matching.feature); a query monitor whose plan is version 1 judges nothing until it is saved again, and a plan that needs the micro-batch (a condition on another monitor's result, a text search, span details beyond one span name, an llm_readable_trace variable whose budget is not a whole-number literal, or a filter past 20 nodes) judges nothing on arrival, recording no run, until the micro-batch runtime ships. A judge on a decision model also asks its extra questions and reason codes in the same Instant Evals request as its verdict question: the extra answers go to the details and the reason is stored in the result's Reason column only when the run fails (ADR-240, spec: modules/evaluation/specs/online-evaluation-decision-questions.feature). An online evaluation whose evaluator version is inline code runs it as the code engine: a variable the code declares that the evaluation does not supply fails the run before the code starts, the code is stopped after 30 seconds, and a returned passed, score, label or details of the wrong type fails the run instead of being coerced (ADR-242, spec: modules/evaluation/specs/online-evaluation-code-engine.feature). It also enforces a monitor's dailyCapUsd (ADR-241, spec: modules/evaluation/specs/online-evaluation-daily-cap.feature): each online run of a capped monitor holds the mean cost of the day's calls in Redis before its judge call, a run that would pass the cap is skipped as daily_cap_reached, the first refusal of a UTC day records one online_evaluation_capped fact, and the monitor reads cappedUntil (the next 00:00 UTC); guardrails, runs by hand and test runs are not capped, and a counter Redis cannot answer lets the run through. It also answers evaluations.estimateOnlineEvaluationCost, the editor's cost strip: matched traces, judge calls and cost a day for a draft query, counted over the last 7 days, or the last 24 hours when the project sends more than 100,000 traces a day, and cached for 5 minutes by the normalised WHERE (ADR-243, spec: modules/evaluation/specs/online-evaluation-cost-estimate.feature); off, the estimate answers an issue and runs no count. It also lets a member test an unsaved trace-level online evaluation on up to 10 traces of the last 7 days its query matches (evaluations.testOnlineEvaluation): the draft evaluator runs on each as an online run would, nothing is reported, no action fires, the calls never count toward a daily cap, and each priced call is written as a Cost row of type EVALUATION_TEST (ADR-244, spec: modules/evaluation/specs/online-evaluation-test-it.feature); off, the test is refused with online_evaluation_test_unavailable. It also answers evaluations.previewOnlineEvaluationTest, the same reads listing the traces a test would run on with their variables, calling no judge and writing no cost, and a test may name some of them in traceIds to judge only those still matched; off, the preview is refused the same way. It also answers evaluations.listOnlineEvaluationSummaries, the online evaluations list (runs, result and cost per day over the last 7 days for every online evaluation from one ClickHouse statement, with cappedUntil), and evaluations.getOnlineEvaluationResults, the Results tab (one evaluation over any window up to 400 days, charted by hour, day or week, with label share, score spread and a split by evaluator version); both count online and backfill runs from evaluation_runs by when each ran (ADR-245, spec: modules/evaluation/specs/online-evaluation-results.feature), and off, both refuse with online_evaluations_editor_not_enabled. It also shows the online evaluation editor at /<project>/online-evaluations/new, opened from the online evaluations page: What to evaluate shows one query as Plain words, Variables and Query, parsed through monitors.describeQuery after each pause in typing, with the cost strip under it (spec: modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature); the parse also needs release_online_evaluations_foundations, and off, the page offers only the drawer and the editor address is not found. Off by default; enable per project or organization via a targeting rule. Off, or when the flag cannot be read, every LLM judge runs on langevals as before and every online evaluation runs on its preconditions, a decision model judge asks its verdict question alone, a code evaluator runs as leniently as before, and no daily cap is enforced; workflow and other evaluators are unchanged either way. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_editor.",
+  },
+  {
+    key: "release_online_evaluations_microbatch",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Runs a trace-level online evaluation whose query needs ClickHouse (a custom condition, a text search, a condition on another evaluation's result, span details beyond one span name, or a variable only ClickHouse can fill) as a one-minute micro-batch per project, instead of judging nothing (ADR-246, spec: modules/evaluation/specs/online-evaluation-microbatch.feature): each settled trace is queued per monitor in Redis for up to 24 hours, a global tick every 60 seconds sends one run per project with queued traces, which checks up to 1,000 traces per pass with one page pass of the stored statement as the project and judges each matched trace with the variables the statement selected, its spend counted in the daily cap; a trace not projected yet is checked again on the next ticks, up to 3. It also lets the online evaluation editor write a custom SQL condition and says when a query runs once a minute (spec: modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature). Needs release_online_evaluations_editor. Off by default; enable per project or organization via a targeting rule. Off, or when the flag cannot be read, a plan that needs the micro-batch judges nothing on arrival, as before. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_online_evaluations_microbatch.",
   },
   {
     key: "release_instant_evals_own_decision_model",
@@ -242,11 +270,32 @@ export const FEATURE_FLAGS = [
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
   },
   {
+    key: "release_lwql_keyed_floor",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends a LangWatchQL read of traces bounded below on OccurredAt to its keyed floored twin, which reads only the traces with a version from that bound instead of the project's whole history (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of traces is sent as written, as before.",
+  },
+  {
+    key: "release_lwql_keyed_floor_more_views",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Sends a LangWatchQL read of evaluations, simulations or coding_sessions bounded below on its time column to its keyed floored twin, which dedups only the keys with a version from that bound instead of the project's whole history; for coding_sessions it narrows the dedup set, not the outer scan. The memory saving is not yet measured, so keep it off until it is (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of them is sent as written, as before.",
+  },
+  {
+    key: "release_lwql_require_time_bound",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Refuses a LangWatchQL read of a view that dedups or joins over its whole history (traces, trace_metrics, evaluations, simulations, coding_session_events and the other latest-in-order views) when the SELECT that reads it has no lower bound on the view's time column the scan can use: HTTP 400 lwql_not_permitted with a TIME_RANGE_REQUIRED violation naming the view and the rewrite (analytics ADR-010). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: such reads run as before and earn the UNBOUNDED_TIME_RANGE note.",
+  },
+  {
     key: "release_langwatch_models_api",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One, Decisions and the PII endpoints. Off by default; enable per organization with a targeting rule.",
   },
   {
     key: "release_ui_ai_gateway_menu_enabled",
@@ -364,6 +413,15 @@ export const FEATURE_FLAGS = [
     family: "Langy",
     description:
       "Lets a project API key start and continue Langy turns over the public REST surface (spec: specs/langy/langy-api-key-turns.feature). Strictly narrower than release_langy_enabled and ANDed with it: this flag opens a new way in for an actor who already has Langy, and never grants Langy itself. Off = the REST surface 404s and only the browser can start a turn, which is the rollback position — turning it off cannot break the in-product assistant. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+  },
+  {
+    key: "release_langy_team_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    envOverridable: false,
+    family: "Langy",
+    description:
+      "Opens team Langy (ADR-232, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. Strictly narrower than release_langy_enabled and only read where Langy is already open. Off = every new conversation is private and records nothing new, exactly as before, which is the rollback position. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
   },
   {
     key: "release_langy_ui_actions",

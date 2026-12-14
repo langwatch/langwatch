@@ -6,9 +6,11 @@ import {
   ModelProviderDisabledError,
   type ModelProviderApi,
   ModelProviderUnavailableError,
+  type PrivateEndpointsHeaders,
 } from "@langwatch/model-provider-contract";
 import type { LanguageModel } from "ai";
 
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import { handleForParameters } from "../rules/execution-handle.rules.ts";
 import {
   getProjectModelProviders,
@@ -38,6 +40,8 @@ type ModelProviderExecutionHandleInput = {
   projectId: string;
   model?: string;
   featureKey?: string;
+  /** The project's signed private endpoint headers, when the caller already made them. */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders;
 };
 
 /**
@@ -70,6 +74,8 @@ export type ModelProviderExecutionHandleOptions = {
   codexHandles?: ModelProviderCodexHandle;
   /** Writes each answered call's usage to the spend ledger; absent writes nothing (ADR-193). */
   metering?: Pick<ModelProviderUsageMeteringService, "metered">;
+  /** Where the organization's bound hostnames are read, sent to nlpgo with the call (ADR-203). */
+  privateEndpoints?: Pick<PrivateModelEndpointService, "headersForProject">;
 };
 
 async function resolveModel({
@@ -178,6 +184,13 @@ export class ModelProviderExecutionHandleService {
   static async getVercelAIModel(
     input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
   ): Promise<LanguageModel> {
+    return (await ModelProviderExecutionHandleService.prepareVercelAIModel(input)).handle;
+  }
+
+  /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
+  static async prepareVercelAIModel(
+    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
+  ): Promise<{ handle: LanguageModel; model: string }> {
     const { projectId, model, featureKey = "prompt.create_default" } = input;
     const project = await input.projects.findWithTeam(projectId);
 
@@ -216,11 +229,12 @@ export class ModelProviderExecutionHandleService {
         throw new ModelExecutionUnavailableError({ model: model_, featureKey });
       }
 
-      return input.codexHandles.resolve({
+      const handle = await input.codexHandles.resolve({
         projectId,
         model: model_,
         featureKey,
       });
+      return { handle, model: model_ };
     }
 
     const litellmParams = await prepareLitellmParams(input.modelProviders, null, {
@@ -235,8 +249,11 @@ export class ModelProviderExecutionHandleService {
       parameters: litellmParams,
       executionProxyBaseUrl: input.executionProxyBaseUrl,
       internalSecret: input.nlpInternalSecret,
+      privateEndpointsHeaders:
+        input.privateEndpointsHeaders ??
+        (await input.privateEndpoints?.headersForProject({ projectId })),
     });
-    return input.metering
+    const metered = input.metering
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
@@ -244,9 +261,16 @@ export class ModelProviderExecutionHandleService {
           featureKey,
         })
       : handle;
+    return { handle: metered, model: model_ };
   }
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
     return ModelProviderExecutionHandleService.getVercelAIModel({ ...this.options, ...input });
+  }
+
+  resolveWithModel(
+    input: ModelProviderExecutionHandleInput,
+  ): Promise<{ handle: LanguageModel; model: string }> {
+    return ModelProviderExecutionHandleService.prepareVercelAIModel({ ...this.options, ...input });
   }
 }

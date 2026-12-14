@@ -45,6 +45,7 @@ function worker() {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
+        slackApiBase: "https://slack.com/api",
         signUp: {
           mode: "open",
           allowedDomains: [],
@@ -56,6 +57,7 @@ function worker() {
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
           runnerGate: true,
+          slackChannelId: undefined,
           restrictEmailAliases: false,
         },
         publicBaseUrl: undefined,

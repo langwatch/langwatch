@@ -2,7 +2,7 @@ import type { Named } from "@langwatch/module";
 /** SDK-declared configuration; runtime presence is stored separately (ADR-128). */
 import { z } from "zod";
 
-import { agentHooksSchema } from "../connected-agent.protocol.ts";
+import { agentHooksSchema, paramValueSchema } from "../connected-agent.protocol.ts";
 import { baseAgentConfigSchema } from "./code.ts";
 
 const connectedParameterValueSchema = z.union([z.string(), z.number(), z.boolean()]);
@@ -12,7 +12,8 @@ const connectedParameterDefinitionSchemaDefinition = z
   .object({
     name: z.string().min(1),
     description: z.string().optional(),
-    defaultValue: connectedParameterValueSchema.optional(),
+    // A scalar, or a JSON object or list as an authored agent may store (ADR-230).
+    defaultValue: paramValueSchema.optional(),
     secret: z.boolean().optional(),
     type: z.enum(["string", "number", "boolean"]).optional(),
     options: z.array(connectedParameterValueSchema).optional(),
@@ -24,7 +25,7 @@ export interface ConnectedParameterDefinitionSchema extends Named<
 > {}
 export const connectedParameterDefinitionSchema: ConnectedParameterDefinitionSchema =
   connectedParameterDefinitionSchemaDefinition;
-/** A parameter an agent declares: its default and options are scalars, never a fixture. */
+/** A parameter an agent declares: its default and options are scalars. */
 export type ConnectedParameterDefinition = z.infer<typeof connectedParameterDefinitionSchema>;
 
 const connectedAgentConfigSchemaDefinition = z.object({

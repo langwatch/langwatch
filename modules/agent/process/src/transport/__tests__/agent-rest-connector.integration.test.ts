@@ -14,14 +14,6 @@ const connectorConfig = {
   setup: block("def execute(input):\n    return {'state': {'accountId': 'acc_1'}}\n"),
   teardown: block("def execute(input):\n    return {'deleted': 1}\n"),
   secretNames: ["SHOP_ADMIN_KEY", "SHOP_BASE_URL"],
-  fixtureTypes: [
-    {
-      name: "users",
-      list: true,
-      description: "The shop's users",
-      schema: { type: "object", properties: { role: { type: "string", default: "MEMBER" } } },
-    },
-  ],
   timeoutMs: 30_000,
 };
 
@@ -55,7 +47,6 @@ describe("given a project with a valid API key", () => {
       expect(await read.json()).toMatchObject({
         type: "connector",
         config: connectorConfig,
-        fixtureTypes: connectorConfig.fixtureTypes,
       });
     });
 

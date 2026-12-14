@@ -82,6 +82,7 @@ function worker({ queueFactory }: { queueFactory: QueueFactory }) {
     .withObservability((observability) => observability.withLogging(createTestLogger().logger))
     .withConfig({
       organization: {
+        slackApiBase: "https://slack.com/api",
         signUp: {
           mode: "open",
           allowedDomains: [],
@@ -94,6 +95,7 @@ function worker({ queueFactory }: { queueFactory: QueueFactory }) {
           companySeriesWindowHours: 48,
           companySeriesMinMatches: 2,
           runnerGate: true,
+          slackChannelId: undefined,
         },
         publicBaseUrl: undefined,
         gateway: { internalUrl: undefined, publicUrl: undefined, legacyUrl: undefined },

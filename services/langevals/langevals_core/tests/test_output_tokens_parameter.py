@@ -11,6 +11,7 @@ Spec: specs/model-providers/output-tokens-parameter.feature
 
 import os
 
+import litellm
 import pytest
 
 from langevals_core import litellm_patch
@@ -67,7 +68,7 @@ def judge_request(model: str, **overrides) -> dict:
 
 # @scenario "A judge on a model that takes max_completion_tokens reaches the model"
 def test_marked_model_gets_max_completion_tokens(provider):
-    litellm_patch.litellm.completion(**judge_request(MARKED_MODEL, max_tokens=4096))
+    litellm.completion(**judge_request(MARKED_MODEL, max_tokens=4096))
 
     assert provider.last_request["max_completion_tokens"] == 4096
     assert "max_tokens" not in provider.last_request
@@ -80,7 +81,7 @@ def test_limit_from_the_evaluator_settings_is_renamed_too(provider, monkeypatch)
     evaluations took."""
     monkeypatch.setenv("X_LITELLM_max_tokens", "128000")
 
-    litellm_patch.litellm.completion(**judge_request(MARKED_MODEL))
+    litellm.completion(**judge_request(MARKED_MODEL))
 
     assert provider.last_request["max_completion_tokens"] == 128000
     assert "max_tokens" not in provider.last_request
@@ -89,7 +90,7 @@ def test_limit_from_the_evaluator_settings_is_renamed_too(provider, monkeypatch)
 # @scenario "A judge on a model that takes max_completion_tokens reaches the model"
 @pytest.mark.anyio
 async def test_awaited_judge_on_marked_model_gets_max_completion_tokens(provider):
-    await litellm_patch.litellm.acompletion(
+    await litellm.acompletion(
         **judge_request(MARKED_MODEL, max_tokens=4096)
     )
 
@@ -103,7 +104,7 @@ def test_azure_deployment_of_marked_model_gets_max_completion_tokens(
 ):
     monkeypatch.setenv("AZURE_DEPLOYMENT_NAME", "prod-judge")
 
-    litellm_patch.litellm.completion(
+    litellm.completion(
         **judge_request("azure/gpt-6-astra", max_tokens=4096)
     )
 
@@ -115,7 +116,7 @@ def test_azure_deployment_of_marked_model_gets_max_completion_tokens(
 # @scenario "A model that takes max_tokens keeps getting max_tokens"
 @pytest.mark.parametrize("model", [UNMARKED_MODEL, "azure/gpt-4o"])
 def test_unmarked_model_keeps_max_tokens(provider, model):
-    litellm_patch.litellm.completion(**judge_request(model, max_tokens=4096))
+    litellm.completion(**judge_request(model, max_tokens=4096))
 
     assert provider.last_request["max_tokens"] == 4096
     assert "max_completion_tokens" not in provider.last_request
@@ -125,7 +126,7 @@ def test_unmarked_model_keeps_max_tokens(provider, model):
 def test_unknown_model_keeps_max_tokens(provider):
     assert output_tokens_parameter(UNKNOWN_MODEL) is None
 
-    litellm_patch.litellm.completion(**judge_request(UNKNOWN_MODEL, max_tokens=4096))
+    litellm.completion(**judge_request(UNKNOWN_MODEL, max_tokens=4096))
 
     assert provider.last_request["max_tokens"] == 4096
     assert "max_completion_tokens" not in provider.last_request
@@ -135,7 +136,7 @@ def test_unknown_model_keeps_max_tokens(provider):
 def test_explicit_max_completion_tokens_is_kept(provider, monkeypatch):
     monkeypatch.setenv("X_LITELLM_max_tokens", "128000")
 
-    litellm_patch.litellm.completion(
+    litellm.completion(
         **judge_request(MARKED_MODEL, max_completion_tokens=2048)
     )
 
@@ -145,7 +146,7 @@ def test_explicit_max_completion_tokens_is_kept(provider, monkeypatch):
 
 # @scenario "A judge on a model that takes max_completion_tokens reaches the model"
 def test_an_empty_max_completion_tokens_takes_the_limit(provider):
-    litellm_patch.litellm.completion(
+    litellm.completion(
         **judge_request(MARKED_MODEL, max_tokens=4096, max_completion_tokens=None)
     )
 

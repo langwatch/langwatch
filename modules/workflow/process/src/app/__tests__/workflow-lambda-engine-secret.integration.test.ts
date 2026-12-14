@@ -86,6 +86,7 @@ const config: WorkflowServerConfig = {
   blockLocalHttpCalls: false,
   allowedProxyHosts: [],
   deploymentEnvironment: "local",
+  privateEndpointsVerifyKey: void 0,
 };
 
 const fleet = {
@@ -126,7 +127,11 @@ async function lambdaApp() {
   const app = await WorkflowModule.create({
     dependencies: {
       modelProviders: createApiFixture<ModelProviderApi>(
-        { getForProject: async () => ({}), getExecutionProviders: async () => ({}) },
+        {
+          getForProject: async () => ({}),
+          getExecutionProviders: async () => ({}),
+          privateEndpointsHeadersForProject: async () => ({}),
+        },
         "ModelProviderApi",
       ),
       agents: createApiFixture<AgentApi>({}, "AgentApi"),

@@ -6,6 +6,7 @@ Feature: A human check before a social or OAuth sign-in starts
   auth door, before Better Auth's `/sign-in/social` and `/sign-in/oauth2` hand the browser to the
   provider, so it covers new and existing accounts alike. With either key missing there is no
   check. Organization single sign-on (`/sign-in/sso`), SAML and the CLI device flow are untouched.
+  Password sign-in asks the same check at the same door (turnstile-password-sign-in.feature).
 
   # The door: the token rides in the x-turnstile-token header of the start request.
 

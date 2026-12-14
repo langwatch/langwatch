@@ -88,6 +88,12 @@ const registry = {
       "Sign with a passkey registered to your own account and unlock it with a fingerprint, face or PIN; a fresh request gets a fresh challenge",
     ],
   },
+  email_confirmation_required: {
+    tips: [
+      "Open the confirmation link sent to your email address, or send a new one from Settings > Security (/settings/security), then retry",
+      "Reading stays open; models, evaluators, keys and outbound URLs wait for a confirmed address",
+    ],
+  },
   identity_password_reset_required: {
     tips: [
       "This password may no longer be used; request a reset link from the forgot-password screen and choose a new password",
@@ -215,9 +221,9 @@ const registry = {
   },
   query_memory_exceeded: {
     tips: [
-      "Narrow the time range",
-      "Add filters to reduce the amount of data scanned",
-      "Request fewer attribute/metadata fields",
+      "In LWQL, query trace_metrics instead of traces, and evaluation_metrics instead of evaluations",
+      "On spans or logs, leave out wide columns such as attributes, input, output or log bodies",
+      "On spans or logs, add a filter or aggregate rather than reading raw rows",
     ],
   },
   query_scan_limit_exceeded: {
@@ -689,25 +695,10 @@ const registry = {
     ],
     docsPath: "/agent-testing/connect-your-agent",
   },
-  scenario_parameter_fixture_invalid: {
-    tips: [
-      'Write a link as {"$ref": "customers[0].id"}, or {"$ref": "project.id"} for a single-object fixture',
-      "Declare the entity a link points at before the one that holds the link, so setup creates it first",
-    ],
-    docsPath: "/agent-testing/scenario-connector",
-  },
-  scenario_parameter_fixture_schema_invalid: {
-    tips: [
-      "Leave out a field to take the default the connector's schema gives it",
-      "A list fixture type takes a list of objects; a single type takes one object",
-      "A required field with no default must be set by the scenario",
-    ],
-    docsPath: "/agent-testing/scenario-connector",
-  },
   scenario_parameter_values_too_large: {
     tips: [
-      "Every value a run reads counts toward the cap, a scenario's fixture defaults as well as the values supplied for the run",
-      "Keep fixtures to the entities the scenario needs, and let setup create the rest",
+      "Every value a run reads counts toward the cap, a scenario's defaults as well as the values supplied for the run",
+      "Keep object and list values to what the agent needs, and let setup create the rest",
     ],
     docsPath: "/agent-testing/run-parameters",
   },
@@ -1066,6 +1057,15 @@ const registry = {
     docsPath: "/platform/model-providers",
   },
 
+  model_input_unsupported: {
+    tips: [
+      "meta.kinds names the media the message carried (image, audio) that the model in meta.model does not read",
+      "meta.mediaTypes, when present, lists audio types that cannot be sent at all; convert the clip to wav or mp3",
+      "Pick a model that reads that media for the evaluator, or judge the transcript or caption text instead",
+      "Retrying with the same model fails the same way",
+    ],
+    docsPath: "/platform/model-providers",
+  },
   ai_content_filtered: {
     tips: [
       "The provider's own content filter refused the input; on Azure OpenAI the answer is 400 content_filter, often a jailbreak (Prompt Shields) match on instruction-like text",

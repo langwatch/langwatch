@@ -116,6 +116,7 @@ function served({ userId, underReview }: { userId: string | null; underReview: b
     organizationOf: async () => "org_acme",
     projectKindOf: async () => "application",
     assertSecondFactor: async () => undefined,
+    assertEmailConfirmed: async () => undefined,
     assertReviewSettled: async () => {
       if (underReview) throw new AccountUnderReview();
     },
@@ -286,7 +287,8 @@ describe("given a procedure that reaches the workflow runner", () => {
         1: { projectId: "p1" },
       });
 
-      expect(ran).toEqual(["spend", "runCode"]);
+      // A batch runs its calls together; the spend asks the address first (ADR-220 decision 10).
+      expect(ran.toSorted()).toEqual(["runCode", "spend"]);
       expect(reviewCheck).toHaveBeenCalledTimes(2);
       expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam", runsCode: true });
       expect(reviewCheck).toHaveBeenCalledWith({ userId: "sam" });

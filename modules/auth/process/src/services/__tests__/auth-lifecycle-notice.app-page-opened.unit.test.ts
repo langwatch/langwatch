@@ -16,6 +16,7 @@ describe("auth's app-page-opened notice", () => {
       recordSsoAutoAdded: { send },
       recordSignedUp: { send },
       recordAppPageOpened: { send },
+      recordSignUpBlocked: { send },
     });
 
     service.appPageOpened({ userId: "user_ada", page: "me_sessions" });

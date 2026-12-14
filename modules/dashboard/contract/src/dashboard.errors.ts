@@ -62,6 +62,23 @@ export class DashboardScopeAuthorOnlyError extends HandledError {
   }
 }
 
+/**
+ * A Data from the member may not pick: another member's coding agents, a project they do not
+ * read, or Gateway or Governance they may not open (ADR-003, decision 5). Nothing is written.
+ */
+export class DashboardDataFromRefusedError extends HandledError {
+  declare readonly code: "dashboard_data_from_refused";
+
+  constructor(kind: string) {
+    super("dashboard_data_from_refused", "You can't read that data", {
+      httpStatus: 403,
+      fault: "customer",
+      meta: { kind },
+    });
+    this.name = "DashboardDataFromRefusedError";
+  }
+}
+
 /** A board outside LLM Ops made or set to Project: no project lists it (ADR-002, decision 8). */
 export class DashboardHomeNeedsOrgScopeError extends HandledError {
   declare readonly code: "dashboard_home_needs_org_scope";

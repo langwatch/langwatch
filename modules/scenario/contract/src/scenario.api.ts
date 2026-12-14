@@ -1,7 +1,6 @@
 import type {
   AgentTestRunResult,
   AgentTestTurnResult,
-  ConnectorFixtureType,
   HttpAgentTestInput,
   HttpProxyResult,
 } from "@langwatch/agent-contract";
@@ -13,7 +12,7 @@ import type {
   ScenarioExecutionPrefetchInput,
   ScenarioExecutionPrefetchResult,
 } from "./features/execution/scenario-execution.service.ts";
-import type { RunActor } from "./features/run/run-actor.ts";
+import type { RunActor, RunReporter } from "./features/run/run-actor.ts";
 import type { ResolvedRunModels } from "./features/run/run-models.ts";
 import type { RunSecretCiphertext } from "./features/run/run-parameters.ts";
 import type { ScenarioEvent } from "./features/run/scenario-run-data.ts";
@@ -142,8 +141,6 @@ export interface CancelScenarioBatchInput {
 /** What the run's target agent declares on its own, read after the scenario's declarations. */
 export type RunTargetDeclarations = {
   targetDefinitions?: readonly ScenarioParameterDefinition[];
-  /** The fixture types a connector target declares; each fills its fixture's defaults. */
-  targetFixtureTypes?: readonly ConnectorFixtureType[];
   /** What the target is called, for a refusal that names it. */
   targetLabel?: string;
 };
@@ -172,6 +169,8 @@ export type ScenarioEventProject = {
 
 export type ScenarioEventReportInput = ScenarioEventProject & {
   event: ScenarioEvent;
+  /** The credential the door resolved, never the payload: grading reads as it sees. */
+  reporter: RunReporter;
 };
 
 export type ScenarioEventReportResult = {
@@ -380,6 +379,7 @@ export interface ScenarioApi {
    * @throws LimitExceededError (`scenarioRuns`) when the organization is past its run cap.
    */
   assertSimulationRunAllowed(input: { projectId: string }): Promise<void>;
+  /** @throws ScenarioBatchStoppedError when the run's batch was stopped before it was queued. */
   queueSimulationRun(input: QueueSimulationRunInput): Promise<void>;
   /** Queues a settled simulation trace's run metrics onto simulation_processing. */
   computeRunMetrics(input: ComputeRunMetricsCommandData): Promise<void>;

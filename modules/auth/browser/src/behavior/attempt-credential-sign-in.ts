@@ -27,17 +27,20 @@ export async function attemptCredentialSignIn({
   email,
   password,
   callbackUrl,
+  challengeToken,
   addressHasNoAccount,
 }: {
   email: string;
   password: string;
   callbackUrl?: string;
+  /** The form's Turnstile token; absent where the page runs no check (ADR-211 v6). */
+  challengeToken?: string;
   /** Asks the router whether anybody holds the address; sends nothing to anybody. */
   addressHasNoAccount?: (input: { email: string }) => Promise<boolean>;
 }): Promise<CredentialAttempt> {
   let response: Awaited<ReturnType<typeof signIn>>;
   try {
-    response = await signIn("credentials", { email, password, callbackUrl });
+    response = await signIn("credentials", { email, password, callbackUrl, challengeToken });
   } catch (error) {
     return {
       outcome: "refused",

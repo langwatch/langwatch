@@ -179,7 +179,7 @@ func (p *ConnectProxy) handle(client net.Conn) {
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
 		return
 	}
-	pipe(client, reader, upstream)
+	Pipe(client, reader, upstream)
 }
 
 func (p *ConnectProxy) authorized(header string) bool {
@@ -187,8 +187,8 @@ func (p *ConnectProxy) authorized(header string) bool {
 	return subtle.ConstantTimeCompare([]byte(header), []byte(want)) == 1
 }
 
-// pipe copies both ways until either side ends, then closes both.
-func pipe(client net.Conn, clientReader io.Reader, upstream net.Conn) {
+// Pipe copies both ways until either side ends, then closes both.
+func Pipe(client net.Conn, clientReader io.Reader, upstream net.Conn) {
 	done := make(chan struct{}, 2)
 	go func() {
 		_, _ = io.Copy(upstream, clientReader)

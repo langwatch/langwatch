@@ -1892,6 +1892,36 @@
           "name": "EvaluatorVersion",
           "type": "Nullable(UInt32)",
           "comment": ""
+        },
+        {
+          "name": "Origin",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "Engine",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "JudgedOn",
+          "type": "LowCardinality(Nullable(String))",
+          "comment": ""
+        },
+        {
+          "name": "Reason",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "ConversationId",
+          "type": "Nullable(String)",
+          "comment": ""
+        },
+        {
+          "name": "CostUsd",
+          "type": "Nullable(Float64)",
+          "comment": ""
         }
       ]
     },
@@ -6380,6 +6410,11 @@
         {
           "name": "_size_bytes",
           "type": "UInt32",
+          "comment": ""
+        },
+        {
+          "name": "HeldBackRuns",
+          "type": "String",
           "comment": ""
         }
       ]

@@ -40,7 +40,7 @@ export interface SuiteRunOptions {
    */
   idempotencyKey?: string;
   /**
-   * Constant values applied to every scenario in the run, e.g. a fixture id or
+   * Constant values applied to every scenario in the run, e.g. a customer id or
    * a tenant. A value supplied here overrides the scenario's own default for
    * that name.
    */

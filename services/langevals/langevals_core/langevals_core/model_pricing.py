@@ -17,9 +17,6 @@ import warnings
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-import litellm
-from litellm._logging import verbose_logger
-
 PRICING_DIR_ENV = "LANGWATCH_MODEL_PRICING_DIR"
 CATALOG_FILES = ("model-catalog.json", "model-catalog.overlay.json")
 
@@ -118,6 +115,9 @@ def register_langwatch_model_pricing() -> int:
         return 0
     cost_map = to_litellm_cost_map(load_catalog(directory))
     if cost_map:
+        import litellm
+        from litellm._logging import verbose_logger
+
         # register_model probes each provider name and warns once per model
         # it does not already know; for a whole catalog that is hundreds of
         # startup lines saying the same thing.

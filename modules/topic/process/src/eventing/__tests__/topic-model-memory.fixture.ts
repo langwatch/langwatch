@@ -185,7 +185,7 @@ export function topicPipelineOverMemory({ projectId }: { projectId: string }) {
       model: "text-embedding-3-small",
       modelProvider: { enabled: true },
     }),
-    prepareLitellmParams: async () => ({ model: "gpt-5-mini" }),
+    prepareModelCall: async () => ({ parameters: { model: "gpt-5-mini" }, headers: {} }),
   });
 
   const migration = LegacyImportTopicClusteringMigration.create({

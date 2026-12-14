@@ -76,11 +76,14 @@ export class ScenarioExecutionService extends ScenarioExecutionServiceContract {
     projectId: string;
     scenarioRunId: string;
     hooks: ScenarioRunHooks;
+    scenarioId?: string;
+    batchRunId?: string;
+    scenarioSetId?: string;
   }): Promise<void> {
+    const { projectId, ...recorded } = input;
     return this.options.simulations.recordHooks({
-      tenantId: input.projectId,
-      scenarioRunId: input.scenarioRunId,
-      hooks: input.hooks,
+      ...recorded,
+      tenantId: projectId,
       occurredAt: nowInstant().epochMilliseconds,
     });
   }

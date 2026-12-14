@@ -1475,6 +1475,8 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And the new board offers "Or start from a template"
     But no dashboard is stored yet
 
+  # v4: with the organization's Dashboards area on, the dialog's Create stores at once, so AC162b
+  # to AC162l hold only where a new board still opens unsaved (dashboards-v4.feature, item 6).
   @integration
   Scenario: AC162h The product sidebar lists the new board while it is open
     Given the member opened a new board in a project
@@ -1493,13 +1495,14 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And Rename stores the board under the new name (AC162d)
     And Delete throws the new board away without storing anything, and leaves for the project's dashboards
 
+  # v4 (dashboards-v4.feature, item 6): the dialog's Create stores the board at once.
   @integration
   Scenario: AC162i A product sidebar's '+' in a project opens the new board in that project
     Given the member is in a project where they may create dashboards
-    When they press "+" in the LLM Ops sidebar's Dashboards section and create a board in the dialog
-    Then it opens unsaved at "/<project>/dashboards/new" under the name they typed
-    And the project's sidebar lists it as the page in view (AC162h)
-    And a "+" in another product's sidebar opens it at "/dashboards/new", where that product's boards open
+    When they press "+" in the LLM Ops sidebar's Dashboards section, choose "New dashboard" and create a board in the dialog
+    Then it is stored at once and opens at its own address in that project's LLM Ops chrome, under the name they typed
+    And the project's sidebar lists it as the page in view
+    And a "+" in another product's sidebar stores it at once too, and it opens in that product's chrome at the board's own address
     And an unnamed new board is offered the first "Untitled dashboard <n>" no listed board has, as the dialog offers it
 
   @integration
@@ -3006,6 +3009,37 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Given a member asked Langy a question from a board, and that started a conversation
     When they ask from another board, or more than 6 hours later, or after New chat or opening another conversation
     Then Langy starts a new conversation for the question
+
+  @unit
+  Scenario: AC265 Langy widgets: the skill bounds every read by the dashboard's period
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then its trace_metrics subselect is bounded below and above by the dashboard's period
+    And it names TIME_RANGE_REQUIRED and UNBOUNDED_TIME_RANGE, says a bound under OR does not count, and says to add a bound the scan can use and run again
+    # Evidence: the compiled skill text, quoted
+
+  @unit
+  Scenario: AC265b Langy widgets: a refused or too-heavy query is narrowed, never saved as it is
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says a refusal or query_memory_exceeded means a narrower query, and never to save it as it is
+
+  @unit
+  Scenario: AC265c Langy widgets: the skill's design rules make a widget tell its story
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says the title states the takeaway or asks the question
+    And it says never to draw a pie or donut for more than 3 parts
+
+  @unit
+  Scenario: AC265d Langy widgets: a widget leaves error and empty states to the frame and reads completeness
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says to read the result's completeness and points to the widget standard
+    And it no longer tells a widget to render its own error, loading and empty branches
+
+  @unit
+  Scenario: AC265e Langy widgets: every number opens its traces over the dashboard period, and a ranked list is a Leaderboard whose rows open theirs
+    Given Langy builds a widget with the dashboard-widgets skill
+    Then the skill says every number opens its traces
+    And it says a ranked list is a Leaderboard, never a table
+    And each Leaderboard row's link passes the dashboard period as startDate and endDate
 
   # ---------------------------------------------------------------------------
   # Guard rails

@@ -1,6 +1,7 @@
 import {
   MASKED_KEY_PLACEHOLDER,
   findModelProviderDefinition,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 
 import {
@@ -21,19 +22,21 @@ import {
 import { buildProbeCandidates } from "../../credential-probe/services/model-provider-probe-chain.service.ts";
 import type { ModelProviderEgress } from "../../credential-probe/services/ssrf-model-provider-egress.service.ts";
 
+/** A credential to list models with, and its organization's bound hostnames (ADR-203). */
+export type ModelListCredential = Readonly<{
+  provider: string;
+  customKeys: Record<string, unknown>;
+  /** A bound host is dialled at its registered addresses and never resolved. */
+  privateEndpoints?: readonly PrivateEndpointBindingWire[] | undefined;
+}>;
+
 /** Asks a provider which models its credential can call, through the process's egress fence. */
 export abstract class ModelProviderModelList {
   /** The models the provider lists, with what each entry states; null when it gave no listing. */
-  abstract findListedModels(input: {
-    provider: string;
-    customKeys: Record<string, unknown>;
-  }): Promise<ListedModel[] | null>;
+  abstract findListedModels(input: ModelListCredential): Promise<ListedModel[] | null>;
 
   /** The bare model ids the provider lists; empty when it was not asked or did not answer. */
-  async findServedModelIds(input: {
-    provider: string;
-    customKeys: Record<string, unknown>;
-  }): Promise<string[]> {
+  async findServedModelIds(input: ModelListCredential): Promise<string[]> {
     return ((await this.findListedModels(input)) ?? []).map((model) => model.id);
   }
 }
@@ -125,10 +128,7 @@ export class HttpModelProviderModelListService extends ModelProviderModelList {
     super();
   }
 
-  async findListedModels(input: {
-    provider: string;
-    customKeys: Record<string, unknown>;
-  }): Promise<ListedModel[] | null> {
+  async findListedModels(input: ModelListCredential): Promise<ListedModel[] | null> {
     const target = listingTargetOf({ ...input, deployedBaseUrls: this.deployedBaseUrls });
     if (!target.listable) return null;
     const candidates = buildProbeCandidates({
@@ -144,7 +144,12 @@ export class HttpModelProviderModelListService extends ModelProviderModelList {
     for (const candidate of candidates) {
       if (deadline.aborted || (candidate.method ?? "GET") !== "GET") break;
       const url = withWholePage(candidate.url, target.strategy);
-      const models = await this.#ask({ url, candidate, deadline });
+      const models = await this.#ask({
+        url,
+        candidate,
+        deadline,
+        privateEndpoints: input.privateEndpoints,
+      });
       if (models && models.length > 0) return models;
       emptyListing ??= models;
     }
@@ -155,16 +160,19 @@ export class HttpModelProviderModelListService extends ModelProviderModelList {
     url,
     candidate,
     deadline,
+    privateEndpoints,
   }: {
     url: string;
     candidate: { headers: Record<string, string> };
     deadline: AbortSignal;
+    privateEndpoints: readonly PrivateEndpointBindingWire[] | undefined;
   }): Promise<ListedModel[] | null> {
     try {
       const response = await this.egress.fetch(url, {
         method: "GET",
         headers: candidate.headers,
         signal: deadline,
+        ...(privateEndpoints && privateEndpoints.length > 0 ? { privateEndpoints } : {}),
       });
       if (!response.ok) return null;
       const read = readModelListingText(await response.text());

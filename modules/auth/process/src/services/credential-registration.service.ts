@@ -18,6 +18,7 @@ import {
 import {
   type OrganizationApi,
   signUpRefusalFor,
+  type SignUpCardDoor,
   type SignUpVerdict,
 } from "@langwatch/organization-contract";
 import type {
@@ -31,9 +32,9 @@ import { throttleAddressOf } from "../rules/throttle-address.rules.ts";
 
 type AccountWrites = Pick<UserApi, "registerCredentialAccount">;
 type SignUpPolicy = Readonly<{
-  checkSignUp(input: Readonly<{ email: string }>): Promise<SignUpVerdict>;
+  checkSignUp(input: Readonly<{ email: string; door?: SignUpCardDoor }>): Promise<SignUpVerdict>;
 }> &
-  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening">;
+  Pick<OrganizationApi, "screenSignUp" | "linkSignUpScreening" | "linkSignUpAccount">;
 type RegistrationDoors = Pick<
   AuthApi,
   | "assertSignUpOrigin"
@@ -113,7 +114,7 @@ export class CredentialRegistrationService {
     // Checked, never spent, before the policy: a refusal answers only a proven address, and a
     // refused address keeps its link for the day an administrator invites it.
     await this.#assertProofHolds({ token: input.addressProof, email });
-    const verdict = await this.peers.organizations.checkSignUp({ email });
+    const verdict = await this.peers.organizations.checkSignUp({ email, door: "email" });
 
     if (!verdict.allowed) throw signUpRefusalFor({ reason: verdict.reason });
 
@@ -137,6 +138,7 @@ export class CredentialRegistrationService {
       password: input.password,
       addressConfirmed,
     });
+    await this.peers.organizations.linkSignUpAccount({ userId: user.id, email });
     if (screening.outcome === "screened") {
       await this.peers.organizations.linkSignUpScreening({
         screeningId: screening.screening.screeningId,

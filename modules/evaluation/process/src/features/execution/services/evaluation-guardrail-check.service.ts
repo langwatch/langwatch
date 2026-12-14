@@ -73,6 +73,7 @@ export class EvaluationGuardrailCheckService {
             : {}),
           signal,
           guardrailDirection: input.direction,
+          verdictEngine: input.verdictEngine,
         }),
       });
       void this.recordCost({ input, result });

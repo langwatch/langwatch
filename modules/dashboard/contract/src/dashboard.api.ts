@@ -14,12 +14,17 @@ import type {
   Board,
   BoardSummary,
   Dashboard,
+  DashboardDataFrom,
+  DashboardDataFromSources,
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
   DashboardScopeImpact,
   DashboardScopeProjects,
+  DashboardSidebar,
+  DashboardSidebarArea,
   DashboardSidebarOrder,
+  DashboardSidebarPlacements,
   DashboardSourcePresence,
   DashboardStar,
   DashboardSummary,
@@ -101,8 +106,8 @@ export interface DashboardApi {
   }): Promise<BoardSummary[]>;
   /**
    * Every board the member may see across the organization, for the `/dashboards` library
-   * (ADR-002). Boards of a project with Dashboards off are left out; `dashboards_not_enabled`
-   * when no project of the organization has it on.
+   * (ADR-002), each with the member's `isStarred` (ADR-003). Boards of a project with Dashboards
+   * off are left out; `dashboards_not_enabled` when no project of the organization has it on.
    */
   findBoardsInOrganization(input: {
     organizationId: string;
@@ -144,6 +149,8 @@ export interface DashboardApi {
     createdById?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
+    /** Stars it for `createdById` as it is made (ADR-003, decision 6). */
+    starred?: boolean;
   }): Promise<Board>;
   /**
    * The board's name and description, an absent field left as it is; `dashboards_not_enabled`
@@ -196,18 +203,43 @@ export interface DashboardApi {
     userId: string;
     stars: DashboardStar[];
   }): Promise<{ success: true }>;
-  /** The member's own order of a product sidebar's Dashboards section; none stored is empty. */
+  /** The member's own order of an area sidebar's boards; none stored is empty. */
   getSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
   }): Promise<DashboardSidebarOrder>;
-  /** Replaces the member's own order of a product sidebar's Dashboards section. */
+  /** Replaces the member's own order of an area sidebar's boards. */
   setSidebarOrder(input: {
     organizationId: string;
     userId: string;
-    homeProduct: DashboardHomeProduct;
+    homeProduct: DashboardSidebarArea;
     dashboardIds: readonly string[];
+  }): Promise<{ success: true }>;
+  /**
+   * The member's placements on every sidebar here (ADR-003, Revisions R8): their Dashboards
+   * stars on boards they may still see, and their additions to and removals from each product.
+   */
+  getSidebarPlacements(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardSidebarPlacements>;
+  /**
+   * Stars these boards on one sidebar for the member, taking back any removal of them. Each needs
+   * only that the member may see it, as the library lists it; one they may not is not found.
+   */
+  addToSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardIds: readonly string[];
+  }): Promise<{ success: true }>;
+  /** Un-stars a board the member may see on one sidebar, until they add it back. */
+  removeFromSidebar(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+    sidebar: DashboardSidebar;
+    dashboardId: string;
   }): Promise<{ success: true }>;
   /** Where a reader opens each of these dashboards, keyed by dashboard id. */
   getDashboardLinks(input: {
@@ -220,6 +252,21 @@ export interface DashboardApi {
     projectId: string;
     dashboardId: string;
     scope: DashboardScope;
+    viewer: DashboardViewer;
+  }): Promise<Board>;
+  /** Dashboards area: what the member may pick in a board's Data from (ADR-003, decision 5). */
+  findDataFromSources(input: {
+    organizationId: string;
+    viewer: DashboardViewer;
+  }): Promise<DashboardDataFromSources>;
+  /**
+   * Dashboards area: where a board's widgets read, set by a member who may edit it. A source
+   * they may not pick is refused, and the board is left as it was.
+   */
+  setBoardDataFrom(input: {
+    projectId: string;
+    dashboardId: string;
+    dataFrom: DashboardDataFrom;
     viewer: DashboardViewer;
   }): Promise<Board>;
   /** Dashboards area: how many other members starred the author's board. */

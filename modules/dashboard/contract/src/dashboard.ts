@@ -92,6 +92,78 @@ export const dashboardSidebarOrderSchema: DashboardSidebarOrderSchema =
   dashboardSidebarOrderSchemaDefinition;
 export type DashboardSidebarOrder = z.infer<typeof dashboardSidebarOrderSchema>;
 
+/**
+ * The areas whose sidebars a member places boards on, for themselves (ADR-003, Revisions R8):
+ * the Dashboards area and every product. A star on an area is a placement there.
+ */
+export const DASHBOARD_SIDEBAR_AREAS = ["dashboards", ...DASHBOARD_HOME_PRODUCTS] as const;
+export const dashboardSidebarAreaSchema = z.enum(DASHBOARD_SIDEBAR_AREAS);
+export type DashboardSidebarArea = z.infer<typeof dashboardSidebarAreaSchema>;
+
+/** One member's sidebar: an area, and for LLM Ops the project whose sidebar it is. */
+const dashboardSidebarSchemaDefinition = z.discriminatedUnion("area", [
+  z.object({ area: z.enum(["dashboards", "me", "gateway", "governance"]) }).strict(),
+  z.object({ area: z.literal("llm-ops"), projectId: z.string().min(1) }).strict(),
+]);
+export interface DashboardSidebarSchema extends Named<typeof dashboardSidebarSchemaDefinition> {}
+export const dashboardSidebarSchema: DashboardSidebarSchema = dashboardSidebarSchemaDefinition;
+export type DashboardSidebar = z.infer<typeof dashboardSidebarSchema>;
+
+/** A member's Add existing ("added") or Remove from <area> ("removed") of one board. */
+export type DashboardSidebarPlacement = "added" | "removed";
+
+/** Board ids added to a sidebar at once, at least one, each named once. */
+const dashboardSidebarAddIdsSchemaDefinition = z
+  .array(dashboardIdSchema)
+  .min(1)
+  .max(DASHBOARD_SIDEBAR_ORDER_MAX)
+  .refine((ids) => new Set(ids).size === ids.length, { message: "Each board is named once" });
+export interface DashboardSidebarAddIdsSchema extends Named<
+  typeof dashboardSidebarAddIdsSchemaDefinition
+> {}
+export const dashboardSidebarAddIdsSchema: DashboardSidebarAddIdsSchema =
+  dashboardSidebarAddIdsSchemaDefinition;
+
+/**
+ * One sidebar's placements: `addedIds` oldest placement first (for Dashboards, oldest star
+ * first), and the boards taken out of it. The Dashboards area has no removals.
+ */
+const dashboardSidebarPlacingSchemaDefinition = z
+  .object({
+    sidebar: dashboardSidebarSchemaDefinition,
+    addedIds: z.array(dashboardIdSchema),
+    removedIds: z.array(dashboardIdSchema),
+  })
+  .strict();
+
+/** Every sidebar of one member in one organization that holds a placement; none is empty. */
+const dashboardSidebarPlacementsSchemaDefinition = z
+  .object({ sidebars: z.array(dashboardSidebarPlacingSchemaDefinition) })
+  .strict();
+export interface DashboardSidebarPlacementsSchema extends Named<
+  typeof dashboardSidebarPlacementsSchemaDefinition
+> {}
+export const dashboardSidebarPlacementsSchema: DashboardSidebarPlacementsSchema =
+  dashboardSidebarPlacementsSchemaDefinition;
+export type DashboardSidebarPlacements = z.infer<typeof dashboardSidebarPlacementsSchema>;
+export type DashboardSidebarPlacing = DashboardSidebarPlacements["sidebars"][number];
+
+/**
+ * Where a board's widgets read, one setting of the board for every reader (ADR-003, decision 5):
+ * all of each reader's own data, a project, one member's own coding agents, Gateway traffic or
+ * Governance. Each reads it under their own permissions; null or absent, it reads as before.
+ */
+const dashboardDataFromSchemaDefinition = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }).strict(),
+  z.object({ kind: z.literal("project"), projectId: projectIdSchema }).strict(),
+  z.object({ kind: z.literal("coding-agents"), userId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("gateway") }).strict(),
+  z.object({ kind: z.literal("governance") }).strict(),
+]);
+export interface DashboardDataFromSchema extends Named<typeof dashboardDataFromSchemaDefinition> {}
+export const dashboardDataFromSchema: DashboardDataFromSchema = dashboardDataFromSchemaDefinition;
+export type DashboardDataFrom = z.infer<typeof dashboardDataFromSchema>;
+
 const dashboardSchemaDefinition = z
   .object({
     id: dashboardIdSchema,
@@ -119,6 +191,8 @@ const boardSchemaDefinition = z
     homeProduct: dashboardHomeProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
+    /** Where its widgets read; null or absent where Data from was never picked. */
+    dataFrom: dashboardDataFromSchema.nullish(),
   })
   .strict();
 export interface BoardSchema extends Named<typeof boardSchemaDefinition> {}
@@ -148,6 +222,8 @@ const boardSummarySchemaDefinition = z
     homeProduct: dashboardHomeProductSchema,
     /** The member whose own My dashboard this is; null or absent on every other board. */
     myDashboardOfUserId: z.string().nullish(),
+    /** Where its widgets read; null or absent where Data from was never picked. */
+    dataFrom: dashboardDataFromSchema.nullish(),
     /** Whether the member reading the list has starred this board. */
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
@@ -177,11 +253,31 @@ const organizationBoardSchemaDefinition = z
     openProject: dashboardProjectSchema.nullable(),
     /** The author's display name; null when the board has no author or the author no name. */
     ownerName: z.string().nullable(),
+    /** Whether the reader starred it, so it is in their Dashboards sidebar (ADR-003). */
+    isStarred: z.boolean(),
   })
   .strict();
 export interface OrganizationBoardSchema extends Named<typeof organizationBoardSchemaDefinition> {}
 export const organizationBoardSchema: OrganizationBoardSchema = organizationBoardSchemaDefinition;
 export type OrganizationBoard = z.infer<typeof organizationBoardSchema>;
+
+/**
+ * What a member may pick in Data from: the projects they read by name (never a personal one),
+ * and whether they may open Gateway and Governance. Their own coding agents are always offered.
+ */
+const dashboardDataFromSourcesSchemaDefinition = z
+  .object({
+    projects: z.array(dashboardProjectSchema),
+    gateway: z.boolean(),
+    governance: z.boolean(),
+  })
+  .strict();
+export interface DashboardDataFromSourcesSchema extends Named<
+  typeof dashboardDataFromSourcesSchemaDefinition
+> {}
+export const dashboardDataFromSourcesSchema: DashboardDataFromSourcesSchema =
+  dashboardDataFromSourcesSchemaDefinition;
+export type DashboardDataFromSources = z.infer<typeof dashboardDataFromSourcesSchema>;
 
 /** What a narrower scope takes from other members, for the confirmation that asks first. */
 const dashboardScopeImpactSchemaDefinition = z

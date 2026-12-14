@@ -41,6 +41,7 @@ async function appAt({
     blockLocalHttpCalls: false,
     allowedProxyHosts: [],
     deploymentEnvironment: "local",
+    privateEndpointsVerifyKey: void 0,
   };
   const secrets = new ScopedSecrets(async (handle, build) =>
     build(handle === nlpInternalSecret ? internalSecret : undefined),
@@ -48,7 +49,11 @@ async function appAt({
   return WorkflowModule.create({
     dependencies: {
       modelProviders: createApiFixture<ModelProviderApi>(
-        { getForProject: async () => ({}), getExecutionProviders: async () => ({}) },
+        {
+          getForProject: async () => ({}),
+          getExecutionProviders: async () => ({}),
+          privateEndpointsHeadersForProject: async () => ({}),
+        },
         "ModelProviderApi",
       ),
       agents: createApiFixture<AgentApi>({}, "AgentApi"),

@@ -12,6 +12,7 @@ import {
   type LangWatchQLProtections,
   type LangWatchQLQueryResult,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import type { InstantEvalTranscriptFit } from "@langwatch/instant-eval-contract";
 
@@ -142,21 +143,30 @@ export class LangWatchQLHydrationService {
    * rather than a verdict. No classifier is called and nothing is charged:
    * reading what a run judges must not cost what judging it costs.
    */
-  async hydrateTexts({
+  async hydrateTexts(
+    input: LangWatchQLTextHydrationInput,
+  ): Promise<readonly Record<string, unknown>[]> {
+    return (await this.hydrateTextPage(input)).rows;
+  }
+
+  /** {@link hydrateTexts}, saying whether the byte ceiling dropped trailing rows. */
+  async hydrateTextPage({
     project,
     protections,
     sql,
     parameters,
     calls,
     traceIds,
+    window,
     isInstantEvalsEnabled,
-  }: LangWatchQLTextHydrationInput): Promise<readonly Record<string, unknown>[]> {
-    if (traceIds.length === 0) return [];
+  }: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    if (traceIds.length === 0) return { rows: [], isComplete: true };
     const execution = await this.runner.executeLangWatchQLPass({
       project,
       protections,
       sql,
       ...(parameters ? { parameters } : {}),
+      ...(window ? { window } : {}),
       pass: { kind: "page", traceIds },
       isInstantEvalsEnabled,
     });
@@ -168,6 +178,6 @@ export class LangWatchQLHydrationService {
       rows: execution.rows,
     });
 
-    return hydrated.rows;
+    return { rows: hydrated.rows, isComplete: !hydrated.isTruncatedByBytes };
   }
 }

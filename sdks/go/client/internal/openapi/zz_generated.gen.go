@@ -155,13 +155,13 @@ func (e EvaluationErrorHasError) Valid() bool {
 
 // Defines values for EvaluationStatus0.
 const (
-	Scheduled EvaluationStatus0 = "scheduled"
+	EvaluationStatus0Scheduled EvaluationStatus0 = "scheduled"
 )
 
 // Valid indicates whether the value is a known member of the EvaluationStatus0 enum.
 func (e EvaluationStatus0) Valid() bool {
 	switch e {
-	case Scheduled:
+	case EvaluationStatus0Scheduled:
 		return true
 	default:
 		return false
@@ -1596,39 +1596,6 @@ const (
 func (e TraceSpans2Type16) Valid() bool {
 	switch e {
 	case TraceSpans2Type16Unknown:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for Hoisted0Type.
-const (
-	Hoisted0TypeArray   Hoisted0Type = "array"
-	Hoisted0TypeBoolean Hoisted0Type = "boolean"
-	Hoisted0TypeInteger Hoisted0Type = "integer"
-	Hoisted0TypeNull    Hoisted0Type = "null"
-	Hoisted0TypeNumber  Hoisted0Type = "number"
-	Hoisted0TypeObject  Hoisted0Type = "object"
-	Hoisted0TypeString  Hoisted0Type = "string"
-)
-
-// Valid indicates whether the value is a known member of the Hoisted0Type enum.
-func (e Hoisted0Type) Valid() bool {
-	switch e {
-	case Hoisted0TypeArray:
-		return true
-	case Hoisted0TypeBoolean:
-		return true
-	case Hoisted0TypeInteger:
-		return true
-	case Hoisted0TypeNull:
-		return true
-	case Hoisted0TypeNumber:
-		return true
-	case Hoisted0TypeObject:
-		return true
-	case Hoisted0TypeString:
 		return true
 	default:
 		return false
@@ -26001,6 +25968,276 @@ func (e GetApiMonitors200JSONResponseBodyExecutionMode) Valid() bool {
 	}
 }
 
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindAttribute    GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "attribute"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindCustom       GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "custom"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindEvaluation   GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "evaluation"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindModel        GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "model"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindPeriod       GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "period"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindSpan         GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "span"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindTextContains GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "text_contains"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindTraceField   GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindAttribute:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindCustom:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindEvaluation:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindModel:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindPeriod:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindSpan:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindTextContains:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations  GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads = "evaluations"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent  GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads = "span_content"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsSpans        GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads = "spans"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsTrace        GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads = "trace"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsSpans:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsTrace:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace   GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn = "arriving_trace"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation    GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn = "conversation"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn = "trace_microbatch"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow          GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindAttribute    GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "attribute"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindCustom       GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "custom"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation   GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "evaluation"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindModel        GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "model"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindPeriod       GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "period"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindSpan         GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "span"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindTextContains GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "text_contains"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindTraceField   GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindAttribute:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindCustom:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindModel:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindPeriod:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindSpan:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindTextContains:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations  GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads = "evaluations"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent  GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads = "span_content"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsSpans        GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads = "spans"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsTrace        GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads = "trace"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsSpans:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsTrace:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace   GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "arriving_trace"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation    GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "conversation"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "trace_microbatch"
+	GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow          GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Mode.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0ModeConversationEnd GetApiMonitors200JSONResponseBodyMatchPlan0Mode = "conversation_end"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ModeMicrobatch      GetApiMonitors200JSONResponseBodyMatchPlan0Mode = "microbatch"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ModeScheduled       GetApiMonitors200JSONResponseBodyMatchPlan0Mode = "scheduled"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ModeStreaming       GetApiMonitors200JSONResponseBodyMatchPlan0Mode = "streaming"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Mode enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0Mode) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ModeConversationEnd:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ModeMicrobatch:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ModeScheduled:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ModeStreaming:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Reads.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0ReadsEvaluations  GetApiMonitors200JSONResponseBodyMatchPlan0Reads = "evaluations"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ReadsSpanContent  GetApiMonitors200JSONResponseBodyMatchPlan0Reads = "span_content"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ReadsSpans        GetApiMonitors200JSONResponseBodyMatchPlan0Reads = "spans"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ReadsTrace        GetApiMonitors200JSONResponseBodyMatchPlan0Reads = "trace"
+	GetApiMonitors200JSONResponseBodyMatchPlan0ReadsTraceContent GetApiMonitors200JSONResponseBodyMatchPlan0Reads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Reads enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0Reads) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ReadsEvaluations:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ReadsSpanContent:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ReadsSpans:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ReadsTrace:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0ReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceConversationId GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceId        GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitors200JSONResponseBodyMatchPlan0Version.
+const (
+	GetApiMonitors200JSONResponseBodyMatchPlan0VersionN1 GetApiMonitors200JSONResponseBodyMatchPlan0Version = 1
+	GetApiMonitors200JSONResponseBodyMatchPlan0VersionN2 GetApiMonitors200JSONResponseBodyMatchPlan0Version = 2
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitors200JSONResponseBodyMatchPlan0Version enum.
+func (e GetApiMonitors200JSONResponseBodyMatchPlan0Version) Valid() bool {
+	switch e {
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VersionN1:
+		return true
+	case GetApiMonitors200JSONResponseBodyMatchPlan0VersionN2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiMonitorsJSONBodyExecutionMode.
 const (
 	PostApiMonitorsJSONBodyExecutionModeASGUARDRAIL PostApiMonitorsJSONBodyExecutionMode = "AS_GUARDRAIL"
@@ -26024,13 +26261,19 @@ func (e PostApiMonitorsJSONBodyExecutionMode) Valid() bool {
 
 // Defines values for PostApiMonitorsJSONBodyLevel.
 const (
-	PostApiMonitorsJSONBodyLevelThread PostApiMonitorsJSONBodyLevel = "thread"
-	PostApiMonitorsJSONBodyLevelTrace  PostApiMonitorsJSONBodyLevel = "trace"
+	PostApiMonitorsJSONBodyLevelBatch        PostApiMonitorsJSONBodyLevel = "batch"
+	PostApiMonitorsJSONBodyLevelConversation PostApiMonitorsJSONBodyLevel = "conversation"
+	PostApiMonitorsJSONBodyLevelThread       PostApiMonitorsJSONBodyLevel = "thread"
+	PostApiMonitorsJSONBodyLevelTrace        PostApiMonitorsJSONBodyLevel = "trace"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitorsJSONBodyLevel enum.
 func (e PostApiMonitorsJSONBodyLevel) Valid() bool {
 	switch e {
+	case PostApiMonitorsJSONBodyLevelBatch:
+		return true
+	case PostApiMonitorsJSONBodyLevelConversation:
+		return true
 	case PostApiMonitorsJSONBodyLevelThread:
 		return true
 	case PostApiMonitorsJSONBodyLevelTrace:
@@ -26061,6 +26304,276 @@ func (e PostApiMonitors201JSONResponseBodyExecutionMode) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindAttribute    PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "attribute"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindCustom       PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "custom"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindEvaluation   PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "evaluation"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindModel        PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "model"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindPeriod       PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "period"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindSpan         PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "span"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindTextContains PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "text_contains"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindTraceField   PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindAttribute:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindCustom:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindEvaluation:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindModel:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindPeriod:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindSpan:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindTextContains:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsEvaluations  PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads = "evaluations"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsSpanContent  PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads = "span_content"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsSpans        PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads = "spans"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsTrace        PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads = "trace"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsTraceContent PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsEvaluations:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsSpanContent:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsSpans:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsTrace:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace   PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn = "arriving_trace"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnConversation    PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn = "conversation"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn = "trace_microbatch"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnWindow          PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnConversation:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindAttribute    PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "attribute"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindCustom       PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "custom"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindEvaluation   PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "evaluation"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindModel        PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "model"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindPeriod       PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "period"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindSpan         PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "span"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindTextContains PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "text_contains"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindTraceField   PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindAttribute:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindCustom:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindEvaluation:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindModel:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindPeriod:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindSpan:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindTextContains:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations  PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads = "evaluations"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent  PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads = "span_content"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsSpans        PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads = "spans"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsTrace        PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads = "trace"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsSpans:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsTrace:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace   PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn = "arriving_trace"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation    PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn = "conversation"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn = "trace_microbatch"
+	PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow          PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Mode.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0ModeConversationEnd PostApiMonitors201JSONResponseBodyMatchPlan0Mode = "conversation_end"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ModeMicrobatch      PostApiMonitors201JSONResponseBodyMatchPlan0Mode = "microbatch"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ModeScheduled       PostApiMonitors201JSONResponseBodyMatchPlan0Mode = "scheduled"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ModeStreaming       PostApiMonitors201JSONResponseBodyMatchPlan0Mode = "streaming"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Mode enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0Mode) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ModeConversationEnd:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ModeMicrobatch:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ModeScheduled:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ModeStreaming:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Reads.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0ReadsEvaluations  PostApiMonitors201JSONResponseBodyMatchPlan0Reads = "evaluations"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ReadsSpanContent  PostApiMonitors201JSONResponseBodyMatchPlan0Reads = "span_content"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ReadsSpans        PostApiMonitors201JSONResponseBodyMatchPlan0Reads = "spans"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ReadsTrace        PostApiMonitors201JSONResponseBodyMatchPlan0Reads = "trace"
+	PostApiMonitors201JSONResponseBodyMatchPlan0ReadsTraceContent PostApiMonitors201JSONResponseBodyMatchPlan0Reads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Reads enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0Reads) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ReadsEvaluations:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ReadsSpanContent:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ReadsSpans:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ReadsTrace:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0ReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceConversationId PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceId        PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitors201JSONResponseBodyMatchPlan0Version.
+const (
+	PostApiMonitors201JSONResponseBodyMatchPlan0VersionN1 PostApiMonitors201JSONResponseBodyMatchPlan0Version = 1
+	PostApiMonitors201JSONResponseBodyMatchPlan0VersionN2 PostApiMonitors201JSONResponseBodyMatchPlan0Version = 2
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitors201JSONResponseBodyMatchPlan0Version enum.
+func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version) Valid() bool {
+	switch e {
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VersionN1:
+		return true
+	case PostApiMonitors201JSONResponseBodyMatchPlan0VersionN2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsById200JSONResponseBodyExecutionMode.
 const (
 	GetApiMonitorsById200JSONResponseBodyExecutionModeASGUARDRAIL GetApiMonitorsById200JSONResponseBodyExecutionMode = "AS_GUARDRAIL"
@@ -26076,6 +26589,276 @@ func (e GetApiMonitorsById200JSONResponseBodyExecutionMode) Valid() bool {
 	case GetApiMonitorsById200JSONResponseBodyExecutionModeMANUALLY:
 		return true
 	case GetApiMonitorsById200JSONResponseBodyExecutionModeONMESSAGE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindAttribute    GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "attribute"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindCustom       GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "custom"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindEvaluation   GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "evaluation"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindModel        GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "model"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindPeriod       GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "period"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindSpan         GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "span"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTextContains GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "text_contains"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTraceField   GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindAttribute:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindCustom:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindEvaluation:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindModel:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindPeriod:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindSpan:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTextContains:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations  GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "evaluations"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent  GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "span_content"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpans        GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "spans"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTrace        GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "trace"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpans:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTrace:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace   GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "arriving_trace"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation    GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "conversation"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "trace_microbatch"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow          GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindAttribute    GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "attribute"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindCustom       GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "custom"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation   GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "evaluation"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindModel        GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "model"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindPeriod       GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "period"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindSpan         GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "span"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTextContains GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "text_contains"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTraceField   GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindAttribute:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindCustom:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindModel:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindPeriod:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindSpan:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTextContains:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations  GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "evaluations"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent  GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "span_content"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpans        GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "spans"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTrace        GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "trace"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpans:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTrace:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace   GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "arriving_trace"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation    GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "conversation"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "trace_microbatch"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow          GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeConversationEnd GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "conversation_end"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeMicrobatch      GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "microbatch"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeScheduled       GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "scheduled"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeStreaming       GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "streaming"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeConversationEnd:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeMicrobatch:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeScheduled:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ModeStreaming:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsEvaluations  GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "evaluations"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpanContent  GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "span_content"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpans        GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "spans"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTrace        GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "trace"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTraceContent GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsEvaluations:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpanContent:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpans:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTrace:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsById200JSONResponseBodyMatchPlan0Version.
+const (
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1 GetApiMonitorsById200JSONResponseBodyMatchPlan0Version = 1
+	GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2 GetApiMonitorsById200JSONResponseBodyMatchPlan0Version = 2
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsById200JSONResponseBodyMatchPlan0Version enum.
+func (e GetApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
+	switch e {
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
+		return true
+	case GetApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2:
 		return true
 	default:
 		return false
@@ -26105,13 +26888,19 @@ func (e PatchApiMonitorsByIdJSONBodyExecutionMode) Valid() bool {
 
 // Defines values for PatchApiMonitorsByIdJSONBodyLevel.
 const (
-	PatchApiMonitorsByIdJSONBodyLevelThread PatchApiMonitorsByIdJSONBodyLevel = "thread"
-	PatchApiMonitorsByIdJSONBodyLevelTrace  PatchApiMonitorsByIdJSONBodyLevel = "trace"
+	PatchApiMonitorsByIdJSONBodyLevelBatch        PatchApiMonitorsByIdJSONBodyLevel = "batch"
+	PatchApiMonitorsByIdJSONBodyLevelConversation PatchApiMonitorsByIdJSONBodyLevel = "conversation"
+	PatchApiMonitorsByIdJSONBodyLevelThread       PatchApiMonitorsByIdJSONBodyLevel = "thread"
+	PatchApiMonitorsByIdJSONBodyLevelTrace        PatchApiMonitorsByIdJSONBodyLevel = "trace"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiMonitorsByIdJSONBodyLevel enum.
 func (e PatchApiMonitorsByIdJSONBodyLevel) Valid() bool {
 	switch e {
+	case PatchApiMonitorsByIdJSONBodyLevelBatch:
+		return true
+	case PatchApiMonitorsByIdJSONBodyLevelConversation:
+		return true
 	case PatchApiMonitorsByIdJSONBodyLevelThread:
 		return true
 	case PatchApiMonitorsByIdJSONBodyLevelTrace:
@@ -26136,6 +26925,276 @@ func (e PatchApiMonitorsById200JSONResponseBodyExecutionMode) Valid() bool {
 	case PatchApiMonitorsById200JSONResponseBodyExecutionModeMANUALLY:
 		return true
 	case PatchApiMonitorsById200JSONResponseBodyExecutionModeONMESSAGE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindAttribute    PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "attribute"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindCustom       PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "custom"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindEvaluation   PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "evaluation"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindModel        PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "model"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindPeriod       PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "period"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindSpan         PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "span"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTextContains PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "text_contains"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTraceField   PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindAttribute:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindCustom:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindEvaluation:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindModel:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindPeriod:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindSpan:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTextContains:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations  PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "evaluations"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent  PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "span_content"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpans        PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "spans"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTrace        PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "trace"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsEvaluations:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpanContent:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsSpans:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTrace:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace   PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "arriving_trace"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation    PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "conversation"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "trace_microbatch"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow          PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnArrivingTrace:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnConversation:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnTraceMicrobatch:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindAttribute    PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "attribute"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindCustom       PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "custom"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation   PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "evaluation"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindModel        PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "model"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindPeriod       PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "period"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindSpan         PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "span"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTextContains PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "text_contains"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTraceField   PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind = "trace_field"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindAttribute:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindCustom:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindEvaluation:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindModel:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindPeriod:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindSpan:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTextContains:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKindTraceField:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations  PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "evaluations"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent  PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "span_content"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpans        PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "spans"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTrace        PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "trace"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsEvaluations:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpanContent:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsSpans:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTrace:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace   PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "arriving_trace"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation    PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "conversation"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "trace_microbatch"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow          PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn = "window"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnArrivingTrace:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnConversation:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnTraceMicrobatch:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOnWindow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode.
+const (
+	ConversationEnd PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "conversation_end"
+	Microbatch      PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "microbatch"
+	Scheduled       PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "scheduled"
+	Streaming       PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode = "streaming"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode) Valid() bool {
+	switch e {
+	case ConversationEnd:
+		return true
+	case Microbatch:
+		return true
+	case Scheduled:
+		return true
+	case Streaming:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsEvaluations  PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "evaluations"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpanContent  PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "span_content"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpans        PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "spans"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTrace        PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "trace"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTraceContent PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads = "trace_content"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsEvaluations:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpanContent:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsSpans:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTrace:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0ReadsTraceContent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version.
+const (
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1 PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version = 1
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2 PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version = 2
+)
+
+// Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version enum.
+func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
+	switch e {
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
+		return true
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2:
 		return true
 	default:
 		return false
@@ -37097,13 +38156,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -39875,16 +40934,16 @@ func (e PatchApiSuitesById200JSONResponseBodyTargetsType) Valid() bool {
 
 // Defines values for PostApiSuitesByIdDuplicate201JSONResponseBodyKind.
 const (
-	PostApiSuitesByIdDuplicate201JSONResponseBodyKindCustom PostApiSuitesByIdDuplicate201JSONResponseBodyKind = "custom"
-	PostApiSuitesByIdDuplicate201JSONResponseBodyKindFolder PostApiSuitesByIdDuplicate201JSONResponseBodyKind = "folder"
+	Custom PostApiSuitesByIdDuplicate201JSONResponseBodyKind = "custom"
+	Folder PostApiSuitesByIdDuplicate201JSONResponseBodyKind = "folder"
 )
 
 // Valid indicates whether the value is a known member of the PostApiSuitesByIdDuplicate201JSONResponseBodyKind enum.
 func (e PostApiSuitesByIdDuplicate201JSONResponseBodyKind) Valid() bool {
 	switch e {
-	case PostApiSuitesByIdDuplicate201JSONResponseBodyKindCustom:
+	case Custom:
 		return true
-	case PostApiSuitesByIdDuplicate201JSONResponseBodyKindFolder:
+	case Folder:
 		return true
 	default:
 		return false
@@ -47253,34 +48312,6 @@ type Trace_Spans_Item struct {
 	union json.RawMessage
 }
 
-// UnderscoreUnderscoreHoisted0 defines model for __hoisted0.
-type UnderscoreUnderscoreHoisted0 struct {
-	Default     *JsonValue                               `json:"default,omitempty"`
-	Description *string                                  `json:"description,omitempty"`
-	Enum        *[]*Hoisted0_Enum_Item                   `json:"enum,omitempty"`
-	Items       *UnderscoreUnderscoreHoisted0            `json:"items,omitempty"`
-	Properties  *map[string]UnderscoreUnderscoreHoisted0 `json:"properties,omitempty"`
-	Required    *[]string                                `json:"required,omitempty"`
-	Type        *Hoisted0Type                            `json:"type,omitempty"`
-}
-
-// Hoisted0Enum0 defines model for .
-type Hoisted0Enum0 = string
-
-// Hoisted0Enum1 defines model for .
-type Hoisted0Enum1 = float32
-
-// Hoisted0Enum2 defines model for .
-type Hoisted0Enum2 = bool
-
-// Hoisted0_Enum_Item defines model for __hoisted0.enum.Item.
-type Hoisted0_Enum_Item struct {
-	union json.RawMessage
-}
-
-// Hoisted0Type defines model for Hoisted0.Type.
-type Hoisted0Type string
-
 // adminApiKeyContextKey is the context key for admin_api_key security scheme
 type adminApiKeyContextKey string
 
@@ -50708,6 +51739,17 @@ type ListAgents200JSONResponseBodyDataParametersDefaultValue1 = float32
 // ListAgents200JSONResponseBodyDataParametersDefaultValue2 defines parameters for ListAgents.
 type ListAgents200JSONResponseBodyDataParametersDefaultValue2 = bool
 
+// ListAgents200JSONResponseBodyDataParametersDefaultValue3 defines parameters for ListAgents.
+type ListAgents200JSONResponseBodyDataParametersDefaultValue3 struct {
+	union json.RawMessage
+}
+
+// ListAgents200JSONResponseBodyDataParametersDefaultValue30 defines parameters for ListAgents.
+type ListAgents200JSONResponseBodyDataParametersDefaultValue30 map[string]*JsonValue
+
+// ListAgents200JSONResponseBodyDataParametersDefaultValue31 defines parameters for ListAgents.
+type ListAgents200JSONResponseBodyDataParametersDefaultValue31 = []*JsonValue
+
 // ListAgents200JSONResponseBody_Data_Parameters_DefaultValue defines parameters for ListAgents.
 type ListAgents200JSONResponseBody_Data_Parameters_DefaultValue struct {
 	union json.RawMessage
@@ -50865,13 +51907,29 @@ type CreateAgentJSONBody0ConfigOutputsType string
 type CreateAgentJSONBody0ConfigParametersType string
 
 // CreateAgentJSONBody0ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody0ConfigRunParametersDefaultValue0 = string
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue0 struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue00 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue00 = string
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue01 = float32
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue02 = bool
 
 // CreateAgentJSONBody0ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody0ConfigRunParametersDefaultValue1 = float32
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue1 struct {
+	union json.RawMessage
+}
 
-// CreateAgentJSONBody0ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody0ConfigRunParametersDefaultValue2 = bool
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue10 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue10 map[string]*JsonValue
+
+// CreateAgentJSONBody0ConfigRunParametersDefaultValue11 defines parameters for CreateAgent.
+type CreateAgentJSONBody0ConfigRunParametersDefaultValue11 = []*JsonValue
 
 // CreateAgentJSONBody_0_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgentJSONBody_0_Config_RunParameters_DefaultValue struct {
@@ -50997,13 +52055,29 @@ type CreateAgentJSONBody_1_Config_Parameters_Item struct {
 }
 
 // CreateAgentJSONBody1ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody1ConfigRunParametersDefaultValue0 = string
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue0 struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue00 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue00 = string
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue01 = float32
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue02 = bool
 
 // CreateAgentJSONBody1ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody1ConfigRunParametersDefaultValue1 = float32
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue1 struct {
+	union json.RawMessage
+}
 
-// CreateAgentJSONBody1ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody1ConfigRunParametersDefaultValue2 = bool
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue10 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue10 map[string]*JsonValue
+
+// CreateAgentJSONBody1ConfigRunParametersDefaultValue11 defines parameters for CreateAgent.
+type CreateAgentJSONBody1ConfigRunParametersDefaultValue11 = []*JsonValue
 
 // CreateAgentJSONBody_1_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgentJSONBody_1_Config_RunParameters_DefaultValue struct {
@@ -51155,13 +52229,29 @@ type CreateAgentJSONBody2ConfigOutputsType string
 type CreateAgentJSONBody2ConfigParametersType string
 
 // CreateAgentJSONBody2ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody2ConfigRunParametersDefaultValue0 = string
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue0 struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue00 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue00 = string
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue01 = float32
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue02 = bool
 
 // CreateAgentJSONBody2ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody2ConfigRunParametersDefaultValue1 = float32
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue1 struct {
+	union json.RawMessage
+}
 
-// CreateAgentJSONBody2ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody2ConfigRunParametersDefaultValue2 = bool
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue10 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue10 map[string]*JsonValue
+
+// CreateAgentJSONBody2ConfigRunParametersDefaultValue11 defines parameters for CreateAgent.
+type CreateAgentJSONBody2ConfigRunParametersDefaultValue11 = []*JsonValue
 
 // CreateAgentJSONBody_2_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgentJSONBody_2_Config_RunParameters_DefaultValue struct {
@@ -51351,13 +52441,29 @@ type CreateAgentJSONBody3ConfigOutputsType string
 type CreateAgentJSONBody3ConfigParametersType string
 
 // CreateAgentJSONBody3ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody3ConfigRunParametersDefaultValue0 = string
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue0 struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue00 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue00 = string
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue01 = float32
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue02 = bool
 
 // CreateAgentJSONBody3ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody3ConfigRunParametersDefaultValue1 = float32
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue1 struct {
+	union json.RawMessage
+}
 
-// CreateAgentJSONBody3ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody3ConfigRunParametersDefaultValue2 = bool
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue10 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue10 map[string]*JsonValue
+
+// CreateAgentJSONBody3ConfigRunParametersDefaultValue11 defines parameters for CreateAgent.
+type CreateAgentJSONBody3ConfigRunParametersDefaultValue11 = []*JsonValue
 
 // CreateAgentJSONBody_3_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgentJSONBody_3_Config_RunParameters_DefaultValue struct {
@@ -51477,13 +52583,8 @@ type CreateAgentJSONBody6 struct {
 		Cls         *string `json:"cls,omitempty"`
 		Description *string `json:"description,omitempty"`
 
-		// FixtureTypes The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
+		// FixtureTypes Deprecated and ignored. Kept so stored configs read and save unchanged.
+		FixtureTypes *[]interface{} `json:"fixtureTypes,omitempty"`
 
 		// FixturesDatasetId Deprecated and ignored. Kept so stored configs read and save unchanged.
 		FixturesDatasetId *string `json:"fixturesDatasetId,omitempty"`
@@ -51562,13 +52663,29 @@ type CreateAgentJSONBody6ConfigOutputsType string
 type CreateAgentJSONBody6ConfigParametersType string
 
 // CreateAgentJSONBody6ConfigRunParametersDefaultValue0 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue0 = string
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue0 struct {
+	union json.RawMessage
+}
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue00 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue00 = string
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue01 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue01 = float32
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue02 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue02 = bool
 
 // CreateAgentJSONBody6ConfigRunParametersDefaultValue1 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue1 = float32
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue1 struct {
+	union json.RawMessage
+}
 
-// CreateAgentJSONBody6ConfigRunParametersDefaultValue2 defines parameters for CreateAgent.
-type CreateAgentJSONBody6ConfigRunParametersDefaultValue2 = bool
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue10 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue10 map[string]*JsonValue
+
+// CreateAgentJSONBody6ConfigRunParametersDefaultValue11 defines parameters for CreateAgent.
+type CreateAgentJSONBody6ConfigRunParametersDefaultValue11 = []*JsonValue
 
 // CreateAgentJSONBody_6_Config_RunParameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgentJSONBody_6_Config_RunParameters_DefaultValue struct {
@@ -51647,6 +52764,17 @@ type CreateAgent201JSONResponseBodyParametersDefaultValue1 = float32
 
 // CreateAgent201JSONResponseBodyParametersDefaultValue2 defines parameters for CreateAgent.
 type CreateAgent201JSONResponseBodyParametersDefaultValue2 = bool
+
+// CreateAgent201JSONResponseBodyParametersDefaultValue3 defines parameters for CreateAgent.
+type CreateAgent201JSONResponseBodyParametersDefaultValue3 struct {
+	union json.RawMessage
+}
+
+// CreateAgent201JSONResponseBodyParametersDefaultValue30 defines parameters for CreateAgent.
+type CreateAgent201JSONResponseBodyParametersDefaultValue30 map[string]*JsonValue
+
+// CreateAgent201JSONResponseBodyParametersDefaultValue31 defines parameters for CreateAgent.
+type CreateAgent201JSONResponseBodyParametersDefaultValue31 = []*JsonValue
 
 // CreateAgent201JSONResponseBody_Parameters_DefaultValue defines parameters for CreateAgent.
 type CreateAgent201JSONResponseBody_Parameters_DefaultValue struct {
@@ -51789,10 +52917,9 @@ type PollConnectedAgentInstance200JSONResponseBodyFrames0 struct {
 	Params      map[string]PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties `json:"params"`
 	Protocol    PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol                                  `json:"protocol"`
 	Run         struct {
-		BatchRunId    *string                                                                                              `json:"batchRunId,omitempty"`
-		Fixtures      *map[string]PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties `json:"fixtures,omitempty"`
-		ScenarioName  *string                                                                                              `json:"scenarioName,omitempty"`
-		ScenarioRunId *string                                                                                              `json:"scenarioRunId,omitempty"`
+		BatchRunId    *string `json:"batchRunId,omitempty"`
+		ScenarioName  *string `json:"scenarioName,omitempty"`
+		ScenarioRunId *string `json:"scenarioRunId,omitempty"`
 	} `json:"run"`
 	Session     interface{}                                              `json:"session,omitempty"`
 	State       *map[string]interface{}                                  `json:"state,omitempty"`
@@ -51825,6 +52952,17 @@ type PollConnectedAgentInstance200JSONResponseBodyFrames0Params1 = float32
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Params2 defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Params2 = bool
 
+// PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 struct {
+	union json.RawMessage
+}
+
+// PollConnectedAgentInstance200JSONResponseBodyFrames0Params30 defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBodyFrames0Params30 map[string]*JsonValue
+
+// PollConnectedAgentInstance200JSONResponseBodyFrames0Params31 defines parameters for PollConnectedAgentInstance.
+type PollConnectedAgentInstance200JSONResponseBodyFrames0Params31 = []*JsonValue
+
 // PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties struct {
 	union json.RawMessage
@@ -51832,17 +52970,6 @@ type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalPro
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Protocol float32
-
-// PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 map[string]*JsonValue
-
-// PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 = []map[string]*JsonValue
-
-// PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties defines parameters for PollConnectedAgentInstance.
-type PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties struct {
-	union json.RawMessage
-}
 
 // PollConnectedAgentInstance200JSONResponseBodyFrames0Type defines parameters for PollConnectedAgentInstance.
 type PollConnectedAgentInstance200JSONResponseBodyFrames0Type string
@@ -52055,6 +53182,17 @@ type GetAgent200JSONResponseBodyParametersDefaultValue1 = float32
 // GetAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for GetAgent.
 type GetAgent200JSONResponseBodyParametersDefaultValue2 = bool
 
+// GetAgent200JSONResponseBodyParametersDefaultValue3 defines parameters for GetAgent.
+type GetAgent200JSONResponseBodyParametersDefaultValue3 struct {
+	union json.RawMessage
+}
+
+// GetAgent200JSONResponseBodyParametersDefaultValue30 defines parameters for GetAgent.
+type GetAgent200JSONResponseBodyParametersDefaultValue30 map[string]*JsonValue
+
+// GetAgent200JSONResponseBodyParametersDefaultValue31 defines parameters for GetAgent.
+type GetAgent200JSONResponseBodyParametersDefaultValue31 = []*JsonValue
+
 // GetAgent200JSONResponseBody_Parameters_DefaultValue defines parameters for GetAgent.
 type GetAgent200JSONResponseBody_Parameters_DefaultValue struct {
 	union json.RawMessage
@@ -52161,6 +53299,17 @@ type UpdateAgent200JSONResponseBodyParametersDefaultValue1 = float32
 
 // UpdateAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for UpdateAgent.
 type UpdateAgent200JSONResponseBodyParametersDefaultValue2 = bool
+
+// UpdateAgent200JSONResponseBodyParametersDefaultValue3 defines parameters for UpdateAgent.
+type UpdateAgent200JSONResponseBodyParametersDefaultValue3 struct {
+	union json.RawMessage
+}
+
+// UpdateAgent200JSONResponseBodyParametersDefaultValue30 defines parameters for UpdateAgent.
+type UpdateAgent200JSONResponseBodyParametersDefaultValue30 map[string]*JsonValue
+
+// UpdateAgent200JSONResponseBodyParametersDefaultValue31 defines parameters for UpdateAgent.
+type UpdateAgent200JSONResponseBodyParametersDefaultValue31 = []*JsonValue
 
 // UpdateAgent200JSONResponseBody_Parameters_DefaultValue defines parameters for UpdateAgent.
 type UpdateAgent200JSONResponseBody_Parameters_DefaultValue struct {
@@ -52269,6 +53418,17 @@ type ReplaceAgent200JSONResponseBodyParametersDefaultValue1 = float32
 // ReplaceAgent200JSONResponseBodyParametersDefaultValue2 defines parameters for ReplaceAgent.
 type ReplaceAgent200JSONResponseBodyParametersDefaultValue2 = bool
 
+// ReplaceAgent200JSONResponseBodyParametersDefaultValue3 defines parameters for ReplaceAgent.
+type ReplaceAgent200JSONResponseBodyParametersDefaultValue3 struct {
+	union json.RawMessage
+}
+
+// ReplaceAgent200JSONResponseBodyParametersDefaultValue30 defines parameters for ReplaceAgent.
+type ReplaceAgent200JSONResponseBodyParametersDefaultValue30 map[string]*JsonValue
+
+// ReplaceAgent200JSONResponseBodyParametersDefaultValue31 defines parameters for ReplaceAgent.
+type ReplaceAgent200JSONResponseBodyParametersDefaultValue31 = []*JsonValue
+
 // ReplaceAgent200JSONResponseBody_Parameters_DefaultValue defines parameters for ReplaceAgent.
 type ReplaceAgent200JSONResponseBody_Parameters_DefaultValue struct {
 	union json.RawMessage
@@ -52327,15 +53487,14 @@ type CallConnectedAgentJSONBody struct {
 	// NewMessages The messages added since the agent's last turn. Defaults to the last message.
 	NewMessages *[]CallConnectedAgentJSONBody_NewMessages_Item `json:"newMessages,omitempty"`
 
-	// Params Run parameter values by name, as JSON scalars.
+	// Params Run parameter values by name: JSON scalars, objects or lists.
 	Params *map[string]CallConnectedAgentJSONBody_Params_AdditionalProperties `json:"params,omitempty"`
 
 	// Run The simulation run this turn belongs to, if any.
 	Run *struct {
-		BatchRunId    *string                                                                  `json:"batchRunId,omitempty"`
-		Fixtures      *map[string]CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties `json:"fixtures,omitempty"`
-		ScenarioName  *string                                                                  `json:"scenarioName,omitempty"`
-		ScenarioRunId *string                                                                  `json:"scenarioRunId,omitempty"`
+		BatchRunId    *string `json:"batchRunId,omitempty"`
+		ScenarioName  *string `json:"scenarioName,omitempty"`
+		ScenarioRunId *string `json:"scenarioRunId,omitempty"`
 	} `json:"run,omitempty"`
 
 	// Session The session the agent returned on its previous turn of this conversation, echoed back as is.
@@ -52378,19 +53537,19 @@ type CallConnectedAgentJSONBodyParams1 = float32
 // CallConnectedAgentJSONBodyParams2 defines parameters for CallConnectedAgent.
 type CallConnectedAgentJSONBodyParams2 = bool
 
-// CallConnectedAgentJSONBody_Params_AdditionalProperties defines parameters for CallConnectedAgent.
-type CallConnectedAgentJSONBody_Params_AdditionalProperties struct {
+// CallConnectedAgentJSONBodyParams3 defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBodyParams3 struct {
 	union json.RawMessage
 }
 
-// CallConnectedAgentJSONBodyRunFixtures0 defines parameters for CallConnectedAgent.
-type CallConnectedAgentJSONBodyRunFixtures0 map[string]*JsonValue
+// CallConnectedAgentJSONBodyParams30 defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBodyParams30 map[string]*JsonValue
 
-// CallConnectedAgentJSONBodyRunFixtures1 defines parameters for CallConnectedAgent.
-type CallConnectedAgentJSONBodyRunFixtures1 = []map[string]*JsonValue
+// CallConnectedAgentJSONBodyParams31 defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBodyParams31 = []*JsonValue
 
-// CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties defines parameters for CallConnectedAgent.
-type CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties struct {
+// CallConnectedAgentJSONBody_Params_AdditionalProperties defines parameters for CallConnectedAgent.
+type CallConnectedAgentJSONBody_Params_AdditionalProperties struct {
 	union json.RawMessage
 }
 
@@ -59315,24 +60474,135 @@ type PutApiModelProvidersByProvider200JSONResponseBodyCustomModelsSupportedParam
 // GetApiMonitors200JSONResponseBodyExecutionMode defines parameters for GetApiMonitors.
 type GetApiMonitors200JSONResponseBodyExecutionMode string
 
+// GetApiMonitors200JSONResponseBodyMatchPlan0 defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0 struct {
+	Conditions []struct {
+		DependsOn *string                                                      `json:"dependsOn"`
+		Filter    *string                                                      `json:"filter,omitempty"`
+		Kind      GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
+		Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
+		RunsOn    GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
+		Text      string                                                       `json:"text"`
+	} `json:"conditions"`
+	DependsOn []string `json:"dependsOn"`
+	End       *struct {
+		Conditions []struct {
+			DependsOn *string                                                         `json:"dependsOn"`
+			Filter    *string                                                         `json:"filter,omitempty"`
+			Kind      GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
+			Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
+			RunsOn    GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
+			Text      string                                                          `json:"text"`
+		} `json:"conditions"`
+		OnEndedAttribute bool `json:"onEndedAttribute"`
+		QuietMinutes     *int `json:"quietMinutes"`
+	} `json:"end"`
+	Mode      GetApiMonitors200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
+	Reads     []GetApiMonitors200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	Variables []struct {
+		AppFunction *string                                                     `json:"appFunction"`
+		Name        string                                                      `json:"name"`
+		Source      *GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                      `json:"text"`
+	} `json:"variables"`
+	Version GetApiMonitors200JSONResponseBodyMatchPlan0Version `json:"version"`
+}
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsKind string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsReads string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0ConditionsRunsOn string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsKind string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsReads string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0EndConditionsRunsOn string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0Mode defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0Mode string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0Reads defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0Reads string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0VariablesSource string
+
+// GetApiMonitors200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyMatchPlan0Version float32
+
+// GetApiMonitors200JSONResponseBody_MatchPlan defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBody_MatchPlan struct {
+	union json.RawMessage
+}
+
+// GetApiMonitors200JSONResponseBodyQuery0 defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBodyQuery0 = string
+
+// GetApiMonitors200JSONResponseBody_Query defines parameters for GetApiMonitors.
+type GetApiMonitors200JSONResponseBody_Query struct {
+	union json.RawMessage
+}
+
 // PostApiMonitorsJSONBody defines parameters for PostApiMonitors.
 type PostApiMonitorsJSONBody struct {
-	CheckType   string  `json:"checkType"`
-	EvaluatorId *string `json:"evaluatorId,omitempty"`
+	CheckType string `json:"checkType"`
+
+	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
+	DailyCapUsd *PostApiMonitorsJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
+
+	// EndRule When a conversation ends, at level conversation.
+	EndRule     *PostApiMonitorsJSONBody_EndRule `json:"endRule,omitempty"`
+	EvaluatorId *string                          `json:"evaluatorId,omitempty"`
 
 	// EvaluatorLabel Run the evaluator at this deploy label, such as production; null runs the latest.
 	EvaluatorLabel *PostApiMonitorsJSONBody_EvaluatorLabel `json:"evaluatorLabel,omitempty"`
 	ExecutionMode  *PostApiMonitorsJSONBodyExecutionMode   `json:"executionMode,omitempty"`
-	Level          *PostApiMonitorsJSONBodyLevel           `json:"level,omitempty"`
-	Mappings       *struct {
+
+	// Level trace, conversation (sent as thread before), or batch.
+	Level    *PostApiMonitorsJSONBodyLevel `json:"level,omitempty"`
+	Mappings *struct {
 		Expansions []string               `json:"expansions"`
 		Mapping    map[string]interface{} `json:"mapping"`
 	} `json:"mappings,omitempty"`
-	Name              string                 `json:"name"`
-	Parameters        *map[string]*JsonValue `json:"parameters,omitempty"`
-	Preconditions     *[]interface{}         `json:"preconditions,omitempty"`
-	Sample            *float32               `json:"sample,omitempty"`
-	ThreadIdleTimeout *int                   `json:"threadIdleTimeout,omitempty"`
+	Name          string                 `json:"name"`
+	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
+	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
+
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.
+	Query  *PostApiMonitorsJSONBody_Query `json:"query,omitempty"`
+	Sample *float32                       `json:"sample,omitempty"`
+
+	// Schedule When a batch runs and over how many days, at level batch.
+	Schedule          *PostApiMonitorsJSONBody_Schedule `json:"schedule,omitempty"`
+	ThreadIdleTimeout *int                              `json:"threadIdleTimeout,omitempty"`
+}
+
+// PostApiMonitorsJSONBodyDailyCapUsd0 defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBodyDailyCapUsd0 = float32
+
+// PostApiMonitorsJSONBody_DailyCapUsd defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBody_DailyCapUsd struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsJSONBodyEndRule0 defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBodyEndRule0 struct {
+	AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+	OnEndedAttribute bool    `json:"onEndedAttribute"`
+	QuietMinutes     *int    `json:"quietMinutes"`
+}
+
+// PostApiMonitorsJSONBody_EndRule defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBody_EndRule struct {
+	union json.RawMessage
 }
 
 // PostApiMonitorsJSONBodyEvaluatorLabel0 defines parameters for PostApiMonitors.
@@ -59349,17 +60619,197 @@ type PostApiMonitorsJSONBodyExecutionMode string
 // PostApiMonitorsJSONBodyLevel defines parameters for PostApiMonitors.
 type PostApiMonitorsJSONBodyLevel string
 
+// PostApiMonitorsJSONBodyQuery0 defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBodyQuery0 = string
+
+// PostApiMonitorsJSONBody_Query defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBody_Query struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsJSONBodySchedule0 defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBodySchedule0 struct {
+	Cron       string `json:"cron"`
+	Timezone   string `json:"timezone"`
+	WindowDays int    `json:"windowDays"`
+}
+
+// PostApiMonitorsJSONBody_Schedule defines parameters for PostApiMonitors.
+type PostApiMonitorsJSONBody_Schedule struct {
+	union json.RawMessage
+}
+
 // PostApiMonitors201JSONResponseBodyExecutionMode defines parameters for PostApiMonitors.
 type PostApiMonitors201JSONResponseBodyExecutionMode string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0 defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0 struct {
+	Conditions []struct {
+		DependsOn *string                                                       `json:"dependsOn"`
+		Filter    *string                                                       `json:"filter,omitempty"`
+		Kind      PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
+		Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
+		RunsOn    PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
+		Text      string                                                        `json:"text"`
+	} `json:"conditions"`
+	DependsOn []string `json:"dependsOn"`
+	End       *struct {
+		Conditions []struct {
+			DependsOn *string                                                          `json:"dependsOn"`
+			Filter    *string                                                          `json:"filter,omitempty"`
+			Kind      PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
+			Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
+			RunsOn    PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
+			Text      string                                                           `json:"text"`
+		} `json:"conditions"`
+		OnEndedAttribute bool `json:"onEndedAttribute"`
+		QuietMinutes     *int `json:"quietMinutes"`
+	} `json:"end"`
+	Mode      PostApiMonitors201JSONResponseBodyMatchPlan0Mode    `json:"mode"`
+	Reads     []PostApiMonitors201JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	Variables []struct {
+		AppFunction *string                                                      `json:"appFunction"`
+		Name        string                                                       `json:"name"`
+		Source      *PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                       `json:"text"`
+	} `json:"variables"`
+	Version PostApiMonitors201JSONResponseBodyMatchPlan0Version `json:"version"`
+}
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsKind string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsReads string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0ConditionsRunsOn string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsKind string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsReads string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0EndConditionsRunsOn string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0Mode defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0Mode string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0Reads defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0Reads string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0VariablesSource string
+
+// PostApiMonitors201JSONResponseBodyMatchPlan0Version defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyMatchPlan0Version float32
+
+// PostApiMonitors201JSONResponseBody_MatchPlan defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBody_MatchPlan struct {
+	union json.RawMessage
+}
+
+// PostApiMonitors201JSONResponseBodyQuery0 defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBodyQuery0 = string
+
+// PostApiMonitors201JSONResponseBody_Query defines parameters for PostApiMonitors.
+type PostApiMonitors201JSONResponseBody_Query struct {
+	union json.RawMessage
+}
 
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBodyExecutionMode string
 
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0 defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
+	Conditions []struct {
+		DependsOn *string                                                          `json:"dependsOn"`
+		Filter    *string                                                          `json:"filter,omitempty"`
+		Kind      GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
+		Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
+		RunsOn    GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
+		Text      string                                                           `json:"text"`
+	} `json:"conditions"`
+	DependsOn []string `json:"dependsOn"`
+	End       *struct {
+		Conditions []struct {
+			DependsOn *string                                                             `json:"dependsOn"`
+			Filter    *string                                                             `json:"filter,omitempty"`
+			Kind      GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
+			Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
+			RunsOn    GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
+			Text      string                                                              `json:"text"`
+		} `json:"conditions"`
+		OnEndedAttribute bool `json:"onEndedAttribute"`
+		QuietMinutes     *int `json:"quietMinutes"`
+	} `json:"end"`
+	Mode      GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
+	Reads     []GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	Variables []struct {
+		AppFunction *string                                                         `json:"appFunction"`
+		Name        string                                                          `json:"name"`
+		Source      *GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                          `json:"text"`
+	} `json:"variables"`
+	Version GetApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
+}
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Mode string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
+
+// GetApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+
+// GetApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBody_MatchPlan struct {
+	union json.RawMessage
+}
+
+// GetApiMonitorsById200JSONResponseBodyQuery0 defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBodyQuery0 = string
+
+// GetApiMonitorsById200JSONResponseBody_Query defines parameters for GetApiMonitorsById.
+type GetApiMonitorsById200JSONResponseBody_Query struct {
+	union json.RawMessage
+}
+
 // PatchApiMonitorsByIdJSONBody defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsByIdJSONBody struct {
-	CheckType   *string `json:"checkType,omitempty"`
-	Enabled     *bool   `json:"enabled,omitempty"`
-	EvaluatorId *string `json:"evaluatorId,omitempty"`
+	CheckType *string `json:"checkType,omitempty"`
+
+	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
+	DailyCapUsd *PatchApiMonitorsByIdJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
+	Enabled     *bool                                     `json:"enabled,omitempty"`
+
+	// EndRule When a conversation ends, at level conversation.
+	EndRule     *PatchApiMonitorsByIdJSONBody_EndRule `json:"endRule,omitempty"`
+	EvaluatorId *string                               `json:"evaluatorId,omitempty"`
 
 	// EvaluatorLabel Run the evaluator at this deploy label, such as production; null runs the latest.
 	EvaluatorLabel *PatchApiMonitorsByIdJSONBody_EvaluatorLabel `json:"evaluatorLabel,omitempty"`
@@ -59369,11 +60819,37 @@ type PatchApiMonitorsByIdJSONBody struct {
 		Expansions []string               `json:"expansions"`
 		Mapping    map[string]interface{} `json:"mapping"`
 	} `json:"mappings,omitempty"`
-	Name              *string                `json:"name,omitempty"`
-	Parameters        *map[string]*JsonValue `json:"parameters,omitempty"`
-	Preconditions     *[]interface{}         `json:"preconditions,omitempty"`
-	Sample            *float32               `json:"sample,omitempty"`
-	ThreadIdleTimeout *int                   `json:"threadIdleTimeout,omitempty"`
+	Name          *string                `json:"name,omitempty"`
+	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
+	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
+
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.
+	Query  *PatchApiMonitorsByIdJSONBody_Query `json:"query,omitempty"`
+	Sample *float32                            `json:"sample,omitempty"`
+
+	// Schedule When a batch runs and over how many days, at level batch.
+	Schedule          *PatchApiMonitorsByIdJSONBody_Schedule `json:"schedule,omitempty"`
+	ThreadIdleTimeout *int                                   `json:"threadIdleTimeout,omitempty"`
+}
+
+// PatchApiMonitorsByIdJSONBodyDailyCapUsd0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBodyDailyCapUsd0 = float32
+
+// PatchApiMonitorsByIdJSONBody_DailyCapUsd defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBody_DailyCapUsd struct {
+	union json.RawMessage
+}
+
+// PatchApiMonitorsByIdJSONBodyEndRule0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBodyEndRule0 struct {
+	AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+	OnEndedAttribute bool    `json:"onEndedAttribute"`
+	QuietMinutes     *int    `json:"quietMinutes"`
+}
+
+// PatchApiMonitorsByIdJSONBody_EndRule defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBody_EndRule struct {
+	union json.RawMessage
 }
 
 // PatchApiMonitorsByIdJSONBodyEvaluatorLabel0 defines parameters for PatchApiMonitorsById.
@@ -59390,8 +60866,105 @@ type PatchApiMonitorsByIdJSONBodyExecutionMode string
 // PatchApiMonitorsByIdJSONBodyLevel defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsByIdJSONBodyLevel string
 
+// PatchApiMonitorsByIdJSONBodyQuery0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBodyQuery0 = string
+
+// PatchApiMonitorsByIdJSONBody_Query defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBody_Query struct {
+	union json.RawMessage
+}
+
+// PatchApiMonitorsByIdJSONBodySchedule0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBodySchedule0 struct {
+	Cron       string `json:"cron"`
+	Timezone   string `json:"timezone"`
+	WindowDays int    `json:"windowDays"`
+}
+
+// PatchApiMonitorsByIdJSONBody_Schedule defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsByIdJSONBody_Schedule struct {
+	union json.RawMessage
+}
+
 // PatchApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for PatchApiMonitorsById.
 type PatchApiMonitorsById200JSONResponseBodyExecutionMode string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0 struct {
+	Conditions []struct {
+		DependsOn *string                                                            `json:"dependsOn"`
+		Filter    *string                                                            `json:"filter,omitempty"`
+		Kind      PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind    `json:"kind"`
+		Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads `json:"reads"`
+		RunsOn    PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn  `json:"runsOn"`
+		Text      string                                                             `json:"text"`
+	} `json:"conditions"`
+	DependsOn []string `json:"dependsOn"`
+	End       *struct {
+		Conditions []struct {
+			DependsOn *string                                                               `json:"dependsOn"`
+			Filter    *string                                                               `json:"filter,omitempty"`
+			Kind      PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind    `json:"kind"`
+			Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads `json:"reads"`
+			RunsOn    PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn  `json:"runsOn"`
+			Text      string                                                                `json:"text"`
+		} `json:"conditions"`
+		OnEndedAttribute bool `json:"onEndedAttribute"`
+		QuietMinutes     *int `json:"quietMinutes"`
+	} `json:"end"`
+	Mode      PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode    `json:"mode"`
+	Reads     []PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads `json:"reads"`
+	Variables []struct {
+		AppFunction *string                                                           `json:"appFunction"`
+		Name        string                                                            `json:"name"`
+		Source      *PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource `json:"source,omitempty"`
+		Text        string                                                            `json:"text"`
+	} `json:"variables"`
+	Version PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version `json:"version"`
+}
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsKind string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsReads string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0ConditionsRunsOn string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsKind string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsReads string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0EndConditionsRunsOn string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Mode string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource string
+
+// PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version float32
+
+// PatchApiMonitorsById200JSONResponseBody_MatchPlan defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBody_MatchPlan struct {
+	union json.RawMessage
+}
+
+// PatchApiMonitorsById200JSONResponseBodyQuery0 defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBodyQuery0 = string
+
+// PatchApiMonitorsById200JSONResponseBody_Query defines parameters for PatchApiMonitorsById.
+type PatchApiMonitorsById200JSONResponseBody_Query struct {
+	union json.RawMessage
+}
 
 // PostApiMonitorsByIdToggleJSONBody defines parameters for PostApiMonitorsByIdToggle.
 type PostApiMonitorsByIdToggleJSONBody struct {
@@ -61134,6 +62707,14 @@ type ListRunPlans200JSONResponseBody_Evaluators_Mappings_AdditionalProperties st
 	union json.RawMessage
 }
 
+// ListRunPlans200JSONResponseBodyMaxParallel0 defines parameters for ListRunPlans.
+type ListRunPlans200JSONResponseBodyMaxParallel0 = int
+
+// ListRunPlans200JSONResponseBody_MaxParallel defines parameters for ListRunPlans.
+type ListRunPlans200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // ListRunPlans200JSONResponseBodyScope0 defines parameters for ListRunPlans.
 type ListRunPlans200JSONResponseBodyScope0 struct {
 	Mode ListRunPlans200JSONResponseBodyScope0Mode `json:"mode"`
@@ -61196,7 +62777,7 @@ type ListRunPlans200JSONResponseBodyTargetsRunParameters1 struct {
 type ListRunPlans200JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // ListRunPlans200JSONResponseBodyTargetsRunParameters11 defines parameters for ListRunPlans.
-type ListRunPlans200JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type ListRunPlans200JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // ListRunPlans200JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for ListRunPlans.
 type ListRunPlans200JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -61299,13 +62880,16 @@ type RunRunPlanJSONBody struct {
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
+
 	// Name The run plan this run joins or creates. A run plan is identified by its name, so sending the same name again replaces that plan's configuration with this one. Leave it out and the name is derived from what the run covers and what it runs against. Up to 200 characters.
 	Name *string `json:"name,omitempty"`
 
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 }
 
@@ -61414,7 +62998,7 @@ type RunRunPlanJSONBodyConfigTargetsRunParameters1 struct {
 type RunRunPlanJSONBodyConfigTargetsRunParameters10 map[string]*JsonValue
 
 // RunRunPlanJSONBodyConfigTargetsRunParameters11 defines parameters for RunRunPlan.
-type RunRunPlanJSONBodyConfigTargetsRunParameters11 = []map[string]*JsonValue
+type RunRunPlanJSONBodyConfigTargetsRunParameters11 = []*JsonValue
 
 // RunRunPlanJSONBody_Config_Targets_RunParameters_AdditionalProperties defines parameters for RunRunPlan.
 type RunRunPlanJSONBody_Config_Targets_RunParameters_AdditionalProperties struct {
@@ -61487,7 +63071,7 @@ type RunRunPlanJSONBodyParameters1 struct {
 type RunRunPlanJSONBodyParameters10 map[string]*JsonValue
 
 // RunRunPlanJSONBodyParameters11 defines parameters for RunRunPlan.
-type RunRunPlanJSONBodyParameters11 = []map[string]*JsonValue
+type RunRunPlanJSONBodyParameters11 = []*JsonValue
 
 // RunRunPlanJSONBody_Parameters_AdditionalProperties defines parameters for RunRunPlan.
 type RunRunPlanJSONBody_Parameters_AdditionalProperties struct {
@@ -61517,7 +63101,7 @@ type RunRunPlan200JSONResponseBodyItemsTargetRunParameters1 struct {
 type RunRunPlan200JSONResponseBodyItemsTargetRunParameters10 map[string]*JsonValue
 
 // RunRunPlan200JSONResponseBodyItemsTargetRunParameters11 defines parameters for RunRunPlan.
-type RunRunPlan200JSONResponseBodyItemsTargetRunParameters11 = []map[string]*JsonValue
+type RunRunPlan200JSONResponseBodyItemsTargetRunParameters11 = []*JsonValue
 
 // RunRunPlan200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties defines parameters for RunRunPlan.
 type RunRunPlan200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties struct {
@@ -61578,6 +63162,14 @@ type GetRunPlan200JSONResponseBodyEvaluatorsMappings1Type string
 
 // GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties defines parameters for GetRunPlan.
 type GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// GetRunPlan200JSONResponseBodyMaxParallel0 defines parameters for GetRunPlan.
+type GetRunPlan200JSONResponseBodyMaxParallel0 = int
+
+// GetRunPlan200JSONResponseBody_MaxParallel defines parameters for GetRunPlan.
+type GetRunPlan200JSONResponseBody_MaxParallel struct {
 	union json.RawMessage
 }
 
@@ -61643,7 +63235,7 @@ type GetRunPlan200JSONResponseBodyTargetsRunParameters1 struct {
 type GetRunPlan200JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // GetRunPlan200JSONResponseBodyTargetsRunParameters11 defines parameters for GetRunPlan.
-type GetRunPlan200JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type GetRunPlan200JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // GetRunPlan200JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for GetRunPlan.
 type GetRunPlan200JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -61698,10 +63290,13 @@ type RerunRunPlanJSONBody struct {
 	// IdempotencyKey Repeat the same key to make a retry join the batch the first call started instead of running everything again. Send the same request with it: the same key over a different configuration starts its own batch. Defaults to a new key per call.
 	IdempotencyKey *string `json:"idempotencyKey,omitempty"`
 
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
+
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RerunRunPlanJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 }
 
@@ -61728,7 +63323,7 @@ type RerunRunPlanJSONBodyParameters1 struct {
 type RerunRunPlanJSONBodyParameters10 map[string]*JsonValue
 
 // RerunRunPlanJSONBodyParameters11 defines parameters for RerunRunPlan.
-type RerunRunPlanJSONBodyParameters11 = []map[string]*JsonValue
+type RerunRunPlanJSONBodyParameters11 = []*JsonValue
 
 // RerunRunPlanJSONBody_Parameters_AdditionalProperties defines parameters for RerunRunPlan.
 type RerunRunPlanJSONBody_Parameters_AdditionalProperties struct {
@@ -61758,7 +63353,7 @@ type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters1 struct {
 type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters10 map[string]*JsonValue
 
 // RerunRunPlan200JSONResponseBodyItemsTargetRunParameters11 defines parameters for RerunRunPlan.
-type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters11 = []map[string]*JsonValue
+type RerunRunPlan200JSONResponseBodyItemsTargetRunParameters11 = []*JsonValue
 
 // RerunRunPlan200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties defines parameters for RerunRunPlan.
 type RerunRunPlan200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties struct {
@@ -61847,7 +63442,7 @@ type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters1 struct {
 type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters10 map[string]*JsonValue
 
 // PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters11 defines parameters for PostApiScenarioEvents.
-type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters11 = []map[string]*JsonValue
+type PostApiScenarioEventsJSONBody0MetadataLangwatchTargetParameters11 = []*JsonValue
 
 // PostApiScenarioEventsJSONBody_0_Metadata_Langwatch_TargetParameters_AdditionalProperties defines parameters for PostApiScenarioEvents.
 type PostApiScenarioEventsJSONBody_0_Metadata_Langwatch_TargetParameters_AdditionalProperties struct {
@@ -62699,7 +64294,7 @@ type GetApiScenarios200JSONResponseBodyParametersDefaultValue1 struct {
 type GetApiScenarios200JSONResponseBodyParametersDefaultValue10 map[string]*JsonValue
 
 // GetApiScenarios200JSONResponseBodyParametersDefaultValue11 defines parameters for GetApiScenarios.
-type GetApiScenarios200JSONResponseBodyParametersDefaultValue11 = []map[string]*JsonValue
+type GetApiScenarios200JSONResponseBodyParametersDefaultValue11 = []*JsonValue
 
 // GetApiScenarios200JSONResponseBody_Parameters_DefaultValue defines parameters for GetApiScenarios.
 type GetApiScenarios200JSONResponseBody_Parameters_DefaultValue struct {
@@ -62860,7 +64455,7 @@ type PostApiScenariosJSONBodyParametersDefaultValue1 struct {
 type PostApiScenariosJSONBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PostApiScenariosJSONBodyParametersDefaultValue11 defines parameters for PostApiScenarios.
-type PostApiScenariosJSONBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PostApiScenariosJSONBodyParametersDefaultValue11 = []*JsonValue
 
 // PostApiScenariosJSONBody_Parameters_DefaultValue defines parameters for PostApiScenarios.
 type PostApiScenariosJSONBody_Parameters_DefaultValue struct {
@@ -62964,7 +64559,7 @@ type PostApiScenarios201JSONResponseBodyParametersDefaultValue1 struct {
 type PostApiScenarios201JSONResponseBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PostApiScenarios201JSONResponseBodyParametersDefaultValue11 defines parameters for PostApiScenarios.
-type PostApiScenarios201JSONResponseBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PostApiScenarios201JSONResponseBodyParametersDefaultValue11 = []*JsonValue
 
 // PostApiScenarios201JSONResponseBody_Parameters_DefaultValue defines parameters for PostApiScenarios.
 type PostApiScenarios201JSONResponseBody_Parameters_DefaultValue struct {
@@ -63057,7 +64652,7 @@ type GetApiScenariosById200JSONResponseBodyParametersDefaultValue1 struct {
 type GetApiScenariosById200JSONResponseBodyParametersDefaultValue10 map[string]*JsonValue
 
 // GetApiScenariosById200JSONResponseBodyParametersDefaultValue11 defines parameters for GetApiScenariosById.
-type GetApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []map[string]*JsonValue
+type GetApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []*JsonValue
 
 // GetApiScenariosById200JSONResponseBody_Parameters_DefaultValue defines parameters for GetApiScenariosById.
 type GetApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
@@ -63201,7 +64796,7 @@ type PatchApiScenariosByIdJSONBodyParametersDefaultValue1 struct {
 type PatchApiScenariosByIdJSONBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PatchApiScenariosByIdJSONBodyParametersDefaultValue11 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosByIdJSONBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PatchApiScenariosByIdJSONBodyParametersDefaultValue11 = []*JsonValue
 
 // PatchApiScenariosByIdJSONBody_Parameters_DefaultValue defines parameters for PatchApiScenariosById.
 type PatchApiScenariosByIdJSONBody_Parameters_DefaultValue struct {
@@ -63302,7 +64897,7 @@ type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue1 struct {
 type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PatchApiScenariosById200JSONResponseBodyParametersDefaultValue11 defines parameters for PatchApiScenariosById.
-type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PatchApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []*JsonValue
 
 // PatchApiScenariosById200JSONResponseBody_Parameters_DefaultValue defines parameters for PatchApiScenariosById.
 type PatchApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
@@ -63446,7 +65041,7 @@ type PutApiScenariosByIdJSONBodyParametersDefaultValue1 struct {
 type PutApiScenariosByIdJSONBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PutApiScenariosByIdJSONBodyParametersDefaultValue11 defines parameters for PutApiScenariosById.
-type PutApiScenariosByIdJSONBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PutApiScenariosByIdJSONBodyParametersDefaultValue11 = []*JsonValue
 
 // PutApiScenariosByIdJSONBody_Parameters_DefaultValue defines parameters for PutApiScenariosById.
 type PutApiScenariosByIdJSONBody_Parameters_DefaultValue struct {
@@ -63547,7 +65142,7 @@ type PutApiScenariosById200JSONResponseBodyParametersDefaultValue1 struct {
 type PutApiScenariosById200JSONResponseBodyParametersDefaultValue10 map[string]*JsonValue
 
 // PutApiScenariosById200JSONResponseBodyParametersDefaultValue11 defines parameters for PutApiScenariosById.
-type PutApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []map[string]*JsonValue
+type PutApiScenariosById200JSONResponseBodyParametersDefaultValue11 = []*JsonValue
 
 // PutApiScenariosById200JSONResponseBody_Parameters_DefaultValue defines parameters for PutApiScenariosById.
 type PutApiScenariosById200JSONResponseBody_Parameters_DefaultValue struct {
@@ -63640,7 +65235,7 @@ type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDe
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue10 map[string]*JsonValue
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue11 defines parameters for GetApiScenariosByIdVersionsByVersion.
-type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue11 = []map[string]*JsonValue
+type GetApiScenariosByIdVersionsByVersion200JSONResponseBodySnapshotParametersDefaultValue11 = []*JsonValue
 
 // GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Parameters_DefaultValue defines parameters for GetApiScenariosByIdVersionsByVersion.
 type GetApiScenariosByIdVersionsByVersion200JSONResponseBody_Snapshot_Parameters_DefaultValue struct {
@@ -64068,6 +65663,14 @@ type GetApiSuitesParamsKind string
 // GetApiSuites200JSONResponseBodyKind defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBodyKind string
 
+// GetApiSuites200JSONResponseBodyMaxParallel0 defines parameters for GetApiSuites.
+type GetApiSuites200JSONResponseBodyMaxParallel0 = int
+
+// GetApiSuites200JSONResponseBody_MaxParallel defines parameters for GetApiSuites.
+type GetApiSuites200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
+
 // GetApiSuites200JSONResponseBodyScope0 defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBodyScope0 struct {
 	Mode GetApiSuites200JSONResponseBodyScope0Mode `json:"mode"`
@@ -64130,7 +65733,7 @@ type GetApiSuites200JSONResponseBodyTargetsRunParameters1 struct {
 type GetApiSuites200JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // GetApiSuites200JSONResponseBodyTargetsRunParameters11 defines parameters for GetApiSuites.
-type GetApiSuites200JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type GetApiSuites200JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // GetApiSuites200JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for GetApiSuites.
 type GetApiSuites200JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64251,7 +65854,7 @@ type PostApiSuitesJSONBodyTargetsRunParameters1 struct {
 type PostApiSuitesJSONBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PostApiSuitesJSONBodyTargetsRunParameters11 defines parameters for PostApiSuites.
-type PostApiSuitesJSONBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PostApiSuitesJSONBodyTargetsRunParameters11 = []*JsonValue
 
 // PostApiSuitesJSONBody_Targets_RunParameters_AdditionalProperties defines parameters for PostApiSuites.
 type PostApiSuitesJSONBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64287,6 +65890,14 @@ type PostApiSuitesJSONBodyTargetsType string
 
 // PostApiSuites201JSONResponseBodyKind defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBodyKind string
+
+// PostApiSuites201JSONResponseBodyMaxParallel0 defines parameters for PostApiSuites.
+type PostApiSuites201JSONResponseBodyMaxParallel0 = int
+
+// PostApiSuites201JSONResponseBody_MaxParallel defines parameters for PostApiSuites.
+type PostApiSuites201JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // PostApiSuites201JSONResponseBodyScope0 defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBodyScope0 struct {
@@ -64350,7 +65961,7 @@ type PostApiSuites201JSONResponseBodyTargetsRunParameters1 struct {
 type PostApiSuites201JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PostApiSuites201JSONResponseBodyTargetsRunParameters11 defines parameters for PostApiSuites.
-type PostApiSuites201JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PostApiSuites201JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // PostApiSuites201JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for PostApiSuites.
 type PostApiSuites201JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64386,6 +65997,14 @@ type PostApiSuites201JSONResponseBodyTargetsType string
 
 // GetApiSuitesById200JSONResponseBodyKind defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBodyKind string
+
+// GetApiSuitesById200JSONResponseBodyMaxParallel0 defines parameters for GetApiSuitesById.
+type GetApiSuitesById200JSONResponseBodyMaxParallel0 = int
+
+// GetApiSuitesById200JSONResponseBody_MaxParallel defines parameters for GetApiSuitesById.
+type GetApiSuitesById200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // GetApiSuitesById200JSONResponseBodyScope0 defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBodyScope0 struct {
@@ -64449,7 +66068,7 @@ type GetApiSuitesById200JSONResponseBodyTargetsRunParameters1 struct {
 type GetApiSuitesById200JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // GetApiSuitesById200JSONResponseBodyTargetsRunParameters11 defines parameters for GetApiSuitesById.
-type GetApiSuitesById200JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type GetApiSuitesById200JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // GetApiSuitesById200JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for GetApiSuitesById.
 type GetApiSuitesById200JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64564,7 +66183,7 @@ type PatchApiSuitesByIdJSONBodyTargetsRunParameters1 struct {
 type PatchApiSuitesByIdJSONBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PatchApiSuitesByIdJSONBodyTargetsRunParameters11 defines parameters for PatchApiSuitesById.
-type PatchApiSuitesByIdJSONBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PatchApiSuitesByIdJSONBodyTargetsRunParameters11 = []*JsonValue
 
 // PatchApiSuitesByIdJSONBody_Targets_RunParameters_AdditionalProperties defines parameters for PatchApiSuitesById.
 type PatchApiSuitesByIdJSONBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64600,6 +66219,14 @@ type PatchApiSuitesByIdJSONBodyTargetsType string
 
 // PatchApiSuitesById200JSONResponseBodyKind defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBodyKind string
+
+// PatchApiSuitesById200JSONResponseBodyMaxParallel0 defines parameters for PatchApiSuitesById.
+type PatchApiSuitesById200JSONResponseBodyMaxParallel0 = int
+
+// PatchApiSuitesById200JSONResponseBody_MaxParallel defines parameters for PatchApiSuitesById.
+type PatchApiSuitesById200JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // PatchApiSuitesById200JSONResponseBodyScope0 defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBodyScope0 struct {
@@ -64663,7 +66290,7 @@ type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters1 struct {
 type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PatchApiSuitesById200JSONResponseBodyTargetsRunParameters11 defines parameters for PatchApiSuitesById.
-type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PatchApiSuitesById200JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // PatchApiSuitesById200JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for PatchApiSuitesById.
 type PatchApiSuitesById200JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64699,6 +66326,14 @@ type PatchApiSuitesById200JSONResponseBodyTargetsType string
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyKind defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBodyKind string
+
+// PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 defines parameters for PostApiSuitesByIdDuplicate.
+type PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 = int
+
+// PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel defines parameters for PostApiSuitesByIdDuplicate.
+type PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel struct {
+	union json.RawMessage
+}
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyScope0 defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBodyScope0 struct {
@@ -64762,7 +66397,7 @@ type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters1 struct {
 type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters11 defines parameters for PostApiSuitesByIdDuplicate.
-type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PostApiSuitesByIdDuplicate201JSONResponseBodyTargetsRunParameters11 = []*JsonValue
 
 // PostApiSuitesByIdDuplicate201JSONResponseBody_Targets_RunParameters_AdditionalProperties defines parameters for PostApiSuitesByIdDuplicate.
 type PostApiSuitesByIdDuplicate201JSONResponseBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64809,7 +66444,7 @@ type PostApiSuitesByIdRunJSONBody struct {
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.
 	Parameters *map[string]PostApiSuitesByIdRunJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
 	// RepeatCount How many times each scenario and target pairing runs, between 1 and 5. Used only when the id names a test suite.
@@ -64857,7 +66492,7 @@ type PostApiSuitesByIdRunJSONBodyParameters1 struct {
 type PostApiSuitesByIdRunJSONBodyParameters10 map[string]*JsonValue
 
 // PostApiSuitesByIdRunJSONBodyParameters11 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRunJSONBodyParameters11 = []map[string]*JsonValue
+type PostApiSuitesByIdRunJSONBodyParameters11 = []*JsonValue
 
 // PostApiSuitesByIdRunJSONBody_Parameters_AdditionalProperties defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRunJSONBody_Parameters_AdditionalProperties struct {
@@ -64887,7 +66522,7 @@ type PostApiSuitesByIdRunJSONBodyTargetsRunParameters1 struct {
 type PostApiSuitesByIdRunJSONBodyTargetsRunParameters10 map[string]*JsonValue
 
 // PostApiSuitesByIdRunJSONBodyTargetsRunParameters11 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRunJSONBodyTargetsRunParameters11 = []map[string]*JsonValue
+type PostApiSuitesByIdRunJSONBodyTargetsRunParameters11 = []*JsonValue
 
 // PostApiSuitesByIdRunJSONBody_Targets_RunParameters_AdditionalProperties defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRunJSONBody_Targets_RunParameters_AdditionalProperties struct {
@@ -64960,7 +66595,7 @@ type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters1 struct {
 type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters10 map[string]*JsonValue
 
 // PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters11 defines parameters for PostApiSuitesByIdRun.
-type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters11 = []map[string]*JsonValue
+type PostApiSuitesByIdRun200JSONResponseBodyItemsTargetRunParameters11 = []*JsonValue
 
 // PostApiSuitesByIdRun200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties defines parameters for PostApiSuitesByIdRun.
 type PostApiSuitesByIdRun200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties struct {
@@ -65295,13 +66930,16 @@ type RunTestSuiteJSONBody struct {
 	// JudgeModel The model that judges every scenario in this run. Leave it out for the scenario or project default.
 	JudgeModel *RunTestSuiteJSONBody_JudgeModel `json:"judgeModel,omitempty"`
 
+	// MaxParallel The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.
+	MaxParallel *int `json:"maxParallel,omitempty"`
+
 	// Name The run plan this run joins or creates. Leave it out and the name is derived from the suite name and the targets.
 	Name *string `json:"name,omitempty"`
 
 	// Note One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
 	Note *string `json:"note,omitempty"`
 
-	// Parameters Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
+	// Parameters Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.
 	Parameters *map[string]RunTestSuiteJSONBody_Parameters_AdditionalProperties `json:"parameters,omitempty"`
 
 	// RepeatCount How many times each scenario and target pairing runs. Between 1 and 5; defaults to 1.
@@ -65357,7 +66995,7 @@ type RunTestSuiteJSONBodyParameters1 struct {
 type RunTestSuiteJSONBodyParameters10 map[string]*JsonValue
 
 // RunTestSuiteJSONBodyParameters11 defines parameters for RunTestSuite.
-type RunTestSuiteJSONBodyParameters11 = []map[string]*JsonValue
+type RunTestSuiteJSONBodyParameters11 = []*JsonValue
 
 // RunTestSuiteJSONBody_Parameters_AdditionalProperties defines parameters for RunTestSuite.
 type RunTestSuiteJSONBody_Parameters_AdditionalProperties struct {
@@ -65395,7 +67033,7 @@ type RunTestSuiteJSONBodyTargetsRunParameters1 struct {
 type RunTestSuiteJSONBodyTargetsRunParameters10 map[string]*JsonValue
 
 // RunTestSuiteJSONBodyTargetsRunParameters11 defines parameters for RunTestSuite.
-type RunTestSuiteJSONBodyTargetsRunParameters11 = []map[string]*JsonValue
+type RunTestSuiteJSONBodyTargetsRunParameters11 = []*JsonValue
 
 // RunTestSuiteJSONBody_Targets_RunParameters_AdditionalProperties defines parameters for RunTestSuite.
 type RunTestSuiteJSONBody_Targets_RunParameters_AdditionalProperties struct {
@@ -65468,7 +67106,7 @@ type RunTestSuite200JSONResponseBodyItemsTargetRunParameters1 struct {
 type RunTestSuite200JSONResponseBodyItemsTargetRunParameters10 map[string]*JsonValue
 
 // RunTestSuite200JSONResponseBodyItemsTargetRunParameters11 defines parameters for RunTestSuite.
-type RunTestSuite200JSONResponseBodyItemsTargetRunParameters11 = []map[string]*JsonValue
+type RunTestSuite200JSONResponseBodyItemsTargetRunParameters11 = []*JsonValue
 
 // RunTestSuite200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties defines parameters for RunTestSuite.
 type RunTestSuite200JSONResponseBody_Items_Target_RunParameters_AdditionalProperties struct {
@@ -90794,94 +92432,6 @@ func (t *Trace_Spans_Item) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-// AsHoisted0Enum0 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum0
-func (t Hoisted0_Enum_Item) AsHoisted0Enum0() (Hoisted0Enum0, error) {
-	var body Hoisted0Enum0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum0 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum0
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum0(v Hoisted0Enum0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum0 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum0
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum0(v Hoisted0Enum0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsHoisted0Enum1 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum1
-func (t Hoisted0_Enum_Item) AsHoisted0Enum1() (Hoisted0Enum1, error) {
-	var body Hoisted0Enum1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum1 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum1
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum1(v Hoisted0Enum1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum1 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum1
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum1(v Hoisted0Enum1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsHoisted0Enum2 returns the union data inside the Hoisted0_Enum_Item as a Hoisted0Enum2
-func (t Hoisted0_Enum_Item) AsHoisted0Enum2() (Hoisted0Enum2, error) {
-	var body Hoisted0Enum2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromHoisted0Enum2 overwrites any union data inside the Hoisted0_Enum_Item as the provided Hoisted0Enum2
-func (t *Hoisted0_Enum_Item) FromHoisted0Enum2(v Hoisted0Enum2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeHoisted0Enum2 performs a merge with any union data inside the Hoisted0_Enum_Item, using the provided Hoisted0Enum2
-func (t *Hoisted0_Enum_Item) MergeHoisted0Enum2(v Hoisted0Enum2) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t Hoisted0_Enum_Item) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *Hoisted0_Enum_Item) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
 // AsPostApiGatewayV1BudgetsJSONBodyLimitUsd0 returns the union data inside the PostApiGatewayV1BudgetsJSONBody_LimitUsd as a PostApiGatewayV1BudgetsJSONBodyLimitUsd0
 func (t PostApiGatewayV1BudgetsJSONBody_LimitUsd) AsPostApiGatewayV1BudgetsJSONBodyLimitUsd0() (PostApiGatewayV1BudgetsJSONBodyLimitUsd0, error) {
 	var body PostApiGatewayV1BudgetsJSONBodyLimitUsd0
@@ -98596,6 +100146,68 @@ func (t *ListAgents200JSONResponseBody_Data_Owner) UnmarshalJSON(b []byte) error
 	return err
 }
 
+// AsListAgents200JSONResponseBodyDataParametersDefaultValue30 returns the union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3 as a ListAgents200JSONResponseBodyDataParametersDefaultValue30
+func (t ListAgents200JSONResponseBodyDataParametersDefaultValue3) AsListAgents200JSONResponseBodyDataParametersDefaultValue30() (ListAgents200JSONResponseBodyDataParametersDefaultValue30, error) {
+	var body ListAgents200JSONResponseBodyDataParametersDefaultValue30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListAgents200JSONResponseBodyDataParametersDefaultValue30 overwrites any union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3 as the provided ListAgents200JSONResponseBodyDataParametersDefaultValue30
+func (t *ListAgents200JSONResponseBodyDataParametersDefaultValue3) FromListAgents200JSONResponseBodyDataParametersDefaultValue30(v ListAgents200JSONResponseBodyDataParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListAgents200JSONResponseBodyDataParametersDefaultValue30 performs a merge with any union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3, using the provided ListAgents200JSONResponseBodyDataParametersDefaultValue30
+func (t *ListAgents200JSONResponseBodyDataParametersDefaultValue3) MergeListAgents200JSONResponseBodyDataParametersDefaultValue30(v ListAgents200JSONResponseBodyDataParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsListAgents200JSONResponseBodyDataParametersDefaultValue31 returns the union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3 as a ListAgents200JSONResponseBodyDataParametersDefaultValue31
+func (t ListAgents200JSONResponseBodyDataParametersDefaultValue3) AsListAgents200JSONResponseBodyDataParametersDefaultValue31() (ListAgents200JSONResponseBodyDataParametersDefaultValue31, error) {
+	var body ListAgents200JSONResponseBodyDataParametersDefaultValue31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListAgents200JSONResponseBodyDataParametersDefaultValue31 overwrites any union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3 as the provided ListAgents200JSONResponseBodyDataParametersDefaultValue31
+func (t *ListAgents200JSONResponseBodyDataParametersDefaultValue3) FromListAgents200JSONResponseBodyDataParametersDefaultValue31(v ListAgents200JSONResponseBodyDataParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListAgents200JSONResponseBodyDataParametersDefaultValue31 performs a merge with any union data inside the ListAgents200JSONResponseBodyDataParametersDefaultValue3, using the provided ListAgents200JSONResponseBodyDataParametersDefaultValue31
+func (t *ListAgents200JSONResponseBodyDataParametersDefaultValue3) MergeListAgents200JSONResponseBodyDataParametersDefaultValue31(v ListAgents200JSONResponseBodyDataParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListAgents200JSONResponseBodyDataParametersDefaultValue3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListAgents200JSONResponseBodyDataParametersDefaultValue3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsListAgents200JSONResponseBodyDataParametersDefaultValue0 returns the union data inside the ListAgents200JSONResponseBody_Data_Parameters_DefaultValue as a ListAgents200JSONResponseBodyDataParametersDefaultValue0
 func (t ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) AsListAgents200JSONResponseBodyDataParametersDefaultValue0() (ListAgents200JSONResponseBodyDataParametersDefaultValue0, error) {
 	var body ListAgents200JSONResponseBodyDataParametersDefaultValue0
@@ -98664,6 +100276,32 @@ func (t *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) FromListAge
 
 // MergeListAgents200JSONResponseBodyDataParametersDefaultValue2 performs a merge with any union data inside the ListAgents200JSONResponseBody_Data_Parameters_DefaultValue, using the provided ListAgents200JSONResponseBodyDataParametersDefaultValue2
 func (t *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) MergeListAgents200JSONResponseBodyDataParametersDefaultValue2(v ListAgents200JSONResponseBodyDataParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsListAgents200JSONResponseBodyDataParametersDefaultValue3 returns the union data inside the ListAgents200JSONResponseBody_Data_Parameters_DefaultValue as a ListAgents200JSONResponseBodyDataParametersDefaultValue3
+func (t ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) AsListAgents200JSONResponseBodyDataParametersDefaultValue3() (ListAgents200JSONResponseBodyDataParametersDefaultValue3, error) {
+	var body ListAgents200JSONResponseBodyDataParametersDefaultValue3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListAgents200JSONResponseBodyDataParametersDefaultValue3 overwrites any union data inside the ListAgents200JSONResponseBody_Data_Parameters_DefaultValue as the provided ListAgents200JSONResponseBodyDataParametersDefaultValue3
+func (t *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) FromListAgents200JSONResponseBodyDataParametersDefaultValue3(v ListAgents200JSONResponseBodyDataParametersDefaultValue3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListAgents200JSONResponseBodyDataParametersDefaultValue3 performs a merge with any union data inside the ListAgents200JSONResponseBody_Data_Parameters_DefaultValue, using the provided ListAgents200JSONResponseBodyDataParametersDefaultValue3
+func (t *ListAgents200JSONResponseBody_Data_Parameters_DefaultValue) MergeListAgents200JSONResponseBodyDataParametersDefaultValue3(v ListAgents200JSONResponseBodyDataParametersDefaultValue3) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -99036,6 +100674,156 @@ func (t *CreateAgentJSONBody) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue00 returns the union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody0ConfigRunParametersDefaultValue00
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue00() (CreateAgentJSONBody0ConfigRunParametersDefaultValue00, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue00 overwrites any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue00(v CreateAgentJSONBody0ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue00 performs a merge with any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue00(v CreateAgentJSONBody0ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue01 returns the union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody0ConfigRunParametersDefaultValue01
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue01() (CreateAgentJSONBody0ConfigRunParametersDefaultValue01, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue01 overwrites any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue01(v CreateAgentJSONBody0ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue01 performs a merge with any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue01(v CreateAgentJSONBody0ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue02 returns the union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody0ConfigRunParametersDefaultValue02
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue02() (CreateAgentJSONBody0ConfigRunParametersDefaultValue02, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue02 overwrites any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue02(v CreateAgentJSONBody0ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue02 performs a merge with any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue02(v CreateAgentJSONBody0ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue10 returns the union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody0ConfigRunParametersDefaultValue10
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue10() (CreateAgentJSONBody0ConfigRunParametersDefaultValue10, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue10 overwrites any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue10(v CreateAgentJSONBody0ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue10 performs a merge with any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue10(v CreateAgentJSONBody0ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue11 returns the union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody0ConfigRunParametersDefaultValue11
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue11() (CreateAgentJSONBody0ConfigRunParametersDefaultValue11, error) {
+	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue11 overwrites any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue11(v CreateAgentJSONBody0ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue11 performs a merge with any union data inside the CreateAgentJSONBody0ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue11(v CreateAgentJSONBody0ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody0ConfigRunParametersDefaultValue1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody0ConfigRunParametersDefaultValue1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody0ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as a CreateAgentJSONBody0ConfigRunParametersDefaultValue0
 func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue0() (CreateAgentJSONBody0ConfigRunParametersDefaultValue0, error) {
 	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue0
@@ -99078,32 +100866,6 @@ func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) FromCreateAgen
 
 // MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue1
 func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue1(v CreateAgentJSONBody0ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody0ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as a CreateAgentJSONBody0ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody0ConfigRunParametersDefaultValue2() (CreateAgentJSONBody0ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody0ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody0ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody0ConfigRunParametersDefaultValue2(v CreateAgentJSONBody0ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_0_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody0ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_0_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody0ConfigRunParametersDefaultValue2(v CreateAgentJSONBody0ConfigRunParametersDefaultValue2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -99274,6 +101036,156 @@ func (t *CreateAgentJSONBody_1_Config_Parameters_Item) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue00 returns the union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody1ConfigRunParametersDefaultValue00
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue00() (CreateAgentJSONBody1ConfigRunParametersDefaultValue00, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue00 overwrites any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue00(v CreateAgentJSONBody1ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue00 performs a merge with any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue00(v CreateAgentJSONBody1ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue01 returns the union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody1ConfigRunParametersDefaultValue01
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue01() (CreateAgentJSONBody1ConfigRunParametersDefaultValue01, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue01 overwrites any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue01(v CreateAgentJSONBody1ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue01 performs a merge with any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue01(v CreateAgentJSONBody1ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue02 returns the union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody1ConfigRunParametersDefaultValue02
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue02() (CreateAgentJSONBody1ConfigRunParametersDefaultValue02, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue02 overwrites any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue02(v CreateAgentJSONBody1ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue02 performs a merge with any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue02(v CreateAgentJSONBody1ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue10 returns the union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody1ConfigRunParametersDefaultValue10
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue10() (CreateAgentJSONBody1ConfigRunParametersDefaultValue10, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue10 overwrites any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue10(v CreateAgentJSONBody1ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue10 performs a merge with any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue10(v CreateAgentJSONBody1ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue11 returns the union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody1ConfigRunParametersDefaultValue11
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue11() (CreateAgentJSONBody1ConfigRunParametersDefaultValue11, error) {
+	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue11 overwrites any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue11(v CreateAgentJSONBody1ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue11 performs a merge with any union data inside the CreateAgentJSONBody1ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue11(v CreateAgentJSONBody1ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody1ConfigRunParametersDefaultValue1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody1ConfigRunParametersDefaultValue1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody1ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as a CreateAgentJSONBody1ConfigRunParametersDefaultValue0
 func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue0() (CreateAgentJSONBody1ConfigRunParametersDefaultValue0, error) {
 	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue0
@@ -99316,32 +101228,6 @@ func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) FromCreateAgen
 
 // MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue1
 func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue1(v CreateAgentJSONBody1ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody1ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as a CreateAgentJSONBody1ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody1ConfigRunParametersDefaultValue2() (CreateAgentJSONBody1ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody1ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody1ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody1ConfigRunParametersDefaultValue2(v CreateAgentJSONBody1ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_1_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody1ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_1_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody1ConfigRunParametersDefaultValue2(v CreateAgentJSONBody1ConfigRunParametersDefaultValue2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -99512,6 +101398,156 @@ func (t *CreateAgentJSONBody_1_Config_ScenarioMappings_AdditionalProperties) Unm
 	return err
 }
 
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue00 returns the union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody2ConfigRunParametersDefaultValue00
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue00() (CreateAgentJSONBody2ConfigRunParametersDefaultValue00, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue00 overwrites any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue00(v CreateAgentJSONBody2ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue00 performs a merge with any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue00(v CreateAgentJSONBody2ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue01 returns the union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody2ConfigRunParametersDefaultValue01
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue01() (CreateAgentJSONBody2ConfigRunParametersDefaultValue01, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue01 overwrites any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue01(v CreateAgentJSONBody2ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue01 performs a merge with any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue01(v CreateAgentJSONBody2ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue02 returns the union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody2ConfigRunParametersDefaultValue02
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue02() (CreateAgentJSONBody2ConfigRunParametersDefaultValue02, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue02 overwrites any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue02(v CreateAgentJSONBody2ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue02 performs a merge with any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue02(v CreateAgentJSONBody2ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue10 returns the union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody2ConfigRunParametersDefaultValue10
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue10() (CreateAgentJSONBody2ConfigRunParametersDefaultValue10, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue10 overwrites any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue10(v CreateAgentJSONBody2ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue10 performs a merge with any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue10(v CreateAgentJSONBody2ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue11 returns the union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody2ConfigRunParametersDefaultValue11
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue11() (CreateAgentJSONBody2ConfigRunParametersDefaultValue11, error) {
+	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue11 overwrites any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue11(v CreateAgentJSONBody2ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue11 performs a merge with any union data inside the CreateAgentJSONBody2ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue11(v CreateAgentJSONBody2ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody2ConfigRunParametersDefaultValue1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody2ConfigRunParametersDefaultValue1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody2ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as a CreateAgentJSONBody2ConfigRunParametersDefaultValue0
 func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue0() (CreateAgentJSONBody2ConfigRunParametersDefaultValue0, error) {
 	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue0
@@ -99554,32 +101590,6 @@ func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) FromCreateAgen
 
 // MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue1
 func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue1(v CreateAgentJSONBody2ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody2ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as a CreateAgentJSONBody2ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody2ConfigRunParametersDefaultValue2() (CreateAgentJSONBody2ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody2ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody2ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody2ConfigRunParametersDefaultValue2(v CreateAgentJSONBody2ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_2_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody2ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_2_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody2ConfigRunParametersDefaultValue2(v CreateAgentJSONBody2ConfigRunParametersDefaultValue2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -99864,6 +101874,156 @@ func (t *CreateAgentJSONBody_3_Config_Auth) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue00 returns the union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody3ConfigRunParametersDefaultValue00
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue00() (CreateAgentJSONBody3ConfigRunParametersDefaultValue00, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue00 overwrites any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue00(v CreateAgentJSONBody3ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue00 performs a merge with any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue00(v CreateAgentJSONBody3ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue01 returns the union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody3ConfigRunParametersDefaultValue01
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue01() (CreateAgentJSONBody3ConfigRunParametersDefaultValue01, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue01 overwrites any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue01(v CreateAgentJSONBody3ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue01 performs a merge with any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue01(v CreateAgentJSONBody3ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue02 returns the union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody3ConfigRunParametersDefaultValue02
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue02() (CreateAgentJSONBody3ConfigRunParametersDefaultValue02, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue02 overwrites any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue02(v CreateAgentJSONBody3ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue02 performs a merge with any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue02(v CreateAgentJSONBody3ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue10 returns the union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody3ConfigRunParametersDefaultValue10
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue10() (CreateAgentJSONBody3ConfigRunParametersDefaultValue10, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue10 overwrites any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue10(v CreateAgentJSONBody3ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue10 performs a merge with any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue10(v CreateAgentJSONBody3ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue11 returns the union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody3ConfigRunParametersDefaultValue11
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue11() (CreateAgentJSONBody3ConfigRunParametersDefaultValue11, error) {
+	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue11 overwrites any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue11(v CreateAgentJSONBody3ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue11 performs a merge with any union data inside the CreateAgentJSONBody3ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue11(v CreateAgentJSONBody3ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody3ConfigRunParametersDefaultValue1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody3ConfigRunParametersDefaultValue1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody3ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as a CreateAgentJSONBody3ConfigRunParametersDefaultValue0
 func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue0() (CreateAgentJSONBody3ConfigRunParametersDefaultValue0, error) {
 	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue0
@@ -99906,32 +102066,6 @@ func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) FromCreateAgen
 
 // MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue1
 func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue1(v CreateAgentJSONBody3ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody3ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as a CreateAgentJSONBody3ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody3ConfigRunParametersDefaultValue2() (CreateAgentJSONBody3ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody3ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody3ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody3ConfigRunParametersDefaultValue2(v CreateAgentJSONBody3ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_3_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody3ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_3_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody3ConfigRunParametersDefaultValue2(v CreateAgentJSONBody3ConfigRunParametersDefaultValue2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -100164,6 +102298,156 @@ func (t *CreateAgentJSONBody_5_Config) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue00 returns the union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody6ConfigRunParametersDefaultValue00
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue00() (CreateAgentJSONBody6ConfigRunParametersDefaultValue00, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue00
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue00 overwrites any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue00(v CreateAgentJSONBody6ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue00 performs a merge with any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue00
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue00(v CreateAgentJSONBody6ConfigRunParametersDefaultValue00) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue01 returns the union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody6ConfigRunParametersDefaultValue01
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue01() (CreateAgentJSONBody6ConfigRunParametersDefaultValue01, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue01 overwrites any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue01(v CreateAgentJSONBody6ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue01 performs a merge with any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue01
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue01(v CreateAgentJSONBody6ConfigRunParametersDefaultValue01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue02 returns the union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as a CreateAgentJSONBody6ConfigRunParametersDefaultValue02
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue0) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue02() (CreateAgentJSONBody6ConfigRunParametersDefaultValue02, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue02
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue02 overwrites any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0 as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue02(v CreateAgentJSONBody6ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue02 performs a merge with any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue0, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue02
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue02(v CreateAgentJSONBody6ConfigRunParametersDefaultValue02) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue10 returns the union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody6ConfigRunParametersDefaultValue10
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue10() (CreateAgentJSONBody6ConfigRunParametersDefaultValue10, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue10 overwrites any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue10(v CreateAgentJSONBody6ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue10 performs a merge with any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue10
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue10(v CreateAgentJSONBody6ConfigRunParametersDefaultValue10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue11 returns the union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1 as a CreateAgentJSONBody6ConfigRunParametersDefaultValue11
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue1) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue11() (CreateAgentJSONBody6ConfigRunParametersDefaultValue11, error) {
+	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue11 overwrites any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1 as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue1) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue11(v CreateAgentJSONBody6ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue11 performs a merge with any union data inside the CreateAgentJSONBody6ConfigRunParametersDefaultValue1, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue11
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue1) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue11(v CreateAgentJSONBody6ConfigRunParametersDefaultValue11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgentJSONBody6ConfigRunParametersDefaultValue1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgentJSONBody6ConfigRunParametersDefaultValue1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue0
 func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue0() (CreateAgentJSONBody6ConfigRunParametersDefaultValue0, error) {
 	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue0
@@ -100206,32 +102490,6 @@ func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgen
 
 // MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue1
 func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue1(v CreateAgentJSONBody6ConfigRunParametersDefaultValue1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2 returns the union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as a CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) AsCreateAgentJSONBody6ConfigRunParametersDefaultValue2() (CreateAgentJSONBody6ConfigRunParametersDefaultValue2, error) {
-	var body CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2 overwrites any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue as the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) FromCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2 performs a merge with any union data inside the CreateAgentJSONBody_6_Config_RunParameters_DefaultValue, using the provided CreateAgentJSONBody6ConfigRunParametersDefaultValue2
-func (t *CreateAgentJSONBody_6_Config_RunParameters_DefaultValue) MergeCreateAgentJSONBody6ConfigRunParametersDefaultValue2(v CreateAgentJSONBody6ConfigRunParametersDefaultValue2) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -100484,6 +102742,68 @@ func (t *CreateAgent201JSONResponseBody_Owner) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsCreateAgent201JSONResponseBodyParametersDefaultValue30 returns the union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3 as a CreateAgent201JSONResponseBodyParametersDefaultValue30
+func (t CreateAgent201JSONResponseBodyParametersDefaultValue3) AsCreateAgent201JSONResponseBodyParametersDefaultValue30() (CreateAgent201JSONResponseBodyParametersDefaultValue30, error) {
+	var body CreateAgent201JSONResponseBodyParametersDefaultValue30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgent201JSONResponseBodyParametersDefaultValue30 overwrites any union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3 as the provided CreateAgent201JSONResponseBodyParametersDefaultValue30
+func (t *CreateAgent201JSONResponseBodyParametersDefaultValue3) FromCreateAgent201JSONResponseBodyParametersDefaultValue30(v CreateAgent201JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgent201JSONResponseBodyParametersDefaultValue30 performs a merge with any union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3, using the provided CreateAgent201JSONResponseBodyParametersDefaultValue30
+func (t *CreateAgent201JSONResponseBodyParametersDefaultValue3) MergeCreateAgent201JSONResponseBodyParametersDefaultValue30(v CreateAgent201JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgent201JSONResponseBodyParametersDefaultValue31 returns the union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3 as a CreateAgent201JSONResponseBodyParametersDefaultValue31
+func (t CreateAgent201JSONResponseBodyParametersDefaultValue3) AsCreateAgent201JSONResponseBodyParametersDefaultValue31() (CreateAgent201JSONResponseBodyParametersDefaultValue31, error) {
+	var body CreateAgent201JSONResponseBodyParametersDefaultValue31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgent201JSONResponseBodyParametersDefaultValue31 overwrites any union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3 as the provided CreateAgent201JSONResponseBodyParametersDefaultValue31
+func (t *CreateAgent201JSONResponseBodyParametersDefaultValue3) FromCreateAgent201JSONResponseBodyParametersDefaultValue31(v CreateAgent201JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgent201JSONResponseBodyParametersDefaultValue31 performs a merge with any union data inside the CreateAgent201JSONResponseBodyParametersDefaultValue3, using the provided CreateAgent201JSONResponseBodyParametersDefaultValue31
+func (t *CreateAgent201JSONResponseBodyParametersDefaultValue3) MergeCreateAgent201JSONResponseBodyParametersDefaultValue31(v CreateAgent201JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CreateAgent201JSONResponseBodyParametersDefaultValue3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CreateAgent201JSONResponseBodyParametersDefaultValue3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCreateAgent201JSONResponseBodyParametersDefaultValue0 returns the union data inside the CreateAgent201JSONResponseBody_Parameters_DefaultValue as a CreateAgent201JSONResponseBodyParametersDefaultValue0
 func (t CreateAgent201JSONResponseBody_Parameters_DefaultValue) AsCreateAgent201JSONResponseBodyParametersDefaultValue0() (CreateAgent201JSONResponseBodyParametersDefaultValue0, error) {
 	var body CreateAgent201JSONResponseBodyParametersDefaultValue0
@@ -100552,6 +102872,32 @@ func (t *CreateAgent201JSONResponseBody_Parameters_DefaultValue) FromCreateAgent
 
 // MergeCreateAgent201JSONResponseBodyParametersDefaultValue2 performs a merge with any union data inside the CreateAgent201JSONResponseBody_Parameters_DefaultValue, using the provided CreateAgent201JSONResponseBodyParametersDefaultValue2
 func (t *CreateAgent201JSONResponseBody_Parameters_DefaultValue) MergeCreateAgent201JSONResponseBodyParametersDefaultValue2(v CreateAgent201JSONResponseBodyParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCreateAgent201JSONResponseBodyParametersDefaultValue3 returns the union data inside the CreateAgent201JSONResponseBody_Parameters_DefaultValue as a CreateAgent201JSONResponseBodyParametersDefaultValue3
+func (t CreateAgent201JSONResponseBody_Parameters_DefaultValue) AsCreateAgent201JSONResponseBodyParametersDefaultValue3() (CreateAgent201JSONResponseBodyParametersDefaultValue3, error) {
+	var body CreateAgent201JSONResponseBodyParametersDefaultValue3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCreateAgent201JSONResponseBodyParametersDefaultValue3 overwrites any union data inside the CreateAgent201JSONResponseBody_Parameters_DefaultValue as the provided CreateAgent201JSONResponseBodyParametersDefaultValue3
+func (t *CreateAgent201JSONResponseBody_Parameters_DefaultValue) FromCreateAgent201JSONResponseBodyParametersDefaultValue3(v CreateAgent201JSONResponseBodyParametersDefaultValue3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCreateAgent201JSONResponseBodyParametersDefaultValue3 performs a merge with any union data inside the CreateAgent201JSONResponseBody_Parameters_DefaultValue, using the provided CreateAgent201JSONResponseBodyParametersDefaultValue3
+func (t *CreateAgent201JSONResponseBody_Parameters_DefaultValue) MergeCreateAgent201JSONResponseBodyParametersDefaultValue3(v CreateAgent201JSONResponseBodyParametersDefaultValue3) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -100908,6 +103254,68 @@ func (t *PostConnectedAgentFramesJSONBody_Frames_Item) UnmarshalJSON(b []byte) e
 	return err
 }
 
+// AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params30 returns the union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 as a PollConnectedAgentInstance200JSONResponseBodyFrames0Params30
+func (t PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params30() (PollConnectedAgentInstance200JSONResponseBodyFrames0Params30, error) {
+	var body PollConnectedAgentInstance200JSONResponseBodyFrames0Params30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params30 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params30
+func (t *PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params30(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params30 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params30
+func (t *PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params30(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params31 returns the union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 as a PollConnectedAgentInstance200JSONResponseBodyFrames0Params31
+func (t PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params31() (PollConnectedAgentInstance200JSONResponseBodyFrames0Params31, error) {
+	var body PollConnectedAgentInstance200JSONResponseBodyFrames0Params31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params31 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3 as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params31
+func (t *PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params31(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params31 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBodyFrames0Params3, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params31
+func (t *PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params31(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params0 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0Params0
 func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params0() (PollConnectedAgentInstance200JSONResponseBodyFrames0Params0, error) {
 	var body PollConnectedAgentInstance200JSONResponseBodyFrames0Params0
@@ -100986,74 +103394,38 @@ func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_Additiona
 	return err
 }
 
+// AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params3 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0Params3
+func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0Params3() (PollConnectedAgentInstance200JSONResponseBodyFrames0Params3, error) {
+	var body PollConnectedAgentInstance200JSONResponseBodyFrames0Params3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params3 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params3
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) FromPollConnectedAgentInstance200JSONResponseBodyFrames0Params3(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params3 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0Params3
+func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) MergePollConnectedAgentInstance200JSONResponseBodyFrames0Params3(v PollConnectedAgentInstance200JSONResponseBodyFrames0Params3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
 }
 
 func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Params_AdditionalProperties) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
-func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0() (PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0, error) {
-	var body PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
-func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0
-func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 returns the union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as a PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
-func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) AsPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1() (PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1, error) {
-	var body PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 overwrites any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties as the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
-func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) FromPollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1 performs a merge with any union data inside the PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties, using the provided PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1
-func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MergePollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1(v PollConnectedAgentInstance200JSONResponseBodyFrames0RunFixtures1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *PollConnectedAgentInstance200JSONResponseBody_Frames_0_Run_Fixtures_AdditionalProperties) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -101414,6 +103786,68 @@ func (t *GetAgent200JSONResponseBody_Owner) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsGetAgent200JSONResponseBodyParametersDefaultValue30 returns the union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3 as a GetAgent200JSONResponseBodyParametersDefaultValue30
+func (t GetAgent200JSONResponseBodyParametersDefaultValue3) AsGetAgent200JSONResponseBodyParametersDefaultValue30() (GetAgent200JSONResponseBodyParametersDefaultValue30, error) {
+	var body GetAgent200JSONResponseBodyParametersDefaultValue30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetAgent200JSONResponseBodyParametersDefaultValue30 overwrites any union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3 as the provided GetAgent200JSONResponseBodyParametersDefaultValue30
+func (t *GetAgent200JSONResponseBodyParametersDefaultValue3) FromGetAgent200JSONResponseBodyParametersDefaultValue30(v GetAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetAgent200JSONResponseBodyParametersDefaultValue30 performs a merge with any union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3, using the provided GetAgent200JSONResponseBodyParametersDefaultValue30
+func (t *GetAgent200JSONResponseBodyParametersDefaultValue3) MergeGetAgent200JSONResponseBodyParametersDefaultValue30(v GetAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetAgent200JSONResponseBodyParametersDefaultValue31 returns the union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3 as a GetAgent200JSONResponseBodyParametersDefaultValue31
+func (t GetAgent200JSONResponseBodyParametersDefaultValue3) AsGetAgent200JSONResponseBodyParametersDefaultValue31() (GetAgent200JSONResponseBodyParametersDefaultValue31, error) {
+	var body GetAgent200JSONResponseBodyParametersDefaultValue31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetAgent200JSONResponseBodyParametersDefaultValue31 overwrites any union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3 as the provided GetAgent200JSONResponseBodyParametersDefaultValue31
+func (t *GetAgent200JSONResponseBodyParametersDefaultValue3) FromGetAgent200JSONResponseBodyParametersDefaultValue31(v GetAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetAgent200JSONResponseBodyParametersDefaultValue31 performs a merge with any union data inside the GetAgent200JSONResponseBodyParametersDefaultValue3, using the provided GetAgent200JSONResponseBodyParametersDefaultValue31
+func (t *GetAgent200JSONResponseBodyParametersDefaultValue3) MergeGetAgent200JSONResponseBodyParametersDefaultValue31(v GetAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetAgent200JSONResponseBodyParametersDefaultValue3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetAgent200JSONResponseBodyParametersDefaultValue3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetAgent200JSONResponseBodyParametersDefaultValue0 returns the union data inside the GetAgent200JSONResponseBody_Parameters_DefaultValue as a GetAgent200JSONResponseBodyParametersDefaultValue0
 func (t GetAgent200JSONResponseBody_Parameters_DefaultValue) AsGetAgent200JSONResponseBodyParametersDefaultValue0() (GetAgent200JSONResponseBodyParametersDefaultValue0, error) {
 	var body GetAgent200JSONResponseBodyParametersDefaultValue0
@@ -101482,6 +103916,32 @@ func (t *GetAgent200JSONResponseBody_Parameters_DefaultValue) FromGetAgent200JSO
 
 // MergeGetAgent200JSONResponseBodyParametersDefaultValue2 performs a merge with any union data inside the GetAgent200JSONResponseBody_Parameters_DefaultValue, using the provided GetAgent200JSONResponseBodyParametersDefaultValue2
 func (t *GetAgent200JSONResponseBody_Parameters_DefaultValue) MergeGetAgent200JSONResponseBodyParametersDefaultValue2(v GetAgent200JSONResponseBodyParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGetAgent200JSONResponseBodyParametersDefaultValue3 returns the union data inside the GetAgent200JSONResponseBody_Parameters_DefaultValue as a GetAgent200JSONResponseBodyParametersDefaultValue3
+func (t GetAgent200JSONResponseBody_Parameters_DefaultValue) AsGetAgent200JSONResponseBodyParametersDefaultValue3() (GetAgent200JSONResponseBodyParametersDefaultValue3, error) {
+	var body GetAgent200JSONResponseBodyParametersDefaultValue3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetAgent200JSONResponseBodyParametersDefaultValue3 overwrites any union data inside the GetAgent200JSONResponseBody_Parameters_DefaultValue as the provided GetAgent200JSONResponseBodyParametersDefaultValue3
+func (t *GetAgent200JSONResponseBody_Parameters_DefaultValue) FromGetAgent200JSONResponseBodyParametersDefaultValue3(v GetAgent200JSONResponseBodyParametersDefaultValue3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetAgent200JSONResponseBodyParametersDefaultValue3 performs a merge with any union data inside the GetAgent200JSONResponseBody_Parameters_DefaultValue, using the provided GetAgent200JSONResponseBodyParametersDefaultValue3
+func (t *GetAgent200JSONResponseBody_Parameters_DefaultValue) MergeGetAgent200JSONResponseBodyParametersDefaultValue3(v GetAgent200JSONResponseBodyParametersDefaultValue3) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -101806,6 +104266,68 @@ func (t *UpdateAgent200JSONResponseBody_Owner) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsUpdateAgent200JSONResponseBodyParametersDefaultValue30 returns the union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3 as a UpdateAgent200JSONResponseBodyParametersDefaultValue30
+func (t UpdateAgent200JSONResponseBodyParametersDefaultValue3) AsUpdateAgent200JSONResponseBodyParametersDefaultValue30() (UpdateAgent200JSONResponseBodyParametersDefaultValue30, error) {
+	var body UpdateAgent200JSONResponseBodyParametersDefaultValue30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUpdateAgent200JSONResponseBodyParametersDefaultValue30 overwrites any union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3 as the provided UpdateAgent200JSONResponseBodyParametersDefaultValue30
+func (t *UpdateAgent200JSONResponseBodyParametersDefaultValue3) FromUpdateAgent200JSONResponseBodyParametersDefaultValue30(v UpdateAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUpdateAgent200JSONResponseBodyParametersDefaultValue30 performs a merge with any union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3, using the provided UpdateAgent200JSONResponseBodyParametersDefaultValue30
+func (t *UpdateAgent200JSONResponseBodyParametersDefaultValue3) MergeUpdateAgent200JSONResponseBodyParametersDefaultValue30(v UpdateAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUpdateAgent200JSONResponseBodyParametersDefaultValue31 returns the union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3 as a UpdateAgent200JSONResponseBodyParametersDefaultValue31
+func (t UpdateAgent200JSONResponseBodyParametersDefaultValue3) AsUpdateAgent200JSONResponseBodyParametersDefaultValue31() (UpdateAgent200JSONResponseBodyParametersDefaultValue31, error) {
+	var body UpdateAgent200JSONResponseBodyParametersDefaultValue31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUpdateAgent200JSONResponseBodyParametersDefaultValue31 overwrites any union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3 as the provided UpdateAgent200JSONResponseBodyParametersDefaultValue31
+func (t *UpdateAgent200JSONResponseBodyParametersDefaultValue3) FromUpdateAgent200JSONResponseBodyParametersDefaultValue31(v UpdateAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUpdateAgent200JSONResponseBodyParametersDefaultValue31 performs a merge with any union data inside the UpdateAgent200JSONResponseBodyParametersDefaultValue3, using the provided UpdateAgent200JSONResponseBodyParametersDefaultValue31
+func (t *UpdateAgent200JSONResponseBodyParametersDefaultValue3) MergeUpdateAgent200JSONResponseBodyParametersDefaultValue31(v UpdateAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t UpdateAgent200JSONResponseBodyParametersDefaultValue3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *UpdateAgent200JSONResponseBodyParametersDefaultValue3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsUpdateAgent200JSONResponseBodyParametersDefaultValue0 returns the union data inside the UpdateAgent200JSONResponseBody_Parameters_DefaultValue as a UpdateAgent200JSONResponseBodyParametersDefaultValue0
 func (t UpdateAgent200JSONResponseBody_Parameters_DefaultValue) AsUpdateAgent200JSONResponseBodyParametersDefaultValue0() (UpdateAgent200JSONResponseBodyParametersDefaultValue0, error) {
 	var body UpdateAgent200JSONResponseBodyParametersDefaultValue0
@@ -101874,6 +104396,32 @@ func (t *UpdateAgent200JSONResponseBody_Parameters_DefaultValue) FromUpdateAgent
 
 // MergeUpdateAgent200JSONResponseBodyParametersDefaultValue2 performs a merge with any union data inside the UpdateAgent200JSONResponseBody_Parameters_DefaultValue, using the provided UpdateAgent200JSONResponseBodyParametersDefaultValue2
 func (t *UpdateAgent200JSONResponseBody_Parameters_DefaultValue) MergeUpdateAgent200JSONResponseBodyParametersDefaultValue2(v UpdateAgent200JSONResponseBodyParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsUpdateAgent200JSONResponseBodyParametersDefaultValue3 returns the union data inside the UpdateAgent200JSONResponseBody_Parameters_DefaultValue as a UpdateAgent200JSONResponseBodyParametersDefaultValue3
+func (t UpdateAgent200JSONResponseBody_Parameters_DefaultValue) AsUpdateAgent200JSONResponseBodyParametersDefaultValue3() (UpdateAgent200JSONResponseBodyParametersDefaultValue3, error) {
+	var body UpdateAgent200JSONResponseBodyParametersDefaultValue3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromUpdateAgent200JSONResponseBodyParametersDefaultValue3 overwrites any union data inside the UpdateAgent200JSONResponseBody_Parameters_DefaultValue as the provided UpdateAgent200JSONResponseBodyParametersDefaultValue3
+func (t *UpdateAgent200JSONResponseBody_Parameters_DefaultValue) FromUpdateAgent200JSONResponseBodyParametersDefaultValue3(v UpdateAgent200JSONResponseBodyParametersDefaultValue3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeUpdateAgent200JSONResponseBodyParametersDefaultValue3 performs a merge with any union data inside the UpdateAgent200JSONResponseBody_Parameters_DefaultValue, using the provided UpdateAgent200JSONResponseBodyParametersDefaultValue3
+func (t *UpdateAgent200JSONResponseBody_Parameters_DefaultValue) MergeUpdateAgent200JSONResponseBodyParametersDefaultValue3(v UpdateAgent200JSONResponseBodyParametersDefaultValue3) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -102198,6 +104746,68 @@ func (t *ReplaceAgent200JSONResponseBody_Owner) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsReplaceAgent200JSONResponseBodyParametersDefaultValue30 returns the union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3 as a ReplaceAgent200JSONResponseBodyParametersDefaultValue30
+func (t ReplaceAgent200JSONResponseBodyParametersDefaultValue3) AsReplaceAgent200JSONResponseBodyParametersDefaultValue30() (ReplaceAgent200JSONResponseBodyParametersDefaultValue30, error) {
+	var body ReplaceAgent200JSONResponseBodyParametersDefaultValue30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromReplaceAgent200JSONResponseBodyParametersDefaultValue30 overwrites any union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3 as the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue30
+func (t *ReplaceAgent200JSONResponseBodyParametersDefaultValue3) FromReplaceAgent200JSONResponseBodyParametersDefaultValue30(v ReplaceAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeReplaceAgent200JSONResponseBodyParametersDefaultValue30 performs a merge with any union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3, using the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue30
+func (t *ReplaceAgent200JSONResponseBodyParametersDefaultValue3) MergeReplaceAgent200JSONResponseBodyParametersDefaultValue30(v ReplaceAgent200JSONResponseBodyParametersDefaultValue30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsReplaceAgent200JSONResponseBodyParametersDefaultValue31 returns the union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3 as a ReplaceAgent200JSONResponseBodyParametersDefaultValue31
+func (t ReplaceAgent200JSONResponseBodyParametersDefaultValue3) AsReplaceAgent200JSONResponseBodyParametersDefaultValue31() (ReplaceAgent200JSONResponseBodyParametersDefaultValue31, error) {
+	var body ReplaceAgent200JSONResponseBodyParametersDefaultValue31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromReplaceAgent200JSONResponseBodyParametersDefaultValue31 overwrites any union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3 as the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue31
+func (t *ReplaceAgent200JSONResponseBodyParametersDefaultValue3) FromReplaceAgent200JSONResponseBodyParametersDefaultValue31(v ReplaceAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeReplaceAgent200JSONResponseBodyParametersDefaultValue31 performs a merge with any union data inside the ReplaceAgent200JSONResponseBodyParametersDefaultValue3, using the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue31
+func (t *ReplaceAgent200JSONResponseBodyParametersDefaultValue3) MergeReplaceAgent200JSONResponseBodyParametersDefaultValue31(v ReplaceAgent200JSONResponseBodyParametersDefaultValue31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ReplaceAgent200JSONResponseBodyParametersDefaultValue3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ReplaceAgent200JSONResponseBodyParametersDefaultValue3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsReplaceAgent200JSONResponseBodyParametersDefaultValue0 returns the union data inside the ReplaceAgent200JSONResponseBody_Parameters_DefaultValue as a ReplaceAgent200JSONResponseBodyParametersDefaultValue0
 func (t ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) AsReplaceAgent200JSONResponseBodyParametersDefaultValue0() (ReplaceAgent200JSONResponseBodyParametersDefaultValue0, error) {
 	var body ReplaceAgent200JSONResponseBodyParametersDefaultValue0
@@ -102266,6 +104876,32 @@ func (t *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) FromReplaceAge
 
 // MergeReplaceAgent200JSONResponseBodyParametersDefaultValue2 performs a merge with any union data inside the ReplaceAgent200JSONResponseBody_Parameters_DefaultValue, using the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue2
 func (t *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) MergeReplaceAgent200JSONResponseBodyParametersDefaultValue2(v ReplaceAgent200JSONResponseBodyParametersDefaultValue2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsReplaceAgent200JSONResponseBodyParametersDefaultValue3 returns the union data inside the ReplaceAgent200JSONResponseBody_Parameters_DefaultValue as a ReplaceAgent200JSONResponseBodyParametersDefaultValue3
+func (t ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) AsReplaceAgent200JSONResponseBodyParametersDefaultValue3() (ReplaceAgent200JSONResponseBodyParametersDefaultValue3, error) {
+	var body ReplaceAgent200JSONResponseBodyParametersDefaultValue3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromReplaceAgent200JSONResponseBodyParametersDefaultValue3 overwrites any union data inside the ReplaceAgent200JSONResponseBody_Parameters_DefaultValue as the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue3
+func (t *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) FromReplaceAgent200JSONResponseBodyParametersDefaultValue3(v ReplaceAgent200JSONResponseBodyParametersDefaultValue3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeReplaceAgent200JSONResponseBodyParametersDefaultValue3 performs a merge with any union data inside the ReplaceAgent200JSONResponseBody_Parameters_DefaultValue, using the provided ReplaceAgent200JSONResponseBodyParametersDefaultValue3
+func (t *ReplaceAgent200JSONResponseBody_Parameters_DefaultValue) MergeReplaceAgent200JSONResponseBodyParametersDefaultValue3(v ReplaceAgent200JSONResponseBodyParametersDefaultValue3) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
@@ -102446,6 +105082,68 @@ func (t *ReplaceAgent200JSONResponseBody_Version) UnmarshalJSON(b []byte) error 
 	return err
 }
 
+// AsCallConnectedAgentJSONBodyParams30 returns the union data inside the CallConnectedAgentJSONBodyParams3 as a CallConnectedAgentJSONBodyParams30
+func (t CallConnectedAgentJSONBodyParams3) AsCallConnectedAgentJSONBodyParams30() (CallConnectedAgentJSONBodyParams30, error) {
+	var body CallConnectedAgentJSONBodyParams30
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCallConnectedAgentJSONBodyParams30 overwrites any union data inside the CallConnectedAgentJSONBodyParams3 as the provided CallConnectedAgentJSONBodyParams30
+func (t *CallConnectedAgentJSONBodyParams3) FromCallConnectedAgentJSONBodyParams30(v CallConnectedAgentJSONBodyParams30) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCallConnectedAgentJSONBodyParams30 performs a merge with any union data inside the CallConnectedAgentJSONBodyParams3, using the provided CallConnectedAgentJSONBodyParams30
+func (t *CallConnectedAgentJSONBodyParams3) MergeCallConnectedAgentJSONBodyParams30(v CallConnectedAgentJSONBodyParams30) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsCallConnectedAgentJSONBodyParams31 returns the union data inside the CallConnectedAgentJSONBodyParams3 as a CallConnectedAgentJSONBodyParams31
+func (t CallConnectedAgentJSONBodyParams3) AsCallConnectedAgentJSONBodyParams31() (CallConnectedAgentJSONBodyParams31, error) {
+	var body CallConnectedAgentJSONBodyParams31
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCallConnectedAgentJSONBodyParams31 overwrites any union data inside the CallConnectedAgentJSONBodyParams3 as the provided CallConnectedAgentJSONBodyParams31
+func (t *CallConnectedAgentJSONBodyParams3) FromCallConnectedAgentJSONBodyParams31(v CallConnectedAgentJSONBodyParams31) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCallConnectedAgentJSONBodyParams31 performs a merge with any union data inside the CallConnectedAgentJSONBodyParams3, using the provided CallConnectedAgentJSONBodyParams31
+func (t *CallConnectedAgentJSONBodyParams3) MergeCallConnectedAgentJSONBodyParams31(v CallConnectedAgentJSONBodyParams31) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t CallConnectedAgentJSONBodyParams3) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *CallConnectedAgentJSONBodyParams3) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsCallConnectedAgentJSONBodyParams0 returns the union data inside the CallConnectedAgentJSONBody_Params_AdditionalProperties as a CallConnectedAgentJSONBodyParams0
 func (t CallConnectedAgentJSONBody_Params_AdditionalProperties) AsCallConnectedAgentJSONBodyParams0() (CallConnectedAgentJSONBodyParams0, error) {
 	var body CallConnectedAgentJSONBodyParams0
@@ -102524,74 +105222,38 @@ func (t *CallConnectedAgentJSONBody_Params_AdditionalProperties) MergeCallConnec
 	return err
 }
 
+// AsCallConnectedAgentJSONBodyParams3 returns the union data inside the CallConnectedAgentJSONBody_Params_AdditionalProperties as a CallConnectedAgentJSONBodyParams3
+func (t CallConnectedAgentJSONBody_Params_AdditionalProperties) AsCallConnectedAgentJSONBodyParams3() (CallConnectedAgentJSONBodyParams3, error) {
+	var body CallConnectedAgentJSONBodyParams3
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromCallConnectedAgentJSONBodyParams3 overwrites any union data inside the CallConnectedAgentJSONBody_Params_AdditionalProperties as the provided CallConnectedAgentJSONBodyParams3
+func (t *CallConnectedAgentJSONBody_Params_AdditionalProperties) FromCallConnectedAgentJSONBodyParams3(v CallConnectedAgentJSONBodyParams3) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeCallConnectedAgentJSONBodyParams3 performs a merge with any union data inside the CallConnectedAgentJSONBody_Params_AdditionalProperties, using the provided CallConnectedAgentJSONBodyParams3
+func (t *CallConnectedAgentJSONBody_Params_AdditionalProperties) MergeCallConnectedAgentJSONBodyParams3(v CallConnectedAgentJSONBodyParams3) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t CallConnectedAgentJSONBody_Params_AdditionalProperties) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
 }
 
 func (t *CallConnectedAgentJSONBody_Params_AdditionalProperties) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsCallConnectedAgentJSONBodyRunFixtures0 returns the union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as a CallConnectedAgentJSONBodyRunFixtures0
-func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) AsCallConnectedAgentJSONBodyRunFixtures0() (CallConnectedAgentJSONBodyRunFixtures0, error) {
-	var body CallConnectedAgentJSONBodyRunFixtures0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCallConnectedAgentJSONBodyRunFixtures0 overwrites any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as the provided CallConnectedAgentJSONBodyRunFixtures0
-func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) FromCallConnectedAgentJSONBodyRunFixtures0(v CallConnectedAgentJSONBodyRunFixtures0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCallConnectedAgentJSONBodyRunFixtures0 performs a merge with any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties, using the provided CallConnectedAgentJSONBodyRunFixtures0
-func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MergeCallConnectedAgentJSONBodyRunFixtures0(v CallConnectedAgentJSONBodyRunFixtures0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsCallConnectedAgentJSONBodyRunFixtures1 returns the union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as a CallConnectedAgentJSONBodyRunFixtures1
-func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) AsCallConnectedAgentJSONBodyRunFixtures1() (CallConnectedAgentJSONBodyRunFixtures1, error) {
-	var body CallConnectedAgentJSONBodyRunFixtures1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromCallConnectedAgentJSONBodyRunFixtures1 overwrites any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties as the provided CallConnectedAgentJSONBodyRunFixtures1
-func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) FromCallConnectedAgentJSONBodyRunFixtures1(v CallConnectedAgentJSONBodyRunFixtures1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeCallConnectedAgentJSONBodyRunFixtures1 performs a merge with any union data inside the CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties, using the provided CallConnectedAgentJSONBodyRunFixtures1
-func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MergeCallConnectedAgentJSONBodyRunFixtures1(v CallConnectedAgentJSONBodyRunFixtures1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *CallConnectedAgentJSONBody_Run_Fixtures_AdditionalProperties) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -120074,6 +122736,150 @@ func (t *PutApiModelProvidersByProviderJSONBody_CustomModels) UnmarshalJSON(b []
 	return err
 }
 
+// AsGetApiMonitors200JSONResponseBodyMatchPlan0 returns the union data inside the GetApiMonitors200JSONResponseBody_MatchPlan as a GetApiMonitors200JSONResponseBodyMatchPlan0
+func (t GetApiMonitors200JSONResponseBody_MatchPlan) AsGetApiMonitors200JSONResponseBodyMatchPlan0() (GetApiMonitors200JSONResponseBodyMatchPlan0, error) {
+	var body GetApiMonitors200JSONResponseBodyMatchPlan0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitors200JSONResponseBodyMatchPlan0 overwrites any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan as the provided GetApiMonitors200JSONResponseBodyMatchPlan0
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan) FromGetApiMonitors200JSONResponseBodyMatchPlan0(v GetApiMonitors200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitors200JSONResponseBodyMatchPlan0 performs a merge with any union data inside the GetApiMonitors200JSONResponseBody_MatchPlan, using the provided GetApiMonitors200JSONResponseBodyMatchPlan0
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan) MergeGetApiMonitors200JSONResponseBodyMatchPlan0(v GetApiMonitors200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitors200JSONResponseBody_MatchPlan) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitors200JSONResponseBody_MatchPlan) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiMonitors200JSONResponseBodyQuery0 returns the union data inside the GetApiMonitors200JSONResponseBody_Query as a GetApiMonitors200JSONResponseBodyQuery0
+func (t GetApiMonitors200JSONResponseBody_Query) AsGetApiMonitors200JSONResponseBodyQuery0() (GetApiMonitors200JSONResponseBodyQuery0, error) {
+	var body GetApiMonitors200JSONResponseBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitors200JSONResponseBodyQuery0 overwrites any union data inside the GetApiMonitors200JSONResponseBody_Query as the provided GetApiMonitors200JSONResponseBodyQuery0
+func (t *GetApiMonitors200JSONResponseBody_Query) FromGetApiMonitors200JSONResponseBodyQuery0(v GetApiMonitors200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitors200JSONResponseBodyQuery0 performs a merge with any union data inside the GetApiMonitors200JSONResponseBody_Query, using the provided GetApiMonitors200JSONResponseBodyQuery0
+func (t *GetApiMonitors200JSONResponseBody_Query) MergeGetApiMonitors200JSONResponseBodyQuery0(v GetApiMonitors200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitors200JSONResponseBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitors200JSONResponseBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsJSONBodyDailyCapUsd0 returns the union data inside the PostApiMonitorsJSONBody_DailyCapUsd as a PostApiMonitorsJSONBodyDailyCapUsd0
+func (t PostApiMonitorsJSONBody_DailyCapUsd) AsPostApiMonitorsJSONBodyDailyCapUsd0() (PostApiMonitorsJSONBodyDailyCapUsd0, error) {
+	var body PostApiMonitorsJSONBodyDailyCapUsd0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsJSONBodyDailyCapUsd0 overwrites any union data inside the PostApiMonitorsJSONBody_DailyCapUsd as the provided PostApiMonitorsJSONBodyDailyCapUsd0
+func (t *PostApiMonitorsJSONBody_DailyCapUsd) FromPostApiMonitorsJSONBodyDailyCapUsd0(v PostApiMonitorsJSONBodyDailyCapUsd0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsJSONBodyDailyCapUsd0 performs a merge with any union data inside the PostApiMonitorsJSONBody_DailyCapUsd, using the provided PostApiMonitorsJSONBodyDailyCapUsd0
+func (t *PostApiMonitorsJSONBody_DailyCapUsd) MergePostApiMonitorsJSONBodyDailyCapUsd0(v PostApiMonitorsJSONBodyDailyCapUsd0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsJSONBody_DailyCapUsd) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsJSONBody_DailyCapUsd) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsJSONBodyEndRule0 returns the union data inside the PostApiMonitorsJSONBody_EndRule as a PostApiMonitorsJSONBodyEndRule0
+func (t PostApiMonitorsJSONBody_EndRule) AsPostApiMonitorsJSONBodyEndRule0() (PostApiMonitorsJSONBodyEndRule0, error) {
+	var body PostApiMonitorsJSONBodyEndRule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsJSONBodyEndRule0 overwrites any union data inside the PostApiMonitorsJSONBody_EndRule as the provided PostApiMonitorsJSONBodyEndRule0
+func (t *PostApiMonitorsJSONBody_EndRule) FromPostApiMonitorsJSONBodyEndRule0(v PostApiMonitorsJSONBodyEndRule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsJSONBodyEndRule0 performs a merge with any union data inside the PostApiMonitorsJSONBody_EndRule, using the provided PostApiMonitorsJSONBodyEndRule0
+func (t *PostApiMonitorsJSONBody_EndRule) MergePostApiMonitorsJSONBodyEndRule0(v PostApiMonitorsJSONBodyEndRule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsJSONBody_EndRule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsJSONBody_EndRule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiMonitorsJSONBodyEvaluatorLabel0 returns the union data inside the PostApiMonitorsJSONBody_EvaluatorLabel as a PostApiMonitorsJSONBodyEvaluatorLabel0
 func (t PostApiMonitorsJSONBody_EvaluatorLabel) AsPostApiMonitorsJSONBodyEvaluatorLabel0() (PostApiMonitorsJSONBodyEvaluatorLabel0, error) {
 	var body PostApiMonitorsJSONBodyEvaluatorLabel0
@@ -120110,6 +122916,294 @@ func (t *PostApiMonitorsJSONBody_EvaluatorLabel) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsPostApiMonitorsJSONBodyQuery0 returns the union data inside the PostApiMonitorsJSONBody_Query as a PostApiMonitorsJSONBodyQuery0
+func (t PostApiMonitorsJSONBody_Query) AsPostApiMonitorsJSONBodyQuery0() (PostApiMonitorsJSONBodyQuery0, error) {
+	var body PostApiMonitorsJSONBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsJSONBodyQuery0 overwrites any union data inside the PostApiMonitorsJSONBody_Query as the provided PostApiMonitorsJSONBodyQuery0
+func (t *PostApiMonitorsJSONBody_Query) FromPostApiMonitorsJSONBodyQuery0(v PostApiMonitorsJSONBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsJSONBodyQuery0 performs a merge with any union data inside the PostApiMonitorsJSONBody_Query, using the provided PostApiMonitorsJSONBodyQuery0
+func (t *PostApiMonitorsJSONBody_Query) MergePostApiMonitorsJSONBodyQuery0(v PostApiMonitorsJSONBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsJSONBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsJSONBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsJSONBodySchedule0 returns the union data inside the PostApiMonitorsJSONBody_Schedule as a PostApiMonitorsJSONBodySchedule0
+func (t PostApiMonitorsJSONBody_Schedule) AsPostApiMonitorsJSONBodySchedule0() (PostApiMonitorsJSONBodySchedule0, error) {
+	var body PostApiMonitorsJSONBodySchedule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsJSONBodySchedule0 overwrites any union data inside the PostApiMonitorsJSONBody_Schedule as the provided PostApiMonitorsJSONBodySchedule0
+func (t *PostApiMonitorsJSONBody_Schedule) FromPostApiMonitorsJSONBodySchedule0(v PostApiMonitorsJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsJSONBodySchedule0 performs a merge with any union data inside the PostApiMonitorsJSONBody_Schedule, using the provided PostApiMonitorsJSONBodySchedule0
+func (t *PostApiMonitorsJSONBody_Schedule) MergePostApiMonitorsJSONBodySchedule0(v PostApiMonitorsJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsJSONBody_Schedule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitors201JSONResponseBodyMatchPlan0 returns the union data inside the PostApiMonitors201JSONResponseBody_MatchPlan as a PostApiMonitors201JSONResponseBodyMatchPlan0
+func (t PostApiMonitors201JSONResponseBody_MatchPlan) AsPostApiMonitors201JSONResponseBodyMatchPlan0() (PostApiMonitors201JSONResponseBodyMatchPlan0, error) {
+	var body PostApiMonitors201JSONResponseBodyMatchPlan0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitors201JSONResponseBodyMatchPlan0 overwrites any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan as the provided PostApiMonitors201JSONResponseBodyMatchPlan0
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan) FromPostApiMonitors201JSONResponseBodyMatchPlan0(v PostApiMonitors201JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitors201JSONResponseBodyMatchPlan0 performs a merge with any union data inside the PostApiMonitors201JSONResponseBody_MatchPlan, using the provided PostApiMonitors201JSONResponseBodyMatchPlan0
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan) MergePostApiMonitors201JSONResponseBodyMatchPlan0(v PostApiMonitors201JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitors201JSONResponseBody_MatchPlan) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitors201JSONResponseBody_MatchPlan) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitors201JSONResponseBodyQuery0 returns the union data inside the PostApiMonitors201JSONResponseBody_Query as a PostApiMonitors201JSONResponseBodyQuery0
+func (t PostApiMonitors201JSONResponseBody_Query) AsPostApiMonitors201JSONResponseBodyQuery0() (PostApiMonitors201JSONResponseBodyQuery0, error) {
+	var body PostApiMonitors201JSONResponseBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitors201JSONResponseBodyQuery0 overwrites any union data inside the PostApiMonitors201JSONResponseBody_Query as the provided PostApiMonitors201JSONResponseBodyQuery0
+func (t *PostApiMonitors201JSONResponseBody_Query) FromPostApiMonitors201JSONResponseBodyQuery0(v PostApiMonitors201JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitors201JSONResponseBodyQuery0 performs a merge with any union data inside the PostApiMonitors201JSONResponseBody_Query, using the provided PostApiMonitors201JSONResponseBodyQuery0
+func (t *PostApiMonitors201JSONResponseBody_Query) MergePostApiMonitors201JSONResponseBodyQuery0(v PostApiMonitors201JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitors201JSONResponseBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitors201JSONResponseBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiMonitorsById200JSONResponseBodyMatchPlan0 returns the union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan as a GetApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t GetApiMonitorsById200JSONResponseBody_MatchPlan) AsGetApiMonitorsById200JSONResponseBodyMatchPlan0() (GetApiMonitorsById200JSONResponseBodyMatchPlan0, error) {
+	var body GetApiMonitorsById200JSONResponseBodyMatchPlan0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsById200JSONResponseBodyMatchPlan0 overwrites any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan as the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan) FromGetApiMonitorsById200JSONResponseBodyMatchPlan0(v GetApiMonitorsById200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0 performs a merge with any union data inside the GetApiMonitorsById200JSONResponseBody_MatchPlan, using the provided GetApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan) MergeGetApiMonitorsById200JSONResponseBodyMatchPlan0(v GetApiMonitorsById200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitorsById200JSONResponseBody_MatchPlan) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitorsById200JSONResponseBody_MatchPlan) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiMonitorsById200JSONResponseBodyQuery0 returns the union data inside the GetApiMonitorsById200JSONResponseBody_Query as a GetApiMonitorsById200JSONResponseBodyQuery0
+func (t GetApiMonitorsById200JSONResponseBody_Query) AsGetApiMonitorsById200JSONResponseBodyQuery0() (GetApiMonitorsById200JSONResponseBodyQuery0, error) {
+	var body GetApiMonitorsById200JSONResponseBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiMonitorsById200JSONResponseBodyQuery0 overwrites any union data inside the GetApiMonitorsById200JSONResponseBody_Query as the provided GetApiMonitorsById200JSONResponseBodyQuery0
+func (t *GetApiMonitorsById200JSONResponseBody_Query) FromGetApiMonitorsById200JSONResponseBodyQuery0(v GetApiMonitorsById200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiMonitorsById200JSONResponseBodyQuery0 performs a merge with any union data inside the GetApiMonitorsById200JSONResponseBody_Query, using the provided GetApiMonitorsById200JSONResponseBodyQuery0
+func (t *GetApiMonitorsById200JSONResponseBody_Query) MergeGetApiMonitorsById200JSONResponseBodyQuery0(v GetApiMonitorsById200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiMonitorsById200JSONResponseBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiMonitorsById200JSONResponseBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsByIdJSONBodyDailyCapUsd0 returns the union data inside the PatchApiMonitorsByIdJSONBody_DailyCapUsd as a PatchApiMonitorsByIdJSONBodyDailyCapUsd0
+func (t PatchApiMonitorsByIdJSONBody_DailyCapUsd) AsPatchApiMonitorsByIdJSONBodyDailyCapUsd0() (PatchApiMonitorsByIdJSONBodyDailyCapUsd0, error) {
+	var body PatchApiMonitorsByIdJSONBodyDailyCapUsd0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsByIdJSONBodyDailyCapUsd0 overwrites any union data inside the PatchApiMonitorsByIdJSONBody_DailyCapUsd as the provided PatchApiMonitorsByIdJSONBodyDailyCapUsd0
+func (t *PatchApiMonitorsByIdJSONBody_DailyCapUsd) FromPatchApiMonitorsByIdJSONBodyDailyCapUsd0(v PatchApiMonitorsByIdJSONBodyDailyCapUsd0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsByIdJSONBodyDailyCapUsd0 performs a merge with any union data inside the PatchApiMonitorsByIdJSONBody_DailyCapUsd, using the provided PatchApiMonitorsByIdJSONBodyDailyCapUsd0
+func (t *PatchApiMonitorsByIdJSONBody_DailyCapUsd) MergePatchApiMonitorsByIdJSONBodyDailyCapUsd0(v PatchApiMonitorsByIdJSONBodyDailyCapUsd0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsByIdJSONBody_DailyCapUsd) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsByIdJSONBody_DailyCapUsd) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsByIdJSONBodyEndRule0 returns the union data inside the PatchApiMonitorsByIdJSONBody_EndRule as a PatchApiMonitorsByIdJSONBodyEndRule0
+func (t PatchApiMonitorsByIdJSONBody_EndRule) AsPatchApiMonitorsByIdJSONBodyEndRule0() (PatchApiMonitorsByIdJSONBodyEndRule0, error) {
+	var body PatchApiMonitorsByIdJSONBodyEndRule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsByIdJSONBodyEndRule0 overwrites any union data inside the PatchApiMonitorsByIdJSONBody_EndRule as the provided PatchApiMonitorsByIdJSONBodyEndRule0
+func (t *PatchApiMonitorsByIdJSONBody_EndRule) FromPatchApiMonitorsByIdJSONBodyEndRule0(v PatchApiMonitorsByIdJSONBodyEndRule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsByIdJSONBodyEndRule0 performs a merge with any union data inside the PatchApiMonitorsByIdJSONBody_EndRule, using the provided PatchApiMonitorsByIdJSONBodyEndRule0
+func (t *PatchApiMonitorsByIdJSONBody_EndRule) MergePatchApiMonitorsByIdJSONBodyEndRule0(v PatchApiMonitorsByIdJSONBodyEndRule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsByIdJSONBody_EndRule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsByIdJSONBody_EndRule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPatchApiMonitorsByIdJSONBodyEvaluatorLabel0 returns the union data inside the PatchApiMonitorsByIdJSONBody_EvaluatorLabel as a PatchApiMonitorsByIdJSONBodyEvaluatorLabel0
 func (t PatchApiMonitorsByIdJSONBody_EvaluatorLabel) AsPatchApiMonitorsByIdJSONBodyEvaluatorLabel0() (PatchApiMonitorsByIdJSONBodyEvaluatorLabel0, error) {
 	var body PatchApiMonitorsByIdJSONBodyEvaluatorLabel0
@@ -120142,6 +123236,150 @@ func (t PatchApiMonitorsByIdJSONBody_EvaluatorLabel) MarshalJSON() ([]byte, erro
 }
 
 func (t *PatchApiMonitorsByIdJSONBody_EvaluatorLabel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsByIdJSONBodyQuery0 returns the union data inside the PatchApiMonitorsByIdJSONBody_Query as a PatchApiMonitorsByIdJSONBodyQuery0
+func (t PatchApiMonitorsByIdJSONBody_Query) AsPatchApiMonitorsByIdJSONBodyQuery0() (PatchApiMonitorsByIdJSONBodyQuery0, error) {
+	var body PatchApiMonitorsByIdJSONBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsByIdJSONBodyQuery0 overwrites any union data inside the PatchApiMonitorsByIdJSONBody_Query as the provided PatchApiMonitorsByIdJSONBodyQuery0
+func (t *PatchApiMonitorsByIdJSONBody_Query) FromPatchApiMonitorsByIdJSONBodyQuery0(v PatchApiMonitorsByIdJSONBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsByIdJSONBodyQuery0 performs a merge with any union data inside the PatchApiMonitorsByIdJSONBody_Query, using the provided PatchApiMonitorsByIdJSONBodyQuery0
+func (t *PatchApiMonitorsByIdJSONBody_Query) MergePatchApiMonitorsByIdJSONBodyQuery0(v PatchApiMonitorsByIdJSONBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsByIdJSONBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsByIdJSONBody_Query) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsByIdJSONBodySchedule0 returns the union data inside the PatchApiMonitorsByIdJSONBody_Schedule as a PatchApiMonitorsByIdJSONBodySchedule0
+func (t PatchApiMonitorsByIdJSONBody_Schedule) AsPatchApiMonitorsByIdJSONBodySchedule0() (PatchApiMonitorsByIdJSONBodySchedule0, error) {
+	var body PatchApiMonitorsByIdJSONBodySchedule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsByIdJSONBodySchedule0 overwrites any union data inside the PatchApiMonitorsByIdJSONBody_Schedule as the provided PatchApiMonitorsByIdJSONBodySchedule0
+func (t *PatchApiMonitorsByIdJSONBody_Schedule) FromPatchApiMonitorsByIdJSONBodySchedule0(v PatchApiMonitorsByIdJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsByIdJSONBodySchedule0 performs a merge with any union data inside the PatchApiMonitorsByIdJSONBody_Schedule, using the provided PatchApiMonitorsByIdJSONBodySchedule0
+func (t *PatchApiMonitorsByIdJSONBody_Schedule) MergePatchApiMonitorsByIdJSONBodySchedule0(v PatchApiMonitorsByIdJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsByIdJSONBody_Schedule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsByIdJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0 returns the union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan as a PatchApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t PatchApiMonitorsById200JSONResponseBody_MatchPlan) AsPatchApiMonitorsById200JSONResponseBodyMatchPlan0() (PatchApiMonitorsById200JSONResponseBodyMatchPlan0, error) {
+	var body PatchApiMonitorsById200JSONResponseBodyMatchPlan0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0 overwrites any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan as the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan) FromPatchApiMonitorsById200JSONResponseBodyMatchPlan0(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0 performs a merge with any union data inside the PatchApiMonitorsById200JSONResponseBody_MatchPlan, using the provided PatchApiMonitorsById200JSONResponseBodyMatchPlan0
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan) MergePatchApiMonitorsById200JSONResponseBodyMatchPlan0(v PatchApiMonitorsById200JSONResponseBodyMatchPlan0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsById200JSONResponseBody_MatchPlan) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsById200JSONResponseBody_MatchPlan) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPatchApiMonitorsById200JSONResponseBodyQuery0 returns the union data inside the PatchApiMonitorsById200JSONResponseBody_Query as a PatchApiMonitorsById200JSONResponseBodyQuery0
+func (t PatchApiMonitorsById200JSONResponseBody_Query) AsPatchApiMonitorsById200JSONResponseBodyQuery0() (PatchApiMonitorsById200JSONResponseBodyQuery0, error) {
+	var body PatchApiMonitorsById200JSONResponseBodyQuery0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiMonitorsById200JSONResponseBodyQuery0 overwrites any union data inside the PatchApiMonitorsById200JSONResponseBody_Query as the provided PatchApiMonitorsById200JSONResponseBodyQuery0
+func (t *PatchApiMonitorsById200JSONResponseBody_Query) FromPatchApiMonitorsById200JSONResponseBodyQuery0(v PatchApiMonitorsById200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiMonitorsById200JSONResponseBodyQuery0 performs a merge with any union data inside the PatchApiMonitorsById200JSONResponseBody_Query, using the provided PatchApiMonitorsById200JSONResponseBodyQuery0
+func (t *PatchApiMonitorsById200JSONResponseBody_Query) MergePatchApiMonitorsById200JSONResponseBodyQuery0(v PatchApiMonitorsById200JSONResponseBodyQuery0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiMonitorsById200JSONResponseBody_Query) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiMonitorsById200JSONResponseBody_Query) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -122398,6 +125636,42 @@ func (t *ListRunPlans200JSONResponseBody_Evaluators_Mappings_AdditionalPropertie
 	return err
 }
 
+// AsListRunPlans200JSONResponseBodyMaxParallel0 returns the union data inside the ListRunPlans200JSONResponseBody_MaxParallel as a ListRunPlans200JSONResponseBodyMaxParallel0
+func (t ListRunPlans200JSONResponseBody_MaxParallel) AsListRunPlans200JSONResponseBodyMaxParallel0() (ListRunPlans200JSONResponseBodyMaxParallel0, error) {
+	var body ListRunPlans200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromListRunPlans200JSONResponseBodyMaxParallel0 overwrites any union data inside the ListRunPlans200JSONResponseBody_MaxParallel as the provided ListRunPlans200JSONResponseBodyMaxParallel0
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) FromListRunPlans200JSONResponseBodyMaxParallel0(v ListRunPlans200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeListRunPlans200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the ListRunPlans200JSONResponseBody_MaxParallel, using the provided ListRunPlans200JSONResponseBodyMaxParallel0
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) MergeListRunPlans200JSONResponseBodyMaxParallel0(v ListRunPlans200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ListRunPlans200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ListRunPlans200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsListRunPlans200JSONResponseBodyScope0 returns the union data inside the ListRunPlans200JSONResponseBody_Scope as a ListRunPlans200JSONResponseBodyScope0
 func (t ListRunPlans200JSONResponseBody_Scope) AsListRunPlans200JSONResponseBodyScope0() (ListRunPlans200JSONResponseBodyScope0, error) {
 	var body ListRunPlans200JSONResponseBodyScope0
@@ -123996,6 +127270,42 @@ func (t GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties) 
 }
 
 func (t *GetRunPlan200JSONResponseBody_Evaluators_Mappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetRunPlan200JSONResponseBodyMaxParallel0 returns the union data inside the GetRunPlan200JSONResponseBody_MaxParallel as a GetRunPlan200JSONResponseBodyMaxParallel0
+func (t GetRunPlan200JSONResponseBody_MaxParallel) AsGetRunPlan200JSONResponseBodyMaxParallel0() (GetRunPlan200JSONResponseBodyMaxParallel0, error) {
+	var body GetRunPlan200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetRunPlan200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetRunPlan200JSONResponseBody_MaxParallel as the provided GetRunPlan200JSONResponseBodyMaxParallel0
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) FromGetRunPlan200JSONResponseBodyMaxParallel0(v GetRunPlan200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetRunPlan200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetRunPlan200JSONResponseBody_MaxParallel, using the provided GetRunPlan200JSONResponseBodyMaxParallel0
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) MergeGetRunPlan200JSONResponseBodyMaxParallel0(v GetRunPlan200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetRunPlan200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetRunPlan200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -132158,6 +135468,42 @@ func (t *SuspendStaffAccessAccount200JSONResponseBody_Outcomes_Item) UnmarshalJS
 	return err
 }
 
+// AsGetApiSuites200JSONResponseBodyMaxParallel0 returns the union data inside the GetApiSuites200JSONResponseBody_MaxParallel as a GetApiSuites200JSONResponseBodyMaxParallel0
+func (t GetApiSuites200JSONResponseBody_MaxParallel) AsGetApiSuites200JSONResponseBodyMaxParallel0() (GetApiSuites200JSONResponseBodyMaxParallel0, error) {
+	var body GetApiSuites200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiSuites200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetApiSuites200JSONResponseBody_MaxParallel as the provided GetApiSuites200JSONResponseBodyMaxParallel0
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) FromGetApiSuites200JSONResponseBodyMaxParallel0(v GetApiSuites200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiSuites200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetApiSuites200JSONResponseBody_MaxParallel, using the provided GetApiSuites200JSONResponseBodyMaxParallel0
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) MergeGetApiSuites200JSONResponseBodyMaxParallel0(v GetApiSuites200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiSuites200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiSuites200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiSuites200JSONResponseBodyScope0 returns the union data inside the GetApiSuites200JSONResponseBody_Scope as a GetApiSuites200JSONResponseBodyScope0
 func (t GetApiSuites200JSONResponseBody_Scope) AsGetApiSuites200JSONResponseBodyScope0() (GetApiSuites200JSONResponseBodyScope0, error) {
 	var body GetApiSuites200JSONResponseBodyScope0
@@ -132934,6 +136280,42 @@ func (t *PostApiSuitesJSONBody_Targets_ScenarioMappings_AdditionalProperties) Un
 	return err
 }
 
+// AsPostApiSuites201JSONResponseBodyMaxParallel0 returns the union data inside the PostApiSuites201JSONResponseBody_MaxParallel as a PostApiSuites201JSONResponseBodyMaxParallel0
+func (t PostApiSuites201JSONResponseBody_MaxParallel) AsPostApiSuites201JSONResponseBodyMaxParallel0() (PostApiSuites201JSONResponseBodyMaxParallel0, error) {
+	var body PostApiSuites201JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiSuites201JSONResponseBodyMaxParallel0 overwrites any union data inside the PostApiSuites201JSONResponseBody_MaxParallel as the provided PostApiSuites201JSONResponseBodyMaxParallel0
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) FromPostApiSuites201JSONResponseBodyMaxParallel0(v PostApiSuites201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiSuites201JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PostApiSuites201JSONResponseBody_MaxParallel, using the provided PostApiSuites201JSONResponseBodyMaxParallel0
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) MergePostApiSuites201JSONResponseBodyMaxParallel0(v PostApiSuites201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiSuites201JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiSuites201JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPostApiSuites201JSONResponseBodyScope0 returns the union data inside the PostApiSuites201JSONResponseBody_Scope as a PostApiSuites201JSONResponseBodyScope0
 func (t PostApiSuites201JSONResponseBody_Scope) AsPostApiSuites201JSONResponseBodyScope0() (PostApiSuites201JSONResponseBodyScope0, error) {
 	var body PostApiSuites201JSONResponseBodyScope0
@@ -133318,6 +136700,42 @@ func (t PostApiSuites201JSONResponseBody_Targets_ScenarioMappings_AdditionalProp
 }
 
 func (t *PostApiSuites201JSONResponseBody_Targets_ScenarioMappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGetApiSuitesById200JSONResponseBodyMaxParallel0 returns the union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel as a GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t GetApiSuitesById200JSONResponseBody_MaxParallel) AsGetApiSuitesById200JSONResponseBodyMaxParallel0() (GetApiSuitesById200JSONResponseBodyMaxParallel0, error) {
+	var body GetApiSuitesById200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGetApiSuitesById200JSONResponseBodyMaxParallel0 overwrites any union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel as the provided GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) FromGetApiSuitesById200JSONResponseBodyMaxParallel0(v GetApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGetApiSuitesById200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the GetApiSuitesById200JSONResponseBody_MaxParallel, using the provided GetApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) MergeGetApiSuitesById200JSONResponseBodyMaxParallel0(v GetApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GetApiSuitesById200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GetApiSuitesById200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -134098,6 +137516,42 @@ func (t *PatchApiSuitesByIdJSONBody_Targets_ScenarioMappings_AdditionalPropertie
 	return err
 }
 
+// AsPatchApiSuitesById200JSONResponseBodyMaxParallel0 returns the union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel as a PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t PatchApiSuitesById200JSONResponseBody_MaxParallel) AsPatchApiSuitesById200JSONResponseBodyMaxParallel0() (PatchApiSuitesById200JSONResponseBodyMaxParallel0, error) {
+	var body PatchApiSuitesById200JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPatchApiSuitesById200JSONResponseBodyMaxParallel0 overwrites any union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel as the provided PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) FromPatchApiSuitesById200JSONResponseBodyMaxParallel0(v PatchApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePatchApiSuitesById200JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PatchApiSuitesById200JSONResponseBody_MaxParallel, using the provided PatchApiSuitesById200JSONResponseBodyMaxParallel0
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) MergePatchApiSuitesById200JSONResponseBodyMaxParallel0(v PatchApiSuitesById200JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PatchApiSuitesById200JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PatchApiSuitesById200JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsPatchApiSuitesById200JSONResponseBodyScope0 returns the union data inside the PatchApiSuitesById200JSONResponseBody_Scope as a PatchApiSuitesById200JSONResponseBodyScope0
 func (t PatchApiSuitesById200JSONResponseBody_Scope) AsPatchApiSuitesById200JSONResponseBodyScope0() (PatchApiSuitesById200JSONResponseBodyScope0, error) {
 	var body PatchApiSuitesById200JSONResponseBodyScope0
@@ -134482,6 +137936,42 @@ func (t PatchApiSuitesById200JSONResponseBody_Targets_ScenarioMappings_Additiona
 }
 
 func (t *PatchApiSuitesById200JSONResponseBody_Targets_ScenarioMappings_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 returns the union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel as a PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) AsPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0() (PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0, error) {
+	var body PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 overwrites any union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel as the provided PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) FromPostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0(v PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0 performs a merge with any union data inside the PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel, using the provided PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) MergePostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0(v PostApiSuitesByIdDuplicate201JSONResponseBodyMaxParallel0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -185532,14 +189022,6 @@ type ListAgentsResponse struct {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -185653,14 +189135,6 @@ type CreateAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
-
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -186023,14 +189497,6 @@ type GetAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
-
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -186138,14 +189604,6 @@ type UpdateAgentResponse struct {
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
 
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
-
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
 		Id        string  `json:"id"`
@@ -186252,14 +189710,6 @@ type ReplaceAgentResponse struct {
 
 		// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 		Environment *string `json:"environment"`
-
-		// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-		FixtureTypes *[]struct {
-			Description *string                      `json:"description,omitempty"`
-			List        bool                         `json:"list"`
-			Name        string                       `json:"name"`
-			Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-		} `json:"fixtureTypes,omitempty"`
 
 		// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 		HostLabel *string `json:"hostLabel"`
@@ -200477,28 +203927,48 @@ type GetApiMonitorsResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
-		CreatedById *string `json:"createdById"`
-		Enabled     bool    `json:"enabled"`
+		CreatedById *string  `json:"createdById"`
+		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		Enabled     bool     `json:"enabled"`
+		EndRule     *struct {
+			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+			OnEndedAttribute bool    `json:"onEndedAttribute"`
+			QuietMinutes     *int    `json:"quietMinutes"`
+		} `json:"endRule,omitempty"`
 		EvaluatorId *string `json:"evaluatorId"`
 
 		// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-		EvaluatorLabel    *string                                        `json:"evaluatorLabel"`
-		ExecutionMode     GetApiMonitors200JSONResponseBodyExecutionMode `json:"executionMode"`
-		Id                string                                         `json:"id"`
-		Level             string                                         `json:"level"`
-		Mappings          interface{}                                    `json:"mappings"`
-		Name              string                                         `json:"name"`
-		Parameters        interface{}                                    `json:"parameters"`
-		PlatformUrl       string                                         `json:"platformUrl"`
-		Preconditions     interface{}                                    `json:"preconditions"`
-		Sample            float32                                        `json:"sample"`
-		Slug              string                                         `json:"slug"`
-		ThreadIdleTimeout *float32                                       `json:"threadIdleTimeout"`
-		UpdatedAt         string                                         `json:"updatedAt"`
+		EvaluatorLabel *string                                        `json:"evaluatorLabel"`
+		ExecutionMode  GetApiMonitors200JSONResponseBodyExecutionMode `json:"executionMode"`
+		Id             string                                         `json:"id"`
+		Level          string                                         `json:"level"`
+		Mappings       interface{}                                    `json:"mappings"`
+
+		// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+		MatchPlan     *GetApiMonitors200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+		Name          string                                       `json:"name"`
+		Parameters    interface{}                                  `json:"parameters"`
+		PlatformUrl   string                                       `json:"platformUrl"`
+		Preconditions interface{}                                  `json:"preconditions"`
+
+		// Query The LangWatchQL statement, where the project has the query fields.
+		Query    *GetApiMonitors200JSONResponseBody_Query `json:"query,omitempty"`
+		Sample   float32                                  `json:"sample"`
+		Schedule *struct {
+			Cron       string `json:"cron"`
+			Timezone   string `json:"timezone"`
+			WindowDays int    `json:"windowDays"`
+		} `json:"schedule,omitempty"`
+		Slug              string   `json:"slug"`
+		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
@@ -200538,28 +204008,48 @@ type PostApiMonitorsResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
-		CreatedById *string `json:"createdById"`
-		Enabled     bool    `json:"enabled"`
+		CreatedById *string  `json:"createdById"`
+		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		Enabled     bool     `json:"enabled"`
+		EndRule     *struct {
+			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+			OnEndedAttribute bool    `json:"onEndedAttribute"`
+			QuietMinutes     *int    `json:"quietMinutes"`
+		} `json:"endRule,omitempty"`
 		EvaluatorId *string `json:"evaluatorId"`
 
 		// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-		EvaluatorLabel    *string                                         `json:"evaluatorLabel"`
-		ExecutionMode     PostApiMonitors201JSONResponseBodyExecutionMode `json:"executionMode"`
-		Id                string                                          `json:"id"`
-		Level             string                                          `json:"level"`
-		Mappings          interface{}                                     `json:"mappings"`
-		Name              string                                          `json:"name"`
-		Parameters        interface{}                                     `json:"parameters"`
-		PlatformUrl       string                                          `json:"platformUrl"`
-		Preconditions     interface{}                                     `json:"preconditions"`
-		Sample            float32                                         `json:"sample"`
-		Slug              string                                          `json:"slug"`
-		ThreadIdleTimeout *float32                                        `json:"threadIdleTimeout"`
-		UpdatedAt         string                                          `json:"updatedAt"`
+		EvaluatorLabel *string                                         `json:"evaluatorLabel"`
+		ExecutionMode  PostApiMonitors201JSONResponseBodyExecutionMode `json:"executionMode"`
+		Id             string                                          `json:"id"`
+		Level          string                                          `json:"level"`
+		Mappings       interface{}                                     `json:"mappings"`
+
+		// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+		MatchPlan     *PostApiMonitors201JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+		Name          string                                        `json:"name"`
+		Parameters    interface{}                                   `json:"parameters"`
+		PlatformUrl   string                                        `json:"platformUrl"`
+		Preconditions interface{}                                   `json:"preconditions"`
+
+		// Query The LangWatchQL statement, where the project has the query fields.
+		Query    *PostApiMonitors201JSONResponseBody_Query `json:"query,omitempty"`
+		Sample   float32                                   `json:"sample"`
+		Schedule *struct {
+			Cron       string `json:"cron"`
+			Timezone   string `json:"timezone"`
+			WindowDays int    `json:"windowDays"`
+		} `json:"schedule,omitempty"`
+		Slug              string   `json:"slug"`
+		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
@@ -200636,28 +204126,48 @@ type GetApiMonitorsByIdResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
-		CreatedById *string `json:"createdById"`
-		Enabled     bool    `json:"enabled"`
+		CreatedById *string  `json:"createdById"`
+		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		Enabled     bool     `json:"enabled"`
+		EndRule     *struct {
+			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+			OnEndedAttribute bool    `json:"onEndedAttribute"`
+			QuietMinutes     *int    `json:"quietMinutes"`
+		} `json:"endRule,omitempty"`
 		EvaluatorId *string `json:"evaluatorId"`
 
 		// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-		EvaluatorLabel    *string                                            `json:"evaluatorLabel"`
-		ExecutionMode     GetApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
-		Id                string                                             `json:"id"`
-		Level             string                                             `json:"level"`
-		Mappings          interface{}                                        `json:"mappings"`
-		Name              string                                             `json:"name"`
-		Parameters        interface{}                                        `json:"parameters"`
-		PlatformUrl       string                                             `json:"platformUrl"`
-		Preconditions     interface{}                                        `json:"preconditions"`
-		Sample            float32                                            `json:"sample"`
-		Slug              string                                             `json:"slug"`
-		ThreadIdleTimeout *float32                                           `json:"threadIdleTimeout"`
-		UpdatedAt         string                                             `json:"updatedAt"`
+		EvaluatorLabel *string                                            `json:"evaluatorLabel"`
+		ExecutionMode  GetApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
+		Id             string                                             `json:"id"`
+		Level          string                                             `json:"level"`
+		Mappings       interface{}                                        `json:"mappings"`
+
+		// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+		MatchPlan     *GetApiMonitorsById200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+		Name          string                                           `json:"name"`
+		Parameters    interface{}                                      `json:"parameters"`
+		PlatformUrl   string                                           `json:"platformUrl"`
+		Preconditions interface{}                                      `json:"preconditions"`
+
+		// Query The LangWatchQL statement, where the project has the query fields.
+		Query    *GetApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
+		Sample   float32                                      `json:"sample"`
+		Schedule *struct {
+			Cron       string `json:"cron"`
+			Timezone   string `json:"timezone"`
+			WindowDays int    `json:"windowDays"`
+		} `json:"schedule,omitempty"`
+		Slug              string   `json:"slug"`
+		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
@@ -200701,28 +204211,48 @@ type PatchApiMonitorsByIdResponse struct {
 
 		// AutoPausedReason Why the monitor paused itself.
 		AutoPausedReason *string `json:"autoPausedReason"`
-		CheckType        string  `json:"checkType"`
-		CreatedAt        string  `json:"createdAt"`
+
+		// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+		CappedUntil *string `json:"cappedUntil,omitempty"`
+		CheckType   string  `json:"checkType"`
+		CreatedAt   string  `json:"createdAt"`
 
 		// CreatedById The user who created the monitor, when recorded.
-		CreatedById *string `json:"createdById"`
-		Enabled     bool    `json:"enabled"`
+		CreatedById *string  `json:"createdById"`
+		DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+		Enabled     bool     `json:"enabled"`
+		EndRule     *struct {
+			AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+			OnEndedAttribute bool    `json:"onEndedAttribute"`
+			QuietMinutes     *int    `json:"quietMinutes"`
+		} `json:"endRule,omitempty"`
 		EvaluatorId *string `json:"evaluatorId"`
 
 		// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-		EvaluatorLabel    *string                                              `json:"evaluatorLabel"`
-		ExecutionMode     PatchApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
-		Id                string                                               `json:"id"`
-		Level             string                                               `json:"level"`
-		Mappings          interface{}                                          `json:"mappings"`
-		Name              string                                               `json:"name"`
-		Parameters        interface{}                                          `json:"parameters"`
-		PlatformUrl       string                                               `json:"platformUrl"`
-		Preconditions     interface{}                                          `json:"preconditions"`
-		Sample            float32                                              `json:"sample"`
-		Slug              string                                               `json:"slug"`
-		ThreadIdleTimeout *float32                                             `json:"threadIdleTimeout"`
-		UpdatedAt         string                                               `json:"updatedAt"`
+		EvaluatorLabel *string                                              `json:"evaluatorLabel"`
+		ExecutionMode  PatchApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
+		Id             string                                               `json:"id"`
+		Level          string                                               `json:"level"`
+		Mappings       interface{}                                          `json:"mappings"`
+
+		// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+		MatchPlan     *PatchApiMonitorsById200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+		Name          string                                             `json:"name"`
+		Parameters    interface{}                                        `json:"parameters"`
+		PlatformUrl   string                                             `json:"platformUrl"`
+		Preconditions interface{}                                        `json:"preconditions"`
+
+		// Query The LangWatchQL statement, where the project has the query fields.
+		Query    *PatchApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
+		Sample   float32                                        `json:"sample"`
+		Schedule *struct {
+			Cron       string `json:"cron"`
+			Timezone   string `json:"timezone"`
+			WindowDays int    `json:"windowDays"`
+		} `json:"schedule,omitempty"`
+		Slug              string   `json:"slug"`
+		ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+		UpdatedAt         string   `json:"updatedAt"`
 
 		// UpdatedById The user who changed the monitor last.
 		UpdatedById *string `json:"updatedById"`
@@ -206235,6 +209765,9 @@ type ListRunPlansResponse struct {
 		// Labels The labels the plan carries.
 		Labels []string `json:"labels"`
 
+		// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+		MaxParallel *ListRunPlans200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+
 		// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 		Name string `json:"name"`
 
@@ -206457,6 +209990,9 @@ type GetRunPlanResponse struct {
 
 		// Labels The labels the plan carries.
 		Labels []string `json:"labels"`
+
+		// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+		MaxParallel *GetRunPlan200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 
 		// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 		Name string `json:"name"`
@@ -208771,12 +212307,15 @@ type GetApiSuitesResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                             `json:"labels"`
-		Name        string                               `json:"name"`
-		PlatformUrl string                               `json:"platformUrl"`
-		RepeatCount float32                              `json:"repeatCount"`
-		ScenarioIds []string                             `json:"scenarioIds"`
+		Kind   *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                             `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                       `json:"name"`
+		PlatformUrl string                                       `json:"platformUrl"`
+		RepeatCount float32                                      `json:"repeatCount"`
+		ScenarioIds []string                                     `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208825,12 +212364,15 @@ type PostApiSuitesResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                              `json:"labels"`
-		Name        string                                `json:"name"`
-		PlatformUrl string                                `json:"platformUrl"`
-		RepeatCount float32                               `json:"repeatCount"`
-		ScenarioIds []string                              `json:"scenarioIds"`
+		Kind   *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                              `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                        `json:"name"`
+		PlatformUrl string                                        `json:"platformUrl"`
+		RepeatCount float32                                       `json:"repeatCount"`
+		ScenarioIds []string                                      `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208916,12 +212458,15 @@ type GetApiSuitesByIdResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                 `json:"labels"`
-		Name        string                                   `json:"name"`
-		PlatformUrl string                                   `json:"platformUrl"`
-		RepeatCount float32                                  `json:"repeatCount"`
-		ScenarioIds []string                                 `json:"scenarioIds"`
+		Kind   *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                 `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                           `json:"name"`
+		PlatformUrl string                                           `json:"platformUrl"`
+		RepeatCount float32                                          `json:"repeatCount"`
+		ScenarioIds []string                                         `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -208974,12 +212519,15 @@ type PatchApiSuitesByIdResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                   `json:"labels"`
-		Name        string                                     `json:"name"`
-		PlatformUrl string                                     `json:"platformUrl"`
-		RepeatCount float32                                    `json:"repeatCount"`
-		ScenarioIds []string                                   `json:"scenarioIds"`
+		Kind   *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                   `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                             `json:"name"`
+		PlatformUrl string                                             `json:"platformUrl"`
+		RepeatCount float32                                            `json:"repeatCount"`
+		ScenarioIds []string                                           `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -209032,12 +212580,15 @@ type PostApiSuitesByIdDuplicateResponse struct {
 		Id          string  `json:"id"`
 
 		// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-		Kind        *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
-		Labels      []string                                           `json:"labels"`
-		Name        string                                             `json:"name"`
-		PlatformUrl string                                             `json:"platformUrl"`
-		RepeatCount float32                                            `json:"repeatCount"`
-		ScenarioIds []string                                           `json:"scenarioIds"`
+		Kind   *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
+		Labels []string                                           `json:"labels"`
+
+		// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+		MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+		Name        string                                                     `json:"name"`
+		PlatformUrl string                                                     `json:"platformUrl"`
+		RepeatCount float32                                                    `json:"repeatCount"`
+		ScenarioIds []string                                                   `json:"scenarioIds"`
 
 		// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 		Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -224104,14 +227655,6 @@ func ParseListAgentsResponse(rsp *http.Response) (*ListAgentsResponse, error) {
 				// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 				Environment *string `json:"environment"`
 
-				// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-				FixtureTypes *[]struct {
-					Description *string                      `json:"description,omitempty"`
-					List        bool                         `json:"list"`
-					Name        string                       `json:"name"`
-					Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-				} `json:"fixtureTypes,omitempty"`
-
 				// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 				HostLabel *string `json:"hostLabel"`
 				Id        string  `json:"id"`
@@ -224221,14 +227764,6 @@ func ParseCreateAgentResponse(rsp *http.Response) (*CreateAgentResponse, error) 
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
-
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
@@ -224559,14 +228094,6 @@ func ParseGetAgentResponse(rsp *http.Response) (*GetAgentResponse, error) {
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -224670,14 +228197,6 @@ func ParseUpdateAgentResponse(rsp *http.Response) (*UpdateAgentResponse, error) 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
 
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
-
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
 			Id        string  `json:"id"`
@@ -224780,14 +228299,6 @@ func ParseReplaceAgentResponse(rsp *http.Response) (*ReplaceAgentResponse, error
 
 			// Environment The environment a connected agent registered with, for example production or development. Null for every other kind.
 			Environment *string `json:"environment"`
-
-			// FixtureTypes The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.
-			FixtureTypes *[]struct {
-				Description *string                      `json:"description,omitempty"`
-				List        bool                         `json:"list"`
-				Name        string                       `json:"name"`
-				Schema      UnderscoreUnderscoreHoisted0 `json:"schema"`
-			} `json:"fixtureTypes,omitempty"`
 
 			// HostLabel The machine a development agent registered from with a project or service key. Null when the agent is personal or shared.
 			HostLabel *string `json:"hostLabel"`
@@ -240592,28 +244103,48 @@ func ParseGetApiMonitorsResponse(rsp *http.Response) (*GetApiMonitorsResponse, e
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
-			CreatedById *string `json:"createdById"`
-			Enabled     bool    `json:"enabled"`
+			CreatedById *string  `json:"createdById"`
+			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			Enabled     bool     `json:"enabled"`
+			EndRule     *struct {
+				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+				OnEndedAttribute bool    `json:"onEndedAttribute"`
+				QuietMinutes     *int    `json:"quietMinutes"`
+			} `json:"endRule,omitempty"`
 			EvaluatorId *string `json:"evaluatorId"`
 
 			// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-			EvaluatorLabel    *string                                        `json:"evaluatorLabel"`
-			ExecutionMode     GetApiMonitors200JSONResponseBodyExecutionMode `json:"executionMode"`
-			Id                string                                         `json:"id"`
-			Level             string                                         `json:"level"`
-			Mappings          interface{}                                    `json:"mappings"`
-			Name              string                                         `json:"name"`
-			Parameters        interface{}                                    `json:"parameters"`
-			PlatformUrl       string                                         `json:"platformUrl"`
-			Preconditions     interface{}                                    `json:"preconditions"`
-			Sample            float32                                        `json:"sample"`
-			Slug              string                                         `json:"slug"`
-			ThreadIdleTimeout *float32                                       `json:"threadIdleTimeout"`
-			UpdatedAt         string                                         `json:"updatedAt"`
+			EvaluatorLabel *string                                        `json:"evaluatorLabel"`
+			ExecutionMode  GetApiMonitors200JSONResponseBodyExecutionMode `json:"executionMode"`
+			Id             string                                         `json:"id"`
+			Level          string                                         `json:"level"`
+			Mappings       interface{}                                    `json:"mappings"`
+
+			// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+			MatchPlan     *GetApiMonitors200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+			Name          string                                       `json:"name"`
+			Parameters    interface{}                                  `json:"parameters"`
+			PlatformUrl   string                                       `json:"platformUrl"`
+			Preconditions interface{}                                  `json:"preconditions"`
+
+			// Query The LangWatchQL statement, where the project has the query fields.
+			Query    *GetApiMonitors200JSONResponseBody_Query `json:"query,omitempty"`
+			Sample   float32                                  `json:"sample"`
+			Schedule *struct {
+				Cron       string `json:"cron"`
+				Timezone   string `json:"timezone"`
+				WindowDays int    `json:"windowDays"`
+			} `json:"schedule,omitempty"`
+			Slug              string   `json:"slug"`
+			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
@@ -240649,28 +244180,48 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
-			CreatedById *string `json:"createdById"`
-			Enabled     bool    `json:"enabled"`
+			CreatedById *string  `json:"createdById"`
+			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			Enabled     bool     `json:"enabled"`
+			EndRule     *struct {
+				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+				OnEndedAttribute bool    `json:"onEndedAttribute"`
+				QuietMinutes     *int    `json:"quietMinutes"`
+			} `json:"endRule,omitempty"`
 			EvaluatorId *string `json:"evaluatorId"`
 
 			// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-			EvaluatorLabel    *string                                         `json:"evaluatorLabel"`
-			ExecutionMode     PostApiMonitors201JSONResponseBodyExecutionMode `json:"executionMode"`
-			Id                string                                          `json:"id"`
-			Level             string                                          `json:"level"`
-			Mappings          interface{}                                     `json:"mappings"`
-			Name              string                                          `json:"name"`
-			Parameters        interface{}                                     `json:"parameters"`
-			PlatformUrl       string                                          `json:"platformUrl"`
-			Preconditions     interface{}                                     `json:"preconditions"`
-			Sample            float32                                         `json:"sample"`
-			Slug              string                                          `json:"slug"`
-			ThreadIdleTimeout *float32                                        `json:"threadIdleTimeout"`
-			UpdatedAt         string                                          `json:"updatedAt"`
+			EvaluatorLabel *string                                         `json:"evaluatorLabel"`
+			ExecutionMode  PostApiMonitors201JSONResponseBodyExecutionMode `json:"executionMode"`
+			Id             string                                          `json:"id"`
+			Level          string                                          `json:"level"`
+			Mappings       interface{}                                     `json:"mappings"`
+
+			// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+			MatchPlan     *PostApiMonitors201JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+			Name          string                                        `json:"name"`
+			Parameters    interface{}                                   `json:"parameters"`
+			PlatformUrl   string                                        `json:"platformUrl"`
+			Preconditions interface{}                                   `json:"preconditions"`
+
+			// Query The LangWatchQL statement, where the project has the query fields.
+			Query    *PostApiMonitors201JSONResponseBody_Query `json:"query,omitempty"`
+			Sample   float32                                   `json:"sample"`
+			Schedule *struct {
+				Cron       string `json:"cron"`
+				Timezone   string `json:"timezone"`
+				WindowDays int    `json:"windowDays"`
+			} `json:"schedule,omitempty"`
+			Slug              string   `json:"slug"`
+			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
@@ -240745,28 +244296,48 @@ func ParseGetApiMonitorsByIdResponse(rsp *http.Response) (*GetApiMonitorsByIdRes
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
-			CreatedById *string `json:"createdById"`
-			Enabled     bool    `json:"enabled"`
+			CreatedById *string  `json:"createdById"`
+			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			Enabled     bool     `json:"enabled"`
+			EndRule     *struct {
+				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+				OnEndedAttribute bool    `json:"onEndedAttribute"`
+				QuietMinutes     *int    `json:"quietMinutes"`
+			} `json:"endRule,omitempty"`
 			EvaluatorId *string `json:"evaluatorId"`
 
 			// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-			EvaluatorLabel    *string                                            `json:"evaluatorLabel"`
-			ExecutionMode     GetApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
-			Id                string                                             `json:"id"`
-			Level             string                                             `json:"level"`
-			Mappings          interface{}                                        `json:"mappings"`
-			Name              string                                             `json:"name"`
-			Parameters        interface{}                                        `json:"parameters"`
-			PlatformUrl       string                                             `json:"platformUrl"`
-			Preconditions     interface{}                                        `json:"preconditions"`
-			Sample            float32                                            `json:"sample"`
-			Slug              string                                             `json:"slug"`
-			ThreadIdleTimeout *float32                                           `json:"threadIdleTimeout"`
-			UpdatedAt         string                                             `json:"updatedAt"`
+			EvaluatorLabel *string                                            `json:"evaluatorLabel"`
+			ExecutionMode  GetApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
+			Id             string                                             `json:"id"`
+			Level          string                                             `json:"level"`
+			Mappings       interface{}                                        `json:"mappings"`
+
+			// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+			MatchPlan     *GetApiMonitorsById200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+			Name          string                                           `json:"name"`
+			Parameters    interface{}                                      `json:"parameters"`
+			PlatformUrl   string                                           `json:"platformUrl"`
+			Preconditions interface{}                                      `json:"preconditions"`
+
+			// Query The LangWatchQL statement, where the project has the query fields.
+			Query    *GetApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
+			Sample   float32                                      `json:"sample"`
+			Schedule *struct {
+				Cron       string `json:"cron"`
+				Timezone   string `json:"timezone"`
+				WindowDays int    `json:"windowDays"`
+			} `json:"schedule,omitempty"`
+			Slug              string   `json:"slug"`
+			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
@@ -240812,28 +244383,48 @@ func ParsePatchApiMonitorsByIdResponse(rsp *http.Response) (*PatchApiMonitorsByI
 
 			// AutoPausedReason Why the monitor paused itself.
 			AutoPausedReason *string `json:"autoPausedReason"`
-			CheckType        string  `json:"checkType"`
-			CreatedAt        string  `json:"createdAt"`
+
+			// CappedUntil When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.
+			CappedUntil *string `json:"cappedUntil,omitempty"`
+			CheckType   string  `json:"checkType"`
+			CreatedAt   string  `json:"createdAt"`
 
 			// CreatedById The user who created the monitor, when recorded.
-			CreatedById *string `json:"createdById"`
-			Enabled     bool    `json:"enabled"`
+			CreatedById *string  `json:"createdById"`
+			DailyCapUsd *float32 `json:"dailyCapUsd,omitempty"`
+			Enabled     bool     `json:"enabled"`
+			EndRule     *struct {
+				AlsoEndsWhen     *string `json:"alsoEndsWhen"`
+				OnEndedAttribute bool    `json:"onEndedAttribute"`
+				QuietMinutes     *int    `json:"quietMinutes"`
+			} `json:"endRule,omitempty"`
 			EvaluatorId *string `json:"evaluatorId"`
 
 			// EvaluatorLabel The evaluator deploy label the monitor runs; null runs the latest version.
-			EvaluatorLabel    *string                                              `json:"evaluatorLabel"`
-			ExecutionMode     PatchApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
-			Id                string                                               `json:"id"`
-			Level             string                                               `json:"level"`
-			Mappings          interface{}                                          `json:"mappings"`
-			Name              string                                               `json:"name"`
-			Parameters        interface{}                                          `json:"parameters"`
-			PlatformUrl       string                                               `json:"platformUrl"`
-			Preconditions     interface{}                                          `json:"preconditions"`
-			Sample            float32                                              `json:"sample"`
-			Slug              string                                               `json:"slug"`
-			ThreadIdleTimeout *float32                                             `json:"threadIdleTimeout"`
-			UpdatedAt         string                                               `json:"updatedAt"`
+			EvaluatorLabel *string                                              `json:"evaluatorLabel"`
+			ExecutionMode  PatchApiMonitorsById200JSONResponseBodyExecutionMode `json:"executionMode"`
+			Id             string                                               `json:"id"`
+			Level          string                                               `json:"level"`
+			Mappings       interface{}                                          `json:"mappings"`
+
+			// MatchPlan Which conditions run on the arriving trace and which need the conversation or the window.
+			MatchPlan     *PatchApiMonitorsById200JSONResponseBody_MatchPlan `json:"matchPlan,omitempty"`
+			Name          string                                             `json:"name"`
+			Parameters    interface{}                                        `json:"parameters"`
+			PlatformUrl   string                                             `json:"platformUrl"`
+			Preconditions interface{}                                        `json:"preconditions"`
+
+			// Query The LangWatchQL statement, where the project has the query fields.
+			Query    *PatchApiMonitorsById200JSONResponseBody_Query `json:"query,omitempty"`
+			Sample   float32                                        `json:"sample"`
+			Schedule *struct {
+				Cron       string `json:"cron"`
+				Timezone   string `json:"timezone"`
+				WindowDays int    `json:"windowDays"`
+			} `json:"schedule,omitempty"`
+			Slug              string   `json:"slug"`
+			ThreadIdleTimeout *float32 `json:"threadIdleTimeout"`
+			UpdatedAt         string   `json:"updatedAt"`
 
 			// UpdatedById The user who changed the monitor last.
 			UpdatedById *string `json:"updatedById"`
@@ -247003,6 +250594,9 @@ func ParseListRunPlansResponse(rsp *http.Response) (*ListRunPlansResponse, error
 			// Labels The labels the plan carries.
 			Labels []string `json:"labels"`
 
+			// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+			MaxParallel *ListRunPlans200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+
 			// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 			Name string `json:"name"`
 
@@ -247219,6 +250813,9 @@ func ParseGetRunPlanResponse(rsp *http.Response) (*GetRunPlanResponse, error) {
 
 			// Labels The labels the plan carries.
 			Labels []string `json:"labels"`
+
+			// MaxParallel The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.
+			MaxParallel *GetRunPlan200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
 
 			// Name The run plan name. This is the plan's identity: a run started under this name joins this plan.
 			Name string `json:"name"`
@@ -249487,12 +253084,15 @@ func ParseGetApiSuitesResponse(rsp *http.Response) (*GetApiSuitesResponse, error
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                             `json:"labels"`
-			Name        string                               `json:"name"`
-			PlatformUrl string                               `json:"platformUrl"`
-			RepeatCount float32                              `json:"repeatCount"`
-			ScenarioIds []string                             `json:"scenarioIds"`
+			Kind   *GetApiSuites200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                             `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *GetApiSuites200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                       `json:"name"`
+			PlatformUrl string                                       `json:"platformUrl"`
+			RepeatCount float32                                      `json:"repeatCount"`
+			ScenarioIds []string                                     `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuites200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249537,12 +253137,15 @@ func ParsePostApiSuitesResponse(rsp *http.Response) (*PostApiSuitesResponse, err
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                              `json:"labels"`
-			Name        string                                `json:"name"`
-			PlatformUrl string                                `json:"platformUrl"`
-			RepeatCount float32                               `json:"repeatCount"`
-			ScenarioIds []string                              `json:"scenarioIds"`
+			Kind   *PostApiSuites201JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                              `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PostApiSuites201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                        `json:"name"`
+			PlatformUrl string                                        `json:"platformUrl"`
+			RepeatCount float32                                       `json:"repeatCount"`
+			ScenarioIds []string                                      `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuites201JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249626,12 +253229,15 @@ func ParseGetApiSuitesByIdResponse(rsp *http.Response) (*GetApiSuitesByIdRespons
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                 `json:"labels"`
-			Name        string                                   `json:"name"`
-			PlatformUrl string                                   `json:"platformUrl"`
-			RepeatCount float32                                  `json:"repeatCount"`
-			ScenarioIds []string                                 `json:"scenarioIds"`
+			Kind   *GetApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                 `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *GetApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                           `json:"name"`
+			PlatformUrl string                                           `json:"platformUrl"`
+			RepeatCount float32                                          `json:"repeatCount"`
+			ScenarioIds []string                                         `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *GetApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249686,12 +253292,15 @@ func ParsePatchApiSuitesByIdResponse(rsp *http.Response) (*PatchApiSuitesByIdRes
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                   `json:"labels"`
-			Name        string                                     `json:"name"`
-			PlatformUrl string                                     `json:"platformUrl"`
-			RepeatCount float32                                    `json:"repeatCount"`
-			ScenarioIds []string                                   `json:"scenarioIds"`
+			Kind   *PatchApiSuitesById200JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                   `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PatchApiSuitesById200JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                             `json:"name"`
+			PlatformUrl string                                             `json:"platformUrl"`
+			RepeatCount float32                                            `json:"repeatCount"`
+			ScenarioIds []string                                           `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PatchApiSuitesById200JSONResponseBody_Scope `json:"scope,omitempty"`
@@ -249746,12 +253355,15 @@ func ParsePostApiSuitesByIdDuplicateResponse(rsp *http.Response) (*PostApiSuites
 			Id          string  `json:"id"`
 
 			// Kind custom is a hand-assembled run plan; folder is a test suite that groups scenarios filed into it. Absent on servers that predate test suites.
-			Kind        *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
-			Labels      []string                                           `json:"labels"`
-			Name        string                                             `json:"name"`
-			PlatformUrl string                                             `json:"platformUrl"`
-			RepeatCount float32                                            `json:"repeatCount"`
-			ScenarioIds []string                                           `json:"scenarioIds"`
+			Kind   *PostApiSuitesByIdDuplicate201JSONResponseBodyKind `json:"kind,omitempty"`
+			Labels []string                                           `json:"labels"`
+
+			// MaxParallel The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.
+			MaxParallel *PostApiSuitesByIdDuplicate201JSONResponseBody_MaxParallel `json:"maxParallel,omitempty"`
+			Name        string                                                     `json:"name"`
+			PlatformUrl string                                                     `json:"platformUrl"`
+			RepeatCount float32                                                    `json:"repeatCount"`
+			ScenarioIds []string                                                   `json:"scenarioIds"`
 
 			// Scope What the run plan covers: all (every active scenario), folders (the scenarios filed in the named test suites), labels (the scenarios carrying any of the labels), or cases (the scenarioIds below). A dynamic scope is resolved again at every run, so a scenario written later runs without editing the plan.
 			Scope   *PostApiSuitesByIdDuplicate201JSONResponseBody_Scope `json:"scope,omitempty"`

@@ -16,6 +16,8 @@ import {
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
   type PiiCallInput,
+  type PiiModelScope,
+  type PiiModelScopeWrite,
   type PiiDetection,
   type PiiRedaction,
   type PiiEvaluationOnModel,
@@ -396,6 +398,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#privacy.setPiiRedactionLevel(input);
   }
 
+  getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope> {
+    return this.#privacy.getPiiModelScope(input);
+  }
+
+  setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope> {
+    return this.#privacy.setPiiModelScope(input);
+  }
+
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {
     return this.#snapshots.getSnapshot({ userId: input.userId, projectId: input.projectId });
   }
@@ -449,6 +459,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   countPiiRedactionOutcomes: DataPrivacyApi["countPiiRedactionOutcomes"] = (input) =>
     this.#outcomes.findOutcomes(input);
+
+  findPiiRedactionUsage: DataPrivacyApi["findPiiRedactionUsage"] = (input) =>
+    this.#outcomes.findUsage(input);
 
   redactLog(
     input: DataPrivacyLogRecord,

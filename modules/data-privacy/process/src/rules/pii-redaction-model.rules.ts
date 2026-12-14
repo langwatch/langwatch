@@ -184,6 +184,18 @@ export function batchCharactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
 }
 
+/** `oversized` on a usage line whose batch held more than one call's 8,000 characters. */
+export function oversizedOf(characters: number): { oversized?: true } {
+  return characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS ? { oversized: true } : {};
+}
+
+/** A routed batch's usage line fields before its outcome is known. */
+export function usageCallOf<Batch extends { characters: number }>(
+  batch: Batch,
+): Batch & { oversized?: true } {
+  return { ...batch, ...oversizedOf(batch.characters) };
+}
+
 /** The failure's class name only: a refusal's message may quote the analysed text. */
 export function failureName(error: unknown): string {
   return error instanceof Error ? error.name : typeof error;
@@ -296,31 +308,6 @@ function isThrottled(error: unknown): boolean {
     error instanceof Error &&
     (error.name === "TooManyRequestsException" || error.name === "ThrottlingException")
   );
-}
-
-/** A batch's texts and their spared flags, and the whole batch they came from. */
-type NarrowableBatch = {
-  texts: readonly string[];
-  spareNamesAndPlaces?: readonly boolean[] | undefined;
-  batchTexts?: readonly string[] | undefined;
-};
-
-/** The batch narrowed to the texts at `pending`, keeping the whole batch for its price and id. */
-export function narrowedToPending<T extends NarrowableBatch>({
-  input,
-  pending,
-}: {
-  input: T;
-  pending: readonly number[];
-}): T {
-  if (pending.length === input.texts.length) return input;
-  const spared = input.spareNamesAndPlaces;
-  return {
-    ...input,
-    texts: pending.map((index) => input.texts[index] ?? ""),
-    spareNamesAndPlaces: spared && pending.map((index) => spared[index] ?? false),
-    batchTexts: input.texts,
-  };
 }
 
 /** The message of the one usage line each model call leaves, batch or evaluator check. */
