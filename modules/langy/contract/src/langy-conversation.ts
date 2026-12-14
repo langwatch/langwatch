@@ -2,7 +2,11 @@ import type { Instant } from "@langwatch/time";
 
 import type { CliResultDigest } from "./cards/digest.ts";
 import type { CliToolResult } from "./cards/tool-result.ts";
-import type { LangyConversationOrigin } from "./constants.ts";
+import type {
+  LangyConversationAccess,
+  LangyConversationOrigin,
+  LangyConversationVisibility,
+} from "./constants.ts";
 import type { LangyEventCursor } from "./event-sourcing/contracts/cursor.ts";
 import type { LangyConversationTurnWireEvent } from "./event-sourcing/contracts/turn-wire.ts";
 import type { LangyMessagePart } from "./json.ts";
@@ -15,6 +19,8 @@ export type LangyConversationListItem = {
   isOwn: boolean;
   /** Whether the person started it in the panel, or a module started it for them as a run. */
   origin: LangyConversationOrigin;
+  /** `closed`: a team conversation its starter no longer belongs to; title only, no messages. */
+  access: LangyConversationAccess;
   lastActivityAt: Instant;
   messageCount: number;
 };
@@ -63,6 +69,8 @@ export type LangyStartConversationTurnInput = {
   modelOverride?: string;
   isRetry: boolean;
   turnContext: object;
+  /** Asked for a new conversation; team only where team Langy is released, else private. */
+  visibility?: LangyConversationVisibility;
 };
 
 export type LangyTurnResultInput = {

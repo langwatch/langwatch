@@ -16,7 +16,14 @@ import {
   webPushSubscriptionInputSchema,
 } from "@langwatch/notification-contract";
 import { type Instant, Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryWebPushGatewayChannel } from "../../channels/memory/memory.web-push-gateway.channel.ts";
 import { OutboxWebPushQueue } from "../../eventing/web-push.pipeline.ts";
@@ -312,6 +319,36 @@ describe("given a subscribed browser", () => {
 
     const row = await subscriptions.findById(subscriptionId);
     expect(row?.lastSuccessAt).toBeInstanceOf(Date);
+  });
+
+  describe("when the push service answers a send", () => {
+    const exporter = new InMemorySpanExporter();
+    const provider = new TracerProvider({
+      spanProcessors: [new SimpleSpanProcessor({ exporter })],
+    });
+    beforeAll(() => {
+      context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+      trace.setGlobalTracerProvider(provider);
+    });
+    afterAll(async () => {
+      await provider.shutdown();
+      trace.disable();
+      context.disable();
+    });
+
+    /** @scenario "Each send records the push service's answer on its span" */
+    it.each([201, 410])("records %i on the send's span", async (status) => {
+      const { service, gateway, subscriptionId } = await subscribed();
+      gateway.answerWith({ status });
+
+      await trace.getTracer("test").startActiveSpan("dispatch", async (span) => {
+        await service.send(sendFor(subscriptionId));
+        span.end();
+      });
+
+      const [span] = exporter.getFinishedSpans().slice(-1);
+      expect(span?.attributes["http.response.status_code"]).toBe(status);
+    });
   });
 
   /** @scenario "A device the push service no longer knows is deleted" */

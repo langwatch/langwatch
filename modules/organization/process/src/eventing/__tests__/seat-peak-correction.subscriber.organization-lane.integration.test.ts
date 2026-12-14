@@ -56,7 +56,8 @@ function authzStandIn() {
     .build();
 }
 
-type Run = { organizationId: string; startedAt: number; endedAt: number | null };
+/** `stored` counts the organization's deletions whose store had finished when the run started. */
+type Run = { organizationId: string; startedAt: number; endedAt: number | null; stored: number };
 
 /** The registered pipeline on a real queue, its corrections recorded per organization. */
 function harness({ redis }: { redis: RedisConnection }) {
@@ -66,7 +67,12 @@ function harness({ redis }: { redis: RedisConnection }) {
   const sent = new Map<string, number[]>();
   const corrections = createApiFixture<SeatPeakCorrections>({
     correctOrganization: async ({ organizationId }) => {
-      const run: Run = { organizationId, startedAt: nowEpochMs(), endedAt: null };
+      const run: Run = {
+        organizationId,
+        startedAt: nowEpochMs(),
+        endedAt: null,
+        stored: sent.get(organizationId)?.length ?? 0,
+      };
       runs.push(run);
       const now = (running.get(organizationId) ?? 0) + 1;
       running.set(organizationId, now);
@@ -98,7 +104,6 @@ function harness({ redis }: { redis: RedisConnection }) {
     sequence += 1;
     const roleId = `apikey-role-${sequence}`;
     const at = nowEpochMs();
-    sent.set(organizationId, [...(sent.get(organizationId) ?? []), at]);
     await authz.service.storeEvents(
       [
         {
@@ -115,12 +120,15 @@ function harness({ redis }: { redis: RedisConnection }) {
       ],
       { tenantId: createTenantId(organizationId) },
     );
+    sent.set(organizationId, [...(sent.get(organizationId) ?? []), at]);
   };
   const runsOf = (organizationId: string) =>
     runs.filter((run) => run.organizationId === organizationId);
-  /** The last deletion sent before a run started: the one the run's start waits after. */
-  const lastSentBefore = (organizationId: string, at: number) =>
-    Math.max(...(sent.get(organizationId) ?? []).filter((sentAt) => sentAt <= at));
+  /**
+   * The last deletion stored before a run started, by order rather than by clock: a deletion sent
+   * in the same millisecond a run starts comes after it. The run's start waits after this one.
+   */
+  const lastSentBefore = (run: Run) => (sent.get(run.organizationId) ?? [])[run.stored - 1] ?? 0;
   return { eventing, deleteKeyRole, runsOf, mostRunning, lastSentBefore, pipeline };
 }
 
@@ -199,16 +207,12 @@ describe.skipIf(!redisUrl)("organization's key role deletions on the real queue"
         expect(runsOf(ACME)).toHaveLength(2);
         expect(runsOf(OTHER)).toHaveLength(1);
         for (const run of [first, waiting, other]) {
-          const organizationId = run?.organizationId ?? "";
-          const startedAt = run?.startedAt ?? 0;
-          expect(startedAt - lastSentBefore(organizationId, startedAt)).toBeGreaterThanOrEqual(
-            projectionWait,
-          );
+          if (run === undefined) throw new Error("expected a correction run");
+          expect(run.startedAt - lastSentBefore(run)).toBeGreaterThanOrEqual(projectionWait);
         }
+        if (first === undefined || waiting === undefined) throw new Error("expected two runs");
         // The waiting correction was due before the running one ended, and waited for it.
-        expect(lastSentBefore(ACME, waiting?.startedAt ?? 0) + projectionWait).toBeLessThan(
-          first?.endedAt ?? 0,
-        );
+        expect(lastSentBefore(waiting) + projectionWait).toBeLessThan(first.endedAt ?? 0);
         expect(waiting?.startedAt).toBeGreaterThanOrEqual(first?.endedAt ?? Infinity);
         expect(other?.startedAt).toBeLessThan(first?.endedAt ?? 0);
       });
