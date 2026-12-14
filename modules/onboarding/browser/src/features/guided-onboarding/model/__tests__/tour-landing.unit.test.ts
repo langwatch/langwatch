@@ -114,6 +114,16 @@ describe("landingNeedsKickoff", () => {
 });
 
 describe("tourStatusForLanding", () => {
+  /** @scenario the models path goes straight to the kickoff with no tour */
+  it("is none for the models path, which has no tour", () => {
+    expect(
+      tourStatusForLanding({ paths: ["models"], currentPath: "models", donePaths: [] }, "models"),
+    ).toBe("none");
+    expect(landingNeedsTour({ paths: ["models"], currentPath: "models", donePaths: [] })).toBe(
+      false,
+    );
+  });
+
   /** @scenario the coding path queues the kickoff with no tour */
   it("is none for a path with no tour", () => {
     expect(

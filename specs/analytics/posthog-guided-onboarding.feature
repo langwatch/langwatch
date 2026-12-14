@@ -75,6 +75,14 @@ Feature: PostHog guided onboarding events
     Then a "guided_onboarding_provider_connected" event is tracked with provider openai and model gpt-5
     And no property of the event carries an API key
 
+  @integration
+  Scenario: the LangWatch choice on the provider step is tracked as a choice, never as a connection
+    Given LangWatch Models is offered on the provider step
+    When the person chooses LangWatch and continues
+    Then a "selected provider" event carries provider "langwatch"
+    And a "clicked continue_langwatch_models" event is emitted
+    And no "connected provider" event is emitted
+
   @unit
   Scenario: skipping the provider is tracked
     Given a guided onboarding event "provider_skipped"

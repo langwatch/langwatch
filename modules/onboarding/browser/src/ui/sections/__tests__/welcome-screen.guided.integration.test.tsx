@@ -13,11 +13,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 const flags = vi.hoisted((): Record<string, boolean> => ({}));
+const flagsState = vi.hoisted(() => ({ loading: false }));
 
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: ({ name }: { name: string }) => ({
     enabled: flags[name] ?? false,
-    isLoading: false,
+    isLoading: flagsState.loading,
   }),
 }));
 
@@ -292,6 +293,9 @@ describe("WelcomeScreen in the guided variant", () => {
   beforeEach(() => {
     flags.experiment_onboarding_langy_guided = true;
     flags.release_ui_ai_governance_enabled = false;
+    flags.release_ui_models_enabled = false;
+    flags.release_onboarding_models_card = false;
+    flagsState.loading = false;
     organizations = [];
     routerState.query = {};
     failures.length = 0;
@@ -480,6 +484,67 @@ describe("WelcomeScreen in the guided variant", () => {
       renderWelcome();
       await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"));
       expect(screen.queryByTestId("guided-takeover")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+    it("lands a resumed models path on the Models Overview once the flags answer", async () => {
+      flags.release_ui_models_enabled = true;
+      organizations = [
+        guidedOrganization({
+          paths: ["models"],
+          currentPath: "models",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/gateway/models"));
+    });
+
+    /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+    it("lands a resumed models path on the traces when the Models area is off", async () => {
+      organizations = [
+        guidedOrganization({
+          paths: ["models"],
+          currentPath: "models",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"));
+    });
+
+    /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+    it("holds a resumed models landing while the flags load, and holds nothing else", async () => {
+      flagsState.loading = true;
+      organizations = [
+        guidedOrganization({
+          paths: ["models"],
+          currentPath: "models",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      const held = renderWelcome();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(push).not.toHaveBeenCalled();
+      held.unmount();
+
+      organizations = [
+        guidedOrganization({
+          paths: ["llmops"],
+          currentPath: "llmops",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"));
     });
 
     /** @scenario "A reload after the guide ended leaves the welcome page" */

@@ -30,6 +30,7 @@
     "@langwatch/feature-flag-client": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/identity-client": "workspace:*",
+    "@langwatch/instant-eval-contract": "workspace:*",
     "@langwatch/langy-client": "workspace:*",
     "@langwatch/langy-contract": "workspace:*",
     "@langwatch/model-provider-client": "workspace:*",

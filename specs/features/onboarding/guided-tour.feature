@@ -98,6 +98,11 @@ Feature: Guided onboarding tour
     Then the coding tour has no steps
     And the path is reported as having no tour
 
+  @unit
+  Scenario: the models path has no tour
+    Then the models tour has no steps
+    And the path is reported as having no tour
+
   # A tour step or a Langy page name pointing at an address the router does
   # not know lands the demo on the 404 page. The shell's route-pattern list is
   # the check; each module binds the clause for the addresses it owns.
@@ -359,6 +364,13 @@ Feature: Guided onboarding tour
   @unit
   Scenario: the coding path queues the kickoff with no tour
     Given the current path is coding
+    When the host mounts
+    Then no tour runs
+    And the kickoff is queued with the tour status "none"
+
+  @unit
+  Scenario: the models path goes straight to the kickoff with no tour
+    Given the current path is models
     When the host mounts
     Then no tour runs
     And the kickoff is queued with the tour status "none"

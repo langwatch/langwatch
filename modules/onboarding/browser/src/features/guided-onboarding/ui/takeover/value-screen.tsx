@@ -1,3 +1,4 @@
+import { LogoIcon } from "@langwatch/design-system/logo-icon";
 /**
  * "What are the most valuable things we can set up for you today?": a
  * multi-pick card grid whose order carries meaning — the first pick is next.
@@ -6,28 +7,51 @@ import { Box, chakra, Flex, Grid, Text } from "@langwatch/design-system/primitiv
 import {
   GUIDED_PATH_DESCRIPTIONS,
   GUIDED_PATH_TITLES,
-  GUIDED_PATHS,
   type GuidedPath,
 } from "@langwatch/onboarding-contract";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAnalytics } from "react-contextual-analytics";
 
 import { valueSegments } from "../../model/copy.ts";
+import { guidedPathsOffered } from "../../model/offered-guided-paths.ts";
 import { NextButton } from "./next-button.tsx";
 import { TakeoverRow } from "./takeover-row.tsx";
 import { Typewriter } from "./typewriter.tsx";
 
-const PATH_ICONS: Record<GuidedPath, string> = {
+/** Models draws the LangWatch mark instead of an image. */
+const PATH_ICONS: Record<Exclude<GuidedPath, "models">, string> = {
   llmops: "/images/onboarding/guided/icon-evals.png",
   coding: "/images/external-icons/claude-code.svg",
   gateway: "/images/onboarding/guided/icon-gateway.png",
   governance: "/images/onboarding/guided/icon-governance.png",
 };
 
+function PathTile({ id }: { id: GuidedPath }) {
+  return (
+    <Flex
+      w="40px"
+      h="40px"
+      flexShrink={0}
+      align="center"
+      justify="center"
+      overflow="hidden"
+      borderRadius="12px"
+      bg={id === "models" ? "orange.subtle" : "bg.muted"}
+    >
+      {id === "models" ? (
+        <LogoIcon height={28} />
+      ) : (
+        <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
+      )}
+    </Flex>
+  );
+}
+
 export function ValueScreen({
   firstName,
   target,
   initialPicks = [],
+  modelsOffered = false,
   fading,
   onNext,
 }: {
@@ -36,12 +60,20 @@ export function ValueScreen({
   /** Who this is for: the organization name, or "you". */
   target: string;
   initialPicks?: GuidedPath[];
+  /** LangWatch Models is offered as a fifth card; frozen once the question has typed. */
+  modelsOffered?: boolean;
   fading: boolean;
   onNext: (paths: GuidedPath[]) => void;
 }) {
   const { emit } = useAnalytics();
   const [typed, setTyped] = useState(false);
   const [picks, setPicks] = useState<GuidedPath[]>(initialPicks);
+  // A flag that answers late must not make a card pop in, so the list is fixed once typed.
+  const offeredNow = modelsOffered || initialPicks.includes("models");
+  const offeredRef = useRef(offeredNow);
+  offeredRef.current = offeredNow;
+  const [frozenOffered, setFrozenOffered] = useState<boolean | null>(null);
+  const cards = guidedPathsOffered({ modelsOffered: frozenOffered ?? offeredNow });
 
   useEffect(() => {
     emit("viewed", "value");
@@ -64,7 +96,14 @@ export function ValueScreen({
   return (
     <TakeoverRow fading={fading} maxWidth={720}>
       <Box minH="84px" textStyle="takeoverQuestion" color="fg" data-testid="value-line">
-        <Typewriter segments={segments} speed={26} onDone={() => setTyped(true)} />
+        <Typewriter
+          segments={segments}
+          speed={26}
+          onDone={() => {
+            setTyped(true);
+            setFrozenOffered(offeredRef.current);
+          }}
+        />
       </Box>
       <Grid
         mt={7}
@@ -77,7 +116,7 @@ export function ValueScreen({
         aria-hidden={!typed}
         data-testid="value-cards"
       >
-        {GUIDED_PATHS.map((id) => {
+        {cards.map((id) => {
           const order = picks.indexOf(id);
           const picked = order >= 0;
           return (
@@ -88,6 +127,7 @@ export function ValueScreen({
               aria-label={GUIDED_PATH_TITLES[id]}
               onClick={() => toggle(id)}
               position="relative"
+              gridColumn={id === "models" ? "1 / -1" : undefined}
               display="flex"
               alignItems="flex-start"
               gap={3}
@@ -127,22 +167,25 @@ export function ValueScreen({
               >
                 {picked ? order + 1 : ""}
               </Flex>
-              <Flex
-                w="40px"
-                h="40px"
-                flexShrink={0}
-                align="center"
-                justify="center"
-                overflow="hidden"
-                borderRadius="12px"
-                bg="bg.muted"
-              >
-                <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
-              </Flex>
+              <PathTile id={id} />
               <Box minW={0}>
-                <Text textStyle="takeoverCardTitle" color="fg">
-                  {GUIDED_PATH_TITLES[id]}
-                </Text>
+                <Flex align="center" gap={2}>
+                  <Text textStyle="takeoverCardTitle" color="fg">
+                    {GUIDED_PATH_TITLES[id]}
+                  </Text>
+                  {id === "models" && (
+                    <Text
+                      as="span"
+                      textStyle="takeoverBadge"
+                      color="orange.fg"
+                      bg="orange.subtle"
+                      borderRadius="6px"
+                      px={1.5}
+                    >
+                      New
+                    </Text>
+                  )}
+                </Flex>
                 <Text mt={0.5} textStyle="takeoverCardBody" color="fg.muted">
                   {GUIDED_PATH_DESCRIPTIONS[id]}
                 </Text>

@@ -61,6 +61,13 @@ Feature: Guided onboarding offer on the home pages
     Then there is no pill
 
   @unit
+  Scenario: no space offers LangWatch Models
+    Given the picked paths include models
+    When any home renders
+    Then the pill never offers the models path
+    And the other picked paths are still offered on their own homes while models is current
+
+  @unit
   Scenario: a path picked on the value screen but not started yet is offered in its space
     Given the picked paths are llmops then gateway
     And the current path is llmops

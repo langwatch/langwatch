@@ -1,7 +1,6 @@
 import { type UiAnalytics, useUiAnalytics } from "@langwatch/browser-host/analytics";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { Box, HStack, VStack } from "@langwatch/design-system/primitives";
-import { guidedPathLanding } from "@langwatch/onboarding-contract";
 import { AnimatePresence, motion } from "motion/react";
 import type React from "react";
 import { type ComponentProps, useEffect, useRef, useState } from "react";
@@ -23,6 +22,8 @@ import {
   ORG_SETUP_FAILED,
   useGuidedOrganizationCreate,
 } from "../../features/guided-onboarding/behavior/use-guided-organization-create.ts";
+import { useLangwatchModelsOffer } from "../../features/guided-onboarding/behavior/use-langwatch-models-offer.ts";
+import { guidedLandingAddress } from "../../features/guided-onboarding/model/landing.ts";
 import {
   resolveGuidedResume,
   type TakeoverResume,
@@ -246,12 +247,44 @@ function resolveWelcomeResume({
   });
 }
 
-function splitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
-  if (resume?.phase !== "landing") return { takeover: resume, landing: null };
+function splitGuidedResume({
+  resume,
+  modelsAvailable,
+  modelsLoading,
+}: {
+  resume: ReturnType<typeof resolveGuidedResume>;
+  modelsAvailable: boolean;
+  modelsLoading: boolean;
+}) {
+  if (resume?.phase !== "landing") return { takeover: resume, landing: null, holdLanding: false };
+  // Only the Models landing depends on a flag; every other path redirects at once.
+  if (resume.landingPath === "models" && modelsLoading) {
+    return { takeover: null, landing: null, holdLanding: true };
+  }
   return {
     takeover: null,
-    landing: guidedPathLanding({ path: resume.landingPath, projectSlug: resume.projectSlug }),
+    landing: guidedLandingAddress({
+      path: resume.landingPath,
+      projectSlug: resume.projectSlug,
+      modelsAvailable,
+    }),
+    holdLanding: false,
   };
+}
+
+/** Reads the Models flags only for a resumed landing on Models; every other path needs none. */
+function useSplitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
+  const models = useLangwatchModelsOffer({
+    organizationId:
+      resume?.phase === "landing" && resume.landingPath === "models"
+        ? resume.organizationId
+        : undefined,
+  });
+  return splitGuidedResume({
+    resume,
+    modelsAvailable: models.areaAvailable,
+    modelsLoading: models.isLoading,
+  });
 }
 
 function isLastWelcomeScreen({
@@ -323,12 +356,12 @@ export const WelcomeScreen: React.FC = () => {
     wantsNewOrganization,
     createdOrganizationId,
   });
-  const { takeover, landing } = splitGuidedResume(resume);
+  const { takeover, landing, holdLanding } = useSplitGuidedResume(resume);
 
   useEffect(() => {
     // Nothing is decided while the org data loads, nor for the organization this page just
     // created: the takeover runs on it, so the list catching up must not send the user away.
-    if (organizationIsLoading || created) return;
+    if (organizationIsLoading || created || holdLanding) return;
 
     const decision: WelcomeRedirectDecision = takeover
       ? { kind: "onboard" }
@@ -354,6 +387,7 @@ export const WelcomeScreen: React.FC = () => {
     created,
     takeover,
     landing,
+    holdLanding,
     router,
     asksForNewOrganizationForm,
   ]);

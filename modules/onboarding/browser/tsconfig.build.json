@@ -45,6 +45,9 @@
       "path": "../../model-provider/client/tsconfig.build.json"
     },
     {
+      "path": "../../instant-eval/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../langy/contract/tsconfig.build.json"
     },
     {
