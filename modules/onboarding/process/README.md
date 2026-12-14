@@ -139,11 +139,11 @@ Permission `traces:create`. Hidden from the OpenAPI document. Declared at `src/t
 Answers at `/api/onboarding/guided/paths/:path/complete`, `/api/v1/onboarding/guided/paths/:path/complete`; also, undocumented, `/api/onboarding/2026-08-07/guided/paths/:path/complete`, `/api/v1/onboarding/2026-08-07/guided/paths/:path/complete`, `/api/onboarding/latest/guided/paths/:path/complete`, `/api/v1/onboarding/latest/guided/paths/:path/complete`.
 
 ```typescript
-// Params: guidedPathRestParamsSchema, ../contract/src/onboarding-schemas.ts:141
+// Params: guidedPathRestParamsSchema, ../contract/src/onboarding-schemas.ts:144
 interface Params {
   path: string;
 }
-// Body: guidedPathCompleteRestInputSchema, ../contract/src/onboarding-schemas.ts:149
+// Body: guidedPathCompleteRestInputSchema, ../contract/src/onboarding-schemas.ts:152
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof guidedStateOutputSchema>; // ../contract/src/onboarding.trpc.ts:64
 ```
@@ -157,11 +157,11 @@ Permission `traces:create`. Hidden from the OpenAPI document. Declared at `src/t
 Answers at `/api/onboarding/guided/start/:start`, `/api/v1/onboarding/guided/start/:start`; also, undocumented, `/api/onboarding/2026-08-07/guided/start/:start`, `/api/v1/onboarding/2026-08-07/guided/start/:start`, `/api/onboarding/latest/guided/start/:start`, `/api/v1/onboarding/latest/guided/start/:start`.
 
 ```typescript
-// Params: guidedStartRestParamsSchema, ../contract/src/onboarding-schemas.ts:158
+// Params: guidedStartRestParamsSchema, ../contract/src/onboarding-schemas.ts:161
 interface Params {
   start: "coding" | "call";
 }
-// Body: guidedStartRestInputSchema, ../contract/src/onboarding-schemas.ts:166
+// Body: guidedStartRestInputSchema, ../contract/src/onboarding-schemas.ts:169
 type Body = Record<string, unknown>;
 type Response = z.infer<typeof guidedStateOutputSchema>; // ../contract/src/onboarding.trpc.ts:64
 ```
