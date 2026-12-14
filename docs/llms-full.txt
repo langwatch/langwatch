@@ -72458,7 +72458,7 @@ On a self-hosted deployment the model is part of the Enterprise license and is n
 
 Any organization on LangWatch Cloud can buy prepaid credits and use them for Strict checks. Credits are rolling out and are not on for every organization yet.
 
-- **Buying:** an organization admin buys from $10 to $5,000 a time. On a plan paid in euros the charge is 0.85 euros for each dollar, so $10 costs €8.50. You get a receipt with VAT.
+- **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros the charge is 0.85 euros for each dollar, so $10 costs €8.50. You get a receipt with VAT.
 - **Expiry:** each purchase lasts 12 months.
 - **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
 - **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
