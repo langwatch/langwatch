@@ -5,6 +5,7 @@ import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
  * The online evaluation editor's What to evaluate section and the cost strip under it, over a
  * describe that parses the statements these tests write.
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -31,6 +32,7 @@ const state = vi.hoisted(() => ({
   estimateFails: false,
   described: [] as string[],
   estimated: [] as string[],
+  projectMonitors: [] as { id: string; name: string; matchPlan: { dependsOn: string[] } | null }[],
 }));
 
 const column = (name: string): Expression => ({ kind: "column", name });
@@ -39,6 +41,24 @@ const call = (name: string, ...args: Expression[]): Expression => ({
   kind: "call",
   name,
   arguments: args,
+});
+
+/** A condition on the result of evaluation `id`, as the describe parse draws it. */
+const afterEvaluation = (id: string, answer: Expression): Expression => ({
+  kind: "call",
+  name: "in",
+  arguments: [
+    column("TraceId"),
+    {
+      kind: "subquery",
+      view: "evaluations",
+      columns: ["TraceId"],
+      conditions: [
+        { text: "", expression: call("equals", column("EvaluatorId"), literal(id)) },
+        { text: "", expression: answer },
+      ],
+    },
+  ],
 });
 
 /** What LangWatchQL describes for each condition these tests write: its expression tree. */
@@ -70,7 +90,33 @@ const DESCRIBED_CONDITIONS: Readonly<Record<string, Expression>> = {
     call("equals", column("TraceName"), literal("checkout")),
   ),
   "TotalCost > 1": call("greater", column("TotalCost"), literal(1)),
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')":
+    afterEvaluation("monitor_task", call("equals", column("Label"), literal("unresolved"))),
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Passed = 0)":
+    afterEvaluation("monitor_task", call("equals", column("Passed"), literal(0))),
 };
+
+/** The WHERE's top-level AND conditions: an AND inside parentheses stays in its condition. */
+function conjunctsOf(where: string): string[] {
+  const items: string[] = [];
+  let depth = 0;
+  let current = "";
+  const words = where.split(/(\s+AND\s+)/);
+  for (const word of words) {
+    if (/^\s+AND\s+$/.test(word) && depth === 0) {
+      items.push(current.trim());
+      current = "";
+      continue;
+    }
+    for (const char of word) {
+      if (char === "(") depth += 1;
+      if (char === ")") depth -= 1;
+    }
+    current += word;
+  }
+  items.push(current.trim());
+  return items.filter(Boolean);
+}
 
 /** The selections between SELECT and FROM, split on the commas outside parentheses. */
 function selectionsOf(select: string): PlanInput["selections"] {
@@ -123,15 +169,11 @@ function describeStatement(query: string) {
   const [select = "", rest = ""] = body.split(/\sFROM\s+traces\b/i);
   const tail = /\s(?:GROUP BY|ORDER BY|HAVING|LIMIT)\s[\s\S]*$/i;
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest.replace(tail, ""))?.[1];
-  const conditions = (where ?? "")
-    .split(/\s+AND\s+/)
-    .map((text) => text.trim())
-    .filter(Boolean)
-    .map((text) => {
-      const expression = DESCRIBED_CONDITIONS[text];
-      if (!expression) throw new Error(`No described expression for ${text}`);
-      return { text, expression };
-    });
+  const conditions = conjunctsOf(where ?? "").map((text) => {
+    const expression = DESCRIBED_CONDITIONS[text];
+    if (!expression) throw new Error(`No described expression for ${text}`);
+    return { text, expression };
+  });
   return {
     valid: true as const,
     matchPlan: deriveMonitorMatchPlan({
@@ -155,6 +197,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
     },
     monitors: {
+      getAllForProject: {
+        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
+          data: options.enabled ? state.projectMonitors : undefined,
+          isFetching: false,
+          isError: false,
+        }),
+      },
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       describeQuery: {
@@ -212,6 +261,7 @@ beforeEach(() => {
   state.estimateFails = false;
   state.described = [];
   state.estimated = [];
+  state.projectMonitors = [];
 });
 
 function renderEditor({ microbatchEnabled = false }: { microbatchEnabled?: boolean } = {}) {
@@ -802,5 +852,75 @@ describe("given a project with the editor on", () => {
         "This query is not judged yet",
       );
     });
+  });
+});
+
+describe("given the project runs the micro-batch and has an evaluation Task resolved", () => {
+  beforeEach(() => {
+    state.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+  });
+
+  async function addAfterTaskResolved(answer: { op: string; value?: string }) {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByTestId("plain-add-condition"));
+    const form = await screen.findByTestId("condition-form");
+    await user.selectOptions(within(form).getByLabelText("Field"), "evaluation");
+    await user.selectOptions(within(form).getByLabelText("Evaluation"), "monitor_task");
+    await user.selectOptions(within(form).getByLabelText("Operator"), answer.op);
+    if (answer.value) await user.type(within(form).getByLabelText("Value"), answer.value);
+    await user.click(within(form).getByRole("button", { name: "Done" }));
+  }
+
+  /** @scenario "The editor offers another evaluation as a condition and prints it into the query" */
+  it("prints the condition on Task resolved's label and names it in the sentence", async () => {
+    renderEditor({ microbatchEnabled: true });
+
+    await addAfterTaskResolved({ op: "=", value: "unresolved" });
+
+    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      "After: Task resolved = unresolved",
+    );
+    await openTab("Query");
+    expect(statementBox().value).toContain(
+      "WHERE TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
+    );
+  });
+
+  /** @scenario "A pass or fail answer prints as the verdict" */
+  it("prints a failed answer as Passed = 0", async () => {
+    renderEditor({ microbatchEnabled: true });
+
+    await addAfterTaskResolved({ op: "failed" });
+
+    expect(within(sentence()).getByTestId("plain-condition-0")).toHaveTextContent(
+      "After: Task resolved failed",
+    );
+    await openTab("Query");
+    expect(statementBox().value).toContain("EvaluatorId = 'monitor_task' AND Passed = 0)");
+  });
+
+  /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
+  it("says it runs when Task resolved lands and names the upstream variables", async () => {
+    renderEditor({ microbatchEnabled: true });
+
+    await addAfterTaskResolved({ op: "=", value: "unresolved" });
+
+    const notice = await screen.findByTestId("what-upstream");
+    expect(notice).toHaveTextContent("Runs when Task resolved lands on a trace");
+    expect(notice).toHaveTextContent("{{upstream_result}}");
+    expect(notice).toHaveTextContent("{{upstream_details}}");
+    expect(screen.queryByTestId("what-microbatch")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Without the micro-batch flag the editor offers no other evaluation" */
+  it("does not offer another evaluation without the micro-batch flag", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderEditor();
+
+    await user.click(screen.getByTestId("plain-add-condition"));
+    const form = await screen.findByTestId("condition-form");
+
+    const fields = within(within(form).getByLabelText("Field")).getAllByRole("option");
+    expect(fields.map((option) => option.textContent)).not.toContain("Another evaluation");
   });
 });

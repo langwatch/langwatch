@@ -33,15 +33,38 @@ export const CONDITION_FIELDS = [
   { key: "input", label: "Input", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "output", label: "Output", ops: ["mentions"], numeric: false, needsKey: false },
   { key: "span", label: "Span name", ops: ["="], numeric: false, needsKey: false },
+  {
+    key: "evaluation",
+    label: "Another evaluation",
+    ops: ["=", "passed", "failed"],
+    numeric: false,
+    needsKey: false,
+  },
   { key: "custom", label: "Custom condition", ops: ["sql"], numeric: false, needsKey: false },
 ] as const;
 
 /** The field written as SQL, offered only where the project runs the micro-batch (ADR-246). */
 export const CUSTOM_FIELD_KEY = "custom" as const;
 
+/** The field on another evaluation's result, offered only where the micro-batch runs (ADR-249). */
+export const EVALUATION_FIELD_KEY = "evaluation" as const;
+
+/** The fields offered where the micro-batch runs, and nowhere else. */
+const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
+
+/** The fields the condition form offers, by whether the project runs the micro-batch. */
+export function offeredConditionFields({ isMicrobatchOn }: { isMicrobatchOn: boolean }) {
+  return CONDITION_FIELDS.filter(
+    (field) => isMicrobatchOn || !MICROBATCH_FIELD_KEYS.includes(field.key),
+  );
+}
+
 export type ConditionFieldKey = (typeof CONDITION_FIELDS)[number]["key"];
 
-/** A condition as the popover edits it: a field, an operator, a value and a metadata key. */
+/**
+ * A condition as the popover edits it: a field, an operator, a value and a key: the metadata key,
+ * or for another evaluation, the id of the evaluation whose result it reads.
+ */
 export type ConditionWords = Readonly<{
   field: ConditionFieldKey;
   op: string;
@@ -191,7 +214,20 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
     "i",
   ).exec(text);
   if (span) return { field: "span", op: "=", value: unquote(span[1] ?? "") };
-  return undefined;
+  return readEvaluationCondition(text);
+}
+
+/** `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'x' AND Label = 'y')`. */
+function readEvaluationCondition(text: string): ConditionWords | undefined {
+  const evaluation = new RegExp(
+    String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+evaluations\s+WHERE\s+EvaluatorId\s*=\s*${STRING}\s+AND\s+(?:Label\s*=\s*${STRING}|Passed\s*=\s*([01]))\s*\)$`,
+    "i",
+  ).exec(text);
+  if (!evaluation) return undefined;
+  const [, id = "", label, passed] = evaluation;
+  const key = unquote(id);
+  if (label !== undefined) return { field: "evaluation", key, op: "=", value: unquote(label) };
+  return { field: "evaluation", key, op: passed === "1" ? "passed" : "failed", value: "" };
 }
 
 /** The condition text the words print to; the inverse of `conditionWords`. */
@@ -223,6 +259,16 @@ export function printCondition(words: ConditionWords): QueryCondition {
         kind: "span",
         text: `TraceId IN (SELECT TraceId FROM spans WHERE SpanName = ${quoteLiteral(value)})`,
       };
+    case "evaluation": {
+      const answer =
+        words.op === "="
+          ? `Label = ${quoteLiteral(value)}`
+          : `Passed = ${words.op === "passed" ? 1 : 0}`;
+      return {
+        kind: "evaluation",
+        text: `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = ${quoteLiteral(words.key ?? "")} AND ${answer})`,
+      };
+    }
     case "custom":
       return { kind: "custom", text: value.trim() };
   }
@@ -237,6 +283,7 @@ export function customConditionWords(condition: QueryCondition): ConditionWords 
 export function conditionWordsProblem(words: ConditionWords): string | undefined {
   const field = conditionField(words.field);
   if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
+  if (field.key === EVALUATION_FIELD_KEY) return evaluationWordsProblem(words);
   if (field.needsKey && !(words.key ?? "").trim()) return "Name the metadata key.";
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";
@@ -246,16 +293,33 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   return undefined;
 }
 
+function evaluationWordsProblem(words: ConditionWords): string | undefined {
+  if (!(words.key ?? "").trim()) return "Pick an evaluation.";
+  if (words.op === "=" && !words.value.trim()) return "Write the answer it gave.";
+  return undefined;
+}
+
 /** Which input the problem is about: the metadata key or the value. */
 export function conditionWordsProblemInput(words: ConditionWords): "key" | "value" | undefined {
   const key = (words.key ?? "").trim();
+  if (words.field === EVALUATION_FIELD_KEY && !key) return "key";
   if (conditionField(words.field).needsKey && !/^[\w.-]+$/.test(key)) return "key";
   return conditionWordsProblem(words) === undefined ? undefined : "value";
 }
 
-/** The token text of a condition: its words, or one name for a condition the editor cannot say. */
-export function conditionLabel(condition: QueryCondition): string {
+/**
+ * The token text of a condition: its words, or one name for a condition the editor cannot say.
+ * `nameOf` names the evaluation a condition on another evaluation's result reads.
+ */
+export function conditionLabel(
+  condition: QueryCondition,
+  nameOf: (id: string) => string | undefined = () => undefined,
+): string {
   const words = conditionWords(condition);
+  if (words?.field === EVALUATION_FIELD_KEY) {
+    const name = nameOf(words.key ?? "") ?? words.key ?? "";
+    return words.op === "=" ? `After: ${name} = ${words.value}` : `After: ${name} ${words.op}`;
+  }
   if (words) {
     const field = conditionField(words.field);
     const subject = words.field === "metadata" ? `Metadata ${words.key ?? ""}` : field.label;
@@ -276,6 +340,15 @@ const KIND_LABELS: Readonly<Record<MonitorConditionKind, string>> = {
   period: "In the batch window",
   custom: "Custom condition",
 };
+
+/** The evaluations whose result the parts read, in the order the conditions name them. */
+export function upstreamIdsOf(parts: QueryParts): string[] {
+  const ids = parts.conditions.flatMap((condition) => {
+    const words = conditionWords(condition);
+    return words?.field === EVALUATION_FIELD_KEY && words.key ? [words.key] : [];
+  });
+  return [...new Set(ids)];
+}
 
 /** The source a variable's expression was picked from, when it is one the menu offers. */
 export function variableSource(variable: QueryVariable) {

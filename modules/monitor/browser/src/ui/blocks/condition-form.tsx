@@ -16,16 +16,18 @@ import { useId, useState } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
-  CONDITION_FIELDS,
   CUSTOM_FIELD_KEY,
+  EVALUATION_FIELD_KEY,
   conditionField,
   customConditionWords,
   conditionWordsProblem,
   conditionWordsProblemInput,
   type ConditionFieldKey,
   type ConditionWords,
+  offeredConditionFields,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
+import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
@@ -68,6 +70,45 @@ function onField({ draft, key }: { draft: ConditionWords; key: ConditionFieldKey
   };
 }
 
+/** The evaluation whose result the condition reads; one that would loop is shown and greyed. */
+function UpstreamSelect({
+  draft,
+  onDraft,
+  invalid,
+}: {
+  draft: ConditionWords;
+  onDraft: (draft: ConditionWords) => void;
+  invalid?: { input: "key" | "value"; errorId: string };
+}) {
+  const { choices, nameOf } = useUpstreamEvaluations();
+  const picked = draft.key ?? "";
+  const isUnlisted = picked !== "" && !choices.some((choice) => choice.id === picked);
+  return (
+    <NativeSelect.Root size="sm" flex={1} minWidth={0}>
+      <NativeSelect.Field
+        aria-label="Evaluation"
+        aria-invalid={invalid?.input === "key" ? true : undefined}
+        aria-describedby={invalid?.input === "key" ? invalid.errorId : undefined}
+        value={picked}
+        onChange={(event) => onDraft({ ...draft, key: event.target.value })}
+      >
+        <option value="" disabled>
+          Pick an evaluation
+        </option>
+        {isUnlisted && <option value={picked}>{nameOf(picked) ?? picked}</option>}
+        {choices.map((choice) => (
+          <option key={choice.id} value={choice.id} disabled={choice.wouldLoop}>
+            {choice.wouldLoop
+              ? `${choice.name} (would loop: it already runs after this one)`
+              : choice.name}
+          </option>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
+  );
+}
+
 /** The field, key, operator and value inputs over one draft. */
 function ConditionInputs({
   draft,
@@ -82,9 +123,8 @@ function ConditionInputs({
   allowsCustom: boolean;
 }) {
   const field = conditionField(draft.field);
-  const fields = CONDITION_FIELDS.filter(
-    (option) => allowsCustom || option.key !== CUSTOM_FIELD_KEY,
-  );
+  const fields = offeredConditionFields({ isMicrobatchOn: allowsCustom });
+  const takesValue = field.key !== EVALUATION_FIELD_KEY || draft.op === "=";
   return (
     <>
       <HStack gap={2} align="stretch">
@@ -116,6 +156,9 @@ function ConditionInputs({
             onChange={(event) => onDraft({ ...draft, key: event.target.value })}
           />
         )}
+        {field.key === EVALUATION_FIELD_KEY && (
+          <UpstreamSelect draft={draft} onDraft={onDraft} invalid={invalid} />
+        )}
       </HStack>
       {field.key === CUSTOM_FIELD_KEY ? (
         <Textarea
@@ -145,16 +188,18 @@ function ConditionInputs({
             </NativeSelect.Field>
             <NativeSelect.Indicator />
           </NativeSelect.Root>
-          <Input
-            size="sm"
-            aria-label="Value"
-            aria-invalid={invalid?.input === "value" ? true : undefined}
-            aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
-            placeholder={field.numeric ? "0" : "value"}
-            inputMode={field.numeric ? "decimal" : undefined}
-            value={draft.value}
-            onChange={(event) => onDraft({ ...draft, value: event.target.value })}
-          />
+          {takesValue && (
+            <Input
+              size="sm"
+              aria-label="Value"
+              aria-invalid={invalid?.input === "value" ? true : undefined}
+              aria-describedby={invalid?.input === "value" ? invalid.errorId : undefined}
+              placeholder={field.numeric ? "0" : "value"}
+              inputMode={field.numeric ? "decimal" : undefined}
+              value={draft.value}
+              onChange={(event) => onDraft({ ...draft, value: event.target.value })}
+            />
+          )}
         </HStack>
       )}
     </>
@@ -181,7 +226,8 @@ export function ConditionForm({
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
 
-  if (condition && !words && !allowsCustom) {
+  const isOffered = !!words && (allowsCustom || words.field !== EVALUATION_FIELD_KEY);
+  if (condition && !isOffered && !allowsCustom) {
     return <ConditionSql condition={condition} onRemove={onRemove} />;
   }
   const problem = conditionWordsProblem(draft);

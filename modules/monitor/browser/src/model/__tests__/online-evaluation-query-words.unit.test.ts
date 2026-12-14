@@ -57,6 +57,16 @@ describe("given the conditions the editor writes", () => {
       text: "TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'issue_refund')",
       label: "Span name = issue_refund",
     },
+    {
+      words: { field: "evaluation", key: "monitor_task", op: "=", value: "unresolved" },
+      text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')",
+      label: "After: monitor_task = unresolved",
+    },
+    {
+      words: { field: "evaluation", key: "monitor_task", op: "passed", value: "" },
+      text: "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Passed = 1)",
+      label: "After: monitor_task passed",
+    },
   ];
 
   describe("when each is read as words and printed back", () => {

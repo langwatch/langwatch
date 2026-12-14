@@ -20,6 +20,7 @@ import {
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
+import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { LevelPicker } from "./level-picker.tsx";
@@ -109,6 +110,7 @@ function ConditionToken({
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
 }) {
+  const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
   if (!condition) return null;
   return (
@@ -123,7 +125,7 @@ function ConditionToken({
           data-testid={`plain-condition-${index}`}
           title={conditionWords(condition) ? undefined : condition.text}
         >
-          {conditionLabel(condition)}
+          {conditionLabel(condition, nameOf)}
         </SentenceToken>
       }
     />

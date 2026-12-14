@@ -29,6 +29,7 @@ import {
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
+import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { LevelPicker } from "./level-picker.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
@@ -56,8 +57,10 @@ function FilterChip({
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
 }) {
+  const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
   if (!condition) return null;
+  const label = conditionLabel(condition, nameOf);
   return (
     <HStack
       gap={0}
@@ -79,14 +82,14 @@ function FilterChip({
             fontWeight="normal"
             title={conditionWords(condition) ? undefined : condition.text}
           >
-            {conditionLabel(condition)}
+            {label}
           </Button>
         }
       />
       <IconButton
         size="xs"
         variant="ghost"
-        aria-label={`Remove ${conditionLabel(condition)}`}
+        aria-label={`Remove ${label}`}
         disabled={disabled}
         onClick={() => onChange(withoutCondition({ parts, index }))}
       >

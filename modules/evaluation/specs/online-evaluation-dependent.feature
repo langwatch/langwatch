@@ -1,0 +1,100 @@
+Feature: An online evaluation runs when the result it reads lands
+  A trace-level online evaluation whose query reads another evaluation's result (its match plan
+  names that evaluation in dependsOn) runs on the one-minute micro-batch. It is not queued when the
+  trace settles, since the result it reads is usually not there yet. Instead a subscriber on
+  lw.evaluation.reported finds the evaluations that run after the one that reported, and queues
+  the trace for each of them with the upstream result. The micro-batch then checks the query and
+  judges the trace with the upstream result available as the variables upstream_result and
+  upstream_details. Sampling, the daily cap and the receipt apply as for any online run, and the
+  run is idempotent per upstream evaluation and dependent evaluation. A chain longer than 3
+  evaluations, or a loop, is dropped and logged. Gated by release_online_evaluations_editor and
+  release_online_evaluations_microbatch. ADR-249
+  (dev/docs/adr/249-online-evaluation-dependent-runs.md).
+
+  Background:
+    Given a project with release_online_evaluations_editor and release_online_evaluations_microbatch on
+    And a trace-level online evaluation "Why not resolved" whose query reads the result of "Task resolved"
+
+  @unit
+  Scenario: A settled trace is not queued for an evaluation that waits for another result
+    When a trace settles and "Why not resolved" is prepared
+    Then nothing is queued
+    And the run is dropped because it waits for the result it reads
+
+  @unit
+  Scenario: A reported result queues the trace for the evaluations that run after it
+    When "Task resolved" reports a processed result on a trace
+    Then the trace is queued for "Why not resolved" with the trace fields and the upstream result
+
+  @unit
+  Scenario: The dependent run's id is the same for the same upstream result
+    When the same "Task resolved" result is delivered twice
+    Then both deliveries queue the trace under the same evaluation id
+
+  @unit
+  Scenario: A skipped or failed upstream result queues nothing
+    When "Task resolved" reports a skipped result on a trace
+    Then nothing is queued
+
+  @unit
+  Scenario: A result on no trace queues nothing
+    When "Task resolved" reports a result with no trace id
+    Then nothing is queued
+
+  @unit
+  Scenario: Without the micro-batch flag a reported result queues nothing
+    Given release_online_evaluations_microbatch is off for the project
+    When "Task resolved" reports a processed result on a trace
+    Then nothing is queued
+
+  @unit
+  Scenario: A trace outside the dependent evaluation's sample is not queued
+    Given "Why not resolved" samples 10% of traces
+    When "Task resolved" reports a processed result on a trace outside that sample
+    Then nothing is queued
+
+  @unit
+  Scenario: A dependent evaluation that does not run on the micro-batch is not queued
+    Given "Why not resolved" is at conversation level
+    When "Task resolved" reports a processed result on a trace
+    Then nothing is queued
+
+  @unit
+  Scenario: A dependent evaluation past the third in its chain is dropped and logged
+    Given "Why not resolved" is the fourth evaluation in its chain
+    When "Task resolved" reports a processed result on a trace
+    Then nothing is queued and the drop is logged
+
+  @unit
+  Scenario: A dependent evaluation caught in a loop is dropped and logged
+    Given "Why not resolved" and "Task resolved" run after each other
+    When "Task resolved" reports a processed result on a trace
+    Then nothing is queued and the drop is logged
+
+  @unit
+  Scenario: A trace whose summary cannot be read queues nothing
+    When "Task resolved" reports a processed result on a trace with no summary
+    Then nothing is queued
+
+  @unit
+  Scenario: The matched dependent run reads the upstream result as variables
+    When the micro-batch matches a trace queued with an upstream label "unresolved" and details
+    Then the judge reads upstream_result as "unresolved" and upstream_details as the details
+
+  @unit
+  Scenario: A variable the query selects under the same name wins over the upstream result
+    Given the query selects a variable named upstream_result
+    When the micro-batch matches a trace queued with an upstream result
+    Then the judge reads the query's upstream_result
+
+  @unit
+  Scenario: An upstream verdict with no label reads as passed or failed
+    When the micro-batch matches a trace queued with an upstream result that failed with no label
+    Then the judge reads upstream_result as "failed"
+
+  @integration
+  Scenario: A reported result runs the dependent evaluation through the micro-batch
+    Given the redis micro-batch queue
+    When "Task resolved" reports a processed result on a trace
+    Then the trace waits in the micro-batch queue for "Why not resolved" with the upstream result
+    And a second delivery of the same result keeps the first entry

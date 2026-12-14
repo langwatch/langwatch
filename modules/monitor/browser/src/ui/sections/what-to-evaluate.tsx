@@ -6,6 +6,7 @@ import {
   Alert,
   Button,
   Circle,
+  Code,
   HStack,
   Spinner,
   Text,
@@ -18,6 +19,8 @@ import { useState } from "react";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
+import { upstreamIdsOf } from "../../model/online-evaluation-query-words.ts";
+import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -132,6 +135,31 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
   );
 }
 
+/** "A", "A and B", "A, B and C". */
+function listed(names: readonly string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** A query that reads another evaluation's result runs when that result lands (ADR-249). */
+function UpstreamNotice({ upstreamIds }: { upstreamIds: readonly string[] }) {
+  const { nameOf } = useUpstreamEvaluations();
+  const names = listed(upstreamIds.map((id) => nameOf(id) ?? id));
+  return (
+    <Alert.Root status="info" size="sm" data-testid="what-upstream">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Title>Runs when {names} lands on a trace</Alert.Title>
+        <Alert.Description>
+          Each trace is checked about a minute after that result arrives. The judge can also read
+          its answer as <Code fontSize="xs">{"{{upstream_result}}"}</Code> and its details as{" "}
+          <Code fontSize="xs">{"{{upstream_details}}"}</Code>.
+        </Alert.Description>
+      </Alert.Content>
+    </Alert.Root>
+  );
+}
+
 export function WhatToEvaluateSection({
   what,
   reading,
@@ -143,6 +171,8 @@ export function WhatToEvaluateSection({
   const [tab, setTab] = useState<WhatTab>("plain");
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
+  const upstreamIds = upstreamIdsOf(what.parts);
+  const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
 
   return (
     <VStack align="stretch" gap={4} data-testid="what-to-evaluate">
@@ -176,7 +206,10 @@ export function WhatToEvaluateSection({
         </Alert.Root>
       )}
 
-      {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
+      {isUpstream && <UpstreamNotice upstreamIds={upstreamIds} />}
+      {what.isMicrobatch && what.isConfirmed && !isUpstream && (
+        <MicrobatchNotice isOn={isMicrobatchOn} />
+      )}
 
       {tab === "plain" && (
         <VStack align="stretch" gap={3}>

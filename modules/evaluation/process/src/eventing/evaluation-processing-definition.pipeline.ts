@@ -10,6 +10,7 @@ import {
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
   type ExecuteEvaluationCommandData,
+  isEvaluationReportedEvent,
   type ReportEvaluationCommandData,
   type StartEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -30,6 +31,7 @@ import {
   SPAN_RECEIVED_EVENT_TYPE,
 } from "@langwatch/trace-contract";
 
+import type { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
 import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import type { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
@@ -97,7 +99,12 @@ interface EvaluationProcessingPipelineDeps {
   retention?: RetentionPolicyResolver;
   /** Evaluation's reactions to trace's and log's facts (PC-3); absent where neither runs. */
   peerReactions?: EvaluationPeerReactions;
+  /** Queues the evaluations that run after a reported result (ADR-249); absent where none run. */
+  dependents?: Pick<EvaluationDependentDispatchService, "dispatch">;
 }
+
+/** A reported result is acknowledged once per evaluation for this long. */
+const DEPENDENT_EVALUATIONS_DEDUP_TTL_MS = 300_000;
 
 /** The on-message trigger and the evaluations spans, the collector and log records report. */
 export interface EvaluationPeerReactions {
@@ -235,7 +242,7 @@ export class EvaluationProcessingPipelineAdapter {
         }),
         options: { serializeByAggregate: true },
       });
-    const { retention, peerReactions } = this.deps;
+    const { retention, peerReactions, dependents } = this.deps;
     const reacting =
       peerReactions === undefined
         ? pipeline
@@ -326,7 +333,25 @@ export class EvaluationProcessingPipelineAdapter {
                 peerReactions.logEvaluationResult({ tenantId: String(context.tenantId), record }),
             })
             .withLaneAliases(MAIN_TRACE_REACTION_LANE_ALIASES);
-    return (retention === undefined ? reacting : reacting.withRetention(retention)).build();
+    const withDependents =
+      dependents === undefined
+        ? reacting
+        : reacting.withEventSubscriber("dependentEvaluations", {
+            events: [EVALUATION_REPORTED_EVENT_TYPE],
+            dedupId: (event) => `${event.tenantId}:${event.aggregateId}`,
+            ttl: DEPENDENT_EVALUATIONS_DEDUP_TTL_MS,
+            handler: async (event) => {
+              if (!isEvaluationReportedEvent(event)) return;
+              await dependents.dispatch({
+                tenantId: String(event.tenantId),
+                result: event.data,
+                occurredAt: event.occurredAt,
+              });
+            },
+          });
+    return (
+      retention === undefined ? withDependents : withDependents.withRetention(retention)
+    ).build();
   }
 }
 

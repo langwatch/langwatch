@@ -26,12 +26,14 @@ import {
   type OnlineEvaluationForm,
 } from "../../behavior/use-online-evaluation-form.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
+import { useUpstreamEvaluationChoices } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
+import { UpstreamEvaluationsProvider } from "../../model/online-evaluation-upstream.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
@@ -268,6 +270,7 @@ export function OnlineEvaluationEditor({
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = form.hasAttempted ? form.issues : { judge: [] };
+  const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
   const onSave = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
@@ -279,7 +282,7 @@ export function OnlineEvaluationEditor({
   };
 
   return (
-    <>
+    <UpstreamEvaluationsProvider value={upstream}>
       <EditorHeader
         listHref={listHref}
         form={form}
@@ -385,6 +388,6 @@ export function OnlineEvaluationEditor({
           onHistoryClose={() => setIsHistoryOpen(false)}
         />
       )}
-    </>
+    </UpstreamEvaluationsProvider>
   );
 }

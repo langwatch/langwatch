@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:36`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:43`; nothing else in this package is public.
 
 #### `list`
 
@@ -142,6 +142,14 @@ delete(input: MonitorIdInput): Promise<{ success: true }>;
 
 ```typescript
 getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]>;
+```
+
+#### `findDependents`
+
+The enabled per-message evaluations whose query reads this one's result (ADR-249).
+
+```typescript
+findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
 ```
 
 #### `listEnabledGuardrailMonitors`

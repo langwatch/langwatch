@@ -1,0 +1,119 @@
+Feature: An online evaluation can run after another evaluation's result
+  An online evaluation's query can read another evaluation's result with a condition such as
+  TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'task-resolved' AND Label = 'unresolved').
+  The match plan names that evaluation in dependsOn. The monitor module keeps the dependency graph
+  of a project's online evaluations: it refuses a save that would make an evaluation run after
+  itself, directly or through others, and a save that would make a chain longer than 3
+  evaluations. It answers which evaluations run after a given one, with each one's place in its
+  chain. The editor offers "Another evaluation" as a condition and greys out the evaluations that
+  would loop. ADR-249 (dev/docs/adr/249-online-evaluation-dependent-runs.md).
+
+  Background:
+    Given a project with release_online_evaluations_foundations on
+
+  @unit
+  Scenario: An evaluation that runs after another one is saved with its dependency
+    Given an online evaluation "Task resolved"
+    When an evaluation is saved with a condition on the result of "Task resolved"
+    Then it is saved and its match plan depends on "Task resolved"
+
+  @unit
+  Scenario: An evaluation that would run after itself is refused
+    Given an online evaluation "Task resolved"
+    When "Task resolved" is saved with a condition on its own result
+    Then the save is refused with query_dependency_cycle on the query field
+
+  @unit
+  Scenario: A loop through another evaluation is refused
+    Given an online evaluation "Why not resolved" that runs after "Task resolved"
+    When "Task resolved" is saved with a condition on the result of "Why not resolved"
+    Then the save is refused with query_dependency_cycle on the query field
+    And the message names "Why not resolved"
+
+  @unit
+  Scenario: A loop through two other evaluations is refused
+    Given "B" runs after "A" and "C" runs after "B"
+    When "A" is saved with a condition on the result of "C"
+    Then the save is refused with query_dependency_cycle on the query field
+
+  @unit
+  Scenario: A chain of three evaluations is saved
+    Given "B" runs after "A"
+    When "C" is saved with a condition on the result of "B"
+    Then it is saved
+
+  @unit
+  Scenario: A chain longer than three evaluations is refused
+    Given "B" runs after "A" and "C" runs after "B"
+    When "D" is saved with a condition on the result of "C"
+    Then the save is refused with query_dependency_chain_too_deep on the query field
+
+  @unit
+  Scenario: Making the first evaluation of a chain run after another is refused when the chain grows past three
+    Given "B" runs after "A" and "C" runs after "B"
+    When "A" is saved with a condition on the result of "Z"
+    Then the save is refused with query_dependency_chain_too_deep on the query field
+
+  @unit
+  Scenario: A condition on an evaluation the project does not hold starts a chain
+    When an evaluation is saved with a condition on the result of an SDK evaluation "custom-check"
+    Then it is saved and its match plan depends on "custom-check"
+
+  @unit
+  Scenario: A save that names no dependency is not checked against the graph
+    Given an older loop between "A" and "B" that a race left behind
+    When an evaluation with no condition on another evaluation is saved
+    Then it is saved
+
+  @unit
+  Scenario: The evaluations that run after one are found with their place in the chain
+    Given "B" runs after "A" and "C" runs after "B"
+    When the evaluations that run after "B" are asked for
+    Then the answer is "C" at place 3 in its chain
+
+  @unit
+  Scenario: A disabled evaluation that runs after one is not found
+    Given "B" runs after "A" and is disabled
+    When the evaluations that run after "A" are asked for
+    Then the answer is empty
+
+  @unit
+  Scenario: An evaluation caught in a loop is found without a place
+    Given an older loop between "A" and "B" that a race left behind
+    When the evaluations that run after "A" are asked for
+    Then the answer is "B" with no place in a chain
+
+  @unit
+  Scenario: The editor offers another evaluation as a condition and prints it into the query
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    And the project has an online evaluation "Task resolved"
+    When a member adds the condition "Another evaluation", picks "Task resolved" and the answer "unresolved"
+    Then the query reads the result of "Task resolved" with the label "unresolved"
+    And the sentence shows "After: Task resolved = unresolved"
+
+  @unit
+  Scenario: A pass or fail answer prints as the verdict
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    When a member adds the condition "Another evaluation" on "Task resolved" with the answer "failed"
+    Then the query reads the result of "Task resolved" where it did not pass
+
+  @unit
+  Scenario: The editor greys out an evaluation that would loop
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    And "Why not resolved" runs after "Task resolved"
+    When a member edits "Task resolved" and opens the condition "Another evaluation"
+    Then "Why not resolved" cannot be picked and says it would loop
+
+  @unit
+  Scenario: Without the micro-batch flag the editor offers no other evaluation
+    Given release_online_evaluations_editor on and release_online_evaluations_microbatch off
+    When a member opens the condition form
+    Then "Another evaluation" is not offered
+
+  @unit
+  Scenario: A query that runs after another evaluation says when it runs and what the judge can read
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    When the query has a condition on the result of "Task resolved"
+    Then What to evaluate says it runs when the "Task resolved" result lands on a trace
+    And it names upstream_result and upstream_details as variables the judge can read
+    And the prompt may use {{upstream_result}} without an unknown variable issue

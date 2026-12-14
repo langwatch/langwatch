@@ -4,6 +4,7 @@
  * How to judge, Test it, Save, the edit screen and its versions, over an API fixture that keeps
  * what was written and parses the statements these tests use with the real match plan.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -19,6 +20,46 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 
 const CHANNEL_CONDITION = "Attributes['metadata.channel'] = 'web'";
+const AFTER_TASK_RESOLVED =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')";
+
+/** The condition on Task resolved's label, as the describe parse draws it. */
+const AFTER_TASK_RESOLVED_EXPRESSION = {
+  kind: "call" as const,
+  name: "in",
+  arguments: [
+    { kind: "column" as const, name: "TraceId" },
+    {
+      kind: "subquery" as const,
+      view: "evaluations",
+      columns: ["TraceId"],
+      conditions: [
+        {
+          text: "EvaluatorId = 'monitor_task'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "EvaluatorId" },
+              { kind: "literal" as const, value: "monitor_task" },
+            ],
+          },
+        },
+        {
+          text: "Label = 'unresolved'",
+          expression: {
+            kind: "call" as const,
+            name: "equals",
+            arguments: [
+              { kind: "column" as const, name: "Label" },
+              { kind: "literal" as const, value: "unresolved" },
+            ],
+          },
+        },
+      ],
+    },
+  ],
+};
 
 /** The statement a new evaluation starts from, and one with a condition added. */
 const START = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
@@ -43,6 +84,7 @@ const store = vi.hoisted(() => ({
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
   refetched: [] as string[],
+  projectMonitors: [] as unknown[],
 }));
 
 /** The selections between SELECT and FROM. */
@@ -54,33 +96,39 @@ function selectionsOf(select: string): PlanInput["selections"] {
     .map((text) => ({ text, alias: /\s+AS\s+(\w+)$/i.exec(text)?.[1] ?? null, appFunction: null }));
 }
 
+/** The conditions describe draws for the WHERE these tests write. */
+function conditionsOf(where: string | undefined) {
+  if (where === AFTER_TASK_RESOLVED) {
+    return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
+  }
+  if (where !== CHANNEL_CONDITION) return [];
+  return [
+    {
+      text: CHANNEL_CONDITION,
+      expression: {
+        kind: "call" as const,
+        name: "equals",
+        arguments: [
+          {
+            kind: "call" as const,
+            name: "arrayElement",
+            arguments: [
+              { kind: "column" as const, name: "Attributes" },
+              { kind: "literal" as const, value: "metadata.channel" },
+            ],
+          },
+          { kind: "literal" as const, value: "web" },
+        ],
+      },
+    },
+  ];
+}
+
 /** Describe as the server answers the statements these tests write. */
 function describeStatement(query: string) {
   const [select = "", rest = ""] = query.split(/\sFROM\s+traces\b/i);
   const where = /^\s*WHERE\s+([\s\S]*)$/i.exec(rest)?.[1]?.trim();
-  const conditions =
-    where === CHANNEL_CONDITION
-      ? [
-          {
-            text: CHANNEL_CONDITION,
-            expression: {
-              kind: "call" as const,
-              name: "equals",
-              arguments: [
-                {
-                  kind: "call" as const,
-                  name: "arrayElement",
-                  arguments: [
-                    { kind: "column" as const, name: "Attributes" },
-                    { kind: "literal" as const, value: "metadata.channel" },
-                  ],
-                },
-                { kind: "literal" as const, value: "web" },
-              ],
-            },
-          },
-        ]
-      : [];
+  const conditions = conditionsOf(where);
   const selections = selectionsOf(select);
   const outputsTraceId = selections.some(
     ({ text, alias }) => alias === "TraceId" || (alias === null && /^(TraceId|\*)$/.test(text)),
@@ -145,6 +193,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         })) as never,
         monitors: createApiFixture(
           {
+            getAllForProject: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) =>
+                answered(options.enabled ? store.projectMonitors : undefined),
+            },
             describeQuery: {
               useQuery: (input: { query: string }, options: { enabled: boolean }) =>
                 options.enabled ? answered(describeStatement(input.query)) : answered(undefined),
@@ -301,6 +353,7 @@ beforeEach(() => {
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
   store.refetched = [];
+  store.projectMonitors = [];
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -1433,5 +1486,45 @@ describe("given the micro-batch is on for the project", () => {
         .map((chip) => chip.textContent),
     ).toEqual(["Matched", "No match"]);
     expect(screen.getByTestId("test-summary")).toHaveTextContent("$0.00");
+  });
+
+  describe("and an evaluation that runs after another one", () => {
+    /** @scenario "The editor greys out an evaluation that would loop" */
+    it("greys out an evaluation that already runs after this one", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ name: "Task resolved" }) };
+      store.projectMonitors = [
+        { id: "monitor_1", name: "Task resolved", matchPlan: null },
+        { id: "monitor_why", name: "Why not resolved", matchPlan: { dependsOn: ["monitor_1"] } },
+        { id: "monitor_tone", name: "Tone", matchPlan: null },
+      ];
+      renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const picker = within(form).getByLabelText("Evaluation");
+      const why = within(picker).getByRole("option", { name: /Why not resolved/ });
+      expect(why).toBeDisabled();
+      expect(why).toHaveTextContent("would loop: it already runs after this one");
+      expect(within(picker).getByRole("option", { name: "Tone" })).toBeEnabled();
+      expect(within(picker).queryByRole("option", { name: "Task resolved" })).toBeNull();
+    });
+
+    /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
+    it("lets the prompt read {{upstream_result}} and saves", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await save();
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(screen.queryByText(/which the query does not select/)).toBeNull();
+    });
   });
 });
