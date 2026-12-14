@@ -285,12 +285,10 @@ Each decision carries one label, or none:
     team Langy's data, deleting none. An install switches it off with
     `RELEASE_LANGY_TEAM_ENABLED=0`; an organisation or a project, with a targeting rule on
     `release_langy_team_enabled`. A targeting rule on a single user or email is _not_ supported,
-    since it would split one team's answer (decision 6). While the flag store cannot be read, the
-    flag falls back to its default, on; that is safe only because team Langy sits behind
-    `release_langy_enabled`, whose default is off.
-    While the flag is off, team Langy's surfaces are as they
-    are today: no Team marker, no New chat chooser, no Team group in Recent chats, and
-    Daily insights on any board is today's per-person schedule, filing to the person's own inbox.
+    since it would split one team's answer (decision 6). A follow-up on the switch's behaviour is
+    tracked in langwatch-saas#2075. While the flag is off, team Langy's surfaces are as they are
+    today: no Team marker, no New chat chooser, no Team group in Recent chats, and Daily insights
+    on any board is today's per-person schedule, filing to the person's own inbox.
     Whether decisions 12 and 13 also wait for this flag is not decided (question 10). Hidden, not
     deleted, keeps the switch safe: nobody loses work to a flag change, and nothing the team
     wrote is shown to anyone while the feature is off. When the flag is switched off after team
