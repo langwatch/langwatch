@@ -1,4 +1,4 @@
-# Package scripts `.github/scripts/run-package-suites.ts` runs as several parts, each on
+# Package scripts `cmd/packagesuites` runs as several parts, each on
 # the shard the balancer picks, so one slow script does not pace the whole job. One script
 # per line: `<package>  <script>  <parts>`, optionally followed by `# note`.
 #

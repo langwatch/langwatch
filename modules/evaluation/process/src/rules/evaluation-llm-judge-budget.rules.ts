@@ -1,0 +1,185 @@
+/**
+ * Fitting the TypeScript LLM judge's content to its token budget, the rule langevals'
+ * fit_judge_content applies (ADR-238): fields that fit their share stay whole, the rest are cut
+ * keeping both ends, and a prompt that leaves no room skips the run.
+ */
+import { pickModelMetadata } from "@langwatch/model-provider-contract";
+import {
+  cutToEstimatedTokensKeepingEnds,
+  estimateTokensFromBytes,
+} from "@langwatch/trace-contract";
+
+/** The budget when the setting is unset, and its ceiling, as langevals reads them. */
+export const LLM_JUDGE_DEFAULT_MAX_TOKENS = 128_000;
+const LLM_JUDGE_MAX_TOKENS_HARD_LIMIT = 1_048_576;
+/** Left for the judge's answer inside the model's window (langevals ANSWER_RESERVE_TOKENS). */
+export const LLM_JUDGE_ANSWER_RESERVE_TOKENS = 8_192;
+/** A share of the room kept free: an estimate and a joined message are not exact sums. */
+const TOKEN_COUNT_SLACK = 0.03;
+/** For a field's heading, and for a context's number in the list. */
+const FIELD_OVERHEAD_TOKENS = 8;
+const CONTEXT_OVERHEAD_TOKENS = 4;
+/** Below this much room for the content there is nothing worth judging. */
+const MIN_CONTENT_TOKENS = 256;
+
+/** The content a judge reads: the mapped input, output and contexts as text. */
+export type LlmJudgeContent = { input: string; output: string; contexts: string[] };
+
+/** The content cut to the budget with the tokens left out, or why nothing fits. */
+export type LlmJudgeFittedContent =
+  | { kind: "fitted"; content: LlmJudgeContent; omittedTokens: number; budget: number }
+  | { kind: "skip"; details: string };
+
+type Field = { key: "input" | "output" | "contexts"; tokens: number };
+
+/**
+ * The judge's token budget: the evaluator's max tokens (the default when unset or 0), capped by
+ * the hard limit and by the model's input window less room for the answer (judge_token_budget).
+ */
+export function llmJudgeTokenBudgetOf({
+  maxTokens,
+  model,
+}: {
+  maxTokens: number | undefined;
+  model: string | undefined;
+}): number {
+  const budget = Math.min(
+    maxTokens || LLM_JUDGE_DEFAULT_MAX_TOKENS,
+    LLM_JUDGE_MAX_TOKENS_HARD_LIMIT,
+  );
+  const window = model === undefined ? undefined : pickModelMetadata(model)?.contextLength;
+  if (window === undefined || window <= LLM_JUDGE_ANSWER_RESERVE_TOKENS) return budget;
+  return Math.min(budget, window - LLM_JUDGE_ANSWER_RESERVE_TOKENS);
+}
+
+function contextTokensOf(context: string): number {
+  return estimateTokensFromBytes(context) + CONTEXT_OVERHEAD_TOKENS;
+}
+
+function contextsTokensOf(contexts: readonly string[]): number {
+  return contexts.reduce((sum, context) => sum + contextTokensOf(context), 0);
+}
+
+function fieldsOf(content: LlmJudgeContent): Field[] {
+  const fields: Field[] = [];
+  for (const key of ["input", "output"] as const) {
+    const text = content[key];
+    if (text) fields.push({ key, tokens: estimateTokensFromBytes(text) + FIELD_OVERHEAD_TOKENS });
+  }
+  if (content.contexts.length > 0) {
+    const tokens = contextsTokensOf(content.contexts) + FIELD_OVERHEAD_TOKENS;
+    fields.push({ key: "contexts", tokens });
+  }
+  return fields.toSorted((a, b) => a.tokens - b.tokens);
+}
+
+/** One text cut keeping both ends, and the tokens it left out. */
+function cutKeepingEnds({ text, maxTokens }: { text: string; maxTokens: number }): {
+  text: string;
+  omitted: number;
+} {
+  const cut = cutToEstimatedTokensKeepingEnds({ text, maxTokens: Math.max(1, maxTokens) });
+  if (cut === text) return { text, omitted: 0 };
+  return { text: cut, omitted: Math.max(1, estimateTokensFromBytes(text) - maxTokens) };
+}
+
+/** The whole contexts that fit `room` from one end, in their own order. */
+function wholeFromEnd({ contexts, room }: { contexts: readonly string[]; room: number }): string[] {
+  const kept: string[] = [];
+  let used = 0;
+  for (const context of contexts) {
+    const size = contextTokensOf(context);
+    if (used + size > room) break;
+    kept.push(context);
+    used += size;
+  }
+  return kept;
+}
+
+/**
+ * The contexts cut to `budget` as one list (langevals fit_contexts): whole contexts from the
+ * start and from the end, one marker entry for those left out between, and a single context
+ * larger than its half cut keeping its own ends.
+ */
+export function fitContexts({ contexts, budget }: { contexts: string[]; budget: number }): {
+  contexts: string[];
+  omitted: number;
+} {
+  if (contextsTokensOf(contexts) <= budget) return { contexts, omitted: 0 };
+  const half = Math.floor(budget / 2);
+  let head = wholeFromEnd({ contexts, room: half });
+  let tail = wholeFromEnd({ contexts: contexts.slice(head.length).toReversed(), room: half });
+  tail = tail.toReversed();
+  let omitted = 0;
+  if (head.length === 0 && tail.length === 0) {
+    const first = cutKeepingEnds({ text: contexts[0] ?? "", maxTokens: half });
+    head = [first.text];
+    omitted += first.omitted;
+  }
+  if (tail.length === 0 && contexts.length > head.length) {
+    const last = cutKeepingEnds({ text: contexts.at(-1) ?? "", maxTokens: half });
+    tail = [last.text];
+    omitted += last.omitted;
+  }
+  const middle = contexts.slice(head.length, contexts.length - tail.length);
+  omitted += contextsTokensOf(middle);
+  if (middle.length === 0) return { contexts: [...head, ...tail], omitted };
+  const marker = `[... ${middle.length} contexts, ${omitted} tokens, omitted from the middle to fit the length limit ...]`;
+  return { contexts: [...head, marker, ...tail], omitted };
+}
+
+/** The content fitted next to the reserved prompt text inside the judge's token budget. */
+export function llmJudgeFittedContentOf({
+  content,
+  budget,
+  reservedTexts,
+}: {
+  content: LlmJudgeContent;
+  budget: number;
+  reservedTexts: readonly string[];
+}): LlmJudgeFittedContent {
+  const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
+  const fields = fieldsOf(content);
+  const total = fields.reduce((sum, field) => sum + field.tokens, 0);
+  if (reserved + total <= budget) return { kind: "fitted", content, omittedTokens: 0, budget };
+
+  const room = Math.floor((budget - reserved) * (1 - TOKEN_COUNT_SLACK));
+  if (room < MIN_CONTENT_TOKENS) {
+    const details = `The evaluator prompt takes ${reserved} tokens, which leaves no room for the content within the maximum of ${budget} tokens.`;
+    return { kind: "skip", details };
+  }
+
+  const fitted: LlmJudgeContent = { ...content };
+  let remaining = room;
+  let omittedTokens = 0;
+  fields.forEach((field, position) => {
+    const share = Math.floor(remaining / (fields.length - position));
+    if (field.tokens <= share) {
+      remaining -= field.tokens;
+      return;
+    }
+    const maxTokens = share - FIELD_OVERHEAD_TOKENS;
+    if (field.key === "contexts") {
+      const cut = fitContexts({ contexts: content.contexts, budget: maxTokens });
+      fitted.contexts = cut.contexts;
+      omittedTokens += cut.omitted;
+    } else {
+      const cut = cutKeepingEnds({ text: content[field.key], maxTokens });
+      fitted[field.key] = cut.text;
+      omittedTokens += cut.omitted;
+    }
+    remaining -= share;
+  });
+  return { kind: "fitted", content: fitted, omittedTokens: Math.max(1, omittedTokens), budget };
+}
+
+/** What the judge did not see, for the result details. */
+export function llmJudgeOmissionNoteOf({
+  omittedTokens,
+  budget,
+}: {
+  omittedTokens: number;
+  budget: number;
+}): string {
+  return `${omittedTokens} tokens were omitted from the middle of the content to fit the maximum of ${budget} tokens.`;
+}

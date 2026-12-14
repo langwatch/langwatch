@@ -772,6 +772,12 @@ export interface LwqlPrismaRows {
     readonly evaluatorLabel: "String?";
     readonly createdById: "String?";
     readonly updatedById: "String?";
+    readonly query: "String?";
+    readonly endRule: "Json?";
+    readonly schedule: "Json?";
+    readonly dailyCapUsd: "Float?";
+    readonly cappedUntil: "DateTime?";
+    readonly matchPlan: "Json?";
   };
   readonly Cost: {
     readonly id: "String";

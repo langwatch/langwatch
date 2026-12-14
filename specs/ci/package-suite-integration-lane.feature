@@ -3,7 +3,7 @@ Feature: A package's integration suite runs in CI when it declares one
   I want CI to run both lanes
   So that the split does not quietly become a place where tests go to stop running
 
-  # `.github/scripts/run-package-suites.ts` discovers workspace packages and runs
+  # `cmd/packagesuites` discovers workspace packages and runs
   # one script each: `test:unit` where a package draws the distinction, `test`
   # otherwise. Most packages are fine with that — a bare `vitest run` collects
   # `*.unit.test.ts` and `*.integration.test.ts` alike.
@@ -375,6 +375,12 @@ Feature: A package's integration suite runs in CI when it declares one
       When a template built from the current migrations is built
       Then the older template is dropped
       And databases that are not a version of that template stay
+
+    @integration
+    Scenario: A suite's migrated database is copied once and reused after
+      Given a suite whose database was copied from the migrated template
+      When the suite asks for its migrated database again
+      Then it gets the same database with the rows it wrote, without a new copy
 
   Rule: The api's suites that read only the test Postgres run where it is migrated
 

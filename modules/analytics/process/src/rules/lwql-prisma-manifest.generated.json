@@ -8477,6 +8477,60 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "query",
+          "columnName": "query",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endRule",
+          "columnName": "endRule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "schedule",
+          "columnName": "schedule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "dailyCapUsd",
+          "columnName": "dailyCapUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "cappedUntil",
+          "columnName": "cappedUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "matchPlan",
+          "columnName": "matchPlan",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         }
       ]
     },
@@ -34102,7 +34156,8 @@
         "TRACE_CHECK",
         "GUARDRAIL",
         "CLUSTERING",
-        "BATCH_EVALUATION"
+        "BATCH_EVALUATION",
+        "EVALUATION_TEST"
       ]
     },
     {

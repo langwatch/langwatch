@@ -311,7 +311,7 @@ export class PrismaEvaluatorRepository
       ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
       ...(input.engine ? { engine: engineInput(input.engine) } : {}),
     };
-    const row = await this.#writeWithVersion({
+    const { row, version } = await this.#writeWithVersion({
       projectId: input.projectId,
       id: input.id,
       author: input.author,
@@ -319,7 +319,7 @@ export class PrismaEvaluatorRepository
       data,
     });
 
-    return mapRow(row);
+    return { ...mapRow(row), version };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -336,6 +336,7 @@ export class PrismaEvaluatorRepository
     projectId: string;
     name: string;
     config: EvaluatorConfig;
+    engine?: EvaluatorEngine | null;
     commitMessage?: string;
   }): Promise<void> {
     await this.#writeWithVersion({
@@ -343,7 +344,12 @@ export class PrismaEvaluatorRepository
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
-      data: { name: input.name, config: jsonInput(input.config) },
+      data: {
+        name: input.name,
+        config: jsonInput(input.config),
+        ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
+        ...(input.engine ? { engine: engineInput(input.engine) } : {}),
+      },
     });
   }
 
@@ -518,8 +524,8 @@ export class PrismaEvaluatorRepository
   }
 
   /**
-   * Writes the row and appends the next version in one transaction, when the write changed
-   * what a version holds; again on a number race.
+   * Writes the row and appends the next version in one serializable transaction, when the write
+   * changed what a version holds; again on a number race or a lost serialization race.
    */
   async #writeWithVersion(input: {
     projectId: string;
@@ -530,7 +536,9 @@ export class PrismaEvaluatorRepository
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.transaction((transaction) => this.#writeOnce({ transaction, ...input }));
+        return await this.serializableTransaction((transaction) =>
+          this.#writeOnce({ transaction, ...input }),
+        );
       } catch (error) {
         if (isVersionRace(error)) continue;
         if (isRecordNotFoundError(error)) throw new EvaluatorNotFoundError(input.id);
@@ -563,16 +571,16 @@ export class PrismaEvaluatorRepository
       },
     });
     const changed = evaluatorVersionChanged({ before: mapRow(before), after: mapRow(updated) });
-    if (!changed) return updated;
+    if (!changed) return { row: updated, version: null };
     const old = mapRow(before);
     await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
-    await this.#appendVersion({
+    const version = await this.#appendVersion({
       transaction,
       evaluator: updated,
       author: input.author,
       commitMessage: input.commitMessage,
     });
-    return updated;
+    return { row: updated, version };
   }
 
   async #appendVersion(input: {
@@ -588,19 +596,20 @@ export class PrismaEvaluatorRepository
     };
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
-  }): Promise<void> {
+  }): Promise<number> {
     const { transaction, evaluator } = input;
     const latest = await transaction.evaluatorVersion.findFirst({
       where: { projectId: evaluator.projectId, evaluatorId: evaluator.id },
       orderBy: { version: "desc" },
       select: { version: true },
     });
+    const version = (latest?.version ?? 0) + 1;
     await transaction.evaluatorVersion.create({
       data: {
         id: generate("evaluatorversion").toString(),
         projectId: evaluator.projectId,
         evaluatorId: evaluator.id,
-        version: (latest?.version ?? 0) + 1,
+        version,
         name: evaluator.name,
         type: evaluator.type,
         config: jsonInput(evaluatorConfigSchema.safeParse(evaluator.config).data ?? {}),
@@ -611,6 +620,7 @@ export class PrismaEvaluatorRepository
         authorKind: input.author?.authorKind ?? "system",
       },
     });
+    return version;
   }
 }
 

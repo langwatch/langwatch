@@ -4,12 +4,17 @@ import {
   resolveEvaluatorEffectiveSettings,
   resolveEvaluatorEngine,
 } from "@langwatch/evaluation-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  readVerdictEngine,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorEvaluatorRequiredError,
   MonitorNotFoundError,
   MonitorParametersUnusedError,
+  MonitorQueryInvalidError,
   monitorCreateInputSchema,
   monitorEnabledGuardrailInputSchema,
   monitorExecutionModeSchema,
@@ -22,23 +27,27 @@ import {
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
   enabledGuardrailMonitorSchema,
+  storedMonitorLevel,
   type EnabledGuardrailMonitor,
   type Monitor,
   type MonitorCreateInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorMatchPlan,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -68,8 +77,16 @@ export class MonitorService {
 
   private constructor(private readonly options: MonitorServiceOptions) {}
 
+  /** Every monitor; one pinned to a label carries that version's evaluator, as it runs. */
   async getAllForProject(input: { projectId: string }): Promise<MonitorWithEvaluator[]> {
-    return this.withPeople(await this.options.repository.findAll(input));
+    const monitors = await this.options.repository.findAll(input);
+    const versions = new Map<string, Promise<Evaluator>>();
+    const read = await Promise.all(
+      monitors.map((monitor) =>
+        monitor.evaluatorLabel ? this.readable(monitor, versions) : Promise.resolve(monitor),
+      ),
+    );
+    return this.withPeople(read);
   }
 
   async findByEvaluator(input: {
@@ -143,6 +160,7 @@ export class MonitorService {
       evaluatorRecordType: evaluator.type,
       recoveryDisabled,
     });
+    const verdict = readVerdictEngine(evaluator);
     return enabledGuardrailMonitorSchema.parse({
       ...monitor,
       checkType: resolveEvaluatorEngine({
@@ -153,6 +171,7 @@ export class MonitorService {
       parameters: settings ?? monitor.parameters,
       workflowId: evaluator.type === "workflow" ? evaluator.workflowId : monitor.workflowId,
       evaluatorVersion: evaluator.version ?? null,
+      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });
   }
 
@@ -176,13 +195,18 @@ export class MonitorService {
   }
 
   /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */
-  private async readable(monitor: MonitorWithEvaluator): Promise<MonitorWithEvaluator> {
+  private async readable(
+    monitor: MonitorWithEvaluator,
+    versions = new Map<string, Promise<Evaluator>>(),
+  ): Promise<MonitorWithEvaluator> {
     if (!monitor.evaluator) return monitor;
-    const evaluator = await this.options.evaluators.atLabelOrLatest({
-      evaluator: monitor.evaluator,
-      label: monitor.evaluatorLabel ?? null,
-    });
-    return { ...monitor, evaluator };
+    const label = monitor.evaluatorLabel ?? null;
+    const key = JSON.stringify([monitor.evaluator.id, label]);
+    const read =
+      versions.get(key) ??
+      this.options.evaluators.atLabelOrLatest({ evaluator: monitor.evaluator, label });
+    versions.set(key, read);
+    return { ...monitor, evaluator: await read };
   }
 
   /** Fills `createdBy` and `updatedBy`; a monitor with no recorded creator keeps null. */
@@ -206,13 +230,24 @@ export class MonitorService {
     return this.options.repository.findAllByIds(input);
   }
 
+  findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    return this.options.repository.findUnreadableQuerySettings(input);
+  }
+
   async toggle(input: MonitorToggleInput): Promise<{ success: true }> {
     await this.options.repository.setEnabled(monitorToggleInputSchema.parse(input));
 
     return { success: true };
   }
 
-  async create(input: MonitorCreateInput): Promise<Monitor> {
+  /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
+  async create({
+    matchPlan,
+    ...input
+  }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
     const parsed = monitorCreateInputSchema.parse(input);
 
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
@@ -228,6 +263,8 @@ export class MonitorService {
 
     return this.options.repository.create({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       name,
       slug: `${slugify(name)}-${id.slice(-5)}`,
@@ -235,7 +272,14 @@ export class MonitorService {
     });
   }
 
-  async update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update({
+    matchPlan,
+    cappedUntil,
+    ...input
+  }: MonitorUpdateInput & {
+    matchPlan?: MonitorMatchPlan | null;
+    cappedUntil?: null;
+  }): Promise<Monitor> {
     const parsed = monitorUpdateInputSchema.parse(input);
 
     if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
@@ -249,6 +293,9 @@ export class MonitorService {
 
     return this.options.repository.update({
       ...parsed,
+      ...(parsed.level === undefined ? {} : { level: storedMonitorLevel(parsed.level) }),
+      ...(matchPlan === undefined ? {} : { matchPlan }),
+      ...(cappedUntil === undefined ? {} : { cappedUntil }),
       slug: slugify(parsed.name),
       mappings: monitorMappingsInputSchema.parse(parsed.mappings),
     });
@@ -368,6 +415,13 @@ export class MonitorService {
       id: parsed.sourceMonitorId,
       projectId: parsed.sourceProjectId,
     });
+    const unreadable = await this.options.repository.findUnreadableQuerySettings({
+      id: source.id,
+      projectId: parsed.sourceProjectId,
+    });
+    if (unreadable.length > 0) {
+      throw new MonitorQueryInvalidError(unreadable.map(unreadableQuerySettingIssue));
+    }
 
     if (parsed.evaluatorId) {
       await this.options.evaluators.getById({
@@ -398,6 +452,7 @@ export class MonitorService {
       slug: `${slugify(name)}-${id.slice(-5)}`,
       enabled: false,
       mappings: source.mappings ?? { mapping: {}, expansions: [] },
+      cappedUntil: null,
     });
   }
 

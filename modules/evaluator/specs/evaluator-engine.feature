@@ -21,12 +21,19 @@ Feature: The engine an evaluator judges with
     And a code evaluator maps onto inline code, and a workflow evaluator onto workflow code
 
   @unit
+  Scenario: A built-in check that follows fixed rules reads as code, not a model
+    Given a specialised engine naming "langevals/exact_match", "langevals/valid_format", "langevals/competitor_blocklist", "langevals/basic", "ragas/bleu_score", "ragas/rouge_score" or one of the "ragas/context_*" string checks
+    Then it reads as running code
+    And a specialised engine naming "presidio/pii_detection" or "lingua/language_detection" still reads as a model
+    And inline and workflow code read as code, and every judge, agent or query engine does not
+
+  @unit
   Scenario: The legacy evaluator type is derived back from the engine
     Given an engine
     Then an LLM judge or decision engine reads as "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" by its result
     And a specialised engine reads as the check it names
     And inline code reads as "code/<evaluator id>" and workflow code as "custom/<workflow id>"
-    And an agent or query engine has no legacy type yet
+    And a query engine reads as "langwatch/query", and an agent engine has no legacy type yet
 
   @unit
   Scenario: An unknown legacy evaluator type maps onto no engine
@@ -135,3 +142,119 @@ Feature: The engine an evaluator judges with
     When an evaluator created with the LLM judge engine is updated with its engine cleared
     Then the evaluator reads back no engine
     And version 1 reads back the LLM judge engine and version 2 no engine
+
+  # --- Failing answers (ADR-238) ---
+
+  @unit
+  Scenario: A judge saved with failing answers keeps them on its engine
+    Given a project with release_online_evaluations_foundations on
+    When a user creates a category judge with the categories "solved" and "unsolved" and failOn "unsolved"
+    Then the evaluator records the LLM judge engine with failOn "unsolved"
+    And version 1 snapshots the same failOn
+
+  @unit
+  Scenario: A save that does not name the failing answers keeps those the judge can still give
+    Given a category judge whose engine marks "unsolved" as failing
+    When a user edits its prompt without sending failOn
+    Then the version it appends still marks "unsolved" as failing
+    And when the user removes the "unsolved" category, the next version marks no failing answer
+
+  @unit
+  Scenario: Sending no failing answers clears them
+    Given a pass/fail judge whose engine marks "true" as failing
+    When a user saves it with failOn cleared
+    Then the evaluator records the LLM judge engine with no failOn
+
+  @unit
+  Scenario: failOn naming an answer the judge cannot give is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a category judge with failOn "maybe" that its categories do not list
+    Then the save is refused as a validation error on failOn naming the answers it can give
+    And nothing is saved
+    And a category judge listing no categories accepts the catalogue default's, which it answers with
+
+  @unit
+  Scenario: failOn on a judge with no answers or on another engine is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a score judge or an exact match check with failOn
+    Then the save is refused as a validation error on failOn
+
+  @unit
+  Scenario: failOn that marks every answer is refused
+    Given a project with release_online_evaluations_foundations on
+    When a user saves a pass/fail judge with failOn "true" and "false"
+    Then the save is refused, since the judge could never pass
+
+  @unit
+  Scenario: failOn is refused while the project records no engine
+    Given a project with release_online_evaluations_foundations off
+    When a user saves a pass/fail judge with failOn "true"
+    Then the save is refused, so the failing answers are never silently dropped
+    And clearing the failing answers a judge already holds is refused the same way
+
+  @unit
+  Scenario: A stored judge engine keeps its failing answers when the legacy fields name its result
+    Given a version whose stored engine is the LLM judge with failOn "unsolved"
+    And a previous release moved its model to a decision model without touching the engine
+    When its engine is read
+    Then it is the decision engine with failOn "unsolved"
+    And a stored engine whose result type no longer matches is read as the derived one
+    And a sync that replaced its categories reads only the failing answers it can still give
+
+  @unit
+  Scenario: The editor proposes the answers a category prompt names
+    Given a prompt that lists its answers as bullets, as "one of a, b or c" or in quotes
+    When the editor asks for the proposed answers
+    Then it gets those answers in order, without repeats
+    And a prompt that names no answers proposes none
+
+  @integration
+  Scenario: The failing answers are stored on the evaluator and its version snapshot
+    Given a Postgres-backed evaluator repository
+    When an evaluator is created with the LLM judge engine marking "unsolved" as failing
+    Then the evaluator and version 1 read back the same failOn
+
+  # --- Copies (ADR-240) ---
+
+  @unit
+  Scenario: A copy carries the source's engine with its failing answers, questions and reasons
+    Given a decision model judge marking "false" as failing, with a question and reasons
+    When it is copied into another project with release_online_evaluations_foundations on
+    Then the copy and its version 1 record the same engine as the source
+
+  @unit
+  Scenario: A copy into a project that records no engine keeps what only the engine holds
+    Given a decision model judge marking "false" as failing, with a question and reasons
+    When it is copied into a project with release_online_evaluations_foundations off
+    Then the copy is not refused
+    And the copy and its version 1 record the source's failing answers, questions and reasons
+    And a copy of a judge whose engine holds nothing its config does not records no engine there
+
+  @unit
+  Scenario: Pushing to copies and syncing a copy carry the source's engine
+    Given a judge and a copy of it in another project
+    When the source's failing answers and questions change while its config stays the same
+    And the source is pushed to its copies
+    Then the copy records the new engine and appends a version snapshotting it
+    And syncing the copy from a source that cleared them clears them on the copy
+
+  @unit
+  Scenario: A save that changes only the engine appends a version
+    Given a project with release_online_evaluations_foundations on
+    And a pass/fail judge with no failing answers marked
+    When a user saves it with failOn "true" and nothing else
+    Then a version is appended that snapshots the new failOn, so runs on the latest version use it
+
+  @integration
+  Scenario: A copy written from its source stores the source's engine and a version of it
+    Given a Postgres-backed evaluator repository
+    When a copy's name and config are written unchanged with a new engine, then with none
+    Then each write appends a version that reads back the engine it wrote
+
+  @integration
+  Scenario: Concurrent writes leave the evaluator and its latest version with the same engine
+    Given a Postgres-backed evaluator repository and a copy recording no failing answers
+    When two pushes write the same new engine at the same time
+    Then exactly one version is appended for it
+    And when two pushes write different engines at the same time
+    Then the evaluator row holds the engine its latest version holds
