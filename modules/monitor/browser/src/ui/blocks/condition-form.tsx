@@ -84,7 +84,7 @@ function UpstreamSelect({
   const picked = draft.key ?? "";
   const isUnlisted = picked !== "" && !choices.some((choice) => choice.id === picked);
   return (
-    <NativeSelect.Root size="sm" flex={1} minWidth={0}>
+    <NativeSelect.Root size="sm" width="full">
       <NativeSelect.Field
         aria-label="Evaluation"
         aria-invalid={invalid?.input === "key" ? true : undefined}
@@ -97,10 +97,13 @@ function UpstreamSelect({
         </option>
         {isUnlisted && <option value={picked}>{nameOf(picked) ?? picked}</option>}
         {choices.map((choice) => (
-          <option key={choice.id} value={choice.id} disabled={choice.wouldLoop}>
-            {choice.wouldLoop
-              ? `${choice.name} (would loop: it already runs after this one)`
-              : choice.name}
+          <option
+            key={choice.id}
+            value={choice.id}
+            disabled={choice.wouldLoop}
+            title={choice.wouldLoop ? "Would loop: it already runs after this one" : undefined}
+          >
+            {choice.wouldLoop ? `${choice.name} (would loop)` : choice.name}
           </option>
         ))}
       </NativeSelect.Field>
@@ -156,10 +159,10 @@ function ConditionInputs({
             onChange={(event) => onDraft({ ...draft, key: event.target.value })}
           />
         )}
-        {field.key === EVALUATION_FIELD_KEY && (
-          <UpstreamSelect draft={draft} onDraft={onDraft} invalid={invalid} />
-        )}
       </HStack>
+      {field.key === EVALUATION_FIELD_KEY && (
+        <UpstreamSelect draft={draft} onDraft={onDraft} invalid={invalid} />
+      )}
       {field.key === CUSTOM_FIELD_KEY ? (
         <Textarea
           size="sm"

@@ -9,6 +9,7 @@ import { useState } from "react";
 import type { EditOrigin, SavedMonitor } from "../model/online-evaluation-edit.ts";
 import {
   hasIssues,
+  queryRefusalOf,
   readDailyCap,
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
@@ -71,6 +72,7 @@ function issuesOf({
   variables,
   dailyCap,
   sample,
+  queryRefusal,
 }: {
   name: string;
   what: WhatToEvaluate;
@@ -79,11 +81,15 @@ function issuesOf({
   variables: readonly string[];
   dailyCap: string;
   sample: number;
+  /** What the server refused in this very statement on the last save. */
+  queryRefusal: string | undefined;
 }): FormIssues {
   const cap = readDailyCap(dailyCap);
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
-    query: what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving.",
+    query:
+      queryRefusal ??
+      (what.isConfirmed ? undefined : "Fix the query in What to evaluate before saving."),
     judge: isJudgeReadOnly
       ? []
       : judgeIssuesOf({ judge, variables, deterministicIssues: what.deterministicIssues }),
@@ -139,7 +145,17 @@ export function useOnlineEvaluationForm({
     : undefined;
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
-  const issues = issuesOf({ name, what, judge, isJudgeReadOnly, variables, dailyCap, sample });
+  const refusal = useQueryRefusal({ statement: what.statement, onFailed });
+  const issues = issuesOf({
+    name,
+    what,
+    judge,
+    isJudgeReadOnly,
+    variables,
+    dailyCap,
+    sample,
+    queryRefusal: refusal.message,
+  });
 
   const writer: SaveWriter = {
     projectId,
@@ -160,7 +176,7 @@ export function useOnlineEvaluationForm({
     label,
     api,
     onSaved,
-    onFailed,
+    onFailed: refusal.onFailed,
   };
 
   const save = async (version?: SaveVersionInput): Promise<boolean> => {
@@ -196,6 +212,30 @@ export function useOnlineEvaluationForm({
     save,
     saveState,
     write,
+  };
+}
+
+/**
+ * Holds a save the server refused for its query (a loop, ADR-249) against the statement it
+ * refused, so editing the statement clears it; any other failure goes to the host.
+ */
+function useQueryRefusal({
+  statement,
+  onFailed,
+}: {
+  statement: string;
+  onFailed: (error: unknown, fallbackTitle: string) => void;
+}): { message: string | undefined; onFailed: (error: unknown, fallbackTitle: string) => void } {
+  const [refused, setRefused] = useState<{ statement: string; message: string } | undefined>(
+    undefined,
+  );
+  return {
+    message: refused?.statement === statement ? refused.message : undefined,
+    onFailed: (error, fallbackTitle) => {
+      const message = queryRefusalOf(error);
+      if (message === undefined) onFailed(error, fallbackTitle);
+      else setRefused({ statement, message });
+    },
   };
 }
 

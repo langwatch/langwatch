@@ -85,6 +85,7 @@ const store = vi.hoisted(() => ({
   estimated: [] as unknown[],
   refetched: [] as string[],
   projectMonitors: [] as unknown[],
+  monitorCreateRefusal: undefined as unknown,
 }));
 
 /** The selections between SELECT and FROM. */
@@ -215,6 +216,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
             create: mutation("monitors.create", () => {
+              if (store.monitorCreateRefusal !== undefined) throw store.monitorCreateRefusal;
               if (store.monitorCreateFailures > 0) {
                 store.monitorCreateFailures -= 1;
                 throw new Error("monitor_write_failed");
@@ -354,6 +356,7 @@ beforeEach(() => {
   store.estimated = [];
   store.refetched = [];
   store.projectMonitors = [];
+  store.monitorCreateRefusal = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -1506,9 +1509,37 @@ describe("given the micro-batch is on for the project", () => {
       const picker = within(form).getByLabelText("Evaluation");
       const why = within(picker).getByRole("option", { name: /Why not resolved/ });
       expect(why).toBeDisabled();
-      expect(why).toHaveTextContent("would loop: it already runs after this one");
+      expect(why).toHaveTextContent("(would loop)");
+      expect(why).toHaveAttribute("title", "Would loop: it already runs after this one");
       expect(within(picker).getByRole("option", { name: "Tone" })).toBeEnabled();
       expect(within(picker).queryByRole("option", { name: "Task resolved" })).toBeNull();
+    });
+
+    /** @scenario "A save the server refuses for a loop names the evaluation in the editor" */
+    it("shows the loop the server refused instead of a generic failure", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(
+        `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
+      );
+      await pickEngine("llm_judge");
+      await save();
+
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+      expect(host.failures).toEqual([]);
     });
 
     /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */

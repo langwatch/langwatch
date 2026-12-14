@@ -39,6 +39,9 @@
       "path": "../../model-provider/client/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
@@ -51,10 +54,10 @@
       "path": "../../evaluation/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/design-system/tsconfig.build.json"
+      "path": "../../../packages/error-views/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/error-views/tsconfig.build.json"
+      "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
       "path": "../../../packages/browser-host/tsconfig.build.json"

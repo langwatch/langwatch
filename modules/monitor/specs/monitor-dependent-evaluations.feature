@@ -105,6 +105,13 @@ Feature: An online evaluation can run after another evaluation's result
     Then "Why not resolved" cannot be picked and says it would loop
 
   @unit
+  Scenario: A save the server refuses for a loop names the evaluation in the editor
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    When a member saves a query that the server refuses with query_dependency_cycle
+    Then the editor shows the refusal's message above the form
+    And no generic save failure is reported
+
+  @unit
   Scenario: Without the micro-batch flag the editor offers no other evaluation
     Given release_online_evaluations_editor on and release_online_evaluations_microbatch off
     When a member opens the condition form
