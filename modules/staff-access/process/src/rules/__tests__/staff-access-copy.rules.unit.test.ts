@@ -195,7 +195,6 @@ describe("promptFields", () => {
   /** @scenario "A copied prompt version carries every model setting it has and no other" */
   it("carries each setting a version has and leaves out the ones it has not", () => {
     const base = {
-      prompt: "Answer politely",
       messages: [{ role: "system", content: "Answer politely" }],
       inputs: [{ identifier: "question", type: "str" }],
       outputs: [{ identifier: "answer", type: "str" }],
@@ -203,6 +202,17 @@ describe("promptFields", () => {
     };
     expect(promptFields(version(settings))).toEqual({ ...base, ...settings });
     expect(promptFields(version({ id: "prompt_2" }))).toEqual(base);
+  });
+
+  it("omits prompt when messages already has a system message and keeps prompt otherwise", () => {
+    const withSystem = promptFields(version({}));
+    expect("prompt" in withSystem).toBe(false);
+    expect(withSystem.messages).toEqual([{ role: "system", content: "Answer politely" }]);
+
+    const withoutSystem = promptFields(
+      version({ messages: [{ role: "user", content: "Hello" }] }),
+    );
+    expect(withoutSystem.prompt).toBe("Answer politely");
   });
 });
 
