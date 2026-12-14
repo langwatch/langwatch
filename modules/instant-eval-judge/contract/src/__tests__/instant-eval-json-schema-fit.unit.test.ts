@@ -21,7 +21,7 @@ const object = (properties: Record<string, unknown>, required?: string[]) => ({
 
 function filled(result: InstantEvalJsonSchemaFit, verdict: Record<string, unknown>) {
   if (result.outcome !== "fits") throw new Error(`refused: ${result.reason}`);
-  const filling = result.fill({ questionId: "q", ...verdict });
+  const filling = result.fill({ verdict: { questionId: "q", ...verdict }, answeredBy: "decision" });
   if (filling.outcome !== "filled") throw new Error(`not filled: ${filling.reason}`);
   return JSON.parse(filling.content) as unknown;
 }
@@ -499,6 +499,10 @@ describe("fitInstantEvalJsonSchema", () => {
     ],
     ["a root title joined by underscores", { ...scoreShape(), title: "share_of_toxic_sentences" }],
     ["a root title joined by hyphens", { ...scoreShape(), title: "share-of-toxic" }],
+    ["a CamelCase metric title", { ...scoreShape(), title: "ShareOfUnsupportedClaims" }],
+    ["a one-word metric title", { ...scoreShape(), title: "Toxicity" }],
+    ["a metric title that is a class name", { ...scoreShape(), title: "OnTopic" }],
+    ["a generic name written in CamelCase", { ...scoreShape(), title: "VerdictResult" }],
     [
       "root examples",
       {
@@ -515,11 +519,6 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(result.outcome === "fits" && result.scoreField).toBeFalsy();
   });
 
-  it("still writes a score beside a generated class title", () => {
-    const result = fit({ ...scoreShape(), title: "Verdict" });
-    expect(result.outcome === "fits" && result.scoreField).toBe("score");
-  });
-
   /** @scenario "An answer outside what was asked is never filled in" */
   it.each([
     ["no probability", {}, "no_answer"],
@@ -532,17 +531,23 @@ describe("fitInstantEvalJsonSchema", () => {
   ])("does not fill from %s", (_name, verdict, reason) => {
     const result = fit(object({ ok: { type: "boolean" } }, ["ok"]));
     if (result.outcome !== "fits") throw new Error("refused");
-    expect(result.fill({ questionId: "q", ...verdict })).toEqual({ outcome: "not_filled", reason });
+    expect(
+      result.fill({ verdict: { questionId: "q", ...verdict }, answeredBy: "decision" }),
+    ).toEqual({ outcome: "not_filled", reason });
   });
 
   it("does not fill a choice that was not offered, or none", () => {
     const result = fit(object({ label: { enum: ["a", "b"] } }, ["label"]));
     if (result.outcome !== "fits") throw new Error("refused");
-    expect(result.fill({ questionId: "q", label: "A" })).toEqual({
+    expect(
+      result.fill({ verdict: { questionId: "q", label: "A" }, answeredBy: "decision" }),
+    ).toEqual({
       outcome: "not_filled",
       reason: "choice_not_offered",
     });
-    expect(result.fill({ questionId: "q", probability: 0.9 })).toEqual({
+    expect(
+      result.fill({ verdict: { questionId: "q", probability: 0.9 }, answeredBy: "decision" }),
+    ).toEqual({
       outcome: "not_filled",
       reason: "no_answer",
     });
@@ -667,7 +672,69 @@ describe("fitInstantEvalJsonSchema words on other properties", () => {
       "an optional field description that is a number",
       object({ ok: { type: "boolean" }, note: { type: "string", description: 5 } }, ["ok"]),
     ],
+    ["a $schema that is a number", { ...object({ ok: { type: "boolean" } }, ["ok"]), $schema: 7 }],
+    ["a $schema that is null", { ...object({ ok: { type: "boolean" } }, ["ok"]), $schema: null }],
+    ["an $id that is an object", { ...object({ ok: { type: "boolean" } }, ["ok"]), $id: {} }],
+    ["an $id that is a number", { ...object({ ok: { type: "boolean" } }, ["ok"]), $id: 3 }],
   ])("refuses %s as invalid_schema", (_name, schema) => {
     expect(reasonOf(schema)).toBe("invalid_schema");
+  });
+});
+
+describe("fitInstantEvalJsonSchema answers and drafts", () => {
+  it.each([
+    ["no root title", undefined],
+    ["the verdict's own name", "Passed"],
+    ["the verdict's own name in other case", "PASSED"],
+    ["verdict", "Verdict"],
+    ["result", "result"],
+    ["response", "Response"],
+    ["output", "OUTPUT"],
+    ["answer", "Answer"],
+  ])("still writes a score beside %s as the root title", (_name, title) => {
+    const result = fit({ ...scoreShape(), ...(title === undefined ? {} : { title }) });
+    expect(result.outcome === "fits" && result.scoreField).toBe("score");
+  });
+
+  /** @scenario "A verdict an LLM gave is never written as a probability" */
+  it("does not fill a score from an LLM's verdict", () => {
+    const result = fit(scoreShape());
+    if (result.outcome !== "fits") throw new Error("refused");
+    expect(
+      result.fill({ verdict: { questionId: "q", probability: 1 }, answeredBy: "llm" }),
+    ).toEqual({ outcome: "not_filled", reason: "score_not_a_probability" });
+    expect(
+      result.fill({ verdict: { questionId: "q", probability: 0.9 }, answeredBy: "decision" }),
+    ).toEqual({ outcome: "filled", content: '{"passed":true,"score":0.9}' });
+  });
+
+  it("fills a verdict an LLM gave when there is no score field", () => {
+    const result = fit(object({ ok: { type: "boolean" } }, ["ok"]));
+    if (result.outcome !== "fits") throw new Error("refused");
+    expect(
+      result.fill({ verdict: { questionId: "q", probability: 1 }, answeredBy: "llm" }),
+    ).toEqual({ outcome: "filled", content: '{"ok":true}' });
+  });
+
+  /** @scenario "A schema naming a draft the check cannot read is refused" */
+  it.each([
+    "http://json-schema.org/draft-04/schema#",
+    "http://json-schema.org/draft-06/schema#",
+    "https://example.invalid/my-own-draft",
+    "",
+  ])("refuses the draft %j as unsupported_keyword", ($schema) => {
+    const schema = { ...object({ ok: { type: "boolean" } }, ["ok"]), $schema };
+    expect(reasonOf(schema)).toBe("unsupported_keyword");
+  });
+
+  it.each([
+    "http://json-schema.org/draft-07/schema#",
+    "https://json-schema.org/draft-07/schema",
+    "http://json-schema.org/draft-07/schema",
+    "https://json-schema.org/draft/2019-09/schema",
+    "https://json-schema.org/draft/2020-12/schema#",
+  ])("fits a schema naming the supported draft %j", ($schema) => {
+    const result = fit({ ...object({ ok: { type: "boolean" } }, ["ok"]), $schema });
+    expect(result.outcome).toBe("fits");
   });
 });

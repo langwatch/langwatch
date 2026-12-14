@@ -35,7 +35,11 @@ export type InstantEvalJsonSchemaRefusal = (typeof INSTANT_EVAL_JSON_SCHEMA_REFU
 export type InstantEvalJsonSchemaNotFilled =
   | "no_answer"
   | "choice_not_offered"
-  | "probability_out_of_range";
+  | "probability_out_of_range"
+  | "score_not_a_probability";
+
+/** Who answered the verdict: a decision backend, whose probability is real, or an LLM's 1 or 0. */
+export type InstantEvalJsonSchemaAnsweredBy = "decision" | "llm";
 
 export type InstantEvalJsonSchemaFilling =
   | Readonly<{ outcome: "filled"; content: string }>
@@ -51,7 +55,10 @@ export type InstantEvalJsonSchemaFit =
       /** Set when a probability will be written into a score property. */
       scoreField?: string;
       /** The JSON text of the message content for what the backend answered. */
-      fill(verdict: InstantEvalVerdict): InstantEvalJsonSchemaFilling;
+      fill(input: {
+        verdict: InstantEvalVerdict;
+        answeredBy: InstantEvalJsonSchemaAnsweredBy;
+      }): InstantEvalJsonSchemaFilling;
     }>
   | Readonly<{ outcome: "refused"; reason: InstantEvalJsonSchemaRefusal }>;
 
@@ -101,6 +108,11 @@ const TYPE_NAMES = ["string", "number", "integer", "boolean", "object", "array",
 const VERDICT_NAMES = ["passed", "pass", "success"];
 const SCORE_NAME = "score";
 const UNSAFE_NAME = "__proto__";
+/** Titles that say nothing about what a number means. */
+const GENERIC_TITLES = ["verdict", "result", "response", "output", "answer"];
+/** The drafts the answer check can read. */
+const SUPPORTED_DRAFT =
+  /^https?:\/\/json-schema\.org\/(draft-07|draft\/2019-09|draft\/2020-12)\/schema#?$/;
 
 function isRecord(value: unknown): value is Json {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -158,6 +170,8 @@ function readRoot(schema: unknown): Root | InstantEvalJsonSchemaRefusal {
   if (keys.some((key) => !ROOT_KEYWORDS.includes(key))) return "unsupported_keyword";
   if (additional !== undefined && typeof additional !== "boolean") return "unsupported_keyword";
   if (hasInvalidText(schema)) return "invalid_schema";
+  const identity = findIdentityRefusal(schema);
+  if (identity) return identity;
   const definitions = ["$defs", "definitions"].map((key) => own({ record: schema, key }));
   if (definitions.some((one) => one !== undefined && !isRecord(one))) return "invalid_schema";
   const declared = own({ record: schema, key: "properties" });
@@ -169,6 +183,17 @@ function readRoot(schema: unknown): Root | InstantEvalJsonSchemaRefusal {
     return "required_field_undeclared";
   }
   return { schema, properties, required };
+}
+
+/** `$schema` and `$id` must be text, and `$schema` a draft the answer check can read. */
+function findIdentityRefusal(schema: Json): InstantEvalJsonSchemaRefusal | undefined {
+  const [draft, id] = ["$schema", "$id"].map((key) => own({ record: schema, key }));
+  if ([draft, id].some((one) => one !== undefined && typeof one !== "string")) {
+    return "invalid_schema";
+  }
+  return typeof draft === "string" && !SUPPORTED_DRAFT.test(draft)
+    ? "unsupported_keyword"
+    : undefined;
 }
 
 function readRequired(value: unknown): ReadonlySet<string> | "invalid" {
@@ -411,7 +436,15 @@ function buildFit({
     question,
     verdictField: verdict.name,
     ...(scoreField === undefined ? {} : { scoreField }),
-    fill: (answer) => fillWith({ fillers, verdict, question, answer }),
+    fill: ({ verdict: answer, answeredBy }) =>
+      fillWith({
+        fillers,
+        verdict,
+        question,
+        answer,
+        answeredBy,
+        hasScore: scoreField !== undefined,
+      }),
   };
 }
 
@@ -433,7 +466,7 @@ function findScoreField({
   );
   const isAlone = fields.every((f) => f === verdict || f === score || f.shape.kind !== "constant");
   if (isDescribed || !isAlone || !isOwnTitle({ field: verdict })) return undefined;
-  if (hasOtherMeaning({ root, fields, score })) return undefined;
+  if (hasOtherMeaning({ root, fields, score, verdict })) return undefined;
   if (!isPlainUnitScore(score.schema)) return undefined;
   return score.name;
 }
@@ -443,16 +476,25 @@ function hasOtherMeaning({
   root,
   fields,
   score,
+  verdict,
 }: {
   root: Root;
   fields: readonly Field[];
   score: Field;
+  verdict: Field;
 }): boolean {
   const rootTitle = own({ record: root.schema, key: "title" });
-  if (typeof rootTitle === "string" && /[\s_-]/.test(rootTitle.trim())) return true;
+  if (rootTitle !== undefined && !isNeutralRootTitle({ title: rootTitle, verdict })) return true;
   return fields.some(
     (f) => f !== score && (f.shape.kind === "choices" || !isOwnTitle({ field: f })),
   );
+}
+
+/** A root title is neutral when it is the verdict's name or one of a few generic names. */
+function isNeutralRootTitle({ title, verdict }: { title: unknown; verdict: Field }): boolean {
+  if (typeof title !== "string") return false;
+  const name = squash(title);
+  return name === "" || name === squash(verdict.name) || GENERIC_TITLES.includes(name);
 }
 
 /** A title that says more than the property's own name may carry a meaning for the number. */
@@ -501,13 +543,20 @@ function fillWith({
   verdict,
   question,
   answer,
+  answeredBy,
+  hasScore,
 }: {
   fillers: readonly Filler[];
   verdict: Field;
   question: InstantEvalQuestion;
   answer: InstantEvalVerdict;
+  answeredBy: InstantEvalJsonSchemaAnsweredBy;
+  hasScore: boolean;
 }): InstantEvalJsonSchemaFilling {
   const problem = findAnswerProblem({ verdict, question, answer });
+  if (!problem && hasScore && answeredBy === "llm") {
+    return { outcome: "not_filled", reason: "score_not_a_probability" };
+  }
   if (problem) return { outcome: "not_filled", reason: problem };
   const content = JSON.stringify(
     Object.fromEntries(fillers.map((filler) => [filler.name, filler.value(answer)])),

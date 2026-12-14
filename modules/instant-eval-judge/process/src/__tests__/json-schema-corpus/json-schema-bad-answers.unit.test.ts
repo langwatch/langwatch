@@ -197,7 +197,10 @@ describe("the controls", () => {
       instructions: INSTRUCTIONS,
     });
     if (fit.outcome !== "fits") throw new Error("refused");
-    const filling = fit.fill({ questionId: QUESTION_ID, probability: 0.9 });
+    const filling = fit.fill({
+      verdict: { questionId: QUESTION_ID, probability: 0.9 },
+      answeredBy: "decision",
+    });
     if (filling.outcome !== "filled") throw new Error("not filled");
     const wrong = filling.content.replace('"ok"', '"okay"');
     expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: filling.content }).outcome).toBe(

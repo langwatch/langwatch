@@ -612,7 +612,7 @@ async function sendToDecision({
     inputTokens: judgement.inputTokens,
     outputTokens: judgement.outputTokens ?? 0,
   });
-  const filling = verdict ? fit.fill(verdict) : undefined;
+  const filling = verdict ? fit.fill({ verdict, answeredBy: "decision" }) : undefined;
   if (filling?.outcome !== "filled") return { conforms: false, ...usage };
   const checked = checkAnswerText({ schema: fixture.schema, text: filling.content });
   return { conforms: checked.outcome === "valid", ...usage };

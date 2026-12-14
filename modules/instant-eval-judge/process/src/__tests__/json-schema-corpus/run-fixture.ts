@@ -41,6 +41,7 @@ export type RunFailure =
   | "does_not_match_schema"
   | "choice_not_offered"
   | "probability_out_of_range"
+  | "score_not_a_probability"
   | "channel_failed";
 
 export type RunOutcome =
@@ -138,7 +139,7 @@ export function writeAndCheck({
   verdict: InstantEvalVerdict | undefined;
 }): RunOutcome {
   if (!verdict) return { outcome: "failed", failure: "no_answer" };
-  const filling = fit.fill(verdict);
+  const filling = fit.fill({ verdict, answeredBy: "decision" });
   if (filling.outcome === "not_filled") return { outcome: "failed", failure: filling.reason };
   const checked = checkAnswerText({ schema, text: filling.content });
   if (checked.outcome === "failed") return { outcome: "failed", failure: checked.failure };
