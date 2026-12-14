@@ -52,6 +52,7 @@ import { MemoryBillingWebhookOrganizationRepository } from "../repositories/memo
 import { MemoryBillingWebhookSubscriptionRepository } from "../repositories/memory/memory.billing-webhook-subscription.repository.ts";
 import { MemoryBillingRepositories } from "../repositories/memory/memory.billing.repositories.ts";
 import { MemoryBillingStore } from "../repositories/memory/memory.billing.store.ts";
+import { MemoryCreditPurchaseRepository } from "../repositories/memory/memory.credit-purchase.repository.ts";
 import { MemorySeatEventSubscriptionRepository } from "../repositories/memory/memory.seat-event-subscription.repository.ts";
 import { MemoryBillingSubscriptionRepository } from "../repositories/memory/memory.subscription.repository.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
@@ -191,6 +192,7 @@ describe.skipIf(!goPresent)(
     let buildDir = "";
     const store = MemoryBillingStore.create();
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
+    const creditPurchases = MemoryCreditPurchaseRepository.create(store);
 
     async function control(path: string, init: { method?: string; body?: unknown } = {}) {
       const response = await fetch(`${simBase}/_sim/api${path}`, {
@@ -272,6 +274,7 @@ describe.skipIf(!goPresent)(
         }),
         webhookOrganizations: MemoryBillingWebhookOrganizationRepository.create(store),
         seatEventSubscriptions: MemorySeatEventSubscriptionRepository.create(store),
+        creditPurchases,
       };
       const simPort = await freePort();
       simBase = `http://127.0.0.1:${simPort}`;
@@ -302,6 +305,8 @@ describe.skipIf(!goPresent)(
           notifier: { send: async () => {} },
           facts: { seatCheckoutsAbandoned: async () => {}, audited: async () => {} },
         },
+        // The release flag reads on for every organisation here; billing cannot ask it itself.
+        credits: { publicBaseUrl: "http://langwatch.test", released: async () => true },
         usageReporting: () =>
           createStripeUsageReporting({
             secretKey: SECRET_KEY,
@@ -1243,6 +1248,119 @@ describe.skipIf(!goPresent)(
         status: "failed",
       });
       expect(await seatLine()).toBe(2);
+    }, 30_000);
+
+    /** A free organisation with a Stripe customer and no subscription. */
+    async function freeOrganization(name: string) {
+      const customer = (await stripe("/customers", { name })).id;
+      store.organizations.set(name, {
+        id: name,
+        name,
+        stripeCustomerId: customer,
+        pricingModel: null,
+        currency: null,
+        selfHostedCustomer: false,
+        teamIds: [],
+        signupData: {},
+      });
+      return { customer, organizationId: name };
+    }
+
+    /** The held events of one type that name the payment intent, oldest first. */
+    async function eventsFor(type: string, paymentIntent: string) {
+      const { events } = eventList.parse(await control(`/events?type=${type}`));
+      return events
+        .map(({ event }) => event)
+        .filter((event) => event.data.object.payment_intent === paymentIntent);
+    }
+
+    /** Buys credits through billing, pays the one-off checkout, and names what it made. */
+    async function paidCredits(organizationId: string, amountUsd: number) {
+      const { url } = await app.buyCredits({ organizationId, amountUsd, customerEmail: null });
+      // paymentsim answers its page under its own public address, which no test sets.
+      const checkoutSessionId = url.split("/").at(-1) ?? "";
+      await control(`/checkout/${checkoutSessionId}/complete`, { body: {} });
+      const session = z
+        .looseObject({
+          payment_intent: z.string(),
+          invoice: z.string(),
+          amount_subtotal: z.number(),
+        })
+        .parse(
+          await fetch(`${simBase}/v1/checkout/sessions/${checkoutSessionId}`, {
+            headers: { authorization: `Bearer ${SECRET_KEY}` },
+          }).then((answer) => answer.json()),
+        );
+      const [completed] = await eventsFor("checkout.session.completed", session.payment_intent);
+      if (!completed) throw new Error(`no checkout.session.completed for ${checkoutSessionId}`);
+      return { checkoutSessionId, completed: completed.id, ...session };
+    }
+
+    /** @scenario "An owner buys credits through a one-off checkout" */
+    it("opens a one-off checkout for $25 that leaves a paid invoice as the receipt", async () => {
+      const { customer, organizationId } = await freeOrganization("org-credits-buy");
+
+      const { invoice, amount_subtotal } = await paidCredits(organizationId, 25);
+
+      expect(amount_subtotal).toBe(2500);
+      const receipts = await app.listInvoices({ organizationId });
+      expect(receipts).toMatchObject([{ id: invoice, status: "paid", currency: "usd" }]);
+      expect((await eventsOf(customer, "checkout.session.completed")).length).toBe(1);
+    }, 30_000);
+
+    /** @scenario "The paid checkout webhook records one purchase" */
+    it("records one purchase for the organisation with its amount and charge", async () => {
+      const { organizationId } = await freeOrganization("org-credits-paid");
+      const { completed, checkoutSessionId, payment_intent } = await paidCredits(
+        organizationId,
+        10,
+      );
+
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        {
+          amountUsdCents: 1000,
+          chargedAmountMinor: 1000,
+          chargedCurrency: "USD",
+          stripeCheckoutSessionId: checkoutSessionId,
+          stripePaymentIntentId: payment_intent,
+          state: "paid",
+        },
+      ]);
+    }, 30_000);
+
+    /** @scenario "A replayed webhook records nothing new" */
+    it("keeps one purchase when the same paid checkout is delivered again", async () => {
+      const { organizationId } = await freeOrganization("org-credits-replay");
+      const { completed } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await deliver([completed, completed])).toEqual([200, 200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toHaveLength(1);
+    }, 30_000);
+
+    it("stops a disputed purchase and restores it once the dispute is won", async () => {
+      const { organizationId } = await freeOrganization("org-credits-dispute");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      const dispute = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      const created = await eventsFor("charge.dispute.created", payment_intent);
+      expect(await deliver(created.map((event) => event.id))).toEqual([200]);
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "disputed" },
+      ]);
+
+      await control(`/disputes/${dispute.id}/close`, { body: { status: "won" } });
+      const closed = await eventsFor("charge.dispute.closed", payment_intent);
+      expect(await deliver(closed.map((event) => event.id))).toEqual([200]);
+      const [purchase] = await creditPurchases.findByOrganization({ organizationId });
+      expect(purchase?.state).toBe("kept");
+      expect(purchase?.keptAt).not.toBeNull();
     }, 30_000);
 
     /** @scenario "A failed renewal payment is recorded" */
