@@ -45,7 +45,7 @@ const HOSTED: readonly LangWatchHostedModel[] = [
       inputUsdPer1M: 0.24,
       outputUsdPer1M: 0,
       isAverage: true,
-      tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+      tiers: [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
     },
   },
   {

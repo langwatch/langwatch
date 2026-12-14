@@ -63,8 +63,19 @@ describe("given the hosted model list", () => {
       outputUsdPer1M: 0,
       isAverage: true,
       routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
-      tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+      tiers: [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
     });
+  });
+
+  /** @scenario "Judge is listed at two prices, split at 8,000 input tokens" */
+  it("puts 8,000 input tokens on the higher Judge tier, not the lower", () => {
+    const price = hosted("langwatch/judge-preview")?.listedPrice;
+    const tiers = price?.unit === "tokens" ? (price.tiers ?? []) : [];
+    const rateFor = (inputTokens: number) =>
+      tiers.find((tier) => tier.belowInputTokens === undefined || inputTokens < tier.belowInputTokens)
+        ?.inputUsdPer1M;
+    expect(rateFor(7999)).toBe(0.24);
+    expect(rateFor(8000)).toBe(1.57);
   });
 
   /** @scenario "Every listed price reads as the listed price shape" */
@@ -80,17 +91,17 @@ describe("given the hosted model list", () => {
   it("refuses tiers that do not rise to one unbounded tier, or that start at another price", () => {
     const judge = { unit: "tokens", inputUsdPer1M: 0.24, outputUsdPer1M: 0, isAverage: true };
     const refused = [
-      [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }],
+      [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }],
       [
-        { upToInputTokens: 8000, inputUsdPer1M: 0.24 },
-        { upToInputTokens: 9000, inputUsdPer1M: 1 },
+        { belowInputTokens: 8000, inputUsdPer1M: 0.24 },
+        { belowInputTokens: 9000, inputUsdPer1M: 1 },
       ],
       [
-        { upToInputTokens: 8000, inputUsdPer1M: 0.24 },
-        { upToInputTokens: 4000, inputUsdPer1M: 1 },
+        { belowInputTokens: 8000, inputUsdPer1M: 0.24 },
+        { belowInputTokens: 4000, inputUsdPer1M: 1 },
         { inputUsdPer1M: 2 },
       ],
-      [{ upToInputTokens: 8000, inputUsdPer1M: 0.3 }, { inputUsdPer1M: 1.57 }],
+      [{ belowInputTokens: 8000, inputUsdPer1M: 0.3 }, { inputUsdPer1M: 1.57 }],
     ];
     for (const tiers of refused) {
       expect(langWatchHostedListedPriceSchema.validate({ ...judge, tiers })).toBe(false);

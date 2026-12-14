@@ -147,11 +147,11 @@ export const LANGWATCH_DECISION_PREVIEWS: readonly LangWatchDecisionPreview[] = 
 export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
 
 /**
- * One step of a tiered listed price: the rate for a call's input up to `upToInputTokens`. The
- * last step has no bound and prices every larger call.
+ * One step of a tiered listed price: the rate for a call with fewer than `belowInputTokens`
+ * input tokens; a call of exactly that many pays the next step. The last step has no bound.
  */
 const langWatchHostedPriceTierSchema = z.object({
-  upToInputTokens: z.number().int().positive().optional(),
+  belowInputTokens: z.number().int().positive().optional(),
   inputUsdPer1M: z.number().nonnegative(),
 });
 
@@ -163,11 +163,11 @@ function isWellFormedTiers({
   tiers: readonly z.infer<typeof langWatchHostedPriceTierSchema>[];
   inputUsdPer1M: number;
 }): boolean {
-  const bounds = tiers.slice(0, -1).map((tier) => tier.upToInputTokens);
+  const bounds = tiers.slice(0, -1).map((tier) => tier.belowInputTokens);
   return (
     tiers.length >= 2 &&
     tiers[0]!.inputUsdPer1M === inputUsdPer1M &&
-    tiers.at(-1)!.upToInputTokens === undefined &&
+    tiers.at(-1)!.belowInputTokens === undefined &&
     bounds.every((bound, index) => bound !== undefined && bound > (bounds[index - 1] ?? 0))
   );
 }
@@ -238,7 +238,7 @@ const EVALS_LISTED_PRICE = { ...JUDGE_LISTED_PRICE_BASE, inputUsdPer1M: 0.37 } a
 const JUDGE_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
   inputUsdPer1M: 0.24,
-  tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+  tiers: [{ belowInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
 } as const;
 
 /**
