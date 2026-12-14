@@ -1,4 +1,4 @@
-import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract";
+import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract/cell-text-cases";
 import { describe, expect, it } from "vitest";
 
 import {

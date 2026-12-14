@@ -19,6 +19,9 @@ export default mergeConfig(
   {
     resolve: {
       alias: {
+        "@langwatch/dataset-contract/cell-text-cases": fileURLToPath(
+          new URL("../contract/src/dataset-cell-text-cases.ts", import.meta.url),
+        ),
         "@langwatch/dataset-contract": fileURLToPath(
           new URL("../contract/src/index.ts", import.meta.url),
         ),

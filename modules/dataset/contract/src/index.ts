@@ -17,4 +17,3 @@ export * from "./batch-evaluation.schemas.ts";
 export * from "./trace-mapping.ts";
 export * from "./evaluator-mappings.ts";
 export * from "./dataset.config.ts";
-export * from "./dataset-cell-text-cases.ts";
