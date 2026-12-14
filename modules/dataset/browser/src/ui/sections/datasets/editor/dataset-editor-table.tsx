@@ -1244,7 +1244,6 @@ export function DatasetEditorTable({
         borderWidth="1px"
         borderColor="border.emphasized"
         borderRadius="md"
-        scrollPaddingInlineEnd={`${rowPanel.reservedWidth}px`}
         css={{
           ...datasetTableCss,
           "& table": {
@@ -1326,16 +1325,21 @@ export function DatasetEditorTable({
         <Spacer />
       </HStack>
       {datasetId && (
-        <EditorPager
-          page={currentPage}
-          pageSize={pageSize}
-          totalCount={totalRecordCount}
-          isLoading={databaseDataset.isLoading}
-          navDisabled={hasPendingWrites}
-          clearRowSelection={clearRowSelection}
-          setPage={setPage}
-          setPageSize={setPageSize}
-        />
+        <Box
+          // The panel narrows the bar: stack the count above the pages so they never overlap.
+          css={pagerStackCss({ reservedWidth: rowPanel.reservedWidth })}
+        >
+          <EditorPager
+            page={currentPage}
+            pageSize={pageSize}
+            totalCount={totalRecordCount}
+            isLoading={databaseDataset.isLoading}
+            navDisabled={hasPendingWrites}
+            clearRowSelection={clearRowSelection}
+            setPage={setPage}
+            setPageSize={setPageSize}
+          />
+        </Box>
       )}
       {bottomSpace && <Box height={bottomSpace} flexShrink={0} />}
 
@@ -1384,6 +1388,16 @@ function reviewToolsApply({
   datasetId: string | undefined;
 }): boolean {
   return reviewTools && !!datasetId;
+}
+
+/** Stacks the pager's count above its pages while the row panel narrows the editor. */
+function pagerStackCss({ reservedWidth }: { reservedWidth: number }) {
+  if (reservedWidth <= 0) return undefined;
+  return {
+    "@media (min-width: 48em)": {
+      "& [data-testid=pagination]": { gridTemplateColumns: "minmax(0, 1fr)" },
+    },
+  };
 }
 
 /** Page N of M; a page or size change clears the row selection. */
