@@ -44,6 +44,10 @@ describe("given the evaluations tRPC transport", () => {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
         },
+        "evaluations.previewOnlineEvaluationTest": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
         "evaluations.warmupLambda": { kind: "permission", permission: "evaluations:view" },
         "evaluations.getMonitorPerformanceForProject": {
           kind: "permission-all",
@@ -87,6 +91,14 @@ describe("given the evaluations tRPC transport", () => {
     /** @scenario "Testing needs both managing evaluations and viewing traces" */
     it("asks both evaluations:manage and traces:view before a draft test runs", () => {
       expect(declaredAccess()["evaluations.testOnlineEvaluation"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
+      });
+    });
+
+    /** @scenario "Previewing needs the same permissions as testing" */
+    it("asks the preview for evaluations:manage and traces:view, as the test", () => {
+      expect(declaredAccess()["evaluations.previewOnlineEvaluationTest"]).toEqual({
         kind: "permission-all",
         permissions: ["evaluations:manage", "traces:view"],
       });

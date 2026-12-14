@@ -10,6 +10,7 @@ import {
   Button,
   Field,
   Flex,
+  Grid,
   HStack,
   Input,
   Separator,
@@ -25,6 +26,7 @@ import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
 } from "../../behavior/use-online-evaluation-form.ts";
+import { useOnlineEvaluationPreview } from "../../behavior/use-online-evaluation-preview.ts";
 import { useOnlineEvaluationTest } from "../../behavior/use-online-evaluation-test.ts";
 import {
   UpstreamEvaluationsProvider,
@@ -35,12 +37,13 @@ import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
+import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
 import { SaveVersionDialog } from "../blocks/save-version-dialog.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
-import { TestItPanel } from "./test-it-panel.tsx";
+import { TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { VersionHistoryDialog } from "./version-history-dialog.tsx";
 import { WhatToEvaluateSection } from "./what-to-evaluate.tsx";
 import { WhenItRunsSection } from "./when-it-runs.tsx";
@@ -78,6 +81,37 @@ function savedCodeOf(edit: EditContext | undefined): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** The faint line between two sections; hidden next to the outlined one. */
+function SectionRule({ isHidden }: { isHidden: boolean }) {
+  return (
+    <Separator
+      borderColor="border.muted"
+      marginX={3}
+      visibility={isHidden ? "hidden" : "visible"}
+    />
+  );
+}
+
+/**
+ * What Test it lists before a run: nothing until the query parses, then the query's matches.
+ * Matches already read stay listed when a later read fails; with none, the failure offers Retry.
+ */
+function previewOf({
+  parses,
+  traces,
+  isError,
+  retry,
+}: {
+  parses: boolean;
+  traces: Extract<TestPreview, { status: "ready" }>["traces"] | undefined;
+  isError: boolean;
+  retry: () => void;
+}): TestPreview {
+  if (!parses) return { status: "idle" };
+  if (traces) return { status: "ready", traces };
+  return isError ? { status: "failed", retry } : { status: "loading" };
+}
+
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
 /** How Test it reads a verdict: the failing answers and whether answers are categories. */
 function readingOf(judge: OnlineEvaluationForm["judge"]) {
@@ -101,6 +135,11 @@ function useEditorTest({
   form: OnlineEvaluationForm;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
+  const preview = useOnlineEvaluationPreview({
+    projectId,
+    statement: what.statement,
+    parses: what.isConfirmed,
+  });
   const savedCode = savedCodeOf(edit);
   const savedCodeEvaluatorId = savedCode === undefined ? undefined : edit?.origin.evaluatorId;
   const blockedReason = edit?.judgeReadOnlyReason
@@ -113,17 +152,25 @@ function useEditorTest({
         isCodeChanged: savedCode !== undefined && savedCode !== form.judge.code,
       });
   const savedCodeVersion = edit?.origin.monitor.evaluator?.version ?? undefined;
-  const onRun = () =>
-    void test.start({
-      statement: what.statement,
-      write: form.write,
-      savedCodeEvaluatorId,
-      savedCodeVersion,
-    });
+  const draft = {
+    statement: what.statement,
+    write: form.write,
+    savedCodeEvaluatorId,
+    savedCodeVersion,
+  };
+  const listed = previewOf({
+    parses: what.isConfirmed,
+    traces: preview.data?.traces,
+    isError: preview.isError,
+    retry: () => void preview.refetch(),
+  });
   return {
-    run: test.runFor({ statement: what.statement, write: form.write }),
+    run: test.runFor(draft),
+    rows: test.rowsOf(draft),
+    preview: listed,
     blockedReason,
-    onRun,
+    onRun: () => void test.start(draft),
+    onRunOne: (traceId: string) => void test.startOne({ ...draft, traceId }),
   };
 }
 
@@ -146,32 +193,56 @@ function EditorHeader({
 }) {
   return (
     <PageLayout.Header>
-      <HStack gap={2} minWidth={0} flex={1}>
+      <HStack gap={1.5} minWidth={0} flex={1}>
         <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
           <MonitorLink href={listHref}>Online evaluations</MonitorLink>
         </Text>
-        <ChevronRight size={14} />
-        <Field.Root invalid={!!nameError} width="auto" flex={1} maxWidth="420px">
-          <Input
-            size="sm"
-            variant="flushed"
-            fontWeight="semibold"
-            aria-label="Name"
-            placeholder={isEdit ? "Name this evaluation" : "New online evaluation"}
-            value={form.name}
-            onChange={(event) => form.setName(event.target.value)}
-            data-testid="evaluation-name"
-          />
-          {nameError && <Field.ErrorText>{nameError}</Field.ErrorText>}
+        <Box color="fg.subtle" flexShrink={0}>
+          <ChevronRight size={14} aria-hidden />
+        </Box>
+        {!isEdit && (
+          <>
+            <Text as="span" textStyle="md" fontWeight="medium" whiteSpace="nowrap">
+              New online evaluation
+            </Text>
+            <Box color="fg.subtle" flexShrink={0}>
+              <ChevronRight size={14} aria-hidden />
+            </Box>
+          </>
+        )}
+        <Field.Root invalid={!!nameError} width="auto" flex={1} minWidth={0} maxWidth="420px">
+          <HStack gap={2} width="full">
+            <Input
+              size="sm"
+              variant="outline"
+              borderColor="transparent"
+              bg="transparent"
+              textStyle="md"
+              fontWeight="medium"
+              paddingX={2}
+              _hover={{ borderColor: "border" }}
+              _placeholder={{ color: "fg.subtle", fontWeight: "normal" }}
+              aria-label="Name"
+              placeholder="Name this evaluation"
+              value={form.name}
+              onChange={(event) => form.setName(event.target.value)}
+              data-testid="evaluation-name"
+            />
+            {nameError && (
+              <Field.ErrorText whiteSpace="nowrap" marginTop={0}>
+                {nameError}
+              </Field.ErrorText>
+            )}
+          </HStack>
         </Field.Root>
       </HStack>
-      <HStack gap={2}>
+      <HStack gap={1}>
         {isEdit && (
           <Button size="sm" variant="ghost" onClick={onHistory} data-testid="open-history">
             <History size={14} /> History
           </Button>
         )}
-        <Button size="sm" variant="outline" onClick={onCancel}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
         <Button
@@ -271,6 +342,7 @@ export function OnlineEvaluationEditor({
   const versions = useVersions({ projectId, evaluatorId: origin?.evaluatorId });
   const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [active, setActive] = useState<"what" | "how" | "when">("what");
   const issues = form.hasAttempted ? form.issues : { judge: [] };
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
 
@@ -296,33 +368,40 @@ export function OnlineEvaluationEditor({
       />
 
       <Flex direction="column" flex={1} minHeight={0} width="full">
-        <Box flex={1} overflowY="auto" paddingX={6} paddingY={6}>
-          {form.hasAttempted && hasIssues(form.issues) && (
-            <Text
-              role="alert"
-              textStyle="sm"
-              color="fg.error"
-              marginBottom={4}
-              data-testid="save-issues"
-            >
-              {issues.query ?? "Fix the marked fields to save."}
-            </Text>
-          )}
-          <Flex gap={6} align="start" direction={{ base: "column", xl: "row" }}>
-            <VStack
-              align="stretch"
-              gap={6}
-              flex={1}
-              minWidth={0}
-              maxWidth="760px"
-              borderWidth="1px"
-              borderColor="border"
-              borderRadius="lg"
-              bg="bg.panel"
-              padding={5}
-            >
-              <WhatToEvaluateSection what={what} reading={sentenceReadingOf(form.judge)} />
-              <Separator />
+        <Grid
+          flex={1}
+          minHeight={0}
+          templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 56fr) minmax(0, 44fr)" }}
+        >
+          <Box
+            overflowY="auto"
+            minHeight={0}
+            borderRightWidth={{ base: 0, lg: "1px" }}
+            borderBottomWidth={{ base: "1px", lg: 0 }}
+            borderColor="border"
+            paddingX={4}
+            paddingY={3}
+          >
+            {form.hasAttempted && hasIssues(form.issues) && (
+              <Text
+                role="alert"
+                textStyle="sm"
+                color="fg.error"
+                marginX={3}
+                marginBottom={2}
+                data-testid="save-issues"
+              >
+                {issues.query ?? "Fix the marked fields to save."}
+              </Text>
+            )}
+            <VStack align="stretch" gap={1.5} maxWidth="760px">
+              <WhatToEvaluateSection
+                what={what}
+                reading={sentenceReadingOf(form.judge)}
+                isActive={active === "what"}
+                onActivate={() => setActive("what")}
+              />
+              <SectionRule isHidden={active !== "when"} />
               <HowToJudgeSection
                 projectId={projectId}
                 judge={form.judge}
@@ -330,8 +409,17 @@ export function OnlineEvaluationEditor({
                 variables={form.variables}
                 issues={issues.judge}
                 readOnlyReason={edit?.judgeReadOnlyReason}
+                modelPrice={
+                  estimate.status === "estimated" &&
+                  estimate.engine === form.judge.engine &&
+                  estimate.engine !== "code"
+                    ? pricePerThousand(estimate.estimate.costPerCallUsd)
+                    : undefined
+                }
+                isActive={active === "how"}
+                onActivate={() => setActive("how")}
               />
-              <Separator />
+              <SectionRule isHidden={active !== "what"} />
               <WhenItRunsSection
                 sample={form.sample}
                 onSampleChange={form.setSample}
@@ -344,29 +432,24 @@ export function OnlineEvaluationEditor({
                     latestVersion: versions.latest,
                   }
                 }
+                isActive={active === "when"}
+                onActivate={() => setActive("when")}
               />
             </VStack>
-            <Box
-              width={{ base: "full", xl: "420px" }}
-              flexShrink={0}
-              position={{ xl: "sticky" }}
-              top={0}
-              borderWidth="1px"
-              borderColor="border"
-              borderRadius="lg"
-              bg="bg.panel"
-              padding={5}
-            >
-              <TestItPanel
-                run={test.run}
-                canViewCost={canViewCost}
-                blockedReason={test.blockedReason}
-                reading={readingOf(form.judge)}
-                onRun={test.onRun}
-              />
-            </Box>
-          </Flex>
-        </Box>
+          </Box>
+          <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
+            <TestItPanel
+              run={test.run}
+              rows={test.rows}
+              preview={test.preview}
+              canViewCost={canViewCost}
+              blockedReason={test.blockedReason}
+              reading={readingOf(form.judge)}
+              onRun={test.onRun}
+              onRunOne={test.onRunOne}
+            />
+          </Box>
+        </Grid>
         <CostStrip
           estimate={estimate}
           dailyCap={

@@ -5,14 +5,23 @@
 import {
   Box,
   Button,
-  Code,
   Grid,
   HStack,
   IconButton,
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { ArrowRight, Plus, X } from "lucide-react";
+import { Switch } from "@langwatch/design-system/switch";
+import {
+  ArrowRight,
+  MessageSquare,
+  MessageSquareText,
+  Plus,
+  ScrollText,
+  SquareTerminal,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
@@ -29,7 +38,9 @@ import {
   withVariable,
   type QueryParts,
   type QueryVariable,
+  type VariableSourceKey,
 } from "../../model/online-evaluation-query-words.ts";
+import { ROW_COLUMNS } from "../elements/editor-row.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { LevelPicker } from "./level-picker.tsx";
 import { VariableMenu } from "./variable-menu.tsx";
@@ -37,7 +48,7 @@ import { VariableMenu } from "./variable-menu.tsx";
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <Text textStyle="sm" color="fg.muted" paddingTop={1}>
+      <Text textStyle="xs" color="fg.muted" paddingTop={1.5}>
         {label}
       </Text>
       <Box minWidth={0}>{children}</Box>
@@ -99,6 +110,12 @@ function FilterChip({
   );
 }
 
+const SOURCE_ICON: Record<VariableSourceKey, LucideIcon> = {
+  input: MessageSquare,
+  output: MessageSquareText,
+  trace: ScrollText,
+};
+
 /** One variable row in the variables grid: its name, where it reads from, and remove. */
 function VariableRow({
   variable,
@@ -110,30 +127,50 @@ function VariableRow({
   onRemove: () => void;
 }) {
   const spanOutput = readSpanOutput(variable.expression);
+  const named = spanOutput ? undefined : variableSource(variable);
   const source = spanOutput
     ? {
         label: SPAN_OUTPUT_SOURCE.label,
         detail: `${spanOutput.spanName} › ${spanOutput.path}`,
       }
-    : variableSource(variable);
+    : named;
+  const Icon = named ? SOURCE_ICON[named.key] : SquareTerminal;
   return (
     <Box display="contents" data-testid={`variables-row-${variable.name}`}>
-      <Code fontSize="xs" justifySelf="start">{`{{${variable.name}}}`}</Code>
-      <ArrowRight size={14} />
+      <Text
+        as="span"
+        justifySelf="start"
+        fontFamily="mono"
+        textStyle="xs"
+        fontWeight="semibold"
+        color="orange.fg"
+        bg="orange.subtle"
+        borderRadius="sm"
+        paddingX={1}
+        whiteSpace="nowrap"
+      >{`{{${variable.name}}}`}</Text>
+      <Box color="fg.subtle">
+        <ArrowRight size={14} />
+      </Box>
       <HStack
         minWidth={0}
         gap={2}
+        height="30px"
         borderWidth="1px"
         borderColor="border"
         borderRadius="md"
         bg="bg.panel"
-        paddingX={3}
-        paddingY={1.5}
+        paddingX={2.5}
       >
+        <Box color="fg.subtle" flexShrink={0}>
+          <Icon size={14} />
+        </Box>
         {source ? (
           <>
-            <Text textStyle="sm">{source.label}</Text>
-            <Text textStyle="xs" color="fg.muted" truncate>
+            <Text textStyle="sm" whiteSpace="nowrap">
+              {source.label}
+            </Text>
+            <Text textStyle="xs" color="fg.subtle" truncate>
               {source.detail}
             </Text>
           </>
@@ -171,6 +208,8 @@ function addButton({
       size="xs"
       variant="outline"
       borderStyle="dashed"
+      fontWeight="normal"
+      color="fg.muted"
       disabled={disabled}
       data-testid={testId}
     >
@@ -219,15 +258,20 @@ export function QueryVariablesRows({
   parts,
   isEditable,
   onChange,
+  isQueryShown,
+  onQueryShownChange,
 }: {
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
+  /** Whether the statement shows under the rows; the switch sits next to Add variable. */
+  isQueryShown?: boolean;
+  onQueryShownChange?: (isShown: boolean) => void;
 }) {
   const disabled = !isEditable;
 
   return (
-    <Grid templateColumns="104px minmax(0, 1fr)" columnGap={3} rowGap={3} alignItems="start">
+    <Grid templateColumns={ROW_COLUMNS} columnGap={3} rowGap={2.5} alignItems="start">
       <Row label="Level">
         <LevelPicker />
       </Row>
@@ -251,7 +295,7 @@ export function QueryVariablesRows({
               />
             ))}
           </Grid>
-          <Box>
+          <HStack justify="space-between" gap={2}>
             <VariableMenu
               disabled={disabled}
               onPick={(source) => onChange(withVariable({ parts, source }))}
@@ -262,7 +306,20 @@ export function QueryVariablesRows({
                 testId: "variables-add-variable",
               })}
             />
-          </Box>
+            {onQueryShownChange && (
+              <Switch
+                size="sm"
+                colorPalette="green"
+                checked={isQueryShown === true}
+                onCheckedChange={({ checked }) => onQueryShownChange(checked)}
+                inputProps={{ "data-testid": "variables-show-query" }}
+              >
+                <Text as="span" textStyle="xs" color="fg.muted">
+                  Show query
+                </Text>
+              </Switch>
+            )}
+          </HStack>
         </VStack>
       </Row>
     </Grid>

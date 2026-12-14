@@ -228,6 +228,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     },
     evaluations: {
       testOnlineEvaluation: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      previewOnlineEvaluationTest: {
+        useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
+      },
       estimateOnlineEvaluationCost: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {
           if (!options.enabled) return { data: undefined, isFetching: false, isError: false };
@@ -425,6 +428,19 @@ describe("given a project with the editor on", () => {
       expect(sentence()).toHaveTextContent(
         "the judge reads the input, the output and the trace as readable text.",
       );
+    });
+  });
+
+  describe("when Show query is turned on in Variables", () => {
+    /** @scenario "Show query in Variables opens the statement under the rows" */
+    it("shows the statement under the variables", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderEditor();
+      await openTab("Variables");
+      expect(screen.queryByTestId("query-statement")).toBeNull();
+
+      await user.click(screen.getByTestId("variables-show-query"));
+      expect(statementBox().value).toContain("CapturedInput");
     });
   });
 
