@@ -74,22 +74,9 @@ function current(seeded: SeededDraft | null): SeededDraft | null {
   return seeded?.epoch === useLangyStore.getState().conversationEpoch ? seeded : null;
 }
 
-/** A fresh ask empties the composer for its question, so no seed is left in it. */
-function keptAfterQuestion(seeded: SeededDraft | null): SeededDraft | null {
-  return useLangyStore.getState().pendingPromptContinues ? seeded : null;
-}
-
-/** The person emptied the composer of a chat that has not started yet. */
-function clearedByHand(): boolean {
-  const { draft, activeConversationId } = useLangyStore.getState();
-  return draft.trim() === "" && activeConversationId === null;
-}
-
-/** Nothing waits to start the new chat: no held question, kickoff, opening, turn or queue. */
-function nothingWaits(): boolean {
-  const { pendingPrompt, pendingKickoff, chatStart, turnPhase } = useLangyStore.getState();
-  if (pendingPrompt !== null || pendingKickoff !== null || chatStart !== null) return false;
-  return turnPhase === "idle" && !selectHasQueuedForNewChat(useLangyMessageQueue.getState());
+/** A send began: whatever the chat holds from here was the person's to send, sent or not. */
+function startedSending(state: { turnPhase: string }, previous: { turnPhase: string }): boolean {
+  return previous.turnPhase === "idle" && state.turnPhase !== "idle";
 }
 
 /** Takes off the chips a dropped seed chose, leaving the rest as the reader set them. */
@@ -102,17 +89,35 @@ function unchooseChips(ids: readonly string[]): void {
   });
 }
 
-/** A seed the screen let go: dropped with its context, or emptied by hand, or kept as typed. */
-function letSeedGo({ seed, drop }: { seed: SeededDraft; drop: boolean }): void {
+/**
+ * The allow-list is the only way back to the pick from before a seed; anything else stays as
+ * it is. This chat's seed, with a pick saved, no send since it began, no conversation yet,
+ * nothing waiting, and a composer holding the untouched seed or nothing.
+ */
+function safeToRestore({ seed, sentIn, drop }: LetGo): boolean {
   const langy = useLangyStore.getState();
-  if (drop) {
+  if (seed.visibilityBefore === void 0 || seed.epoch !== langy.conversationEpoch) return false;
+  if (sentIn === seed.epoch || langy.activeConversationId !== null) return false;
+  if (langy.pendingPrompt !== null || langy.pendingKickoff !== null) return false;
+  if (langy.chatStart !== null || langy.turnPhase !== "idle") return false;
+  if (selectHasQueuedForNewChat(useLangyMessageQueue.getState())) return false;
+  return drop || langy.draft.trim() === "";
+}
+
+/** A seed the screen let go, with the epoch a send last began in, if one did. */
+type LetGo = { seed: SeededDraft; sentIn: number | null; drop: boolean };
+
+/** Takes a dropped seed out with its context; the earlier pick returns only by the allow-list. */
+function letSeedGo(letGo: LetGo): void {
+  const langy = useLangyStore.getState();
+  const { seed } = letGo;
+  if (letGo.drop) {
     langy.setDraft("");
     for (const id of seed.contextIds) langy.detachContext(id);
     unchooseChips(seed.chipIds ?? []);
-  } else if (!clearedByHand()) return;
-  // The person's own next question starts as they or the default would have started it.
-  if (seed.visibilityBefore !== void 0 && nothingWaits()) {
-    useLangyStore.setState({ draftVisibility: seed.visibilityBefore });
+  }
+  if (safeToRestore(letGo)) {
+    useLangyStore.setState({ draftVisibility: seed.visibilityBefore ?? null });
   }
 }
 
@@ -123,6 +128,11 @@ function letSeedGo({ seed, drop }: { seed: SeededDraft; drop: boolean }): void {
 export function createLangyAsk(): LangyAsk {
   let seeded: SeededDraft | null = null;
   let screen: LangyDraftAbout | null = null;
+  // Counted as sent once begun, even when the send fails or is put back in the composer.
+  let sentIn: number | null = null;
+  useLangyStore.subscribe((state, previous) => {
+    if (startedSending(state, previous)) sentIn = state.conversationEpoch;
+  });
 
   return {
     ask: (request) => {
@@ -133,7 +143,6 @@ export function createLangyAsk(): LangyAsk {
       const before = seeded;
       if (prompt) {
         langy.askLangy(prompt, request.askedFrom);
-        seeded = keptAfterQuestion(seeded);
       } else {
         langy.openPanel();
         // Opened from another page to be written in: the cursor waits in the composer.
@@ -156,7 +165,7 @@ export function createLangyAsk(): LangyAsk {
       const composer = useLangyStore.getState().draft;
       const followed = followScreen({ seeded: kept, composer, onScreen: about });
       seeded = followed.seeded;
-      if (kept && !followed.seeded) letSeedGo({ seed: kept, drop: followed.drop });
+      if (kept && !followed.seeded) letSeedGo({ seed: kept, sentIn, drop: followed.drop });
     },
   };
 }
