@@ -17,6 +17,7 @@ import {
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -82,6 +83,8 @@ export type EvaluationJudgeRouting = Readonly<{
 
 /** A judge call's result, and the judgement it read when the classifier answered. */
 type JudgedAnswer = { result: SingleEvaluationResult; judgement?: InstantEvalJudgement };
+
+const logger = createLogger("langwatch:evaluation:judging");
 
 /** What an LLM-as-judge evaluator asks the router for; the table picks its slot and mode. */
 const LLM_JUDGE_ROUTE: InstantEvalJudgeRouteRequest = { job: "llm_judge" };
@@ -313,11 +316,28 @@ export class EvaluationJudgingService {
     if (resolved.kind !== "langwatch") return undefined;
     const target = { projectId: call.projectId, organizationId: await call.organizationOf() };
     if (isRoutable && (await this.deps.judgeRouting.isRouted(target))) return LLM_JUDGE_ROUTE;
-    const { isInstantRouted } = this.deps.judgeRouting;
-    const { routedSearchCall } = this.deps.judges;
-    if (!isInstantRouted || !routedSearchCall) return undefined;
-    if (!(await isInstantRouted(target))) return undefined;
-    const routed = await routedSearchCall({ text, questions });
-    return routed.outcome === "routed" ? SEARCH_ROUTE : undefined;
+    return this.instantRouteOf({ target, text, questions });
+  }
+
+  /** A flag or leaf read that throws leaves the call unrouted, as runs and the door do. */
+  private async instantRouteOf({
+    target,
+    text,
+    questions,
+  }: {
+    target: EvaluationFlagTarget;
+    text: string;
+    questions: readonly InstantEvalQuestion[];
+  }): Promise<InstantEvalJudgeRouteRequest | undefined> {
+    const { judgeRouting, judges } = this.deps;
+    if (!judgeRouting.isInstantRouted || !judges.routedSearchCall) return undefined;
+    try {
+      if (!(await judgeRouting.isInstantRouted(target))) return undefined;
+      const routed = await judges.routedSearchCall({ text, questions });
+      return routed.outcome === "routed" ? SEARCH_ROUTE : undefined;
+    } catch (error) {
+      logger.warn({ error, projectId: target.projectId }, "routed Instant read failed; unrouted");
+      return undefined;
+    }
   }
 }
