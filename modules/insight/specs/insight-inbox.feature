@@ -513,3 +513,43 @@ Feature: The insights inbox
       Given a browser that refuses the clipboard
       When the reader chooses Copy
       Then they are told the insight could not be copied
+
+  # Team Langy (modules/insight/adrs/006-team-feed.md). "An insight belongs to one person" above
+  # keeps holding for the personal feed: insights saved from a chat, personal schedules and every
+  # insight filed before project schedules.
+  Rule: A project schedule files to the team feed
+
+    @unit @unimplemented
+    Scenario: An insight a project schedule files belongs to the project
+      Given a project schedule's run files an insight
+      When the project's members read their inboxes
+      Then every member who may read insights reads it, unseen
+      And it names no owner
+
+    @integration @unimplemented
+    Scenario: A member without analytics:view reads no team insight
+      Given a project schedule filed an insight
+      When a member without analytics:view asks for the project's insights
+      Then the request is refused before the handler runs
+
+    # Assumed in insight ADR-006, decision 4: waits for the product owner's sign-off.
+    @unit @unimplemented @pending-signoff
+    Scenario: Seen, done and kept stay per reader on a team insight
+      Given a team insight in the project
+      When one member marks it seen, then done
+      Then it is seen and archived for them alone
+      And every other member still reads it unseen in their inbox
+
+    @unit @unimplemented
+    Scenario: The read limit of the team feed is per project
+      Given a project whose schedules filed more than 500 team insights
+      When a member reads their inbox
+      Then it carries the project's 500 newest team insights
+      And their own personal insights beside them
+
+    @unit @unimplemented
+    Scenario: A team insight is filed only by its schedule's run
+      Given a member with analytics:view on the project
+      When they file an insight through the filing route
+      Then it is filed as their own personal insight
+      And it does not show in the team feed

@@ -36,6 +36,7 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLSchema,
   LangWatchQLTextHydrationInput,
+  LangWatchQLTextPage,
   LangWatchQLValidationInput,
 } from "./features/lwql/analytics.lwql.ts";
 import type {
@@ -43,6 +44,7 @@ import type {
   LangWatchQLAppFunctionCall,
   LangWatchQLJudgementCall,
 } from "./features/lwql/langwatch-ql-app-functions.ts";
+import type { LangWatchQLStatementDescription } from "./features/lwql/langwatch-ql-statement-description.ts";
 import type { QueryReference } from "./features/lwql/query-reference.ts";
 
 /** A persisted custom-chart-playground widget, parsed from its CustomGraph row. */
@@ -178,6 +180,25 @@ export interface AnalyticsApi {
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement>;
   /**
+   * Judges a stored statement as the project's own jobs run it, then describes it: its view, its
+   * WHERE's top-level AND chain and its projection. Parse only, no ClickHouse; a refusal is a
+   * `valid: false` answer with the issues, never a throw (ADR-235).
+   */
+  describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string }>,
+  ): Promise<LangWatchQLStatementDescription>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`: the flag on for every
+   * project it reads, `projects` or else `projectId`; anything else is the run's (ADR-010). Judged
+   * under `protections`, else the project's own. Throws LangWatchQLNotPermittedError.
+   */
+  assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void>;
+  /**
    * The judged columns a hydration plan asks for, in the catalogue's own
    * vocabulary. Derived here because the catalogue is LangWatchQL's: which
    * option of an eval function is its threshold, range or list is its answer.
@@ -211,6 +232,12 @@ export interface AnalyticsApi {
    */
   executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult>;
   /**
+   * Counts one LangWatchQL execution against the project's per-minute limit, as every member
+   * run is counted, for a caller that runs passes on a member's behalf.
+   * Throws LangWatchQLRateLimitedError past the limit.
+   */
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void>;
+  /**
    * The extraction half of a judged plan: the same page with every judged
    * column holding the text that would be judged rather than a verdict. No
    * judge is called, so reading what a run judges costs nothing to judge.
@@ -218,6 +245,8 @@ export interface AnalyticsApi {
   hydrateLangWatchQLTexts(
     input: LangWatchQLTextHydrationInput,
   ): Promise<readonly Record<string, unknown>[]>;
+  /** The same page, saying whether every row fit under the hydrated-bytes ceiling. */
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage>;
   /** Whether this project's rollout admits it to the Workbench at all. */
   isWorkbenchEnabled(input: { projectId: string }): Promise<boolean>;
   /** Whether this project's rollout admits it to the Dashboards area at all. */

@@ -1,7 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { LANGY_CONVERSATION_ORIGINS } from "./constants.ts";
+import { LANGY_CONVERSATION_ACCESSES, LANGY_CONVERSATION_ORIGINS } from "./constants.ts";
 import { langyEventCursorSchema } from "./event-sourcing/contracts/cursor.ts";
 import { langyConversationTurnEventSchema } from "./event-sourcing/contracts/turn-wire.ts";
 import { langyMessageRoleSchema } from "./json.ts";
@@ -28,6 +28,8 @@ const langyConversationListItemSchemaDefinition = z.object({
   isOwn: z.boolean().default(true),
   /** `run` for a conversation a module started for the person, such as a daily insights run. */
   origin: z.enum(LANGY_CONVERSATION_ORIGINS).default("interactive"),
+  /** `closed`: a team conversation the reader left; shown by title, its messages refused. */
+  access: z.enum(LANGY_CONVERSATION_ACCESSES).default("open"),
   messageCount: z.number().int().nonnegative().default(0),
   lastActivityAtMs: z.number().default(0),
 });

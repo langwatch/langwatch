@@ -1,0 +1,71 @@
+Feature: Describe a stored LangWatchQL statement
+
+  AnalyticsApi.describeLangWatchQLStatement judges a statement the way the project's own jobs run
+  it, with the project's protections, and describes it: the one view it reads, its WHERE split on
+  the top-level ANDs into conditions with their source text and structure, and its projection
+  with the app function each alias calls. It only parses; nothing runs on ClickHouse. A refusal is
+  an answer with issues, never a thrown error. See dev/docs/adr/235-online-evaluation-query.md.
+
+  @unit
+  Scenario: A statement over traces is described condition by condition
+    Given the statement "SELECT llm_readable_trace(TraceId) AS conversation FROM traces WHERE Attributes['metadata.channel'] = 'web' AND TraceId IN (SELECT TraceId FROM spans WHERE SpanName = 'issue_refund')"
+    When it is described
+    Then it reads the view "traces"
+    And it has two conditions, the metadata comparison and the spans subquery
+    And the spans subquery names the view "spans" and its own condition on SpanName
+    And the alias "conversation" calls the app function "llm_readable_trace"
+
+  @unit
+  Scenario: Period parameters are listed and bind without a window
+    Given a statement whose WHERE reads OccurredAt from the dashboard period parameters
+    When it is described
+    Then it is valid and lists both parameters
+
+  @unit
+  Scenario: SQL that does not parse is refused with the parser's issue
+    Given the statement "SELECT FROM WHERE"
+    When it is described
+    Then it is not valid and the issue code is "PARSE_FAILED"
+
+  @unit
+  Scenario: A column the view does not have is refused by name
+    Given the statement "SELECT TraceId FROM traces WHERE NoSuchColumn = 'x'"
+    When it is described
+    Then it is not valid and the issue code is "UNKNOWN_COLUMN"
+    And the same holds for a projection aliased with its own name and for a WITH expression
+
+  @unit
+  Scenario: PREWHERE conditions are described with the WHERE ones
+    Given the statement "SELECT TraceId FROM traces PREWHERE TraceName = 'web' WHERE has(Models, 'gpt-6-luna')"
+    When it is described
+    Then its conditions are the PREWHERE condition followed by the WHERE one
+
+  @unit
+  Scenario: A statement that also groups is described by its WHERE alone
+    Given the statement "SELECT TraceId FROM traces WHERE TraceName = 'web' GROUP BY TraceId"
+    When it is described
+    Then its only condition is the WHERE text, so a consumer can tell the GROUP BY was left out
+
+  @unit
+  Scenario: An integer literal keeps the digits it was written with
+    Given a condition comparing with 9007199254740993, past the largest exact number
+    When it is described
+    Then the literal is the text 9007199254740993, while a small integer stays a number
+
+  @unit
+  Scenario: A column a subquery's view does not have is refused too
+    Given a spans subquery that names a column spans does not have
+    When it is described
+    Then it is not valid and the issue code is "UNKNOWN_COLUMN"
+
+  @unit
+  Scenario: A statement reading more than one view is refused
+    Given a statement that joins traces with spans
+    When it is described
+    Then it is not valid and the issue code is "NOT_ONE_VIEW"
+
+  @unit
+  Scenario: A table that is not a LangWatchQL view is refused by the policy
+    Given a statement that reads system.tables
+    When it is described
+    Then it is not valid and the issue carries the policy's code

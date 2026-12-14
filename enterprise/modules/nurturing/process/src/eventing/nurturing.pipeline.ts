@@ -42,10 +42,12 @@ import {
   EVALUATION_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_TYPE,
   type EvaluationLifecycleCompletedEventData,
   evaluationLifecycleCompletedEventDataSchema,
+  evaluationOnlineEvaluationCappedEventDataSchema,
   evaluationRanEventDataSchema,
   evaluationRunDataSchema,
 } from "@langwatch/evaluation-contract";
@@ -148,6 +150,7 @@ import {
   insightFiledSignal,
   insightReaderSignal,
 } from "../rules/nurturing-insight-signals.rules.ts";
+import { onlineEvaluationCappedSignal } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   checkoutCompletedSignal,
   evaluationRanSignal,
@@ -265,6 +268,8 @@ export function buildNurturingPipeline(deps: {
   deliver: (input: { key: string; signal: NurturingSignal }) => Promise<void>;
   /** The organization's member user ids, each told an organization-wide fact. */
   organizationMembers: (organizationId: string) => Promise<string[]>;
+  /** The organization nurturing's own copy places the project in; null when it knows none. */
+  projectOrganization: (projectId: string) => Promise<string | null>;
   guidedTurnFailed: (data: GuidedOnboardingTurnFailedEventData) => Promise<void>;
   usageReportReceived: (input: {
     data: UsageReportReceivedEventData;
@@ -430,6 +435,18 @@ export function buildNurturingPipeline(deps: {
         handle: async (data, context) => {
           const memberUserIds = await deps.organizationMembers(data.organizationId);
           return deliverSignal(scenarioRunGraceEndedSignal({ data, ...context, memberUserIds }));
+        },
+      })
+      .withPeerSubscriber("onlineEvaluationCapped", {
+        eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+        data: evaluationOnlineEvaluationCappedEventDataSchema,
+        handle: async (data) => {
+          const organizationId = await deps.projectOrganization(data.projectId);
+          if (organizationId === null) return;
+          const memberUserIds = await deps.organizationMembers(organizationId);
+          return deliverSignal(
+            onlineEvaluationCappedSignal({ data, organizationId, memberUserIds }),
+          );
         },
       })
       .withPeerSubscriber("checkoutCompleted", {
