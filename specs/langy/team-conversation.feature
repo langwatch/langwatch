@@ -442,6 +442,14 @@ Feature: Team and private Langy conversations
       And so is stopping Langy's answer in one, which keeps running
 
     @unit
+    Scenario: Its starter's own stop is refused unless their membership check answers member
+      Given Langy is answering the starter of a team conversation
+      When asking their membership fails, or answers that they are no longer on the team
+      And they stop the answer
+      Then the answer is the one a conversation that does not exist gets
+      And the answer keeps running
+
+    @unit
     Scenario: An authz outage still lists a person's private conversations
       Given a person with a private conversation and a team conversation in the project
       When asking their membership fails while they list their conversations
@@ -984,6 +992,16 @@ Feature: Team and private Langy conversations
       And a message sent to one is refused and no turn starts
       And stopping Langy's answer in one is refused
       And private conversations are listed as before
+
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit
+    Scenario: Its starter's own stop is refused while team Langy is switched off
+      Given Langy is answering the starter of a team conversation
+      When team Langy is switched off for the organisation
+      And the starter stops the answer
+      Then the answer is the one a conversation that does not exist gets
+      And their membership is not asked
+      And the answer keeps running
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
     @unit
