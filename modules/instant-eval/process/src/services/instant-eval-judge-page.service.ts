@@ -6,16 +6,7 @@
  */
 
 import { InstantEvalDecisionModelKeyInvalidError } from "@langwatch/instant-eval-contract";
-import {
-  INSTANT_EVAL_ROUTING_PROBE_TEXT,
-  type InstantEvalJudgeApi,
-  type InstantEvalJudgeCostCeiling,
-  instantEvalPriceUsd,
-  instantEvalSpentPriceUsd,
-  isInstantEvalSpendBillable,
-  NANO_USD_PER_USD,
-  SEARCH_ROUTE,
-} from "@langwatch/instant-eval-judge-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
@@ -35,7 +26,6 @@ import {
 } from "../rules/instant-eval-judgments.rules.ts";
 import {
   cutPageAtStop,
-  INSTANT_EVAL_CANCEL_POLL_MS,
   pageDeadlineMs,
   pageOutcomeFor,
   pageStopFor,
@@ -48,16 +38,17 @@ import {
 } from "../rules/instant-eval-row-keys.rules.ts";
 import { instantEvalHydrationPlan } from "../rules/instant-eval-run-sizing.rules.ts";
 import type { EvalResultsRecallService } from "./eval-results-recall.service.ts";
+import { InstantEvalCancellationWatchService } from "./instant-eval-cancellation-watch.service.ts";
 import type { InstantEvalTextSource } from "./instant-eval-estimate.service.ts";
 import type { InstantEvalFreeBudgetService } from "./instant-eval-free-budget.service.ts";
 import type { InstantEvalGatewayBudgetService } from "./instant-eval-gateway-budget.service.ts";
+import { InstantEvalJudgePageRoutingService } from "./instant-eval-judge-page-routing.service.ts";
 import {
   INSTANT_EVAL_JUDGE_CONCURRENCY,
   InstantEvalJudgeRowsService,
   type InstantEvalJudgeUsage,
   type InstantEvalRowsJudgement,
 } from "./instant-eval-judge-rows.service.ts";
-import { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 import {
   InstantEvalReadAheadService,
   type InstantEvalReadPage,
@@ -118,15 +109,15 @@ export class InstantEvalJudgePageService {
   private readonly context: InstantEvalRunContextService;
   private readonly rowSource: Pick<InstantEvalRowSourceService, "keys">;
   private readonly textSource: InstantEvalTextSource;
-  private readonly judge: InstantEvalJudgeChannel;
   private readonly judgments: Pick<InstantEvalJudgmentsRepository, "insert">;
   private readonly cancellation: InstantEvalCancellationRepository;
+  private readonly cancellationWatch: InstantEvalCancellationWatchService;
   private readonly budget: Pick<InstantEvalFreeBudgetService, "assertWithinBudget">;
   private readonly gatewayBudget: InstantEvalJudgePageDeps["gatewayBudget"];
   private readonly readAhead: InstantEvalReadAheadService;
   private readonly judgeRows: InstantEvalJudgeRowsService;
   private readonly ownModels: InstantEvalOwnDecisionModels;
-  private readonly routing: InstantEvalJudgePageDeps["routing"];
+  private readonly pageRouting: InstantEvalJudgePageRoutingService;
   private readonly now: () => number;
 
   private constructor(
@@ -137,14 +128,20 @@ export class InstantEvalJudgePageService {
     this.context = options.context;
     this.rowSource = options.rowSource;
     this.textSource = options.textSource;
-    this.judge = options.judge;
     this.judgments = options.judgments;
     this.cancellation = options.cancellation;
+    this.cancellationWatch = InstantEvalCancellationWatchService.create({
+      cancellation: options.cancellation,
+    });
     this.budget = options.budget;
     this.gatewayBudget = options.gatewayBudget;
     this.readAhead = options.readAhead;
     this.ownModels = options.ownModels;
-    this.routing = options.routing;
+    this.pageRouting = InstantEvalJudgePageRoutingService.create({
+      judge: options.judge,
+      ownModels: options.ownModels,
+      routing: options.routing,
+    });
     this.judgeRows = InstantEvalJudgeRowsService.create({
       judge: options.judge,
       concurrency: options.concurrency,
@@ -222,9 +219,7 @@ export class InstantEvalJudgePageService {
     // Thrown rather than answered empty: a run stopped by the budget did not
     // finish its selection, and recording it as complete would report a
     // partial answer as the whole one.
-    const inFlightUsd = input.routed
-      ? this.#routedSpentUsd(input.routed)
-      : this.#spentSoFarUsd(loaded.row);
+    const inFlightUsd = this.pageRouting.inFlightUsd({ row: loaded.row, routed: input.routed });
     await this.budget.assertWithinBudget({ projectId, reservationId: runId, inFlightUsd });
     await this.gatewayBudget.assertWithinGatewayBudget({ projectId, inFlightUsd });
 
@@ -350,56 +345,6 @@ export class InstantEvalJudgePageService {
     };
   }
 
-  /**
-   * What the run has spent so far, off the run row the judging processes share. The row keeps no
-   * routed token count, so every token is also priced at the published rate: never below the bill.
-   */
-  #spentSoFarUsd({ tokens, costUsd }: { tokens: number; costUsd: number }): number {
-    const costNanoUsd = Math.round(costUsd * NANO_USD_PER_USD);
-    if (!isInstantEvalSpendBillable({ inputTokens: tokens, costNanoUsd })) return 0;
-    const { pricing } = this.judge;
-    return instantEvalSpentPriceUsd({ inputTokens: tokens, costNanoUsd, pricing });
-  }
-
-  /**
-   * A routed run's spend so far at the markup, exact: its pages' routed cost, which the intent
-   * carries, not the row's tokens priced again at the published rate on top of it.
-   */
-  #routedSpentUsd({ spentNanoUsd }: { spentNanoUsd: number }): number {
-    return instantEvalPriceUsd({
-      costUsd: spentNanoUsd / NANO_USD_PER_USD,
-      pricing: this.judge.pricing,
-    });
-  }
-
-  /**
-   * What is left of the run's ceiling, which bounds the page. The flag is never read again; an
-   * own model or an unrouting leaf sends no route but keeps the ceiling (ADR-190 decision 14).
-   * A failed read throws, so the page intent retries.
-   */
-  async #routingOf({
-    loaded,
-    input,
-  }: {
-    loaded: InstantEvalLoadedRun;
-    input: InstantEvalJudgePageInput;
-  }): Promise<{
-    route?: typeof SEARCH_ROUTE;
-    costCeiling: InstantEvalJudgeCostCeiling;
-  } | null> {
-    const { routed, projectId } = input;
-    if (!routed) return null;
-    const costCeiling = InstantEvalQueryCostCeilingService.create({
-      ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - routed.spentNanoUsd),
-    });
-    if (await this.ownModels.isOwnDecisionModel({ projectId })) return { costCeiling };
-    const call = await this.routing.routedSearchCall({
-      text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
-      questions: loaded.questions.map(({ question }) => question),
-    });
-    return call.outcome === "routed" ? { route: SEARCH_ROUTE, costCeiling } : { costCeiling };
-  }
-
   /** The page's texts, judged, with a cancel or the lease able to stop it. */
   async #judgeKeys({
     loaded,
@@ -413,11 +358,15 @@ export class InstantEvalJudgePageService {
     // Measured again after the reads, which spent part of the same lease.
     const deadlineMs = this.#leaseMsLeft(input);
     const deadline = Number.isFinite(deadlineMs) ? AbortSignal.timeout(deadlineMs) : null;
-    const watch = this.#watchForCancellation(input);
+    const watch = this.cancellationWatch.watch(input);
     const stops = [watch.signal, deadline].filter((candidate) => candidate !== null);
     const signal = stops.length > 0 ? AbortSignal.any(stops) : null;
     try {
-      const routing = await this.#routingOf({ loaded, input });
+      const routing = await this.pageRouting.routingOf({
+        projectId: input.projectId,
+        routed: input.routed,
+        questions: loaded.questions,
+      });
       // A recalled verdict is still written to the run's own judgements, so its page stays whole.
       const judged = await this.judgeRows.judgeRows({
         projectId: input.projectId,
@@ -467,32 +416,6 @@ export class InstantEvalJudgePageService {
       calls: instantEvalHydrationPlan(loaded.row.plan),
       traceIds,
     });
-  }
-
-  /** An abort signal that fires once the run has been asked to stop. */
-  #watchForCancellation({ projectId, runId }: InstantEvalJudgePageInput): {
-    signal: AbortSignal;
-    stop: () => void;
-  } {
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      void this.cancellation
-        .isRequested({ runId })
-        .then((isRequested) => {
-          if (isRequested) controller.abort();
-        })
-        .catch((error: unknown) => {
-          // A read that fails leaves the page running, which is the safe
-          // direction: the between-pages check still stops the run.
-          logger.warn(
-            { projectId, runId, error },
-            "Instant Eval cancellation check failed mid-page",
-          );
-        });
-    }, INSTANT_EVAL_CANCEL_POLL_MS);
-    timer.unref?.();
-
-    return { signal: controller.signal, stop: () => clearInterval(timer) };
   }
 
   /**
