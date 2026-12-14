@@ -12,6 +12,7 @@ import {
   type InstantEvalJudgeRefusalCode,
   InstantEvalJudgeStoppedError,
   type InstantEvalQuestion,
+  SEARCH_ROUTE,
   type InstantEvalSkipReason,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
@@ -20,6 +21,7 @@ import {
   findLangWatchHostedModel,
   type LangWatchHostedModel,
 } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import {
@@ -32,9 +34,15 @@ import {
 const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
+const logger = createLogger("langwatch:gateway:models-door");
+
 type LangwatchModelsDoorCollaborators = Readonly<{
-  judge: Pick<InstantEvalJudgeApi, "judge">;
+  /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
+  judge: Pick<InstantEvalJudgeApi, "judge"> &
+    Partial<Pick<InstantEvalJudgeApi, "routedSearchCall">>;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+  /** The routed Instant flag for the project within its organization; absent reads as off. */
+  isInstantRouted?: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
 }>;
 
 /** Evals sends each question to the router on its own, so one call asks at most this many. */
@@ -334,6 +342,7 @@ export class LangwatchModelsDoorService {
         requestKey: getRequestKey({ operation, envelope }),
         signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
+        ...(await this.instantRouteOf({ envelope, model, text, questions })),
       });
     } catch (error) {
       return { outcome: "refused", answer: stoppedAnswer(error) };
@@ -354,6 +363,35 @@ export class LangwatchModelsDoorService {
       return { outcome: "refused", answer: publicRefusal(skipped) };
     }
     return { outcome: "judged", judgement, usage };
+  }
+
+  /**
+   * Instant's yes or no calls send the search route behind the routed flag. The judge leaf says
+   * whether the call is all yes or no, at most 20 questions, and the table reaches an LLM. A flag
+   * or leaf read that fails leaves the call as it was: unrouted.
+   */
+  private async instantRouteOf({
+    envelope,
+    model,
+    text,
+    questions,
+  }: {
+    envelope: Envelope;
+    model: QuestionModel;
+    text: string;
+    questions: InstantEvalQuestion[];
+  }): Promise<{ route?: typeof SEARCH_ROUTE }> {
+    const { isInstantRouted, judge } = this.collaborators;
+    if (model.job !== "instant" || !isInstantRouted || !judge.routedSearchCall) return {};
+    try {
+      const target = { organizationId: envelope.organization_id, projectId: envelope.project_id };
+      if (!(await isInstantRouted(target))) return {};
+      const routed = await judge.routedSearchCall({ text, questions });
+      return routed.outcome === "routed" ? { route: SEARCH_ROUTE } : {};
+    } catch (error) {
+      logger.warn({ error, projectId: envelope.project_id }, "routed Instant read failed");
+      return {};
+    }
   }
 
   private async pii({
