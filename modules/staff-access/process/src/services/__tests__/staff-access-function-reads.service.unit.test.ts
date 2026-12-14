@@ -17,6 +17,7 @@ import { StaffAccessLangyFunctionReadsService } from "../staff-access-langy-func
 import { StaffAccessObservabilityFunctionReadsService } from "../staff-access-observability-function-reads.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
+import { StaffAccessPrivacyFunctionService } from "../staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../staff-access-provider-function-reads.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../staff-access-topic-function-reads.service.ts";
@@ -132,6 +133,10 @@ function evaluatorErrorsOver({
       topics: createApiFixture({}),
     }),
     digest: StaffAccessDigestFunctionService.create({ digest: createApiFixture({}) }),
+    privacy: StaffAccessPrivacyFunctionService.create({
+      projects: createApiFixture({}),
+      dataPrivacy: createApiFixture({}),
+    }),
     platformTraces: StaffAccessTraceFunctionReadsService.create({
       tempo: { configured: false },
       slots: { run: ({ read }) => read() },

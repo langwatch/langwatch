@@ -1,10 +1,13 @@
 import {
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
   evaluationMonitorErrorRateExceededEventDataSchema,
+  evaluationOnlineEvaluationCappedEventDataSchema,
 } from "@langwatch/evaluation-contract";
 /**
- * Monitor pauses a monitor whose evaluations mostly errored from its own side (§9), so
- * evaluation never writes a monitor. Spec: modules/monitor/specs/monitor-auto-pause.feature
+ * Monitor pauses a monitor whose evaluations mostly errored, and marks one that reached its daily
+ * cap, from its own side (§9), so evaluation never writes a monitor.
+ * Specs: modules/monitor/specs/monitor-auto-pause.feature, monitor-daily-cap.feature
  */
 import {
   defineAggregate,
@@ -17,6 +20,7 @@ import {
 import type { MonitorModule } from "../app/monitor.app.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
 import type { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
+import type { MonitorDailyCapService } from "../services/monitor-daily-cap.service.ts";
 
 const MONITOR_AUTO_PAUSE_PIPELINE_NAME = "monitor_auto_pause" as const;
 
@@ -24,8 +28,10 @@ export type MonitorAutoPausePipeline = StaticPipelineDefinition<never>;
 
 export function buildMonitorAutoPausePipeline({
   autoPause,
+  dailyCap,
 }: {
   autoPause: Pick<MonitorAutoPauseService, "pauseFailing">;
+  dailyCap: Pick<MonitorDailyCapService, "markCapped">;
 }): MonitorAutoPausePipeline {
   return (
     definePipeline({
@@ -46,6 +52,12 @@ export function buildMonitorAutoPausePipeline({
           },
         },
         handle: (fact) => autoPause.pauseFailing(fact),
+      })
+      // A monitor that reached its daily cap reads as capped until the next UTC midnight.
+      .withPeerSubscriber("onlineEvaluationCapped", {
+        eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+        data: evaluationOnlineEvaluationCappedEventDataSchema,
+        handle: (fact) => dailyCap.markCapped(fact),
       })
       .build()
   );

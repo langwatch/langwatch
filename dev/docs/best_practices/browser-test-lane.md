@@ -39,7 +39,7 @@ export default defineBrowserVitestConfig();
 
 Name test files `*.browser.test.tsx`. That suffix is the whole contract: the
 shared jsdom builder excludes it, the browser config collects it, and
-`run-package-suites.ts` runs the script off the manifest — so declaring
+`cmd/packagesuites` runs the script off the manifest — so declaring
 `test:browser` _is_ being in CI. There is no list to add yourself to.
 
 **The lane installs its own browser**, in its own script — note the
