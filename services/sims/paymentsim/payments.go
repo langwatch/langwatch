@@ -8,23 +8,79 @@ import (
 	"strings"
 )
 
-// Payment is Stripe's payment intent, succeeded. A one-off checkout stores one; a paid
-// invoice's is built on the fly from the invoice, so its charge can be disputed or refunded too.
+// Payment is Stripe's payment intent. A one-off checkout stores one from its first attempt:
+// requires_payment_method after a decline, processing while a delayed method settles, then
+// succeeded. A paid invoice's is built on the fly, so its charge can be disputed or refunded too.
 type Payment struct {
-	ID             string            `json:"id"`
-	Object         string            `json:"object"`
-	Amount         int64             `json:"amount"`
-	AmountReceived int64             `json:"amount_received"`
-	Created        int64             `json:"created"`
-	Currency       string            `json:"currency"`
-	Customer       *string           `json:"customer"`
-	LatestCharge   string            `json:"latest_charge"`
-	Livemode       bool              `json:"livemode"`
-	Metadata       map[string]string `json:"metadata"`
-	Status         string            `json:"status"`
+	ID               string            `json:"id"`
+	Object           string            `json:"object"`
+	Amount           int64             `json:"amount"`
+	AmountReceived   int64             `json:"amount_received"`
+	Created          int64             `json:"created"`
+	Currency         string            `json:"currency"`
+	Customer         *string           `json:"customer"`
+	LastPaymentError *PaymentError     `json:"last_payment_error"`
+	LatestCharge     string            `json:"latest_charge"`
+	Livemode         bool              `json:"livemode"`
+	Metadata         map[string]string `json:"metadata"`
+	Status           string            `json:"status"`
 
 	invoice     *string
 	fromInvoice bool
+}
+
+// PaymentError is a payment intent's last_payment_error: why its latest attempt failed.
+type PaymentError struct {
+	Charge      string `json:"charge,omitempty"`
+	Code        string `json:"code"`
+	DeclineCode string `json:"decline_code,omitempty"`
+	DocURL      string `json:"doc_url"`
+	Message     string `json:"message"`
+	Type        string `json:"type"`
+}
+
+const (
+	intentSucceeded   = "succeeded"
+	intentProcessing  = "processing"
+	intentNeedsMethod = "requires_payment_method"
+)
+
+// attemptFailure is the last_payment_error a card fault leaves on the intent, and the
+// error the hosted page and the control call answer with; nil for any other kind.
+func attemptFailure(kind, charge string) (*PaymentError, *apiError) {
+	e := &PaymentError{Charge: charge, Type: "card_error", Code: "card_declined"}
+	switch kind {
+	case faultDecline:
+		e.DeclineCode, e.Message = "generic_decline", "Your card was declined."
+	case faultInsufficientFunds:
+		e.DeclineCode, e.Message = "insufficient_funds", "Your card has insufficient funds."
+	case faultRequiresAction:
+		e = &PaymentError{
+			Type: "invalid_request_error", Code: "payment_intent_authentication_failure",
+			Message: "The provided PaymentMethod has failed authentication. You can provide payment_method_data or a new PaymentMethod to attempt to fulfill this PaymentIntent again.",
+		}
+	default:
+		return nil, nil
+	}
+	e.DocURL = "https://stripe.com/docs/error-codes/" + strings.ReplaceAll(e.Code, "_", "-")
+	return e, &apiError{status: http.StatusPaymentRequired, errType: e.Type, code: e.Code, declineCode: e.DeclineCode, message: e.Message}
+}
+
+// asyncFailure is the last_payment_error of a delayed debit the bank returned unpaid.
+func asyncFailure(charge string) *PaymentError {
+	return &PaymentError{
+		Charge: charge, Type: "invalid_request_error", Code: "payment_intent_payment_attempt_failed",
+		DocURL:  "https://stripe.com/docs/error-codes/payment-intent-payment-attempt-failed",
+		Message: "The latest payment attempt for the PaymentIntent has failed.",
+	}
+}
+
+// notCharged refuses a refund or a dispute on a payment intent that never succeeded.
+func notCharged(pay *Payment) *apiError {
+	if pay.Status == intentSucceeded {
+		return nil
+	}
+	return &apiError{status: http.StatusBadRequest, errType: "invalid_request_error", message: fmt.Sprintf("This PaymentIntent (%s) does not have a successful charge to refund.", pay.ID)}
 }
 
 // Charge is Stripe's charge for a payment: ch_ for the pi_.
@@ -186,36 +242,123 @@ func lineLabel(l sessionLine) string {
 	return fmt.Sprintf("%s × %d", l.Price.ID, orZero(l.Quantity))
 }
 
-// completePayment pays a payment-mode session: a succeeded payment intent and charge, a paid
-// invoice when the session asked for one, then checkout.session.completed. The customer exists
-// and the card fault was taken by completeCheckout.
-func (s *Server) completePayment(sess *Session) *apiError {
-	now, currency := s.now().Unix(), deref(sess.Currency)
-	pay := &Payment{
-		Object: "payment_intent", Amount: sess.AmountTotal, AmountReceived: sess.AmountTotal, Created: now, Currency: currency,
-		Customer: sess.Customer, Metadata: orEmpty(sess.intentMeta), Status: "succeeded",
+// completePayment runs one attempt at a payment-mode session under the fault kind taken for it
+// ("" pays). A card fault leaves the session open and its intent requires_payment_method, with
+// payment_intent.payment_failed; a delayed method completes it unpaid with the intent processing;
+// otherwise it is paid. The intent is the one an earlier attempt made, as Stripe reuses it.
+func (s *Server) completePayment(sess *Session, kind string) *apiError {
+	pay := s.sessionPayment(sess)
+	if lastErr, refused := attemptFailure(kind, chargeIDOf(pay.ID)); refused != nil {
+		s.track(sess, pay)
+		pay.Status, pay.AmountReceived, pay.LastPaymentError = intentNeedsMethod, 0, lastErr
+		s.emit("payment_intent.payment_failed", pay, nil)
+		return refused
 	}
+	if sess.CustomerDetails == nil {
+		sess.CustomerDetails = &CustomerDetails{Email: optional(sess.customerEmail)}
+	}
+	if kind == faultDelayed {
+		s.track(sess, pay)
+		pay.Status, pay.LastPaymentError = intentProcessing, nil
+	} else {
+		s.collect(sess, pay)
+	}
+	sess.Status = "complete"
+	if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled {
+		sess.AutomaticTax.Status = ptr("complete")
+	}
+	s.emit("checkout.session.completed", sess, nil)
+	return nil
+}
+
+// sessionPayment is the intent an earlier attempt at sess made, or a new one not yet stored.
+func (s *Server) sessionPayment(sess *Session) *Payment {
+	if sess.PaymentIntent != nil {
+		if i := slices.IndexFunc(s.st.payments, func(p *Payment) bool { return p.ID == *sess.PaymentIntent }); i >= 0 {
+			return s.st.payments[i]
+		}
+	}
+	return &Payment{
+		Object: "payment_intent", Amount: sess.AmountTotal, Created: s.now().Unix(), Currency: deref(sess.Currency),
+		Customer: sess.Customer, Metadata: orEmpty(sess.intentMeta),
+	}
+}
+
+// track stores a new intent under its own id and names it on the session.
+func (s *Server) track(sess *Session, pay *Payment) {
+	if pay.ID != "" {
+		return
+	}
+	pay.ID = "pi_" + s.st.id("pay")
+	pay.LatestCharge = chargeIDOf(pay.ID)
+	s.st.payments = append(s.st.payments, pay)
+	sess.PaymentIntent = &pay.ID
+}
+
+// collect succeeds the intent and marks the session paid, with a paid invoice when the session
+// asked for one. A first attempt's intent takes the invoice's pi_ id, as before.
+func (s *Server) collect(sess *Session, pay *Payment) {
+	now, currency := s.now().Unix(), deref(sess.Currency)
 	if sess.InvoiceCreation != nil && sess.InvoiceCreation.Enabled {
 		inv := s.draftInvoice(*sess.Customer, currency, "charge_automatically", nil, sess.invoiceMeta)
 		inv.AutoAdvance, inv.Attempted, inv.AttemptCount = false, true, 1
 		for _, l := range sess.lines {
 			s.addLine(inv, &Line{Amount: l.AmountTotal, Description: optional(l.Description), Period: Period{Start: now, End: now}, Price: l.Price, Quantity: l.Quantity, Type: "invoiceitem"})
 		}
+		if pay.ID != "" {
+			inv.PaymentIntent = ptr(pay.ID)
+		}
 		s.open(inv)
 		s.markPaid(inv, false)
 		s.emit("invoice.payment_succeeded", inv, nil)
-		pay.ID, pay.invoice, sess.Invoice = *inv.PaymentIntent, &inv.ID, &inv.ID
-	} else {
-		pay.ID = "pi_" + s.st.id("pay")
+		pay.invoice, sess.Invoice = &inv.ID, &inv.ID
+		if pay.ID == "" {
+			pay.ID = *inv.PaymentIntent
+			pay.LatestCharge = chargeIDOf(pay.ID)
+			s.st.payments = append(s.st.payments, pay)
+			sess.PaymentIntent = &pay.ID
+		}
 	}
-	pay.LatestCharge = chargeIDOf(pay.ID)
-	s.st.payments = append(s.st.payments, pay)
-	sess.Status, sess.PaymentStatus, sess.PaymentIntent = "complete", "paid", &pay.ID
-	if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled {
-		sess.AutomaticTax.Status = ptr("complete")
+	s.track(sess, pay)
+	pay.Status, pay.AmountReceived, pay.LastPaymentError = intentSucceeded, pay.Amount, nil
+	sess.PaymentStatus = "paid"
+}
+
+// handleSettle settles a delayed payment ({"outcome":"succeeded"|"failed"}): paid, with
+// checkout.session.async_payment_succeeded; or returned, the intent requires_payment_method,
+// with payment_intent.payment_failed then checkout.session.async_payment_failed.
+func (s *Server) handleSettle(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Outcome string `json:"outcome"`
 	}
-	s.emit("checkout.session.completed", sess, nil)
-	return nil
+	if !decode(w, r, &in) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess := s.st.sessions[r.PathValue("id")]
+	if sess == nil {
+		writeJSON(w, http.StatusNotFound, noSuch("checkout.session", r.PathValue("id")).body())
+		return
+	}
+	pay := s.sessionPayment(sess)
+	if sess.Status != "complete" || sess.PaymentStatus != "unpaid" || pay.Status != intentProcessing {
+		controlError(w, http.StatusBadRequest, "checkout session %s is not awaiting a delayed payment (status %s, payment_status %s)", sess.ID, sess.Status, sess.PaymentStatus)
+		return
+	}
+	switch in.Outcome {
+	case "succeeded":
+		s.collect(sess, pay)
+		s.emit("checkout.session.async_payment_succeeded", sess, nil)
+	case "failed":
+		pay.Status, pay.LastPaymentError = intentNeedsMethod, asyncFailure(pay.LatestCharge)
+		s.emit("payment_intent.payment_failed", pay, nil)
+		s.emit("checkout.session.async_payment_failed", sess, nil)
+	default:
+		controlError(w, http.StatusBadRequest, `outcome is "succeeded" or "failed", not %q`, in.Outcome)
+		return
+	}
+	writeJSON(w, http.StatusOK, sess)
 }
 
 // paymentByRef finds a payment by its pi_ or its ch_ id: one a checkout made, else one a
@@ -252,11 +395,18 @@ func deref64(n *int64) int64 {
 // chargeOf is the charge of pay with its refunds and disputes so far.
 func (s *Server) chargeOf(pay *Payment) *Charge {
 	refunded := s.refundedOn(pay.ID)
-	return &Charge{
+	ch := &Charge{
 		ID: pay.LatestCharge, Object: "charge", Amount: pay.Amount, AmountCaptured: pay.Amount, AmountRefunded: refunded,
 		Created: pay.Created, Currency: pay.Currency, Customer: pay.Customer, Disputed: s.disputeOn(pay.ID) != nil,
 		Invoice: pay.invoice, Metadata: pay.Metadata, Paid: true, PaymentIntent: pay.ID, Refunded: refunded >= pay.Amount, Status: "succeeded",
 	}
+	switch pay.Status {
+	case intentProcessing:
+		ch.AmountCaptured, ch.Paid, ch.Refunded, ch.Status = 0, false, false, "pending"
+	case intentNeedsMethod:
+		ch.AmountCaptured, ch.Paid, ch.Refunded, ch.Status = 0, false, false, "failed"
+	}
+	return ch
 }
 
 // disputeOn is the newest dispute raised on the payment intent, or nil.
@@ -322,6 +472,10 @@ func (s *Server) handleDispute(w http.ResponseWriter, r *http.Request) {
 	pay := s.paymentByRef(r.PathValue("id"))
 	if pay == nil {
 		controlError(w, http.StatusNotFound, "no charge %s", r.PathValue("id"))
+		return
+	}
+	if notCharged(pay) != nil {
+		controlError(w, http.StatusBadRequest, "payment %s is %s: there is no successful charge to dispute", pay.ID, pay.Status)
 		return
 	}
 	if open := s.disputeOn(pay.ID); open != nil && open.isOpen() {
@@ -397,6 +551,10 @@ func (s *Server) handleRefund(w http.ResponseWriter, r *http.Request) {
 	pay := s.paymentByRef(r.PathValue("id"))
 	if pay == nil {
 		controlError(w, http.StatusNotFound, "no charge %s", r.PathValue("id"))
+		return
+	}
+	if e := notCharged(pay); e != nil {
+		writeJSON(w, e.status, e.body())
 		return
 	}
 	given := params{}

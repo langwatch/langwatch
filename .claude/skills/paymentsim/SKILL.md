@@ -37,7 +37,8 @@ sessions · invoices create/list/search/retrieve/finalize/pay/create_preview · 
 create · billing meter_events create, meters list, `event_summaries` (minute-aligned) ·
 billing credit_grants create. Anything else answers Stripe's 404 "Unrecognized request URL".
 
-Events fired: `checkout.session.completed`, `customer.subscription.created|updated|deleted`,
+Events fired: `checkout.session.completed|async_payment_succeeded|async_payment_failed`,
+`payment_intent.payment_failed`, `customer.subscription.created|updated|deleted`,
 `invoice.finalized|paid|payment_succeeded|payment_failed|payment_action_required|voided`, `refund.created`,
 `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`.
 
@@ -50,6 +51,7 @@ Events fired: `checkout.session.completed`, `customer.subscription.created|updat
 | seed a (tiered) price/meter   | `POST prices` / `POST meters` (JSON)                     |                                            |
 | finish a checkout             | `POST checkout/{id}/complete`, or open the session `url` |                                            |
 | finish as a named buyer       | `POST checkout/{id}/complete {"email","name"}`           |                                            |
+| settle a delayed payment      | `POST checkout/{id}/settle {"outcome":"succeeded"}`      | `haven sim payment settle <id> [--fail]`   |
 | advance the test clock        | `POST clock/advance {"seconds"}` or `{"to"}`             | `haven sim payment advance --seconds N`    |
 | fail the next charges         | `POST payment-failures {"customer","times","kind"}`      | `haven sim payment fault --customer cus_…` |
 | retry an open invoice         | `POST invoices/{id}/retry`                               |                                            |
@@ -86,7 +88,14 @@ so Stripe's 5-minute tolerance holds after the test clock moves.
 
 ## Known gaps (it is not Stripe)
 
-`kind` is `decline` (default) or `requires_action`; the hosted page pays with no card form. A
+`kind` is `decline` (default), `insufficient_funds`, `requires_action` or `delayed`; the hosted
+page pays with no card form. In a one-off (payment-mode) checkout a card kind leaves the session
+open with its payment intent `requires_payment_method` and fires `payment_intent.payment_failed`
+(`requires_action` fails 3D Secure); `delayed` (SEPA-like) completes it `unpaid`, intent
+`processing`, until `settle`: paid (invoice, then `async_payment_succeeded`) or failed
+(`payment_intent.payment_failed`, then `async_payment_failed`). `delayed` waits untaken by invoices
+and subscription checkouts. No `payment_intent.created|succeeded` or `charge.*` event is fired for
+an attempt, and one charge id stands for every attempt on an intent. A
 pending update is only held when the charge is armed to fail, and other parameters of that update
 apply at once.
 

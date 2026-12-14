@@ -6,11 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|disputes|list|usage|complete <checkout id>|dispute <charge> [--amount <minor>] [--reason <r>]|close-dispute <dispute id> --status won|lost|refund <charge> [--amount <minor>]|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|requires_action]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
+const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|disputes|list|usage|complete <checkout id>|settle <checkout id> [--fail]|dispute <charge> [--amount <minor>] [--reason <r>]|close-dispute <dispute id> --status won|lost|refund <charge> [--amount <minor>]|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|insufficient_funds|requires_action|delayed]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
 
 // runPayment is `haven sim payment <verb>`: paymentsim's control API from a terminal.
 func runPayment(_ context.Context, d deps, inv invocation) error {
@@ -48,6 +49,12 @@ func runPayment(_ context.Context, d deps, inv invocation) error {
 			return err
 		}
 		return post("/_sim/api/checkout/"+session+"/complete", nil)
+	case "settle":
+		path, body, err := paymentSettleCall(inv)
+		if err != nil {
+			return err
+		}
+		return post(path, body)
 	case "dispute", "close-dispute", "refund":
 		path, body, err := paymentMoneyCall(inv)
 		if err != nil {
@@ -78,8 +85,11 @@ func runPayment(_ context.Context, d deps, inv invocation) error {
 		}
 		return post("/_sim/api/clock/advance", map[string]int64{"seconds": seconds})
 	case "fail":
-		times, _ := strconv.Atoi(inv.value("--times"))
-		return post("/_sim/api/payment-failures", map[string]any{"customer": inv.value("--customer"), "times": times, "kind": inv.value("--kind")})
+		body, err := paymentFaultBody(inv)
+		if err != nil {
+			return err
+		}
+		return post("/_sim/api/payment-failures", body)
 	case "deliver":
 		return post("/_sim/api/events/deliver", map[string]any{"ids": strings.Split(inv.value("--ids"), ","), "signingSecret": inv.value("--secret")})
 	case "hold", "release":
@@ -131,4 +141,29 @@ func addAmount(inv invocation, body map[string]any) error {
 	}
 	body["amount"] = amount
 	return nil
+}
+
+// paymentFaultKinds are the charge failures paymentsim arms; "" leaves its default, decline.
+var paymentFaultKinds = []string{"", "decline", "insufficient_funds", "requires_action", "delayed"}
+
+// paymentFaultBody arms the customer's next charges to fail as --kind, --times over.
+func paymentFaultBody(inv invocation) (map[string]any, error) {
+	kind := inv.value("--kind")
+	if !slices.Contains(paymentFaultKinds, kind) {
+		return nil, fmt.Errorf("--kind is decline, insufficient_funds, requires_action or delayed, not %q", kind)
+	}
+	times, _ := strconv.Atoi(inv.value("--times"))
+	return map[string]any{"customer": inv.value("--customer"), "times": times, "kind": kind}, nil
+}
+
+// paymentSettleCall settles a checkout paid by a delayed method: paid, or failed with --fail.
+func paymentSettleCall(inv invocation) (string, map[string]any, error) {
+	if len(inv.args) < 2 || inv.args[1] == "" {
+		return "", nil, errors.New("settle needs the checkout session id")
+	}
+	outcome := "succeeded"
+	if inv.has("--fail") {
+		outcome = "failed"
+	}
+	return "/_sim/api/checkout/" + url.PathEscape(inv.args[1]) + "/settle", map[string]any{"outcome": outcome}, nil
 }

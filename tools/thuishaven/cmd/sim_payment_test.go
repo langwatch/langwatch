@@ -46,3 +46,44 @@ func TestPaymentMoneyVerbsCallTheControlAPI(t *testing.T) {
 		}
 	}
 }
+
+// @scenario "A delayed payment is settled and a card failure kind is armed from the terminal"
+func TestPaymentSettleAndFaultKindsCallTheControlAPI(t *testing.T) {
+	cases := []struct {
+		name string
+		inv  invocation
+		path string
+		body map[string]any
+	}{
+		{"settle paid", invocation{args: []string{"settle", "cs_1"}, flags: map[string]string{}}, "/_sim/api/checkout/cs_1/settle", map[string]any{"outcome": "succeeded"}},
+		{"settle failed", invocation{args: []string{"settle", "cs_1"}, flags: map[string]string{"--fail": ""}}, "/_sim/api/checkout/cs_1/settle", map[string]any{"outcome": "failed"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			path, body, err := paymentSettleCall(c.inv)
+			if err != nil || path != c.path || !reflect.DeepEqual(body, c.body) {
+				t.Errorf("paymentSettleCall = %q %v %v, want %q %v", path, body, err, c.path, c.body)
+			}
+		})
+	}
+	if _, _, err := paymentSettleCall(invocation{args: []string{"settle"}, flags: map[string]string{}}); err == nil {
+		t.Error("settle without a session id was accepted")
+	}
+	for _, kind := range []string{"decline", "insufficient_funds", "requires_action", "delayed"} {
+		body, err := paymentFaultBody(invocation{args: []string{"fail"}, flags: map[string]string{"--customer": "cus_1", "--kind": kind, "--times": "2"}})
+		want := map[string]any{"customer": "cus_1", "times": 2, "kind": kind}
+		if err != nil || !reflect.DeepEqual(body, want) {
+			t.Errorf("paymentFaultBody(%s) = %v %v, want %v", kind, body, err, want)
+		}
+	}
+	if _, err := paymentFaultBody(invocation{args: []string{"fail"}, flags: map[string]string{"--customer": "cus_1", "--kind": "bogus"}}); err == nil {
+		t.Error("an unknown fault kind was accepted before any call")
+	}
+	found := false
+	for _, verb := range simVerbs("payment") {
+		found = found || verb == "settle"
+	}
+	if !found {
+		t.Errorf("payment's verbs %v lack settle", simVerbs("payment"))
+	}
+}

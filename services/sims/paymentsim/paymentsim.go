@@ -162,11 +162,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // apiError is Stripe's error envelope: {"error": {type, code, message, param}}.
 type apiError struct {
-	status  int
-	errType string
-	code    string
-	message string
-	param   string
+	status      int
+	errType     string
+	code        string
+	declineCode string
+	message     string
+	param       string
 }
 
 func (e *apiError) Error() string { return e.message }
@@ -176,6 +177,9 @@ func (e *apiError) body() map[string]any {
 	if e.code != "" {
 		inner["code"] = e.code
 		inner["doc_url"] = "https://stripe.com/docs/error-codes/" + strings.ReplaceAll(e.code, "_", "-")
+	}
+	if e.declineCode != "" {
+		inner["decline_code"] = e.declineCode
 	}
 	if e.param != "" {
 		inner["param"] = e.param

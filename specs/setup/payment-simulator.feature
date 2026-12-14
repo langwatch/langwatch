@@ -94,11 +94,43 @@ Feature: paymentsim, a local stand-in for Stripe
       Then the page shows the product, amount and currency, and the buyer returns to the success URL with the session paid
 
     @unit
-    Scenario: A declined card leaves a one-off checkout open
+    Scenario: A declined card leaves a one-off checkout open and announces the failed payment intent
       Given a charge failure armed for the session's customer
       When the session is completed
-      Then it is refused with card_declined and stays open and unpaid with no event
-      And completing it after the fault is spent succeeds
+      Then it is refused with card_declined and generic_decline and stays open and unpaid
+      And the session names a payment intent that requires_payment_method, with last_payment_error and the payment_intent_data metadata
+      And payment_intent.payment_failed is the only event, and its charge cannot be refunded
+      And completing it after the fault is spent pays that same payment intent
+
+    @unit
+    Scenario: Each card failure kind answers on the hosted page and on the payment intent as Stripe does
+      Given a decline, insufficient_funds or requires_action fault armed for the session's customer
+      When the buyer presses Pay on the hosted page
+      Then the page answers 402 and still offers Pay and the way back to cancel_url
+      And payment_intent.payment_failed carries generic_decline, insufficient_funds ("Your card has insufficient funds.") or payment_intent_authentication_failure
+
+    @unit
+    Scenario: A delayed payment completes the checkout unpaid and settles as paid later
+      Given a delayed fault armed for the session's customer
+      When the buyer pays on the hosted page
+      Then they return to success_url, the session is complete and unpaid, its payment intent processing
+      And checkout.session.completed is fired with payment_status unpaid
+      When the payment is settled as succeeded
+      Then the payment intent succeeds, the session is paid with its paid invoice
+      And checkout.session.async_payment_succeeded follows the invoice's events
+
+    @unit
+    Scenario: A delayed payment that fails announces the failed payment intent and the failed checkout
+      Given a checkout completed unpaid by a delayed method
+      When the payment is settled as failed
+      Then the payment intent requires_payment_method with payment_intent_payment_attempt_failed and no invoice is made
+      And payment_intent.payment_failed then checkout.session.async_payment_failed are fired
+      And a refund of it is refused
+
+    @unit
+    Scenario: Settling refuses a checkout that waits for no payment
+      When an open, paid or already settled session is settled, or a delayed one with an unknown outcome
+      Then paymentsim answers 400, and 404 for an unknown session
 
     @unit
     Scenario: A one-off checkout asks for what Stripe asks for
@@ -383,6 +415,12 @@ Feature: paymentsim, a local stand-in for Stripe
       When I run `haven sim payment dispute <charge>`, `close-dispute <dispute> --status won` or `refund <charge> --amount <minor>`
       Then each calls paymentsim's control API for that charge or dispute
       And a close without won or lost, or an amount that is not a number, is refused before any call
+
+    @unit
+    Scenario: A delayed payment is settled and a card failure kind is armed from the terminal
+      When I run `haven sim payment settle <checkout> [--fail]` or `haven sim payment fault --customer <id> --kind insufficient_funds|delayed`
+      Then each calls paymentsim's control API for that session or customer
+      And a settle without a session, or an unknown kind, is refused before any call
 
   Rule: Billing against paymentsim
 

@@ -406,6 +406,9 @@ func (s *Server) createRefund(_ *http.Request, p params) (any, error) {
 	if pay == nil {
 		return nil, noSuch("payment_intent", intent)
 	}
+	if e := notCharged(pay); e != nil {
+		return nil, e
+	}
 	amount, err := refundAmount(p, intent, pay.Amount-s.refundedOn(intent))
 	if err != nil {
 		return nil, err
@@ -751,8 +754,10 @@ func chargeError(kind string) *apiError {
 		return nil
 	case faultRequiresAction:
 		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "invoice_payment_intent_requires_action", message: "This payment requires additional user action before it can be completed successfully."}
+	case faultInsufficientFunds:
+		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", declineCode: "insufficient_funds", message: "Your card has insufficient funds."}
 	}
-	return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", message: "Your card was declined."}
+	return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", declineCode: "generic_decline", message: "Your card was declined."}
 }
 
 // maxMeterAge is how far back Stripe accepts a meter event's timestamp.

@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ func (s *Server) controlRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /_sim/api/payment-failures", s.handleArmFailure)
 	mux.HandleFunc("DELETE /_sim/api/payment-failures", s.handleClearFailures)
 	mux.HandleFunc("POST /_sim/api/checkout/{id}/complete", s.handleComplete)
+	mux.HandleFunc("POST /_sim/api/checkout/{id}/settle", s.handleSettle)
 	mux.HandleFunc("POST /_sim/api/charges/{id}/dispute", s.handleDispute)
 	mux.HandleFunc("POST /_sim/api/charges/{id}/refund", s.handleRefund)
 	mux.HandleFunc("POST /_sim/api/disputes/{id}/close", s.handleCloseDispute)
@@ -144,7 +146,8 @@ func (s *Server) handleAdvance(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleArmFailure fails the customer's next {"times"} charges (default 1; -1 is every
-// charge) as {"kind"}: decline (default) or requires_action.
+// charge) as {"kind"}: decline (default), insufficient_funds, requires_action, or delayed
+// (a payment-mode checkout completes unpaid until POST checkout/{id}/settle).
 func (s *Server) handleArmFailure(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Customer string `json:"customer"`
@@ -161,8 +164,8 @@ func (s *Server) handleArmFailure(w http.ResponseWriter, r *http.Request) {
 	if in.Kind == "" {
 		in.Kind = faultDecline
 	}
-	if in.Kind != faultDecline && in.Kind != faultRequiresAction {
-		controlError(w, http.StatusBadRequest, "kind is %q or %q, not %q", faultDecline, faultRequiresAction, in.Kind)
+	if !slices.Contains(faultKinds, in.Kind) {
+		controlError(w, http.StatusBadRequest, "kind is one of %s, not %q", strings.Join(faultKinds, ", "), in.Kind)
 		return
 	}
 	if in.Times == 0 {

@@ -315,17 +315,23 @@ func (s *Server) open(inv *Invoice) {
 	s.emit("invoice.finalized", inv, nil)
 }
 
-// Fault kinds a payment-failures entry arms: a plain decline, or a payment
-// left needing the customer's action (3D Secure).
+// Fault kinds a payment-failures entry arms: a plain decline, a decline for
+// insufficient funds, a payment left needing the customer's action (3D Secure),
+// or a delayed-notification method (SEPA debit) that settles later.
 const (
-	faultDecline        = "decline"
-	faultRequiresAction = "requires_action"
+	faultDecline           = "decline"
+	faultInsufficientFunds = "insufficient_funds"
+	faultRequiresAction    = "requires_action"
+	faultDelayed           = "delayed"
 )
 
-// takeFault consumes one armed failure for customer and names its kind.
-func (s *Server) takeFault(customer string) (string, bool) {
+var faultKinds = []string{faultDecline, faultInsufficientFunds, faultRequiresAction, faultDelayed}
+
+// takeFault consumes one armed failure for customer and names its kind. Only a
+// payment-mode checkout pays by a delayed method: elsewhere that fault waits, untaken.
+func (s *Server) takeFault(customer string, delayedOK bool) (string, bool) {
 	n := s.st.failPayments[customer]
-	if n == 0 {
+	if n == 0 || (!delayedOK && s.st.failKinds[customer] == faultDelayed) {
 		return "", false
 	}
 	if n > 0 {
@@ -343,7 +349,7 @@ func (s *Server) takeFault(customer string) (string, bool) {
 func (s *Server) charge(inv *Invoice) string {
 	inv.Attempted, inv.AttemptCount = true, inv.AttemptCount+1
 	pending := s.pendingSub(inv)
-	if kind, failed := s.takeFault(inv.Customer); failed {
+	if kind, failed := s.takeFault(inv.Customer, false); failed {
 		s.emit("invoice.payment_failed", inv, nil)
 		if kind == faultRequiresAction {
 			s.emit("invoice.payment_action_required", inv, nil)
@@ -411,7 +417,7 @@ func (s *Server) markPaid(inv *Invoice, outOfBand bool) {
 	inv.Status, inv.Paid, inv.PaidOutOfBand = ptr("paid"), true, outOfBand
 	inv.AmountPaid, inv.AmountRemaining = inv.AmountDue, 0
 	inv.StatusTransitions.PaidAt = ptr(s.now().Unix())
-	if !outOfBand && inv.AmountPaid > 0 {
+	if !outOfBand && inv.AmountPaid > 0 && inv.PaymentIntent == nil {
 		inv.PaymentIntent = ptr("pi_" + strings.TrimPrefix(inv.ID, "in_"))
 	}
 	s.emit("invoice.paid", inv, nil)
@@ -495,8 +501,15 @@ func (s *Server) completeCheckout(sess *Session) *apiError {
 		s.st.customers[cus.ID] = cus
 		sess.Customer = &cus.ID
 	}
-	if _, failed := s.takeFault(*sess.Customer); failed {
-		return &apiError{status: http.StatusPaymentRequired, errType: "card_error", code: "card_declined", message: "Your card was declined."}
+	if sess.Mode == "payment" {
+		kind, _ := s.takeFault(*sess.Customer, true)
+		return s.completePayment(sess, kind)
+	}
+	if kind, failed := s.takeFault(*sess.Customer, false); failed {
+		if kind != faultInsufficientFunds {
+			kind = faultDecline
+		}
+		return chargeError(kind)
 	}
 	items := make([]params, 0, len(sess.lines))
 	for _, l := range sess.lines {
@@ -508,9 +521,6 @@ func (s *Server) completeCheckout(sess *Session) *apiError {
 	}
 	if sess.CustomerDetails == nil {
 		sess.CustomerDetails = &CustomerDetails{Email: optional(sess.customerEmail)}
-	}
-	if sess.Mode == "payment" {
-		return s.completePayment(sess)
 	}
 	subID, invoiceID := s.st.id("sub"), s.st.nextID("in")
 	sess.Status, sess.PaymentStatus, sess.Subscription, sess.Invoice = "complete", "paid", &subID, &invoiceID
