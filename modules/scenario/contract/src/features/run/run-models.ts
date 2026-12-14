@@ -45,6 +45,20 @@ export async function resolveRunModels({
 }
 
 /**
+ * The plan-pick entries of the reserved `langwatch` namespace: each model a plan or a launch
+ * named, and nothing for one it left unset, so the executing child resolves the same models.
+ */
+export function withPlanModels(
+  picks: RunModelChoice & { targetModel?: string | null | undefined },
+): { simulatorModel?: string; judgeModel?: string; targetModel?: string } {
+  return {
+    ...(picks.simulatorModel ? { simulatorModel: picks.simulatorModel } : {}),
+    ...(picks.judgeModel ? { judgeModel: picks.judgeModel } : {}),
+    ...(picks.targetModel ? { targetModel: picks.targetModel } : {}),
+  };
+}
+
+/**
  * The resolved-model entries of the reserved `langwatch` namespace, or
  * nothing at all. An unresolved run records none, reading back the same
  * way a run from before this field existed does, so one UI fallback covers both.

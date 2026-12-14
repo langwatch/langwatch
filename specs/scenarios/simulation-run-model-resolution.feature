@@ -223,6 +223,19 @@ Feature: Simulation run model resolution per target type
     Then the run resolves to the scenario's models
     And the queued run records no plan pick
 
+  @unit
+  Scenario: A launch that names a target model runs a prompt target on it over the prompt's own
+    Given a prompt target stored with its own model
+    When a run is launched naming a target model
+    Then the agent under test is prepared on the named model, never the prompt's
+    And the queued run records the target model beside its simulator and judge picks
+
+  @unit
+  Scenario: A queued run carries its launch's model picks to the executing child
+    Given a queued run that recorded simulator, judge and target model picks
+    When execution reads the queued run
+    Then all three reach the child's prefetch as the plan's picks
+
   # ============================================================================
   # Rollout: the child-process job payload
   # ============================================================================

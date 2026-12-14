@@ -65,7 +65,7 @@ export class ScenarioCanaryService {
     private readonly clock: CanaryClock,
   ) {}
 
-  /** `model` is the deployment's health probe model: simulator and judge both run on it. */
+  /** `model` is the health probe model: the simulator, judge and a prompt target run on it. */
   static create(options: {
     peers: ScenarioCanaryPeers;
     model: string;
@@ -202,7 +202,7 @@ export class ScenarioCanaryService {
       target: { type: target.type, referenceId: target.referenceId },
       note: "scenario canary health check",
       actor,
-      models: { simulatorModel: this.model, judgeModel: this.model },
+      models: { simulatorModel: this.model, judgeModel: this.model, targetModel: this.model },
     });
     return scenarioRunId;
   }

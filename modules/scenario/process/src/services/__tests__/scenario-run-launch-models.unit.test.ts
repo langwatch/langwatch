@@ -6,6 +6,7 @@
 import {
   resolveRunModels,
   type QueueSimulationRunInput,
+  type ScenarioExecutionPrefetchInput,
   type ScenarioApi,
   type ScenarioLaunchModels,
 } from "@langwatch/scenario-contract";
@@ -19,10 +20,12 @@ const NAMED: ScenarioLaunchModels = {
   simulatorModel: "openai/gpt-6-luna",
   judgeModel: "openai/gpt-6-luna",
 };
+const NAMED_WITH_TARGET: ScenarioLaunchModels = { ...NAMED, targetModel: "openai/gpt-6-luna" };
 
 /** The launcher over steps whose prefetch resolves models with the real chain. */
 function launch(models?: ScenarioLaunchModels) {
   const queued: QueueSimulationRunInput[] = [];
+  const prefetched: ScenarioExecutionPrefetchInput[] = [];
   const steps = createApiFixture<
     Pick<ScenarioApi, "resolveRunParameters" | "prefetchExecution" | "queueSimulationRun">
   >({
@@ -31,8 +34,10 @@ function launch(models?: ScenarioLaunchModels) {
       secretParameters: {},
       scenarioVersion: 1,
     }),
-    prefetchExecution: async ({ plan }) =>
-      ({
+    prefetchExecution: async (input) => {
+      prefetched.push(input);
+      const { plan } = input;
+      return {
         success: true,
         data: { scenario: { name: "Canary" } },
         resolvedModels: await resolveRunModels({
@@ -40,7 +45,8 @@ function launch(models?: ScenarioLaunchModels) {
           scenario: STORED,
           resolveFeatureModel: async () => "openai/project-default",
         }),
-      }) as never,
+      } as never;
+    },
     queueSimulationRun: async (input) => {
       queued.push(input);
     },
@@ -52,7 +58,7 @@ function launch(models?: ScenarioLaunchModels) {
     actor: undefined,
     ...(models ? { models } : {}),
   });
-  return { queued, run };
+  return { queued, prefetched, run };
 }
 
 describe("given a scenario whose simulator and judge models are set", () => {
@@ -70,6 +76,17 @@ describe("given a scenario whose simulator and judge models are set", () => {
     });
   });
 
+  describe("when a run is launched naming a target model too", () => {
+    /** @scenario "A launch that names a target model runs a prompt target on it over the prompt's own" */
+    it("hands the target model to the prefetch and records it on the queued run", async () => {
+      const { queued, prefetched, run } = launch(NAMED_WITH_TARGET);
+      await run;
+
+      expect(prefetched[0]?.plan).toEqual(NAMED_WITH_TARGET);
+      expect(queued[0]).toMatchObject({ resolvedModels: NAMED, targetModel: "openai/gpt-6-luna" });
+    });
+  });
+
   describe("when a run is launched naming no models", () => {
     /** @scenario "A launch that names no models keeps the scenario's own" */
     it("resolves to the scenario's models and records no plan pick", async () => {
@@ -79,6 +96,7 @@ describe("given a scenario whose simulator and judge models are set", () => {
       expect(queued[0]?.resolvedModels).toEqual(STORED);
       expect(queued[0]).not.toHaveProperty("simulatorModel");
       expect(queued[0]).not.toHaveProperty("judgeModel");
+      expect(queued[0]).not.toHaveProperty("targetModel");
     });
   });
 });

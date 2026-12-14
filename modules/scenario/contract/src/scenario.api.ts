@@ -239,6 +239,8 @@ export interface QueueSimulationRunInput {
   /** The models the suite's plan was configured with; each is recorded only when set. */
   simulatorModel?: string | null | undefined;
   judgeModel?: string | null | undefined;
+  /** A launch's pin for a prompt target's model, recorded only when set. */
+  targetModel?: string | undefined;
   /** The plan's judge trace wait in ms; recorded only when set, winning over the scenario's. */
   traceQuietPeriodMs?: number | null | undefined;
   traceWaitTimeoutMs?: number | null | undefined;
@@ -260,8 +262,9 @@ export interface ScenarioUsageCount {
 /**
  * Models an in-process caller pins for one run. They count as the plan's picks: they beat the
  * scenario's and the project's, and the queued run records them. No wire input carries them.
+ * `targetModel` replaces a prompt target's stored model; other targets ignore it.
  */
-export type ScenarioLaunchModels = Readonly<{ simulatorModel: string; judgeModel: string }>;
+export type ScenarioLaunchModels = Readonly<ResolvedRunModels & { targetModel?: string }>;
 
 /** One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody). */
 export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &

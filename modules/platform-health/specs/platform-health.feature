@@ -274,6 +274,13 @@ Feature: One platform health answer for an external monitor
       Then the health probe model is "anthropic/claude-haiku-4-5"
 
     @unit
+    Scenario: A health probe model that is not provider/model is refused when the settings load
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/" or "/gpt-6-luna"
+      When platform health reads its settings
+      Then the settings are refused, naming PLATFORM_HEALTH_PROBE_MODEL
+      And the deployment does not start with canaries that could only fail
+
+    @unit
     Scenario: The Langy canary runs its turn on the health probe model
       Given the deployment's health probe model
       When the Langy canary sends its greeting
@@ -283,4 +290,5 @@ Feature: One platform health answer for an external monitor
     Scenario: The scenario canary runs on the health probe model
       Given the deployment's health probe model
       When the scenario canary launches its run
-      Then the run's simulator and judge both run on that model, whatever the scenario or project stores
+      Then the run's simulator, its judge and a prompt target all run on that model
+      And no model the scenario, the prompt or the project stores is used

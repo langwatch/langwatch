@@ -10,6 +10,7 @@ import {
   JUDGE_MODEL_FEATURE_KEY,
   resolveRunModels,
   SIMULATOR_MODEL_FEATURE_KEY,
+  withPlanModels,
   withResolvedModels,
 } from "../features/run/run-models.ts";
 
@@ -150,6 +151,30 @@ describe("the resolved-model entries of the reserved namespace", () => {
   describe("when no model resolved", () => {
     it("writes nothing at all", () => {
       expect(withResolvedModels(undefined)).toEqual({});
+    });
+  });
+});
+
+describe("the plan-pick entries of the reserved namespace", () => {
+  describe("when a launch names its simulator, judge and target models", () => {
+    it("records all three", () => {
+      expect(
+        withPlanModels({
+          simulatorModel: "openai/gpt-6-luna",
+          judgeModel: "openai/gpt-6-luna",
+          targetModel: "openai/gpt-6-luna",
+        }),
+      ).toEqual({
+        simulatorModel: "openai/gpt-6-luna",
+        judgeModel: "openai/gpt-6-luna",
+        targetModel: "openai/gpt-6-luna",
+      });
+    });
+  });
+
+  describe("when a plan names none", () => {
+    it("records nothing, so the run reads as one with no plan pick", () => {
+      expect(withPlanModels({ simulatorModel: null, judgeModel: undefined })).toEqual({});
     });
   });
 });
