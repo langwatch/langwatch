@@ -57,6 +57,8 @@ type MemoryBillingProject = {
 /** One request's row in gateway's shared spend ledger, at its latest status. */
 type MemoryBillingSpendRow = {
   tenantId: string;
+  /** The gateway request id; a row without one is named by its place in the ledger. */
+  requestId?: string;
   requestType: string;
   status: string;
   costNanoUsd: number;
