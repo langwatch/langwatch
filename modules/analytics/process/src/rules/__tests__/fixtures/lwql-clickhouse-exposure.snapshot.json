@@ -90,7 +90,13 @@
     "UpdatedAt <- UpdatedAt",
     "ArchivedAt <- ArchivedAt",
     "CapturedInputs <- Inputs [input]",
-    "EvaluatorVersion <- EvaluatorVersion"
+    "EvaluatorVersion <- EvaluatorVersion",
+    "Origin <- Origin",
+    "Engine <- Engine",
+    "JudgedOn <- JudgedOn",
+    "Reason <- Reason [output]",
+    "ConversationId <- ConversationId",
+    "CostUsd <- CostUsd [cost:view]"
   ],
   "simulations <- simulation_runs": [
     "TenantId <- TenantId",

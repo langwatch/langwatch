@@ -833,7 +833,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
 - name: LANGWATCH_NLP_SERVICE
-  value: {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
+  value: {{ include "langwatch.nlpServiceUrl" . }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -2484,4 +2484,10 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* The NLP service URL. The app calls it, and langevals derives the one engine
+     proxy it may route a call through from it (ADR-203), so both read this. */}}
+{{- define "langwatch.nlpServiceUrl" -}}
+{{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 {{- end }}

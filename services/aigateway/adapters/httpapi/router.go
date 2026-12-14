@@ -456,12 +456,36 @@ func embeddingsHandler(deps RouterDeps) http.HandlerFunc {
 	}
 }
 
-// decisionsHandler terminates POST /v1/decisions (OpenAI Decisions API). The
-// body is small JSON and the answer is the provider's JSON, relayed as it
-// came. Never streams. The full body is read because the model field may sit
-// after a long input.
+// decisionsHandler terminates POST /v1/decisions (OpenAI Decisions API) for
+// both of its callers, as /v1/systemone does. A LangWatch key, or a body
+// naming a langwatch/* model, goes to LangWatch's own hosted models as
+// operation "decisions"; any other call is relayed to the key's OpenAI
+// provider as it came. Never streams.
 func decisionsHandler(deps RouterDeps) http.HandlerFunc {
-	return relayedJSONHandler(deps, deps.App.HandleDecisions)
+	return func(w http.ResponseWriter, r *http.Request) {
+		bundle, ok := requireBundle(w, r, deps.Logger)
+		if !ok {
+			return
+		}
+		limit := deps.MaxRequestBodyBytes
+		if bundle.LangWatchModelsOnly {
+			limit = maxHostedServiceBodyBytes
+		}
+		body, ok := readFullBody(deps.Logger, w, r, limit)
+		if !ok {
+			return
+		}
+		call := readCall{w: w, r: r, bundle: bundle, body: body}
+		if !app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+			answerRelayedJSON(deps, deps.App.HandleDecisions, call)
+			return
+		}
+		if err := app.RefuseHostedDecisionsEndUser(r.Context(), customertracebridge.EndUserID(r.Context())); err != nil {
+			writeError(deps.Logger, w, r.Context(), err)
+			return
+		}
+		answerHostedModelsCall(deps, domain.HostedModelsDecisions, call)
+	}
 }
 
 // systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
@@ -489,25 +513,6 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		answerRelayedJSON(deps, deps.App.HandleSystemOne, call)
-	}
-}
-
-// relayedJSONHandler reads a whole JSON body, hands it to one passthrough
-// Handle method and writes the provider's answer as it came.
-func relayedJSONHandler(
-	deps RouterDeps,
-	handle func(context.Context, *domain.Bundle, []byte, string) (*app.CompletionResult, error),
-) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		bundle, ok := requireBundle(w, r, deps.Logger)
-		if !ok {
-			return
-		}
-		body, ok := readFullBody(deps.Logger, w, r, deps.MaxRequestBodyBytes)
-		if !ok {
-			return
-		}
-		answerRelayedJSON(deps, handle, readCall{w: w, r: r, bundle: bundle, body: body})
 	}
 }
 

@@ -2,6 +2,9 @@ import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evalua
 import { formatPiiMarker } from "@langwatch/redaction";
 
 import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import { clearPlannedBatch } from "../../rules/pii-line-answers.rules.ts";
+import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
+import type { PieceAnswer } from "../../rules/pii-redaction-split.rules.ts";
 
 /** A value the fake model finds wherever it appears in the content it is sent. */
 export type PlantedValue = Readonly<{ value: string; entity: string; score: number }>;
@@ -236,4 +239,24 @@ export function filler(length: number, firstWord = 0): string {
   let text = "";
   for (let word = firstWord; text.length < length; word++) text += `w${word.toString(36)} `;
   return text.slice(0, length);
+}
+
+/** A span cleared from its pieces' answers as a batch with nothing held clears it. */
+export function clearSplitSpan({
+  texts,
+  answers,
+  spareNamesAndPlaces,
+}: {
+  texts: readonly string[];
+  answers: readonly PieceAnswer[];
+  spareNamesAndPlaces?: readonly boolean[] | undefined;
+}) {
+  const cleared = clearPlannedBatch({
+    texts,
+    layouts: texts.map(layoutOf),
+    plan: { texts: texts.map(() => ({ kind: "fresh" as const })), pieces: [] },
+    answers,
+    spareNamesAndPlaces,
+  });
+  return "unplaceable" in cleared ? cleared : { texts: cleared.texts, findings: cleared.findings };
 }

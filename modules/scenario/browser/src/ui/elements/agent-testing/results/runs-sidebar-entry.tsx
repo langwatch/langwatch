@@ -13,6 +13,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 
+import { runOutcome, STOPPED_RUN_LABEL } from "../../../../model/suite/run-history-transforms.ts";
 import { passRateColor } from "../shared/pass-rate-color.ts";
 import { PassRateText } from "../shared/pass-rate-text.tsx";
 
@@ -31,6 +32,8 @@ export type RunsSidebarEntryProps = {
   timeAgo: string;
   passRate: number | null;
   passedCount: number | null;
+  /** Runs cancelled before they were judged: left out of the rate, and named beside it. */
+  cancelledCount?: number;
   /**
    * One rate per target, on a run against more than one. Such a run reads
    * the rates side by side and no rate of the whole.
@@ -101,6 +104,7 @@ function EntryNote({ note, testId }: Pick<RunsSidebarEntryProps, "note" | "testI
 function EntryResult({
   passRate,
   passedCount,
+  cancelledCount = 0,
   targetRates,
   isRunning,
   judgedCount,
@@ -108,7 +112,14 @@ function EntryResult({
   testId,
 }: Pick<
   RunsSidebarEntryProps,
-  "passRate" | "passedCount" | "targetRates" | "isRunning" | "judgedCount" | "totalCount" | "testId"
+  | "passRate"
+  | "passedCount"
+  | "cancelledCount"
+  | "targetRates"
+  | "isRunning"
+  | "judgedCount"
+  | "totalCount"
+  | "testId"
 >) {
   if (isRunning && typeof totalCount === "number") {
     return (
@@ -120,6 +131,14 @@ function EntryResult({
 
   if (targetRates && targetRates.length > 1) {
     return <ComparisonResult targetRates={targetRates} testId={testId} />;
+  }
+
+  if (runOutcome({ passRate, cancelledCount }).kind === "stopped") {
+    return (
+      <Text textStyle="micro" color="fg.muted" data-testid={`${testId}-result`}>
+        {STOPPED_RUN_LABEL}
+      </Text>
+    );
   }
 
   if (passRate === null && passedCount === null) return null;
@@ -137,6 +156,11 @@ function EntryResult({
       {passedCount !== null ? (
         <Text textStyle="micro" color="fg.muted">
           · {passedCount} passed
+        </Text>
+      ) : null}
+      {cancelledCount > 0 ? (
+        <Text textStyle="micro" color="fg.muted">
+          · {cancelledCount} cancelled
         </Text>
       ) : null}
     </HStack>
@@ -171,6 +195,7 @@ export function RunsSidebarEntry({
   timeAgo,
   passRate,
   passedCount,
+  cancelledCount,
   targetRates,
   isSelected,
   isPending,
@@ -209,6 +234,7 @@ export function RunsSidebarEntry({
       <EntryResult
         passRate={passRate}
         passedCount={passedCount}
+        cancelledCount={cancelledCount}
         targetRates={targetRates}
         isRunning={isRunning}
         judgedCount={judgedCount}

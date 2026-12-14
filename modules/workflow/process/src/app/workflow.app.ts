@@ -62,6 +62,7 @@ import {
   type WorkflowReference,
   type WorkflowRelatedEntities,
   type WorkflowRunAnswer,
+  type WorkflowRunOptions,
   type WorkflowRunOrigin,
   type WorkflowRunPrincipal,
   type WorkflowSourceRow,
@@ -131,6 +132,7 @@ import { WorkflowCopyLineageService } from "../services/workflow-copy-lineage.se
 import { ContractWorkflowDslMigrationService } from "../services/workflow-dsl-migration.service.ts";
 import { WorkflowEngineAttachmentLimitService } from "../services/workflow-engine-attachment-limit.service.ts";
 import { WorkflowEnginePrivateEndpointsService } from "../services/workflow-engine-private-endpoints.service.ts";
+import { WorkflowEvaluationStopService } from "../services/workflow-evaluation-stop.service.ts";
 import { WorkflowExecuteSyncRelayService } from "../services/workflow-execute-sync-relay.service.ts";
 import { WorkflowHttpSecretsService } from "../services/workflow-http-secrets.service.ts";
 import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.service.ts";
@@ -332,6 +334,8 @@ interface WorkflowInfrastructure {
   commitMessages: WorkflowCommitMessageWriter;
   codeCompletions: WorkflowCodeCompletions;
   studioRuns: WorkflowStudioRuns;
+  /** Studio evaluation stops, seen by the replica streaming the run wherever the Stop landed. */
+  evaluationStops: WorkflowEvaluationStopService;
   signals: WorkflowSignals;
   /** The workflow's own lifecycle pipeline, whose event nurturing reacts to (§9). */
   lifecycle: WorkflowLifecyclePipeline;
@@ -588,6 +592,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       codeCompletions: WorkflowCodeCompletionService.create({ modelProviders }),
       studioDispatch,
       studioRuns: studioDispatch,
+      evaluationStops: WorkflowEvaluationStopService.create({
+        stops: setup.repositories.evaluationStops,
+      }),
       ...(setup.config.publicBaseUrl === undefined
         ? {}
         : { publicBaseUrl: setup.config.publicBaseUrl }),
@@ -980,8 +987,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Runs a workflow synchronously, on its published version unless one is named. */
-  run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
-    return this.#infrastructure.workflows.run(input);
+  run(input: RunWorkflowCommand, opts?: WorkflowRunOptions): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.workflows.run(input, opts);
   }
 
   async runSynchronous(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
@@ -1081,14 +1088,16 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     }
   }
 
-  postStudioEvent(input: {
+  async postStudioEvent(input: {
     projectId: string;
     event: StudioClientEvent;
     onEvent: (event: StudioServerEvent) => void;
     isAborted?: () => Promise<boolean>;
     origin?: WorkflowRunOrigin;
   }): Promise<void> {
-    return this.#infrastructure.studioRuns.postEvent(input);
+    return this.#infrastructure.studioRuns.postEvent(
+      await this.#infrastructure.evaluationStops.armed(input),
+    );
   }
 
   relayExecuteSync(input: {
@@ -1437,6 +1446,8 @@ export type WorkflowExecutionInput = {
   causalityDepth?: number;
   principal?: WorkflowRunPrincipal | undefined;
   parentTrace?: { traceId: string; parentSpanId: string };
+  /** The caller's cancellation, which stops the engine call. */
+  signal?: AbortSignal | undefined;
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */

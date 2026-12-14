@@ -60,3 +60,31 @@ export class EvaluationReportUnavailableError extends HandledError {
     this.name = "EvaluationReportUnavailableError";
   }
 }
+
+/** The online evaluations list or Results tab read while the editor flag is off (ADR-245). */
+export class OnlineEvaluationsEditorNotEnabledError extends HandledError {
+  declare readonly code: "online_evaluations_editor_not_enabled";
+
+  constructor() {
+    super(
+      "online_evaluations_editor_not_enabled",
+      "Online evaluation results are not enabled for this project.",
+      { httpStatus: 403 },
+    );
+    this.name = "OnlineEvaluationsEditorNotEnabledError";
+  }
+}
+
+/** Testing an unsaved online evaluation while the project does not have the editor (ADR-244). */
+export class OnlineEvaluationTestUnavailableError extends HandledError {
+  declare readonly code: "online_evaluation_test_unavailable";
+
+  constructor() {
+    super(
+      "online_evaluation_test_unavailable",
+      "Testing an online evaluation before saving it is not available for this project yet.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "OnlineEvaluationTestUnavailableError";
+  }
+}

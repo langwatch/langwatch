@@ -188,3 +188,17 @@ export class DigestOwnerTestsRateLimitedError extends HandledError {
     this.name = "DigestOwnerTestsRateLimitedError";
   }
 }
+
+/** A staff session asked for one organization's member tests too often in the hour. */
+export class DigestMemberTestsRateLimitedError extends HandledError {
+  declare readonly code: "digest_member_tests_rate_limited";
+
+  constructor() {
+    super(
+      "digest_member_tests_rate_limited",
+      "Too many test digests asked for in this organization. Wait an hour and try again.",
+      { httpStatus: 429, retryable: true, fault: "customer" },
+    );
+    this.name = "DigestMemberTestsRateLimitedError";
+  }
+}

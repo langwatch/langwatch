@@ -10,6 +10,7 @@ export * from "./automation.commands.ts";
 export * from "./automation.errors.ts";
 export * from "./automation-filters.ts";
 export * from "./automation.api.ts";
+export * from "./automation.ops.ts";
 export * from "./automation-evaluation-subscriber.ts";
 export {
   alertTypeSchema,

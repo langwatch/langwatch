@@ -48,6 +48,16 @@ describe("<LastResultLabel/>", () => {
     renderWithDesignSystem(<LastResultLabel status={ScenarioRunStatus.IN_PROGRESS} />);
 
     expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByTestId("run-status-spinner")).toBeInTheDocument();
+  });
+
+  /** @scenario "The run view lists the runs waiting for a free slot" */
+  it("shows a queued run with a still clock, not a spinner", () => {
+    renderWithDesignSystem(<LastResultLabel status={ScenarioRunStatus.QUEUED} />);
+
+    expect(screen.getByText("Queued")).toBeInTheDocument();
+    expect(screen.getByTestId("run-status-queued-icon")).toBeInTheDocument();
+    expect(screen.queryByTestId("run-status-spinner")).not.toBeInTheDocument();
   });
 });
 

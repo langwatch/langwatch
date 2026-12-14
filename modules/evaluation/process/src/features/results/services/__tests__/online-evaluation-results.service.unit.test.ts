@@ -1,0 +1,470 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluation/specs/online-evaluation-results.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * The list and Results tab over the memory twin of the `evaluation_runs` read.
+ */
+import {
+  OnlineEvaluationsEditorNotEnabledError,
+  onlineEvaluationResultsInputSchema,
+  type EvaluationRunData,
+  type OnlineEvaluationResultsInput,
+  type OnlineEvaluationSummariesInput,
+} from "@langwatch/evaluation-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import {
+  MonitorNotFoundError,
+  type MonitorApi,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import { MemoryEvaluationRepositories } from "../../../../repositories/memory/memory.evaluation.repositories.ts";
+import type { OnlineEvaluationResultsRepository } from "../../../../repositories/online-evaluation-results.repository.ts";
+import {
+  EvaluationEditorFlagService,
+  ONLINE_EVALUATIONS_EDITOR_FLAG,
+} from "../../../execution/services/evaluation-editor-flag.service.ts";
+import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
+
+const PROJECT = "project-results";
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const FLAG_STORE_DOWN = new Error("flag store is down");
+const VIEWER = { id: "user-viewer" };
+const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
+const NOW_MS = NOW.epochMilliseconds;
+const WEEK_START = Date.parse("2026-12-07T00:00:00Z");
+
+let sequence = 0;
+
+function run(overrides: Partial<EvaluationRunData> & { evaluatorId: string }): EvaluationRunData {
+  sequence += 1;
+  const scheduledAt = overrides.scheduledAt ?? NOW_MS - HOUR_MS;
+  return {
+    evaluationId: `evaluation-${sequence}`,
+    evaluatorType: "langevals/llm_boolean",
+    evaluatorName: null,
+    traceId: `trace-${sequence}`,
+    isGuardrail: false,
+    status: "processed",
+    score: null,
+    passed: null,
+    label: null,
+    details: null,
+    inputs: null,
+    error: null,
+    errorDetails: null,
+    createdAt: scheduledAt,
+    updatedAt: scheduledAt,
+    LastEventOccurredAt: scheduledAt,
+    archivedAt: null,
+    startedAt: scheduledAt,
+    completedAt: scheduledAt,
+    costId: null,
+    origin: "online",
+    ...overrides,
+    scheduledAt,
+  };
+}
+
+function monitor({
+  id,
+  ...overrides
+}: { id: string } & Record<string, unknown>): MonitorWithEvaluator {
+  return buildMonitor({
+    id,
+    projectId: PROJECT,
+    createdAt: new Date(NOW_MS - 30 * DAY_MS),
+    ...overrides,
+  });
+}
+
+async function serviceOver({
+  runs,
+  monitors,
+  editorOn = true,
+  canSeeCosts = true,
+}: {
+  runs: EvaluationRunData[];
+  monitors: MonitorWithEvaluator[];
+  /** "unreadable": the flag lookup itself fails. */
+  editorOn?: boolean | "unreadable";
+  canSeeCosts?: boolean;
+}) {
+  const repositories = MemoryEvaluationRepositories.create();
+  for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
+  const repository: OnlineEvaluationResultsRepository = repositories.onlineResults;
+  const findBuckets = vi.spyOn(repository, "findBuckets");
+  const service = OnlineEvaluationResultsService.create({
+    repository,
+    monitors: createApiFixture<MonitorApi>({
+      list: async () => monitors,
+      getById: async ({ id }) => {
+        const found = monitors.find((candidate) => candidate.id === id);
+        if (!found) throw new MonitorNotFoundError(id);
+        return found;
+      },
+    }),
+    traces: createApiFixture<TraceApi>({ resolveViewerProtections: async () => ({ canSeeCosts }) }),
+    editorFlag: EvaluationEditorFlagService.create({
+      flags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (flagKey) => {
+          if (editorOn === "unreadable") throw FLAG_STORE_DOWN;
+          return editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG;
+        },
+      }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
+    }),
+    now: () => NOW,
+  });
+  const reads = {
+    listSummaries: (input: OnlineEvaluationSummariesInput) => service.listSummaries(input, VIEWER),
+    getResults: (input: OnlineEvaluationResultsInput) => service.getResults(input, VIEWER),
+  };
+  return { service: reads, findBuckets };
+}
+
+describe("OnlineEvaluationResultsService", () => {
+  describe("listSummaries()", () => {
+    /** @scenario "A day without runs counts zero runs and no result" */
+    it("counts zero runs and no pass rate on the days without runs", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true, scheduledAt: WEEK_START + 2 * DAY_MS })],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      const days = evaluations[0]?.days ?? [];
+      expect(days).toHaveLength(7);
+      expect(days.filter((day) => day.runs === 1).map((day) => day.start)).toEqual([
+        WEEK_START + 2 * DAY_MS,
+      ]);
+      for (const day of days.filter((candidate) => candidate.runs === 0)) {
+        expect(day.passRate).toBeNull();
+      }
+    });
+
+    /** @scenario "Cost and runs per day are spread over the days the evaluation could run" */
+    it("spreads a new evaluation's cost over the days since it was created", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", createdAt: new Date(NOW_MS - 2 * DAY_MS) })],
+        runs: [
+          run({ evaluatorId: "judge", passed: true, costUsd: 0.4 }),
+          run({ evaluatorId: "judge", passed: false, costUsd: 0.6 }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.totals.costUsd).toBeCloseTo(1);
+      expect(summary?.costPerDayUsd).toBeCloseTo(0.5);
+      expect(summary?.runsPerDay).toBeCloseTo(1);
+    });
+
+    /** @scenario "A caller without cost:view reads every cost as null" */
+    it("nulls the list's and the Results tab's costs for a viewer without cost:view", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true, costUsd: 0.4, evaluatorVersion: 3 })],
+        canSeeCosts: false,
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+      expect(summary?.totals.costUsd).toBeNull();
+      expect(summary?.costPerDayUsd).toBeNull();
+      expect(summary?.days.every((day) => day.costUsd === null)).toBe(true);
+      expect(summary?.totals.runs).toBe(1);
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+      expect(results.totals.costUsd).toBeNull();
+      expect(results.series.every((point) => point.costUsd === null)).toBe(true);
+      expect(results.versions.every((version) => version.totals.costUsd === null)).toBe(true);
+      expect(
+        results.versions.every((version) =>
+          version.series.every((point) => point.costUsd === null),
+        ),
+      ).toBe(true);
+      expect(results.totals.passRate).toBe(1);
+    });
+
+    /** @scenario "Runs that recorded no cost leave the cost unknown, not zero" */
+    it("leaves the cost unknown when no run recorded one", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [run({ evaluatorId: "judge", passed: true })],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.totals.costUsd).toBeNull();
+      expect(summary?.costPerDayUsd).toBeNull();
+    });
+
+    /** @scenario "A capped evaluation shows when it runs again" */
+    it("reads a cap that ends in the future", async () => {
+      const tomorrow = Date.parse("2026-12-14T00:00:00Z");
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(tomorrow) })],
+        runs: [],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBe(tomorrow);
+    });
+
+    /** @scenario "A cap that has passed is not shown" */
+    it("drops a cap that already ended", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", cappedUntil: new Date(NOW_MS - HOUR_MS) })],
+        runs: [],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.cappedUntil).toBeNull();
+    });
+
+    /** @scenario "The result leads with the pass rate, then the mean score, then the label share" */
+    it("picks the pass rate, then the mean score, then the label share", async () => {
+      const { service } = await serviceOver({
+        monitors: [
+          monitor({ id: "verdict" }),
+          monitor({ id: "scored" }),
+          monitor({ id: "labelled" }),
+          monitor({ id: "idle" }),
+        ],
+        runs: [
+          run({ evaluatorId: "verdict", passed: true, score: 0.9 }),
+          run({ evaluatorId: "verdict", passed: false, score: 0.1 }),
+          run({ evaluatorId: "scored", score: 0.25 }),
+          run({ evaluatorId: "scored", score: 0.75 }),
+          run({ evaluatorId: "labelled", label: "refund" }),
+          run({ evaluatorId: "labelled", label: "refund" }),
+          run({ evaluatorId: "labelled", label: "billing" }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const byId = new Map(evaluations.map((summary) => [summary.monitorId, summary]));
+
+      expect(byId.get("verdict")).toMatchObject({ metric: "pass_rate", totals: { passRate: 0.5 } });
+      expect(byId.get("scored")).toMatchObject({ metric: "score", totals: { meanScore: 0.5 } });
+      expect(byId.get("labelled")?.metric).toBe("label");
+      expect(byId.get("labelled")?.totals.labels.map((share) => share.label)).toEqual([
+        "refund",
+        "billing",
+      ]);
+      expect(byId.get("idle")?.metric).toBeNull();
+    });
+
+    /** @scenario "The match count is exact when older labels push Matched into the grouped tail" */
+    it("counts matches exactly when Matched sits in the grouped labels", async () => {
+      const older = ["billing", "refund", "delivery", "returns", "account", "other"].flatMap(
+        (label) =>
+          Array.from({ length: 10 }, () => run({ evaluatorId: "switched", label, passed: false })),
+      );
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "switched" })],
+        runs: [
+          ...older,
+          run({ evaluatorId: "switched", label: "Matched", passed: false }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const shown = evaluations[0]?.totals.labels.filter((share) => !share.grouped);
+      expect(shown?.map((share) => share.label)).not.toContain("Matched");
+      expect(evaluations[0]?.totals).toMatchObject({ matched: 1, passCount: 63, passed: 2 });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "switched",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+      expect(results.totals.matched).toBe(1);
+    });
+
+    /** @scenario "A project without online evaluations reads nothing" */
+    it("answers an empty list without a read", async () => {
+      const { service, findBuckets } = await serviceOver({ monitors: [], runs: [] });
+
+      const summaries = await service.listSummaries({ projectId: PROJECT });
+
+      expect(summaries.evaluations).toEqual([]);
+      expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when evaluate calls are filed under an online evaluation's id", () => {
+    /** @scenario "An evaluate call's run never counts, whichever evaluation id it is filed under" */
+    it("leaves the evaluate runs out of the memory twin, guardrail or not", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "first" }), monitor({ id: "second" })],
+        runs: [
+          run({ evaluatorId: "first", passed: true }),
+          run({ evaluatorId: "second", passed: true }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", costUsd: 0.4 }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", isGuardrail: true }),
+        ],
+      });
+
+      const summaries = await service.listSummaries({ projectId: PROJECT });
+      const second = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "second",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      const runsOf = (id: string) =>
+        summaries.evaluations
+          .find((summary) => summary.monitorId === id)
+          ?.days.reduce((sum, day) => sum + day.runs, 0);
+      expect([runsOf("first"), runsOf("second")]).toEqual([1, 1]);
+      expect(second.totals).toMatchObject({ runs: 1, passRate: 1, costUsd: null });
+    });
+  });
+
+  describe("when the editor flag is off", () => {
+    /** @scenario "The list and the Results tab are refused while the editor flag is off" */
+    it("refuses both reads before any statement", async () => {
+      const { service, findBuckets } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [],
+        editorOn: false,
+      });
+
+      await expect(service.listSummaries({ projectId: PROJECT })).rejects.toBeInstanceOf(
+        OnlineEvaluationsEditorNotEnabledError,
+      );
+      await expect(
+        service.getResults({
+          projectId: PROJECT,
+          monitorId: "judge",
+          start: NOW_MS - DAY_MS,
+          end: NOW_MS,
+        }),
+      ).rejects.toBeInstanceOf(OnlineEvaluationsEditorNotEnabledError);
+      expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the editor flag cannot be read", () => {
+    /** @scenario "A flag that cannot be read fails the read instead of calling it off" */
+    it("fails with the lookup's error, not the flag-off refusal", async () => {
+      const { service, findBuckets } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [],
+        editorOn: "unreadable",
+      });
+
+      const failure = service.listSummaries({ projectId: PROJECT });
+      await expect(failure).rejects.toBe(FLAG_STORE_DOWN);
+      expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("getResults()", () => {
+    /** @scenario "The Results tab is refused for an evaluation the project does not have" */
+    it("refuses an evaluation the project does not have", async () => {
+      const { service, findBuckets } = await serviceOver({ monitors: [], runs: [] });
+
+      await expect(
+        service.getResults({
+          projectId: PROJECT,
+          monitorId: "elsewhere",
+          start: NOW_MS - DAY_MS,
+          end: NOW_MS,
+        }),
+      ).rejects.toBeInstanceOf(MonitorNotFoundError);
+      expect(findBuckets).not.toHaveBeenCalled();
+    });
+
+    it("charts a week by the day, each version apart and all together", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            passed: false,
+            evaluatorVersion: 7,
+            scheduledAt: WEEK_START + HOUR_MS,
+          }),
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            evaluatorVersion: 8,
+            scheduledAt: WEEK_START + DAY_MS,
+          }),
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            evaluatorVersion: 8,
+            scheduledAt: WEEK_START + DAY_MS,
+          }),
+        ],
+      });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: WEEK_START,
+        end: WEEK_START + 7 * DAY_MS,
+      });
+
+      expect(results.window.granularity).toBe("day");
+      expect(results.series).toHaveLength(7);
+      expect(results.totals.passRate).toBeCloseTo(2 / 3);
+      expect(results.versions.map((version) => [version.version, version.totals.passRate])).toEqual(
+        [
+          [7, 0],
+          [8, 1],
+        ],
+      );
+      expect(results.versions[1]?.series.map((point) => point.start)).toEqual([
+        WEEK_START + DAY_MS,
+      ]);
+      expect(results.scoreHistogram).toBeNull();
+    });
+  });
+
+  describe("when the Results tab asks for a window", () => {
+    /** @scenario "A window that ends before it starts is refused" */
+    it("refuses a window that ends before it starts", () => {
+      const parsed = onlineEvaluationResultsInputSchema.safeParse({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS,
+        end: NOW_MS - DAY_MS,
+      });
+      expect(parsed.success).toBe(false);
+    });
+
+    /** @scenario "A window longer than 400 days is refused" */
+    it("refuses a window of 401 days", () => {
+      const parsed = onlineEvaluationResultsInputSchema.safeParse({
+        projectId: PROJECT,
+        monitorId: "judge",
+        start: NOW_MS - 401 * DAY_MS,
+        end: NOW_MS,
+      });
+      expect(parsed.success).toBe(false);
+    });
+  });
+});

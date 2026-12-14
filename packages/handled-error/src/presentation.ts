@@ -536,7 +536,7 @@ const presentations = {
   },
   query_memory_exceeded: {
     title: "This search was too large",
-    describe: () => "Narrow the time range, add a filter, or select fewer fields.",
+    describe: () => "Narrow the search so it reads less, then try again.",
   },
   query_scan_limit_exceeded: {
     title: "This query read too much data",
@@ -1858,6 +1858,13 @@ const presentations = {
     title: "This model can't run this feature yet",
     describe: () =>
       "Codex models can't run this feature on this deployment yet. Pick a model from another provider for it in Default Models.",
+  },
+  model_input_unsupported: {
+    // The message carried an image or audio clip the chosen model cannot read; only another
+    // model or text-only input changes that.
+    title: "This model can't read this media",
+    describe: () =>
+      "The model doesn't accept images or audio of this kind. Pick a model that does, or judge the text instead.",
   },
   model_restricted_for_execution: {
     // The same licence as `model_restricted_for_feature`, hit at the other
@@ -3330,10 +3337,19 @@ const presentations = {
     describe: () =>
       "A development-only secrets source was enabled on a production deployment. An operator needs to remove it before the service can start.",
   },
+  online_evaluation_test_unavailable: {
+    title: "Testing is not available yet",
+    describe: () =>
+      "Testing an online evaluation before saving it is not available for this project yet.",
+  },
   one_password_unavailable: {
     title: "Secrets are unavailable",
     describe: () =>
       "The development secrets source could not be read. Sign in to it and try again.",
+  },
+  online_evaluations_editor_not_enabled: {
+    title: "Online evaluation results aren't switched on here",
+    describe: () => "This project doesn't have the new online evaluations yet.",
   },
   staff_copy_source_invalid: {
     title: "The copy's source session is not valid",
@@ -3676,6 +3692,10 @@ const presentations = {
     title: "That test suite isn't available",
     describe: () => "It may have been archived or removed. Reload, then pick a test suite again.",
   },
+  scenario_batch_stopped: {
+    title: "This run was stopped",
+    describe: () => "Its run was stopped before it started. Run it again to start a new one.",
+  },
   scenario_folder_slug_unavailable: {
     title: "That test suite name isn't available",
     describe: () => "Choose a different name and try again.",
@@ -3713,30 +3733,11 @@ const presentations = {
       return `${subject} ${scenarioFieldLabel(error)} reads ${plural ? "them" : "it"}. ${remedy}`;
     },
   },
-  scenario_parameter_fixture_invalid: {
-    // The parameter name and the $ref path are the scenario's own declared configuration.
-    title: "A fixture links to an entity that comes after it",
-    describe: (error) => {
-      const name = str(error, "name", "a fixture");
-      const ref = str(error, "ref", "");
-      return `${ref === "" ? "A $ref" : `The $ref ${ref}`} in ${name} does not point at an entity before it. Link only to an earlier fixture, or an earlier item of the same list, so setup can create that entity first.`;
-    },
-  },
-  scenario_parameter_fixture_schema_invalid: {
-    // The names, path and reason come from the scenario's fixture and the connector's own schema.
-    title: "A fixture does not fit its connector's schema",
-    describe: (error) => {
-      const path = str(error, "path", str(error, "name", "A fixture"));
-      const reason = str(error, "reason", "does not fit the schema");
-      const target = str(error, "targetLabel", "the connector");
-      return `${path} ${reason}. Change the fixture so it fits the schema ${target} declares for it, or update that schema.`;
-    },
-  },
   scenario_parameter_values_too_large: {
     title: "This run's parameter values are too large",
     describe: (error) => {
       const limit = num(error, "limit", 65_536);
-      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller fixtures for this run, or trim the scenario's fixture defaults.`;
+      return `A run's parameter values, the scenario's defaults included, are limited to ${limit} bytes in total. Supply smaller values for this run, or trim the scenario's defaults.`;
     },
   },
   scenario_parameter_option_invalid: {
@@ -4895,6 +4896,11 @@ const presentations = {
     describe: () =>
       "Set the rule on the organization, a team or a project instead — every project in the department will follow the one you pick.",
   },
+  data_privacy_pii_model_scope_needs_strict: {
+    title: "That rule doesn't send text to the PII model",
+    describe: () =>
+      "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>
@@ -5451,6 +5457,11 @@ const presentations = {
   digest_operator_address_missing: {
     title: "Your account has no email address",
     describe: () => "Add an email address to your account, then send the test again.",
+  },
+  digest_member_tests_rate_limited: {
+    title: "Too many test digests just now",
+    describe: () =>
+      "This organization made five test digest requests this hour. Wait an hour, then ask again.",
   },
   digest_owner_tests_rate_limited: {
     title: "Too many test digests just now",

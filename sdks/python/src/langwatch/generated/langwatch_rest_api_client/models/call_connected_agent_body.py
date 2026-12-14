@@ -28,7 +28,7 @@ class CallConnectedAgentBody:
         new_messages (list[CallConnectedAgentBodyNewMessagesItem] | Unset): The messages added since the agent's last
             turn. Defaults to the last message.
         thread_id (str | Unset): The conversation id. Turns of one conversation share it; a new id starts a new one.
-        params (CallConnectedAgentBodyParams | Unset): Run parameter values by name, as JSON scalars.
+        params (CallConnectedAgentBodyParams | Unset): Run parameter values by name: JSON scalars, objects or lists.
         session (Any | Unset): The session the agent returned on its previous turn of this conversation, echoed back as
             is.
         traceparent (str | Unset): The W3C trace context the agent adopts, so its spans join this turn's trace.

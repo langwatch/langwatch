@@ -314,6 +314,11 @@ export type LangWatchQLRunContext = Readonly<{
    * (ADR-189); it never changes what the query reads.
    */
   telemetry?: LangWatchQLRunTelemetry;
+  /**
+   * Set only by a service's own fixed statement that needs no period, with why; never by a
+   * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
+   */
+  timeBoundExemption?: Readonly<{ reason: string }>;
 }>;
 
 /**
@@ -412,12 +417,18 @@ export const langWatchQLEvalAnswerSchema: LangWatchQLEvalAnswerSchema =
   langWatchQLEvalAnswerSchemaDefinition;
 export type LangWatchQLEvalAnswer = z.infer<typeof langWatchQLEvalAnswerSchema>;
 
+/**
+ * A lower time bound a pass puts on every view its statement reads, for a stored statement that
+ * carries none: each view keeps the rows from `fromMs` (epoch milliseconds) on its time column.
+ */
+export type LangWatchQLPassWindow = Readonly<{ fromMs: number }>;
+
 /** A statement re-validated by the full policy, then run inside the wrapper its pass names. */
 export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass }> &
+  Readonly<{ pass: LangWatchQLPass; window?: LangWatchQLPassWindow }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -454,8 +465,16 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
+  window?: LangWatchQLPassWindow;
 }> &
   LangWatchQLEvalAnswer;
+
+/** A hydrated page and whether every row fit: past the byte ceiling, trailing rows are dropped. */
+export type LangWatchQLTextPage = Readonly<{
+  rows: readonly Record<string, unknown>[];
+  isComplete: boolean;
+}>;
 
 /**
  * The eval-function gate Analytics hands the engine below it: resolved from the project's
@@ -497,6 +516,16 @@ export abstract class LangWatchQLService {
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
   /** For a run about to start: the placement gate, then the route, then the statement on it. */
   abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`; the run reads
+   * `projects`, or `projectId` alone when none are named.
+   */
+  abstract assertSavedTimeBound(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections: LangWatchQLProtections;
+  }): Promise<void>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

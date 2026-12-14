@@ -1,6 +1,6 @@
 /**
- * evaluators.projects_by_type (ADR-202): one page of the projects that ran an evaluator type,
- * each beside its organization, monitors, plan, traces and members, read through their owners.
+ * evaluators.platform_usage and evaluators.projects_by_type (ADR-202): runs per evaluator type,
+ * and one page of the projects that ran a type beside their owners' facts.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import type { AuthApi } from "@langwatch/auth-contract";
@@ -23,6 +23,7 @@ import type { TraceApi, TraceIngestionCount } from "@langwatch/trace-contract";
 
 import {
   isoOfMs,
+  otherKeyOf,
   pageInputOf,
   pageOf,
   PROJECT_READS_IN_FLIGHT,
@@ -40,7 +41,7 @@ type EvaluatorProjectReadsDeps = Readonly<{
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   traces: Pick<TraceApi, "countIngestionByProject">;
-  evaluations: Pick<EvaluationApi, "countEvaluatorRunsByProject">;
+  evaluations: Pick<EvaluationApi, "countEvaluatorRunsByProject" | "countEvaluatorUsageByType">;
 }>;
 
 /** One organization's facts beside a project that ran an evaluator type. */
@@ -59,6 +60,43 @@ export class StaffAccessEvaluatorProjectReadsService {
 
   static create(deps: EvaluatorProjectReadsDeps): StaffAccessEvaluatorProjectReadsService {
     return new StaffAccessEvaluatorProjectReadsService(deps);
+  }
+
+  /** Runs per evaluator type over every tenant, the most used first. */
+  async platformUsage({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"evaluators.platform_usage">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"evaluators.platform_usage">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const usage = await this.deps.evaluations.countEvaluatorUsageByType({
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    });
+    const keyed = usage.map((type) => ({
+      key: evaluatorUsageKeyOf(type.evaluatorType),
+      row: {
+        evaluatorType: evaluatorTypeOf(type.evaluatorType),
+        projects: type.projects,
+        runs: type.runs,
+        errors: type.errors,
+        skipped: type.skipped,
+        errorsByCode: Object.fromEntries(type.errorsByCode.map(({ code, count }) => [code, count])),
+      },
+    }));
+    const page = pageOf({
+      rows: keyed,
+      keyOf: (entry) => entry.key,
+      name: "evaluators.platform_usage",
+      ...pageInputOf(input),
+    });
+    return { ...page, items: page.items.map((entry) => entry.row) };
   }
 
   /** One page of the projects that ran the type; only the page's projects are read further. */
@@ -239,4 +277,18 @@ function projectRowOf({
     members: organization?.members ?? null,
     membersActiveSince: organization?.membersActive ?? null,
   };
+}
+
+const EVALUATOR_TYPE = /^[a-z0-9_.-]+(\/[a-z0-9_.-]+)*$/i;
+
+/** A stored evaluator type as a plain path of words, else "other"; never a free name. */
+function evaluatorTypeOf(value: string): string {
+  return value.length <= 100 && EVALUATOR_TYPE.test(value) ? value : "other";
+}
+
+/** A page key per stored type: the type itself, or for each "other" one a digest of it. */
+function evaluatorUsageKeyOf(value: string): string {
+  const type = evaluatorTypeOf(value);
+  if (type !== "other") return type;
+  return otherKeyOf(value);
 }

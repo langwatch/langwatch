@@ -22,8 +22,7 @@ export const CALL_STARTER = `class Code:
 export const SETUP_STARTER = `class Code:
     def __call__(self, input: dict):
         # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters. A fixture field the scenario left out holds its
-        # schema default, or is absent: generate it (e.g. a unique email).
+        # input["params"]: the run's parameters; an object or list value arrives as it was set.
         # Return the state the call and teardown blocks get, and optional run-scoped secrets.
         return {"state": {"accountId": "acc_1"}}
 `;

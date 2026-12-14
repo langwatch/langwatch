@@ -14,13 +14,20 @@ const clickhouseDir = "packages/clickhouse-migrations/migrations"
 
 func gitIn(t *testing.T, root string, args ...string) {
 	t.Helper()
+	gitWithEnv(t, root, nil, args...)
+}
+
+// gitWithEnv is gitIn with extra environment entries, which win over earlier
+// ones because exec keeps the last value of a repeated key.
+func gitWithEnv(t *testing.T, root string, env []string, args ...string) {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", root}, args...)...) //nolint:gosec // test helper driving git with fixed subcommands
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(append(os.Environ(),
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=test", "GIT_AUTHOR_EMAIL=test@example.com",
 		"GIT_COMMITTER_NAME=test", "GIT_COMMITTER_EMAIL=test@example.com",
-	)
+	), env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

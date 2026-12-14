@@ -311,3 +311,68 @@ Feature: Private ClickHouse Routing
     When a read runs out of retries on that refusal
     Then the read fails with the handled 503 "clickhouse_overloaded"
     And the server's refusal is kept as its reason
+
+  # ── A private ClickHouse that hangs ─────────────────────────────────────
+  #
+  # A connection that stops answering without closing (a stale keep-alive
+  # socket, a dropped flow) never reaches the server: the driver's socket
+  # timeout is the only answer. Retrying it in place held the statement slot
+  # for every attempt, and every endpoint shared one statement bound.
+
+  @unit
+  Scenario: A read whose ClickHouse never answers fails once as clickhouse_unavailable
+    Given the private ClickHouse for "org123" accepts the connection and never answers
+    When a read for one of its projects hits the driver's socket timeout
+    Then the read fails with the handled 503 "clickhouse_unavailable" after that one attempt
+    And the timeout is kept as its reason
+
+  @unit
+  Scenario: A command whose ClickHouse never answers fails after one attempt
+    Given the private ClickHouse for "org123" accepts the connection and never answers
+    When a command for one of its projects hits the driver's socket timeout
+    Then the command fails with that timeout after one attempt
+    And the caller sees the driver's own error, so a batch that timed out can be halved
+
+  @unit
+  Scenario: A private ClickHouse is reached on a fresh connection for every statement
+    Given the private ClickHouse for "org123" sits behind a gateway that may forget an idle connection
+    When the process builds the driver for that route
+    Then the driver keeps no idle connection to reuse
+    But the shared ClickHouse's driver keeps its connections alive
+
+  @unit
+  Scenario: A private route that names the shared server is warned about at boot
+    Given a private route whose URL names the shared server and database, whatever its credentials
+    When the process builds its ClickHouse member
+    Then it logs a warning naming that organisation and its variable, never the URL
+    But a route to another server or another database is not warned about
+
+  @unit
+  Scenario: A read whose route lookup is refused is still reported
+    Given private routes are configured and a read's route lookup is refused
+    When the read runs
+    Then the refusal is counted and logged as an error outcome, as when the driver refused it
+    And the caller gets the refusal unchanged
+
+  @unit
+  Scenario: A cancelled read is refused before its route is looked up
+    Given private routes are configured and a read whose caller has already cancelled it
+    When the read runs
+    Then its statement slot refuses it at once
+    And the tenant directory is not asked for its route
+
+  @unit
+  Scenario: The server and the statement bound are chosen in one order
+    Given a statement that may name a tenant set, an organisation and a tenant
+    When the routing driver picks its server and the client picks its statement bound
+    Then both follow one order: the tenant set, then the organisation, then no tenant as shared, else the tenant
+
+  @unit
+  Scenario: A private ClickHouse that hangs leaves the shared statement slots free
+    Given the private ClickHouse for "org123" never answers
+    And its projects' reads fill every statement slot a target may hold
+    When a project on the shared ClickHouse reads
+    Then that read is admitted at once and answers
+    And the private organisation's next read is refused as clickhouse_overloaded, not the shared one
+    And this holds whether the statement names the organisation's project, the organisation or a tenant set
+    And it holds for inserts and commands as well as reads

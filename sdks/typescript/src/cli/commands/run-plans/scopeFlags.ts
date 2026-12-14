@@ -4,6 +4,7 @@ import type { RunPlanScope, RunPlanTarget } from "@/client-sdk/services/run-plan
 import type { TestSuitesApiService } from "@/client-sdk/services/test-suites";
 
 import { coerceParameterValue, type RunParameterValue } from "../../utils/keyValueFlags";
+import { parsePositiveIntOrNull } from "../../utils/positiveInt";
 import { resolveSuiteReference, SuiteReferenceError } from "../test-suites/resolveSuite";
 
 /** The four scope flags a run takes. They answer one question, so only one may be given. */
@@ -294,4 +295,31 @@ export function parseRepeat(value: string | undefined): number | undefined {
     process.exit(1);
   }
   return repeat;
+}
+
+/**
+ * The platform's cap on runs in flight; a larger value is refused here rather than by the
+ * server.
+ */
+export const MAX_PARALLEL_RUNS = 100;
+
+/**
+ * Reads `--max-parallel <n>`, or `--one-at-a-time` as its alias for 1. A malformed value exits
+ * rather than running every scenario at once, which the caller asked not to.
+ */
+export function parseMaxParallel(options: {
+  maxParallel?: string;
+  oneAtATime?: boolean;
+}): number | undefined {
+  if (options.maxParallel === undefined) return options.oneAtATime ? 1 : undefined;
+  const maxParallel = parsePositiveIntOrNull(options.maxParallel.trim());
+  if (maxParallel === null || maxParallel > MAX_PARALLEL_RUNS) {
+    console.error(
+      chalk.red(
+        `Error: --max-parallel takes a whole number from 1 to ${MAX_PARALLEL_RUNS}, not "${options.maxParallel}".`,
+      ),
+    );
+    process.exit(1);
+  }
+  return maxParallel;
 }

@@ -80,12 +80,68 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
   async findOpenRuns({ tenantId }: { tenantId: string }): Promise<SuiteRunStateData[]> {
     const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
       tenantId,
-      sql: ClickHouseSuiteRunRepository.openRunsQuery(),
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: "t.Status IN {statuses:Array(String)}",
+        batchFilter: "",
+      }),
       params: { tenantId, statuses: [...OPEN_SUITE_RUN_STATUSES] },
       table: TABLE_NAME,
       kind: "read",
       // A run started in any week can still be open, so the sweep has no lower time bound.
       SKIP_COLD_SCAN_CHECK: true,
+    });
+    return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
+  }
+
+  /** One scenario set's open suite runs started since `startedAfterMs`, the latest row of each. */
+  async findOpenRunsOfSet({
+    tenantId,
+    scenarioSetId,
+    startedAfterMs,
+  }: {
+    tenantId: string;
+    scenarioSetId: string;
+    startedAfterMs: number;
+  }): Promise<SuiteRunStateData[]> {
+    const since = "fromUnixTimestamp64Milli({startedAfterMs:Int64})";
+    const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
+      tenantId,
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: `t.Status IN {statuses:Array(String)} AND t.ScenarioSetId = {scenarioSetId:String} AND t.StartedAt >= ${since}`,
+        batchFilter: `AND ScenarioSetId = {scenarioSetId:String} AND StartedAt >= ${since}`,
+      }),
+      params: {
+        tenantId,
+        scenarioSetId,
+        startedAfterMs,
+        statuses: [...OPEN_SUITE_RUN_STATUSES],
+      },
+      table: TABLE_NAME,
+      kind: "read",
+    });
+    return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
+  }
+
+  async findRunsOfBatches({
+    tenantId,
+    batchRunIds,
+  }: {
+    tenantId: string;
+    batchRunIds: readonly string[];
+  }): Promise<SuiteRunStateData[]> {
+    if (batchRunIds.length === 0) return [];
+    const batchFilter = "BatchRunId IN {batchRunIds:Array(String)}";
+    const { rows } = await this.options.clickhouse.query<Record<string, unknown>>({
+      tenantId,
+      sql: ClickHouseSuiteRunRepository.latestRunsQuery({
+        rowFilter: `t.${batchFilter} {{idBound:suite_runs.BatchRunId:batchRunIds:t}}`,
+        batchFilter: `AND ${batchFilter} {{idBound:suite_runs.BatchRunId:batchRunIds}}`,
+      }),
+      params: { tenantId, batchRunIds: [...batchRunIds] },
+      table: TABLE_NAME,
+      kind: "read",
+      // The id index bounds each batch to the weeks it ran in.
+      idBound: { fallback: "unbounded" },
     });
     return rows.map((row) => ClickHouseSuiteRunRepository.mapRowToState(row));
   }
@@ -216,12 +272,19 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
       PassRateBps: row.PassRateBps == null ? null : Number(row.PassRateBps),
       PassedCount: Number(row.PassedCount ?? 0),
       GradedCount: Number(row.GradedCount ?? 0),
+      HeldBackRuns: ClickHouseSuiteRunRepository.parseHeldBackRuns(row.HeldBackRuns),
       CreatedAt: Number(row.CreatedAt),
       UpdatedAt: Number(row.UpdatedAt),
       LastEventOccurredAt: Number(row.LastEventOccurredAt ?? 0),
       StartedAt: row.StartedAt == null ? null : Number(row.StartedAt),
       FinishedAt: row.FinishedAt == null ? null : Number(row.FinishedAt),
     });
+  }
+
+  /** The held-back runs column, JSON; a row written before it carries the column default. */
+  private static parseHeldBackRuns(value: unknown): SuiteRunStateData["HeldBackRuns"] {
+    if (typeof value !== "string" || value === "") return [];
+    return JSON.parse(value);
   }
 
   /** The latest run row by batch id, bounded by the run id index once ready. */
@@ -235,7 +298,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         t.StartedCount AS StartedCount, t.CompletedCount AS CompletedCount,
         t.FailedCount AS FailedCount, t.Progress AS Progress,
         t.PassRateBps AS PassRateBps, t.PassedCount AS PassedCount,
-        t.GradedCount AS GradedCount,
+        t.GradedCount AS GradedCount, t.HeldBackRuns AS HeldBackRuns,
         toUnixTimestamp64Milli(t.CreatedAt) AS CreatedAt,
         toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAt,
         toUnixTimestamp64Milli(t.LastEventOccurredAt) AS LastEventOccurredAt,
@@ -257,7 +320,14 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
     `;
   }
 
-  private static openRunsQuery(): string {
+  /** Each matching suite run's latest row; `batchFilter` narrows the dedup scan too. */
+  private static latestRunsQuery({
+    rowFilter,
+    batchFilter,
+  }: {
+    rowFilter: string;
+    batchFilter: string;
+  }): string {
     return `
       SELECT
         t.SuiteRunId AS SuiteRunId, t.BatchRunId AS BatchRunId,
@@ -266,6 +336,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         t.CompletedCount AS CompletedCount, t.FailedCount AS FailedCount,
         t.Progress AS Progress, t.PassRateBps AS PassRateBps,
         t.PassedCount AS PassedCount, t.GradedCount AS GradedCount,
+        t.HeldBackRuns AS HeldBackRuns,
         toUnixTimestamp64Milli(t.CreatedAt) AS CreatedAt,
         toUnixTimestamp64Milli(t.UpdatedAt) AS UpdatedAt,
         toUnixTimestamp64Milli(t.LastEventOccurredAt) AS LastEventOccurredAt,
@@ -276,10 +347,10 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
         AND (t.TenantId, t.BatchRunId, t.UpdatedAt) IN (
           SELECT TenantId, BatchRunId, max(UpdatedAt)
           FROM suite_runs
-          WHERE TenantId = {tenantId:String}
+          WHERE TenantId = {tenantId:String} ${batchFilter}
           GROUP BY TenantId, BatchRunId
         )
-        AND t.Status IN {statuses:Array(String)}
+        AND ${rowFilter}
       ORDER BY t.BatchRunId
       LIMIT 1 BY t.BatchRunId
     `;
@@ -308,6 +379,7 @@ export class ClickHouseSuiteRunRepository implements ProjectionStore<
       PassRateBps: data.PassRateBps,
       PassedCount: data.PassedCount,
       GradedCount: data.GradedCount,
+      HeldBackRuns: JSON.stringify(data.HeldBackRuns ?? []),
       CreatedAt: new Date(data.CreatedAt),
       UpdatedAt: new Date(data.UpdatedAt),
       StartedAt: new Date(data.StartedAt ?? data.CreatedAt),

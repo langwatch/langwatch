@@ -3,6 +3,8 @@ import { moduleApi } from "@langwatch/module";
 import type { OpsOperator } from "@langwatch/ops-contract";
 
 import type {
+  DigestMemberTests,
+  DigestMemberTestsInput,
   DigestMyTests,
   DigestSendTestForInput,
   DigestSendTestInput,
@@ -39,6 +41,13 @@ export interface DigestApi {
    * `digest_owner_unavailable`; past five calls an hour, `digest_owner_tests_rate_limited`.
    */
   sendOwnerTests(): Promise<DigestMyTests>;
+  /**
+   * Mails one active member of the organization, at their own address, test digests of their
+   * week there, one per template, for a staff session (ADR-202 `digest.send_test`). Anyone who is
+   * not an active member, or no account, is refused with `digest_member_not_found`; past five
+   * calls an hour per organization, `digest_member_tests_rate_limited`. No send is recorded.
+   */
+  sendMemberTests(input: DigestMemberTestsInput): Promise<DigestMemberTests>;
 
   /** The signed-in person's own choice; the caller names themselves, never anyone else. */
   getPreference(input: Readonly<{ userId: string }>): Promise<DigestPreference>;

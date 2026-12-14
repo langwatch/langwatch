@@ -6,20 +6,27 @@
 
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { scenarioClient } from "@langwatch/scenario-client";
+import { isSuiteSetId, MAX_HELD_BACK_BATCH_RUNS } from "@langwatch/suite-contract";
+import { nowInstant } from "@langwatch/time";
 import { useMemo } from "react";
 
 import type { Period } from "../../../model/analytics/period.ts";
+import { anyHeldBackWaiting, withHeldBackRuns } from "../../../model/suite/held-back-runs.ts";
 import {
   type BatchRun,
   computeBatchRunSummary,
   computeIterationMap,
   groupRunsByBatchId,
 } from "../../../model/suite/run-history-transforms.ts";
+import { api } from "../../scenario-api.ts";
 import { useRunHistoryPagination } from "../../suites/use-run-history-pagination.ts";
 import { batchNote, type RunPlan } from "./run-plans.ts";
 import { runTitle } from "./run-titles.ts";
 
 export type RunPlanBatches = ReturnType<typeof useRunPlanBatches>;
+
+/** How often the held-back runs are read again while some wait, for a stop or a missed event. */
+const HELD_BACK_POLL_MS = 5_000;
 export type RunPlanSelection = ReturnType<typeof useSelectedBatch>;
 
 export function useRunPlanBatches({
@@ -55,9 +62,35 @@ export function useRunPlanBatches({
     { enabled: !!project },
   );
 
-  const batchRuns = useMemo(
-    () => groupRunsByBatchId({ runs: pagination.allRuns }),
+  // A capped suite run's runs not queued yet have no run of their own: the suite run lists them,
+  // and keeps those a stop closed unqueued, asked after by the runs the window shows.
+  const batchRunIds = useMemo(
+    () =>
+      [...new Set(pagination.allRuns.map((run) => run.batchRunId))].slice(
+        0,
+        MAX_HELD_BACK_BATCH_RUNS,
+      ),
     [pagination.allRuns],
+  );
+  const { data: heldBack } = api.suites.getHeldBackRuns.useQuery(
+    { projectId: project?.id ?? "", scenarioSetId: plan.scenarioSetId, batchRunIds },
+    {
+      enabled: !!project && isSuiteSetId(plan.scenarioSetId),
+      refetchInterval: (query) =>
+        anyHeldBackWaiting(query.state.data ?? []) ? HELD_BACK_POLL_MS : false,
+    },
+  );
+
+  const batchRuns = useMemo(
+    () =>
+      groupRunsByBatchId({
+        runs: withHeldBackRuns({
+          runs: pagination.allRuns,
+          heldBack: heldBack ?? [],
+          now: nowInstant().epochMilliseconds,
+        }),
+      }),
+    [pagination.allRuns, heldBack],
   );
 
   return {

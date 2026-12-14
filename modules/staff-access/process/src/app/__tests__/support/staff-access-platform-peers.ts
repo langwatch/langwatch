@@ -1,9 +1,15 @@
 /**
- * Stand-in reads for the platform ops functions: the upgrade ledger and serving roster, Langy's
- * mirror setting, monitors, retention, evaluator usage per type and project, project names,
- * PII redaction outcomes and bug report screening; `PlatformPeerState` lets a test move them.
+ * Stand-in reads for the platform ops functions: upgrades, Langy's mirror, monitors, retention,
+ * evaluator usage and version coverage, project names, PII redaction, bug report screening, the
+ * TriggerSent prune and evaluation alert fires; `PlatformPeerState` lets a test move them.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import type {
+  AutomationApi,
+  AutomationEvaluationAlertFire,
+  AutomationEvaluationAlertFireQuery,
+  AutomationTriggerSentRetention,
+} from "@langwatch/automation-contract";
 import type {
   DataPrivacyApi,
   PiiRedactionOutcomeCount,
@@ -15,6 +21,8 @@ import type {
   EvaluatorProjectUsage,
   EvaluatorProjectUsageQuery,
   EvaluatorTypeUsage,
+  EvaluatorTypeUsageQuery,
+  EvaluatorVersionCoverageCount,
 } from "@langwatch/evaluation-contract";
 import type { GatewayApi, GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
@@ -28,6 +36,7 @@ import type {
 } from "@langwatch/ops-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { TraceApi } from "@langwatch/trace-contract";
 
 const STARTED = Date.parse("2026-11-01T08:00:00Z");
 const SEEN = Date.parse("2026-11-02T09:59:00Z");
@@ -54,6 +63,15 @@ export type PlatformPeerState = {
   piiLedgerServersUnread: number;
   bugReportScreening: BugReportScreeningSummary;
   bugReportScreeningAsks: { since: number; until: number }[];
+  versionCoverage: EvaluatorVersionCoverageCount;
+  versionCoverageAsks: EvaluatorTypeUsageQuery[];
+  triggerSentRetention: AutomationTriggerSentRetention;
+  /** Every evaluation alert fire, newest or not; the peer filters and orders them. */
+  alertFires: AutomationEvaluationAlertFire[];
+  alertFireAsks: AutomationEvaluationAlertFireQuery[];
+  /** Each fired trace's start (epoch ms), by trace id. */
+  traceStarts: Record<string, number>;
+  traceStartAsks: { projectId: string; traceIds: string[]; from: number; to: number }[];
 };
 
 export const PII_TYPE = "presidio/pii_detection";
@@ -230,6 +248,81 @@ export function platformPeerState(): PlatformPeerState {
     piiLedgerServersUnread: 0,
     bugReportScreening: bugReportScreening(),
     bugReportScreeningAsks: [],
+    versionCoverage: versionCoverage(),
+    versionCoverageAsks: [],
+    triggerSentRetention: triggerSentRetention(),
+    alertFires: alertFires(),
+    alertFireAsks: [],
+    traceStarts: traceStarts(),
+    traceStartAsks: [],
+  };
+}
+
+/** A mostly versioned LLM judge, a never versioned type, and two custom checks read as workflow. */
+function versionCoverage(): EvaluatorVersionCoverageCount {
+  const row = (evaluatorType: string, runs: number, versionedRuns: number, mixed = 0) => ({
+    evaluatorType,
+    runs,
+    versionedRuns,
+    unversionedRuns: runs - versionedRuns,
+    evaluators: 2,
+    versionedEvaluators: versionedRuns > 0 ? 2 : 0,
+    mixedEvaluators: mixed,
+  });
+  return {
+    types: [
+      row("langevals/llm_boolean", 100, 90, 1),
+      row("presidio/pii_detection", 40, 0),
+      row("custom/ACME tone check (v2)", 6, 6),
+      row("custom/ACME second check", 4, 0),
+    ],
+    unreadServers: 1,
+  };
+}
+
+function triggerSentRetention(): AutomationTriggerSentRetention {
+  return {
+    retentionDays: 90,
+    lastWakeAt: Date.parse("2026-11-02T03:00:00Z"),
+    nextWakeAt: Date.parse("2026-11-03T03:00:00Z"),
+    prunes: { dispatched: 6, pending: 1, retrying: 0, dead: 0 },
+    lastFinishedPruneAt: Date.parse("2026-11-02T03:00:00Z"),
+    rows: 5_000,
+    expiredRows: 12,
+    prunableRows: 0,
+    oldestRowAt: Date.parse("2026-07-20T10:00:00Z"),
+  };
+}
+
+const fire = (projectId: string, triggerId: string, traceId: string, firedAt: string) => ({
+  projectId,
+  triggerId,
+  traceId,
+  firedAt: Date.parse(firedAt),
+});
+
+/**
+ * ACME's alerts on fresh traces (2 and 30 minutes old) and one 3 hours old; Globex's on a trace a
+ * week old and on one with no summary. One fire falls before the range a test asks.
+ */
+function alertFires(): AutomationEvaluationAlertFire[] {
+  return [
+    fire("org_acme_project", "trigger_a", "trace_fresh", "2026-11-02T09:00:00Z"),
+    fire("org_acme_project", "trigger_a", "trace_slow", "2026-11-02T09:00:00Z"),
+    fire("org_acme_project", "trigger_b", "trace_hours", "2026-11-01T12:00:00Z"),
+    fire("org_globex_project", "trigger_g", "trace_week", "2026-11-01T12:00:00Z"),
+    fire("org_globex_project", "trigger_g", "trace_gone", "2026-11-01T13:00:00Z"),
+    fire("org_globex_project", "trigger_g", "trace_before", "2026-10-20T13:00:00Z"),
+  ];
+}
+
+function traceStarts(): Record<string, number> {
+  return {
+    trace_fresh: Date.parse("2026-11-02T08:58:00Z"),
+    trace_slow: Date.parse("2026-11-02T08:30:00Z"),
+    trace_hours: Date.parse("2026-11-01T09:00:00Z"),
+    trace_week: Date.parse("2026-10-25T12:00:00Z"),
+    trace_before: Date.parse("2026-10-20T12:00:00Z"),
   };
 }
 
@@ -513,6 +606,37 @@ export const platformPeers = {
         days: state.piiLedger.filter((row) => row.day >= input.fromMs && row.day < input.toMs),
         unreadServers: state.piiLedgerServersUnread,
       };
+    },
+  }),
+  versionCoverage: (
+    state: PlatformPeerState,
+  ): Pick<EvaluationApi, "countEvaluatorVersionCoverage"> => ({
+    countEvaluatorVersionCoverage: async (input) => {
+      state.versionCoverageAsks.push(input);
+      return state.versionCoverage;
+    },
+  }),
+  automations: (
+    state: PlatformPeerState,
+  ): Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires"> => ({
+    getTriggerSentRetention: async () => state.triggerSentRetention,
+    findEvaluationAlertFires: async (input) => {
+      state.alertFireAsks.push(input);
+      return state.alertFires
+        .filter((row) => row.firedAt >= input.since && row.firedAt < input.until)
+        .toSorted((a, b) => b.firedAt - a.firedAt)
+        .slice(0, input.limit);
+    },
+  }),
+  traceStarts: (state: PlatformPeerState): Pick<TraceApi, "findTraceStartTimes"> => ({
+    findTraceStartTimes: async ({ projectId, traceIds, occurredAt }) => {
+      state.traceStartAsks.push({ projectId, traceIds: [...traceIds], ...occurredAt });
+      return traceIds.flatMap((traceId) => {
+        const startedAt = state.traceStarts[traceId];
+        if (startedAt === undefined) return [];
+        if (startedAt < occurredAt.from || startedAt > occurredAt.to) return [];
+        return [{ traceId, startedAt }];
+      });
     },
   }),
   evaluatorUsage: (state: PlatformPeerState): Pick<EvaluationApi, "countEvaluatorUsageByType"> => ({

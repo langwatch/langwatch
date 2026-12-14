@@ -145,7 +145,7 @@ class TestAsyncLoopAgainstLiveBackend:
             await gate.wait()
             langwatch.get_current_span().update(
                 type="llm",
-                model="openai/gpt-5-mini",
+                model="openai/gpt-6-luna",
                 metrics={"prompt_tokens": 40, "completion_tokens": 25},
             )
             await asyncio.sleep(0.01)
@@ -196,7 +196,7 @@ class TestAsyncLoopAgainstLiveBackend:
         experiment = Experiment("e2e-async-multi-target")
         items = list(range(4))
         targets = [
-            ("gpt-5-mini", {"model": "openai/gpt-5-mini"}),
+            ("gpt-6-luna", {"model": "openai/gpt-6-luna"}),
             ("gpt-4o-mini", {"model": "openai/gpt-4o-mini"}),
         ]
 
@@ -235,7 +235,7 @@ class TestAsyncLoopAgainstLiveBackend:
         by_target: dict[str, list[float]] = {}
         for row in dataset:
             by_target.setdefault(row["targetId"], []).append(row["cost"])
-        assert set(by_target.keys()) == {"gpt-5-mini", "gpt-4o-mini"}
+        assert set(by_target.keys()) == {"gpt-6-luna", "gpt-4o-mini"}
         for target_name, costs in by_target.items():
             assert len(costs) == len(items), (
                 f"{target_name} expected {len(items)} rows, got {len(costs)}"
