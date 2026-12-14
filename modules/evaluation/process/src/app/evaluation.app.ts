@@ -30,6 +30,8 @@ import {
   type EvaluationWarmup,
   type EvaluatorCatalogue,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestPreview,
+  type OnlineEvaluationTestPreviewInput,
   type OnlineEvaluationTestResult,
   type RunTraceEvaluationInput,
   type WarmupEvaluatorsInput,
@@ -180,7 +182,10 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       recordDatasetRow: async () => unavailable("evaluation cost ledger"),
     },
     runner: { runEvaluation: async () => unavailable("evaluator runtime") },
-    draftTests: { test: async () => unavailable("online evaluation test runtime") },
+    draftTests: {
+      test: async () => unavailable("online evaluation test runtime"),
+      preview: async () => unavailable("online evaluation test runtime"),
+    },
   };
 }
 
@@ -247,6 +252,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult>;
+  preview(input: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview>;
 }
 
 type EvaluationSetup = FeatureSetup<
@@ -935,6 +944,16 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult> {
     return this.#draftTests.test({ input, by });
+  }
+
+  previewOnlineEvaluationTest({
+    input,
+    by,
+  }: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview> {
+    return this.#draftTests.preview({ input, by });
   }
 
   async warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup> {
