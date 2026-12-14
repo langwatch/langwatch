@@ -211,6 +211,23 @@ Feature: Team and private Langy conversations
       And the person can still start a team conversation from New chat
 
     @integration
+    Scenario: A page draft leaves a later new chat as the person started it
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When they start a private conversation from New chat and write the same words in it
+      And they move to another screen
+      Then their words stay in the composer
+      And the conversation starts private
+
+    @integration
+    Scenario: A new chat a page wrote into starts private, whatever goes first
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When their first message goes out, as the page's words, their own edit of them or their own question
+      And whether the page's draft and context were kept, cleared or dropped with a screen change
+      Then the conversation starts private
+
+    @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open
       When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer
