@@ -20,9 +20,14 @@ const BILLED = "org-billed";
 const FREE_LISTED = "org-free-listed";
 const TIERED = "org-tiered";
 
-async function allowances({ flagOn }: { flagOn: boolean }) {
+async function allowances({
+  flagOn,
+  spendTotals = { findTotal: async () => ({ spentNanoUsd: 38 * CENT }) },
+}: {
+  flagOn: boolean;
+  spendTotals?: { findTotal: () => Promise<{ spentNanoUsd: number }> };
+}) {
   const usageBilling = MemoryPiiRedactionUsageBillingRepository.create();
-  const spendTotals = { findTotal: async () => ({ spentNanoUsd: 38 * CENT }) };
   const fact = { occurredAtMs: 1, fromCatchUp: false };
   await usageBilling.upsert({ organizationId: FREE, usageBilled: false, paidPlan: false, ...fact });
   await usageBilling.upsert({ organizationId: BILLED, usageBilled: true, paidPlan: true, ...fact });
@@ -59,6 +64,26 @@ describe("given the free allowance flag is on", () => {
     for (const organizationId of [BILLED, FREE_LISTED, TIERED]) {
       expect(await service.shownAllowanceOf({ organizationId })).toEqual({ kind: "none" });
     }
+  });
+});
+
+describe("given the spend total cannot be read", () => {
+  /** @scenario "A paying organisation is never capped when the spend total cannot be read" */
+  it("leaves billed and tiered organisations uncapped and fails the free one", async () => {
+    const failure = new Error("postgres unavailable");
+    const service = await allowances({
+      flagOn: true,
+      spendTotals: {
+        findTotal: async () => {
+          throw failure;
+        },
+      },
+    });
+
+    for (const organizationId of [BILLED, TIERED]) {
+      expect(await service.capOf({ organizationId })).toBe("uncapped");
+    }
+    await expect(service.capOf({ organizationId: FREE })).rejects.toBe(failure);
   });
 });
 

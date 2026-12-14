@@ -43,6 +43,8 @@ const DIALOG_ALLOWANCE =
 const USED_BANNER =
   "Your free $1.00 of Strict is used. Strict is back on the basic check. Upgrade to Growth to keep Strict.";
 const FOOTNOTE = "Strict uses your free $1.00 from the next trace.";
+const DIALOG_SPENT =
+  "Your free $1.00 of Strict is used, so Strict stays on the basic check unless you upgrade.";
 
 describe("given a free organisation on Cloud with the model on offer", () => {
   beforeEach(() => {
@@ -67,6 +69,21 @@ describe("given a free organisation on Cloud with the model on offer", () => {
 
       const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
       expect(within(dialog).getByText(DIALOG_ALLOWANCE)).toBeInTheDocument();
+    });
+  });
+
+  describe("when it is on Essential with its allowance already used", () => {
+    /** @scenario "Turning on Strict tells a free organisation whose allowance is used that it stays on the basic check" */
+    it("offers no free $1.00 and says Strict stays on the basic check in the dialog", async () => {
+      api.snapshot = snapshotWith({ allowance: allowanceLeft(0) });
+      page();
+
+      expect(within(picker()).queryByText(FIRST_DOLLAR_FREE)).toBeNull();
+      await userEvent.setup().click(levelRadio("Strict"));
+
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(within(dialog).getByText(DIALOG_SPENT)).toBeInTheDocument();
+      expect(within(dialog).queryByText(DIALOG_ALLOWANCE)).toBeNull();
     });
   });
 

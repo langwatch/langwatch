@@ -29,6 +29,7 @@ const ALLOWANCE_MILLION_CHARACTERS =
 
 export const STRICT_FIRST_DOLLAR_FREE = `First ${ALLOWANCE} free (about ${ALLOWANCE_MILLION_CHARACTERS}M characters)`;
 export const STRICT_FREE_ALLOWANCE_DIALOG_NOTE = `Your first ${ALLOWANCE} is free. After that, Strict goes back to the basic check unless you upgrade.`;
+export const STRICT_FREE_ALLOWANCE_SPENT_DIALOG_NOTE = `Your free ${ALLOWANCE} of Strict is used, so Strict stays on the basic check unless you upgrade.`;
 export const STRICT_FREE_ALLOWANCE_FOOTNOTE = `Strict uses your free ${ALLOWANCE} from the next trace.`;
 export const STRICT_FREE_ALLOWANCE_USED_TITLE = `Your free ${ALLOWANCE} of Strict is used.`;
 export const STRICT_FREE_ALLOWANCE_USED_BODY =
@@ -50,13 +51,15 @@ export function freeAllowanceLeftLabel({
 
 /**
  * What the page shows: nothing; the offer, on Essential; the allowance counting down, on Strict;
- * or, on Strict with nothing left, that it is used and Strict is back on the basic check.
+ * on Strict with nothing left, that it is used and Strict is back on the basic check; or, off
+ * Strict with nothing left, only a word in the Turn on Strict dialog.
  */
 export type FreeAllowanceView =
   | { kind: "none" }
   | { kind: "offer" }
   | { kind: "counting"; label: string; percentLeft: number }
-  | { kind: "used" };
+  | { kind: "used" }
+  | { kind: "spent" };
 
 /** The Turn on Strict dialog's extra line, while some of the free $1.00 is left. */
 export function freeAllowanceDialogNoteOf({
@@ -67,6 +70,7 @@ export function freeAllowanceDialogNoteOf({
   view: FreeAllowanceView;
 }): string | undefined {
   if (!turnsOnPricedStrict) return undefined;
+  if (view.kind === "spent") return STRICT_FREE_ALLOWANCE_SPENT_DIALOG_NOTE;
   return view.kind === "offer" || view.kind === "counting"
     ? STRICT_FREE_ALLOWANCE_DIALOG_NOTE
     : undefined;
@@ -80,7 +84,7 @@ export function freeAllowanceViewOf({
   level: OrganizationPiiLevel | null;
 }): FreeAllowanceView {
   if (shown.kind === "none") return { kind: "none" };
-  if (level !== "strict") return shown.leftNanoUsd > 0 ? { kind: "offer" } : { kind: "none" };
+  if (level !== "strict") return shown.leftNanoUsd > 0 ? { kind: "offer" } : { kind: "spent" };
   if (shown.leftNanoUsd === 0) return { kind: "used" };
   return {
     kind: "counting",

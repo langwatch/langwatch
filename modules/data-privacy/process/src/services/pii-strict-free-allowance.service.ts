@@ -96,10 +96,11 @@ export class PiiStrictFreeAllowanceService {
   }: {
     organizationId: string;
   }): Promise<PiiStrictFreeAllowance> {
-    const [usageBilling, { spentNanoUsd }] = await Promise.all([
-      this.deps.usageBilling.getUsageBilling({ organizationId }),
-      this.deps.spendTotals.findTotal({ organizationId }),
-    ]);
+    // Billing first: a paying organization never waits on, or fails with, the spend read.
+    const usageBilling = await this.deps.usageBilling.getUsageBilling({ organizationId });
+    const exempt = piiStrictFreeAllowanceOf({ usageBilling, spentNanoUsd: 0 });
+    if (exempt.kind !== "free") return exempt;
+    const { spentNanoUsd } = await this.deps.spendTotals.findTotal({ organizationId });
     return piiStrictFreeAllowanceOf({ usageBilling, spentNanoUsd });
   }
 }

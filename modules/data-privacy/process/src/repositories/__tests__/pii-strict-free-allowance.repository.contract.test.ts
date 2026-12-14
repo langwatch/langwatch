@@ -6,10 +6,12 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { createTenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import {
   PrismaConfigService,
   PrismaConnectionService,
+  PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -87,6 +89,11 @@ function contractCases(backend: Backend): void {
       const repository = backend.spendTotals();
       const organizationId = backend.organization("spend");
       const state = { organizationId, spentNanoUsd: SPENT, recentRequestIds: ["r1", "r2"] };
+      const context = {
+        aggregateId: organizationId,
+        tenantId: createTenantId(organizationId),
+        key: organizationId,
+      };
       await repository.store(
         {
           state,
@@ -96,13 +103,13 @@ function contractCases(backend: Backend): void {
           updatedAt: 7,
           version: "v1",
         },
-        { aggregateId: organizationId, tenantId: organizationId, key: organizationId },
+        context,
       );
 
       await expect(repository.findTotal({ organizationId })).resolves.toEqual({
         spentNanoUsd: SPENT,
       });
-      const read = await repository.get(organizationId);
+      const read = await repository.get(organizationId, context);
       expect(read.kind === "folded" && read.projection.state).toEqual(state);
     });
 
@@ -125,18 +132,21 @@ describe("given the memory Strict free allowance folds", () => {
 });
 
 describe.skipIf(!DB_URL)("given the Postgres Strict free allowance folds", () => {
-  const prisma = PrismaConnectionService.create({
+  const connection = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createLogger("pii-strict-free-allowance-contract"),
-  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }))
-    .client as PrismaClient;
+  }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
+  const prisma = connection.client as PrismaClient;
   const organizations: string[] = [];
   afterAll(async () => {
-    await cleanupTestRows(prisma, [
-      ["piiRedactionUsageBilling", { organizationId: { in: organizations } }],
-      ["piiRedactionSpendTotal", { organizationId: { in: organizations } }],
-    ]);
-    await prisma.$disconnect();
+    try {
+      await cleanupTestRows(prisma, [
+        ["piiRedactionUsageBilling", { organizationId: { in: organizations } }],
+        ["piiRedactionSpendTotal", { organizationId: { in: organizations } }],
+      ]);
+    } finally {
+      await PrismaShutdownService.create().shutdown(connection);
+    }
   });
   contractCases({
     usageBilling: () => PrismaPiiRedactionUsageBillingRepository.create({ prisma }),

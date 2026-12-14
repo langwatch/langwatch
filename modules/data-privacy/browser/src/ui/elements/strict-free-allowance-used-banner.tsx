@@ -1,3 +1,4 @@
+import { Link } from "@langwatch/browser-host/link";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 
 import {
@@ -18,7 +19,7 @@ export function StrictFreeAllowanceUsedBanner({ view }: { view: FreeAllowanceVie
       title={STRICT_FREE_ALLOWANCE_USED_TITLE}
       action={
         <BannerAction asChild>
-          <a href={UPGRADE_TO_GROWTH_HREF}>{UPGRADE_TO_GROWTH_LABEL}</a>
+          <Link href={UPGRADE_TO_GROWTH_HREF}>{UPGRADE_TO_GROWTH_LABEL}</Link>
         </BannerAction>
       }
     >

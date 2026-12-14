@@ -135,6 +135,14 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Then its next Strict batch, once the routing cache is past, goes to the model, priced
 
     @unit
+    Scenario: A paying organisation is never capped when the spend total cannot be read
+      Given the free allowance flag is on
+      And the spend total cannot be read
+      When the Strict allowance of a usage-billed or a tiered organisation is read
+      Then it is not capped, and the read never asks for its spend
+      And the same read for a free organisation fails
+
+    @unit
     Scenario: A failed allowance read keeps the batch off the model
       Given the free allowance flag is on for a free organisation that accepted the price
       And its spend total cannot be read
@@ -156,13 +164,13 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Given <who>
       And its priced spend is $25.00
       When it calls /v1/pii/detect
-      Then the model answers and the call is priced as before
+      Then the model answers and the call is <priced> as before
 
       Examples:
-        | who                                                                          |
-        | the free allowance flag is on for a usage-billed organisation that accepted |
-        | the free allowance flag is on for an organisation on the free list          |
-        | the free allowance flag is off for a free organisation that accepted        |
+        | who                                                                          | priced   |
+        | the free allowance flag is on for a usage-billed organisation that accepted | priced   |
+        | the free allowance flag is on for an organisation on the free list          | unpriced |
+        | the free allowance flag is off for a free organisation that accepted        | priced   |
 
     @unit
     Scenario: A gateway call whose allowance cannot be read is refused before the model runs
@@ -197,6 +205,13 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Given a free organisation on Essential with its whole allowance left
       When an admin picks Strict
       Then the "Turn on Strict?" dialog says "Your first $1.00 is free. After that, Strict goes back to the basic check unless you upgrade."
+
+    @integration
+    Scenario: Turning on Strict tells a free organisation whose allowance is used that it stays on the basic check
+      Given a free organisation on Essential whose allowance is used
+      When an admin picks Strict
+      Then the Strict card offers no free $1.00
+      And the "Turn on Strict?" dialog says "Your free $1.00 of Strict is used, so Strict stays on the basic check unless you upgrade."
 
     @integration
     Scenario: A free organisation on Strict sees how much of its allowance is left
