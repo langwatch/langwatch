@@ -274,6 +274,24 @@ describe("leaving an experiment with a save in flight or edits pending", () => {
     });
   });
 
+  describe("when the save of the first experiment failed with a passing error before the switch", () => {
+    /** @scenario "A save that failed with a passing error is sent again when the experiment is left" */
+    it("sends its edits again for a handled 503 that may clear", async () => {
+      const view = await openAWithSaveInFlight();
+      await answer(0, "reject", {
+        data: {
+          httpStatus: 503,
+          error: { code: "upgrade_in_progress", httpStatus: 503, message: "upgrading", meta: {} },
+        },
+      });
+
+      await goTo(view, "b-slug");
+
+      expect(saves).toHaveLength(2);
+      expect(saves[1]!.input.experimentId).toBe("a-id");
+    });
+  });
+
   describe("when the save of the first experiment failed before the switch", () => {
     /** @scenario "Edits of a failed save are sent again when the experiment is left" */
     it("sends its edits again, as the experiment is left", async () => {

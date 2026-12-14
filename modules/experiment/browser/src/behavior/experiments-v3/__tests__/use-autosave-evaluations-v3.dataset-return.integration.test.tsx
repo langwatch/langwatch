@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   experiments: new Map<string, Record<string, unknown>>(),
   records: [] as { id: string; entry: Record<string, string> }[],
   failWrites: false,
+  /** Holds every dataset write until it settles. */
+  gate: null as Promise<void> | null,
   toast: vi.fn(),
   route: { slug: "" },
 }));
@@ -58,6 +60,7 @@ vi.mock("../../experiment-api.ts", async () => {
 vi.mock("@langwatch/dataset-client", async () => {
   const { useQuery, useQueryClient } = await import("@tanstack/react-query");
   const write = async (name: string, input: Record<string, unknown>) => {
+    await mocks.gate;
     if (mocks.failWrites) throw new Error("write refused");
     if (name === "update") {
       const record = mocks.records.find((r) => r.id === input.recordId)!;
@@ -211,6 +214,7 @@ describe("returning to an experiment after dataset edits", () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mocks.experiments.clear();
     mocks.failWrites = false;
+    mocks.gate = null;
     store().reset();
     useWorkbenchAccessRefusal.getState().reset();
   });
@@ -295,5 +299,22 @@ describe("returning to an experiment after dataset edits", () => {
 
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     expect(shown("r1")?.input).toBe("theirs");
+  });
+
+  /** @scenario "Coming back to an experiment shows the dataset rows as last saved" */
+  it("shows no rows from before a write on its way, then the saved rows", async () => {
+    const view = await openA();
+    editCell("input_0", "new");
+    await act(async () => void vi.advanceTimersByTime(200));
+    let land: () => void = () => undefined;
+    mocks.gate = new Promise<void>((resolve) => (land = resolve));
+
+    await goTo(view, "b-slug");
+    await goTo(view, "a-slug");
+    expect(shown("r1")).toBeUndefined();
+
+    land();
+    await settleWell();
+    expect(shown("r1")?.input).toBe("new");
   });
 });

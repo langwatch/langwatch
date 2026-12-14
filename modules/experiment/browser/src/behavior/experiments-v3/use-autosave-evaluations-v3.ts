@@ -4,6 +4,7 @@ import {
   isNotFoundError as isTrpcNotFound,
   showErrorToast,
 } from "@langwatch/browser-host/errors";
+import { shouldRetryQuery } from "@langwatch/browser-host/query-retry";
 import { toaster } from "@langwatch/browser-host/toaster";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
@@ -306,8 +307,9 @@ const forgetUnsent = ({
   previous: LastSent | null;
   error: unknown;
 }): void => {
+  // Final: a role or plan refusal, or one a retry cannot change; a 5xx, 429 or 409 may clear.
   const refused =
-    isAccessRefusal(error) || isHandledByGlobalHandler(error) || readHandledError(error);
+    isAccessRefusal(error) || isHandledByGlobalHandler(error) || !shouldRetryQuery(0, error);
   if (!refused && lastSentRef.current?.snapshot === snapshot) lastSentRef.current = previous;
 };
 

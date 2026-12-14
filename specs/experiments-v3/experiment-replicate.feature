@@ -193,3 +193,9 @@ Feature: Replicating an experiment creates an independent copy
     Given a dataset edit is queued and the write sent on leaving is refused
     When the experiment is opened again
     Then an error is shown and the rows are the server's
+
+  @integration
+  Scenario: A save that failed with a passing error is sent again when the experiment is left
+    Given an autosave of an experiment failed with an error that may clear, such as a 503
+    When another experiment is opened
+    Then the edits are sent to the first experiment
