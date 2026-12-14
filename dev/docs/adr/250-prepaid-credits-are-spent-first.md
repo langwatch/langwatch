@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14
 
-**Status:** Proposed
+**Status:** Accepted
 
 > One line: any organisation may buy **one-off prepaid credits**; each **billable** Strict PII check is paid from **credits first**, then by the **monthly bill** for usage-billed organisations, else the organisation drops to the **basic check**.
 
@@ -85,3 +85,4 @@
 ## Revisions
 
 - v1, 2026-12-14, captain Sergio: credits for every organisation, spent first (merry-hare). Map Revisions 1-4 folded in. Dissent recorded: the cross-vendor judge twice claimed a sum meter double-bills; answered by decision 5 (the report already sends increments).
+- v1 locked, 2026-12-14, captain Sergio: accepted as written.
