@@ -28,6 +28,8 @@ export interface EvaluationMicrobatchQueueRepository {
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
+      /** How long the slot stays `present` after it was queued, drained or not; absent, none. */
+      rememberMs?: number;
     },
   ): Promise<MicrobatchEnqueueOutcome>;
   /** The projects holding queued traces, up to `limit`. */

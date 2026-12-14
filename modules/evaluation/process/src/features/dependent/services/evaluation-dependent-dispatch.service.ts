@@ -73,11 +73,13 @@ export class EvaluationDependentDispatchService {
     });
     const runnable = dependents.filter((dependent) => this.isRunnable({ dependent, traceId }));
     if (runnable.length === 0) return;
-    const summary = await this.deps.traces.findSummary({
-      projectId: tenantId,
-      traceId,
-      occurredAtMs: occurredAt,
-    });
+    // The anchored read finds a live trace cheaply; an older one still kept is read unanchored.
+    const summary =
+      (await this.deps.traces.findSummary({
+        projectId: tenantId,
+        traceId,
+        occurredAtMs: occurredAt,
+      })) ?? (await this.deps.traces.findSummary({ projectId: tenantId, traceId }));
     // A result can land before its trace's summary reads back: delivered again, it runs then.
     if (!summary) throw new DependentTraceNotReadableError({ tenantId, traceId });
     const dependency = dependencyOf(result);

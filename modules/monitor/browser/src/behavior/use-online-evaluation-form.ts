@@ -148,7 +148,7 @@ export function useOnlineEvaluationForm({
   const isJudgeReadOnly = origin?.isJudgeReadOnly ?? false;
   const isJudgeChanged = !isJudgeReadOnly && (!savedWrite || !isSameJudge(write, savedWrite));
   const refusal = useQueryRefusal({ statement: what.statement, onFailed });
-  const issues = issuesOf({
+  const formIssues = issuesOf({
     name,
     what,
     judge,
@@ -156,8 +156,10 @@ export function useOnlineEvaluationForm({
     variables,
     dailyCap,
     sample,
-    queryRefusal: refusal.message,
+    queryRefusal: undefined,
   });
+  // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
+  const issues = { ...formIssues, query: refusal.message ?? formIssues.query };
 
   const writer: SaveWriter = {
     projectId,
@@ -183,7 +185,8 @@ export function useOnlineEvaluationForm({
 
   const save = async (version?: SaveVersionInput): Promise<boolean> => {
     setHasAttempted(true);
-    if (hasIssues(issues) || saveState.status === "saving") return false;
+    if (hasIssues(formIssues) || saveState.status === "saving") return false;
+    refusal.clear();
     setSaveState({ status: "saving" });
     const ok = origin
       ? await saveEdit({ writer, saved: origin, version, appended, onAppended: setAppended })
@@ -218,8 +221,8 @@ export function useOnlineEvaluationForm({
 }
 
 /**
- * Holds a save the server refused for its query (a loop, ADR-249) against the statement it
- * refused, so editing the statement clears it; any other failure goes to the host.
+ * Holds a save the server refused for its query (a loop, ADR-249) until the statement is edited or
+ * saved again; any other failure goes to the host.
  */
 function useQueryRefusal({
   statement,
@@ -227,12 +230,19 @@ function useQueryRefusal({
 }: {
   statement: string;
   onFailed: (error: unknown, fallbackTitle: string) => void;
-}): { message: string | undefined; onFailed: (error: unknown, fallbackTitle: string) => void } {
+}): {
+  message: string | undefined;
+  clear: () => void;
+  onFailed: (error: unknown, fallbackTitle: string) => void;
+} {
   const [refused, setRefused] = useState<{ statement: string; message: string } | undefined>(
     undefined,
   );
+  // An edit forgets the refusal, so restoring the statement does not bring it back.
+  if (refused !== undefined && refused.statement !== statement) setRefused(undefined);
   return {
     message: refused?.statement === statement ? refused.message : undefined,
+    clear: () => setRefused(undefined),
     onFailed: (error, fallbackTitle) => {
       const message = queryRefusalOf(error);
       if (message === undefined) onFailed(error, fallbackTitle);

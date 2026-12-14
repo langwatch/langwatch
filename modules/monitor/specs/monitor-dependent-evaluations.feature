@@ -126,6 +126,13 @@ Feature: An online evaluation can run after another evaluation's result
     And no generic save failure is reported
 
   @unit
+  Scenario: A refused loop can be saved again once the other evaluation changed
+    Given the editor shows a loop the server refused for the query
+    When the member edits the query and puts it back
+    Then the refusal is no longer shown
+    And pressing Save sends the query to the server again
+
+  @unit
   Scenario: Without the micro-batch flag the editor offers no other evaluation
     Given release_online_evaluations_editor on and release_online_evaluations_microbatch off
     When a member opens the condition form

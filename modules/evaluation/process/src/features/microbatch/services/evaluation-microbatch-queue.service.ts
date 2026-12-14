@@ -3,6 +3,7 @@ import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationMicrobatchQueueRepository } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
 import {
+  DEPENDENT_SLOT_MEMORY_MS,
   MICROBATCH_MAX_QUEUED,
   microbatchSlotOf,
   queuedTraceOf,
@@ -34,6 +35,8 @@ export class EvaluationMicrobatchQueueService {
       entry: queuedTraceOf(data),
       now: (this.deps.now ?? Date.now)(),
       maxQueued: MICROBATCH_MAX_QUEUED,
+      // A dependent run is judged once: a result retried after its run drained queues nothing.
+      ...(data.dependency ? { rememberMs: DEPENDENT_SLOT_MEMORY_MS } : {}),
     });
     if (outcome === "full") {
       logger.warn(

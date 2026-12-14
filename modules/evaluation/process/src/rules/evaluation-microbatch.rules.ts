@@ -33,6 +33,9 @@ export const MICROBATCH_MAX_TICKS = 3;
 export const MICROBATCH_MAX_QUEUED = 100_000;
 /** How long a queue key lives past its last write. */
 export const MICROBATCH_QUEUE_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** How long a dependent run's slot is remembered after it queued, so a retried result skips it. */
+export const DEPENDENT_SLOT_MEMORY_MS = 24 * 60 * 60 * 1000;
 /** How far before the earliest queued trace a page pass's window opens. */
 export const MICROBATCH_WINDOW_LEAD_MS = 24 * 60 * 60 * 1000;
 /** The most bytes of selected variables one command carries. */

@@ -1724,6 +1724,38 @@ describe("given the micro-batch is on for the project", () => {
       expect(host.failures).toEqual([]);
     });
 
+    /** @scenario "A refused loop can be saved again once the other evaluation changed" */
+    it("lets Save try again, and an edit forgets the refusal", async () => {
+      const message =
+        "This would loop: Task resolved already runs after this evaluation. Remove the condition on its result.";
+      const statement = `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`;
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      store.monitorCreateRefusal = {
+        data: {
+          error: {
+            code: "validation_error",
+            httpStatus: 422,
+            meta: { issues: [{ field: "query", code: "query_dependency_cycle", message }] },
+          },
+        },
+      };
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, microbatchEnabled: true });
+      renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+      await name("Why not resolved");
+      await writeStatement(statement);
+      await pickEngine("llm_judge");
+      await save();
+      expect(await screen.findByTestId("save-issues")).toHaveTextContent(message);
+
+      await writeStatement(`${statement} AND SpanCount > 0`);
+      await writeStatement(statement);
+      expect(screen.queryByText(message)).toBeNull();
+
+      store.monitorCreateRefusal = undefined;
+      await save();
+      await waitFor(() => expect(wrote("monitors.create").length).toBeGreaterThan(0));
+    });
+
     /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
     it("lets the prompt read {{upstream_result}} and saves", async () => {
       store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];

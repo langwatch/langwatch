@@ -60,6 +60,8 @@ function harness(
     dependents?: MonitorDependent[];
     flag?: boolean | Error;
     summary?: TraceSummaryData | null;
+    /** The summary only an unanchored read finds, as for a trace older than the anchored window. */
+    olderSummary?: TraceSummaryData;
   } = {},
 ) {
   const queue = MemoryEvaluationMicrobatchQueueRepository.create();
@@ -69,8 +71,10 @@ function harness(
   const dispatch = EvaluationDependentDispatchService.create({
     monitors: createApiFixture<MonitorApi>({ findDependents }),
     traces: createApiFixture<TraceApi>({
-      findSummary: async () =>
-        input.summary === undefined ? { ...SUMMARY, occurredAt: 1_000 } : input.summary,
+      findSummary: async ({ occurredAtMs }) => {
+        if (input.olderSummary) return occurredAtMs === undefined ? input.olderSummary : null;
+        return input.summary === undefined ? { ...SUMMARY, occurredAt: 1_000 } : input.summary;
+      },
     }),
     flag: {
       isOnStrictly: async () => {
@@ -154,6 +158,28 @@ describe("a reported result for an evaluation others run after", () => {
       });
       expect(a?.entry?.data.evaluationId).toBe(id);
       expect(b?.entry?.data.evaluationId).toBe(id);
+    });
+
+    /** @scenario "A result on a trace older than the anchored read still queues its dependents" */
+    it("reads the summary unanchored when the anchored read finds none", async () => {
+      const { report, queued } = harness({ olderSummary: { ...SUMMARY, occurredAt: 500 } });
+
+      await report();
+
+      const [held] = await queued();
+      expect(held?.entry?.data).toMatchObject({ traceId: TRACE, occurredAt: 500 });
+    });
+
+    /** @scenario "A dependent run that already drained is not queued again" */
+    it("queues nothing for a retried result whose run already left the queue", async () => {
+      const { report, queued, queue } = harness();
+      await report();
+      const [first] = await queued();
+      await queue.remove({ projectId: PROJECT, monitorId: DEPENDENT, slots: [first!.slot] });
+
+      await report();
+
+      expect(await queued()).toEqual([]);
     });
 
     /** @scenario "A redelivered result keeps one queued run and another result on the trace adds its own" */

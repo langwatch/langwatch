@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
@@ -173,6 +174,40 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           details: "The output answers the question.",
           cost: { amount: 0.0004, currency: "USD" },
         });
+      });
+    });
+
+    describe("when a dependent run's prompt reads the upstream result", () => {
+      const upstreamPrompt = { model: MODEL, prompt: "The first check said {{upstream_result}}" };
+
+      /** @scenario "A built-in LLM judge's prompt reads the upstream result" */
+      it("fills it beside the mapped trace fields when the query selected nothing", async () => {
+        const { service, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: upstreamPrompt,
+          upstream: { upstream_result: "unresolved", upstream_details: "" },
+        });
+
+        expect(JSON.stringify(calls[0]?.messages)).toContain("The first check said unresolved");
+      });
+
+      /** @scenario "A built-in LLM judge's prompt reads the upstream result" */
+      it("fills it from the statement's variables when the query selected some", async () => {
+        const { service, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: upstreamPrompt,
+          variables: {
+            input: "Where is my order?",
+            output: "It ships tomorrow.",
+            upstream_result: "unresolved",
+          },
+        });
+
+        expect(JSON.stringify(calls[0]?.messages)).toContain("The first check said unresolved");
       });
     });
 

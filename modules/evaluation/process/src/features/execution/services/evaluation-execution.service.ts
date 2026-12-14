@@ -119,7 +119,7 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
 
 /** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
-  | { type: "default"; data: Record<string, unknown> }
+  | { type: "default"; data: Record<string, unknown>; placeholders?: Record<string, unknown> }
   | { type: "custom"; data: Record<string, unknown> };
 
 type TraceEvaluationParams = {

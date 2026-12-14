@@ -78,6 +78,17 @@ Feature: An online evaluation runs when the result it reads lands
     And the result is delivered again, so the dependent run queues once the summary reads back
 
   @unit
+  Scenario: A result on a trace older than the anchored read still queues its dependents
+    When "Task resolved" reports a processed result on a trace the anchored summary read does not reach
+    Then the summary is read without an anchor and the dependent run is queued
+
+  @unit
+  Scenario: A dependent run that already drained is not queued again
+    Given "Why not resolved" queued its run for a result and the micro-batch took it off the queue
+    When the same result is delivered again within a day
+    Then nothing is queued, so the run is judged once
+
+  @unit
   Scenario: A flag that cannot be read is delivered again
     When "Task resolved" reports a processed result and the flag store cannot be read
     Then nothing is queued
@@ -99,6 +110,12 @@ Feature: An online evaluation runs when the result it reads lands
     When the micro-batch matches a trace queued with an upstream result
     Then the judge reads the trace through its mappings as before
     And upstream_result and upstream_details are added beside them
+
+  @unit
+  Scenario: A built-in LLM judge's prompt reads the upstream result
+    Given "Why not resolved" judges with the editor's LLM judge and its prompt names {{upstream_result}}
+    When its dependent run is judged, with or without variables the query selected
+    Then the prompt the model reads holds the upstream result
 
   @unit
   Scenario: A variable the query selects under the same name wins over the upstream result

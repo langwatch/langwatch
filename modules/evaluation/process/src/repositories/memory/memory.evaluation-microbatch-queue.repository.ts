@@ -14,6 +14,8 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
   private readonly queues = new Map<string, Map<string, Map<string, Queued>>>();
   /** project id to its latest queueing. */
   private readonly projects = new Map<string, number>();
+  /** Remembered slots, by project, monitor and slot, to when they are forgotten. */
+  private readonly remembered = new Map<string, number>();
 
   private constructor() {}
 
@@ -35,12 +37,19 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
+      rememberMs?: number;
     },
   ): Promise<MicrobatchEnqueueOutcome> {
     const monitors = this.monitorsOf(input.projectId);
     const queue = monitors.get(input.monitorId) ?? new Map<string, Queued>();
-    const isPresent = queue.has(input.slot);
+    const marker = `${input.projectId}\0${input.monitorId}\0${input.slot}`;
+    const isRemembered =
+      input.rememberMs !== undefined && (this.remembered.get(marker) ?? 0) > input.now;
+    const isPresent = queue.has(input.slot) || isRemembered;
     if (!isPresent && queue.size >= input.maxQueued) return "full";
+    if (!isPresent && input.rememberMs !== undefined) {
+      this.remembered.set(marker, input.now + input.rememberMs);
+    }
     if (!isPresent) {
       queue.set(input.slot, { dueAt: input.now, entry: structuredClone(input.entry) });
       monitors.set(input.monitorId, queue);

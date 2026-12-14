@@ -56,6 +56,14 @@ const INTERNAL_PROTECTIONS: ReadProtections = {
   canSeeCapturedOutput: true,
 };
 
+/**
+ * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
+ * or a dependent run's upstream result. Only the LLM judge reads them (ADR-249).
+ */
+function placeholdersOf(values: Record<string, unknown> | undefined) {
+  return values ? { placeholders: values } : {};
+}
+
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
     return new EvaluationDataService(deps);
@@ -145,7 +153,7 @@ export class EvaluationDataService {
     const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
 
-    return { type: "default", data: filtered };
+    return { type: "default", data: filtered, ...placeholdersOf(params.upstream) };
   }
 
   /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
@@ -157,7 +165,8 @@ export class EvaluationDataService {
     variables: Record<string, unknown>;
   }): DataForEvaluation {
     if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
-    return evaluatorDataOfVariables({ evaluatorType, variables });
+    const built = evaluatorDataOfVariables({ evaluatorType, variables });
+    return built.type === "default" ? { ...built, ...placeholdersOf(variables) } : built;
   }
 
   /**

@@ -23,13 +23,19 @@ function keysOf({ projectId, monitorId }: { projectId: string; monitorId?: strin
     monitors: `${base}:monitors`,
     queue: `${base}:queue:${monitorId ?? ""}`,
     entries: `${base}:entries:${monitorId ?? ""}`,
+    queued: (slot: string) => `${base}:queued:${monitorId ?? ""}:${slot}`,
   };
 }
 
-/** KEYS: queue, entries, monitors. ARGV: slot, entry, now, cap, ttl ms, monitor id. */
+/**
+ * KEYS: queue, entries, monitors, queued marker. ARGV: slot, entry, now, cap, ttl ms, monitor id,
+ * remember ms (empty for none): a remembered slot stays present after it drains.
+ */
 const ENQUEUE_SCRIPT = `
 if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return 'present' end
+if ARGV[7] ~= '' and redis.call('EXISTS', KEYS[4]) == 1 then return 'present' end
 if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[4]) then return 'full' end
+if ARGV[7] ~= '' then redis.call('SET', KEYS[4], '1', 'PX', ARGV[7]) end
 redis.call('ZADD', KEYS[1], ARGV[3], ARGV[1])
 redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
 redis.call('SADD', KEYS[3], ARGV[6])
@@ -81,21 +87,24 @@ export class RedisEvaluationMicrobatchQueueRepository implements EvaluationMicro
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
+      rememberMs?: number;
     },
   ): Promise<MicrobatchEnqueueOutcome> {
     const keys = keysOf(input);
     const outcome = await this.redis.eval(
       ENQUEUE_SCRIPT,
-      3,
+      4,
       keys.queue,
       keys.entries,
       keys.monitors,
+      keys.queued(input.slot),
       input.slot,
       JSON.stringify(input.entry),
       String(input.now),
       String(input.maxQueued),
       String(MICROBATCH_QUEUE_TTL_MS),
       input.monitorId,
+      input.rememberMs === undefined ? "" : String(input.rememberMs),
     );
     if (outcome === "full") return "full";
     // Also on `present`: a resent trace lists its project again if a crash lost the first listing.

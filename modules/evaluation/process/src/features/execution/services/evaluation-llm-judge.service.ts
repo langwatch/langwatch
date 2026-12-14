@@ -47,7 +47,12 @@ export type LlmJudgeHere =
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
 /** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
-type LlmJudgeRunData = { type: string; data: Record<string, unknown> };
+type LlmJudgeRunData = {
+  type: string;
+  data: Record<string, unknown>;
+  /** Names the prompt may read beyond the canonical fields, which win on a shared name. */
+  placeholders?: Record<string, unknown>;
+};
 
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
@@ -92,7 +97,8 @@ export class EvaluationLlmJudgeService {
     const engine = monitor?.engine;
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
-    const args = { projectId, evaluatorType, engine, settings, data: data.data, signal };
+    const read = { ...data.placeholders, ...data.data };
+    const args = { projectId, evaluatorType, engine, settings, data: read, signal };
     return { kind: "judged", result: await this.judge({ ...args, droppedCategories }) };
   }
 
