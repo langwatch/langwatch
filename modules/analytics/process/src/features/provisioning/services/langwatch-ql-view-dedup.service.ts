@@ -169,8 +169,7 @@ export class LangWatchQLViewDedupService {
     // A PREWHERE beside a join is not the same filter on every join kind; no such view floors.
     if (view.join) return "";
     const isMerged = strategy === "final" && engineDedup;
-    const isRollup =
-      view.dedup.aggregating === true && strategy !== "settled" && !view.postgres;
+    const isRollup = view.dedup.aggregating === true && strategy !== "settled" && !view.postgres;
     if (!isMerged && !isRollup) return "";
     const condition = this.floorCondition({ view, floor, column: sourceColumn });
     return condition === undefined ? "" : `\nPREWHERE ${condition}`;
