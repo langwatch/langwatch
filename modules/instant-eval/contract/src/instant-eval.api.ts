@@ -242,7 +242,8 @@ export interface InstantEvalApi {
   /**
    * One synchronous query's judged columns, texts in place: holds its price (the token budget at
    * the published rate, or a routed query's cost ceiling at the markup, ADR-190 d13), judges,
-   * records the spend once, then drops the hold. Refuses an exhausted budget or oversized query first.
+   * records the spend once, then drops the hold. Refuses an exhausted budget or
+   * oversized query first.
    */
   judgeQuery(input: InstantEvalQueryJudgingInput): Promise<InstantEvalQueryJudging>;
 
