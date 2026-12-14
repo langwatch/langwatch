@@ -121,32 +121,41 @@ organization.
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
   characters is split, whatever its length: a text of 8,000 characters or less goes whole (up to
   4,000 shared with other whole texts, longer in a call of its own), and a longer text is cut into
-  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). Split
-  calls go to the same endpoint as single calls, each naming its context; what differs by context
-  sits in one table, `MODEL_CALL_RULES`. A process runs eight split calls at once. Every call waits
-  for a slot of its own, the oldest batch's first whatever its organization, so under more load than
-  the process clears the first batches finish and only the last miss their deadline, and a newer
-  batch never delays an older one (ADR-207 v14). A batch that cannot finish in its 15 minutes behind
-  the batches before it, at 2.5 ms a character on eight slots with 15% to spare, goes to Presidio
-  when it arrives, or at its first turn if the batches before it ran slower than that, as `busy`
-  with the detail `backlog`, before any call is spent on it; a short batch behind a long backlog is
-  shed so too. While other organizations have batches on the slots, a batch is shed the same way
-  when it would not leave each organization holding less than its own would then hold room to catch
-  up with it, by up to 100,000 characters each (as sent, overlaps included). The room kept is at
-  most half of the backlog (85% of what the process clears in 15 minutes) less what larger holders
-  have, and nothing is kept for a larger holder, so the organizations the room is kept for can use
-  it. An organization with no batch on the slots may always admit one that fits the backlog, however
-  long, and an organization alone on the slots is not capped. The estimate is per process: throttles
-  caused by other pods on the same model can still make an admitted batch run out of time.
-  A piece that times out or is refused is sent again by itself, three tries in all; a throttle uses
-  up none of them (below). A batch has 15 minutes (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its
-  waits and calls. It goes to Presidio whole when a piece uses up its tries, or at the deadline:
-  `throttled` when a piece is still waiting for room, `breaker_open`, `busy` when no slot came free,
-  or `timeout`. A piece that holds a backslash and would read as JSON on its own, a piece with a
-  trimmed edge, or one whose findings do not rebuild the model's own masked text, sends the whole
-  batch to Presidio as `unplaceable`. The batch is billed once on its characters. With a model
-  reached over HTTP, or the flag off, it stays `too_long`; a split flag that cannot be read is
-  `routing_error`.
+  pieces of about 4,000 that overlap by 200, the answers merged by widest range (ADR-207). A cut
+  inside a run with no whitespace (a long token, minified JSON) repeats 500: the next piece starts
+  at the later of the run's start and 500 UTF-16 units back, so any whitespace-free value of up to
+  501 across the cut is seen whole by one piece (ADR-207 v15). Where a next piece, after any cut,
+  would be one the model could reshape, it starts up to 8 units later (after a hard cut, 492 to 500
+  repeated); 200 back, as before, stays only as a defensive guard. A span gains at most one call per
+  hard cut, and one span can gain more than the average: a whitespace-free span of 11,001 to 11,600
+  characters goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths from 8,000 to
+  40,000 take one call more. Over long texts that averages about 8% more calls (up to 20% for some
+  record lengths). All of it is for text seen for the first time: once its lines are held (below),
+  only the new ones are sent. Split calls go to the same endpoint as single calls, each naming its
+  context; what differs by context sits in one table, `MODEL_CALL_RULES`. A process runs eight split
+  calls at once. Every call waits for a slot of its own, the oldest batch's first whatever its
+  organization, so under more load than the process clears the first batches finish and only the
+  last miss their deadline, and a newer batch never delays an older one (ADR-207 v14). A batch that
+  cannot finish in its 15 minutes behind the batches before it, at 2.5 ms a character on eight slots
+  with 15% to spare, goes to Presidio when it arrives, or at its first turn if the batches before it
+  ran slower than that, as `busy` with the detail `backlog`, before any call is spent on it; a short
+  batch behind a long backlog is shed so too. While other organizations have batches on the slots, a
+  batch is shed the same way when it would not leave each organization holding less than its own
+  would then hold room to catch up with it, by up to 100,000 characters each (as sent, overlaps
+  included). The room kept is at most half of the backlog (85% of what the process clears in 15
+  minutes) less what larger holders have, and nothing is kept for a larger holder, so the
+  organizations the room is kept for can use it. An organization with no batch on the slots may
+  always admit one that fits the backlog, however long, and an organization alone on the slots is
+  not capped. The estimate is per process: throttles caused by other pods on the same model can
+  still make an admitted batch run out of time. A piece that times out or is refused is sent again
+  by itself, three tries in all; a throttle uses up none of them (below). A batch has 15 minutes
+  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio whole when a
+  piece uses up its tries, or at the deadline: `throttled` when a piece is still waiting for room,
+  `breaker_open`, `busy` when no slot came free, or `timeout`. A piece that holds a backslash and
+  would read as JSON on its own, a piece with a trimmed edge, or one whose findings do not rebuild
+  the model's own masked text, sends the whole batch to Presidio as `unplaceable`. The batch is
+  billed once on its characters. With a model reached over HTTP, or the flag off, it stays
+  `too_long`; a split flag that cannot be read is `routing_error`.
 - **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
   (`PII_EVALUATION_PIECE_CHARACTERS`). A longer one is cut into pieces of that size that overlap by
   200 and run at the same time, because a caller waits for it (ADR-213). Its calls are the `check`

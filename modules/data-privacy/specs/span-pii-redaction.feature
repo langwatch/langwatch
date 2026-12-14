@@ -615,6 +615,19 @@ Feature: Redacting personal data out of a span at ingestion
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
 
+  # ADR-207 v15: a cut inside a run with no whitespace repeats 500 characters, so a long token
+  # or minified JSON value across the cut is seen whole.
+
+  @unit
+  Scenario: A whitespace-free value across a hard cut is masked whole
+    Given a split batch with no whitespace near a cut, and a long token or minified JSON value holding an address across it
+    When the model finds the value only in a piece that holds it whole
+    Then one piece holds any such value of up to 501 UTF-16 units
+    And where a next piece, after a hard cut or a cut at whitespace, would be one the model could reshape, it starts up to 8 units later, 200 back staying only as a defensive guard
+    And the value is masked, every piece stays within 4,000 characters, and no cut repeats less than 200 characters unless its start moved for placement
+    And the same holds for a long line with no answer kept, cut on its own beside lines already answered
+    And 1,000,000 characters with no whitespace take 286 pieces where 264 were before, and whitespace-free records of 2,000 to 20,000 take at most 1.2 times the pieces
+
   # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
   # caller does the same across the pieces of a text it cut.
 
