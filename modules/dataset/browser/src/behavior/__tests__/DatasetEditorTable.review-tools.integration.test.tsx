@@ -395,6 +395,148 @@ describe("given the Columns menu", () => {
   });
 });
 
+describe("given the row panel", () => {
+  const panel = () => screen.getByTestId("dataset-row-panel-body");
+
+  /** @scenario A row opens from its button and by Shift+Enter */
+  it("opens from the row's button and shows every column in full, JSON indented", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+
+    expect(await screen.findByText("Row 1 of 3")).toBeInTheDocument();
+    expect(within(panel()).getByText("please refund me")).toBeInTheDocument();
+    const meta = screen.getByTestId("row-panel-value-meta");
+    expect(meta).toHaveTextContent('"a": 1');
+    // The same row, marked as the one open.
+    expect(screen.getByTestId("cell-0-label_0").closest("tr")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  /** @scenario A row opens from its button and by Shift+Enter */
+  it("opens with Shift+Enter on a selected cell", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    await user.click(await screen.findByTestId("cell-1-text_1"));
+    await user.keyboard("{Shift>}{Enter}{/Shift}");
+
+    expect(await screen.findByText("Row 2 of 3")).toBeInTheDocument();
+    expect(within(panel()).getByText("message 1")).toBeInTheDocument();
+  });
+
+  /** @scenario The open row is marked */
+  it("moves to another row when a cell there is selected, and marks it", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+    await screen.findByText("Row 1 of 3");
+
+    await user.click(screen.getByTestId("cell-2-text_1"));
+
+    expect(await screen.findByText("Row 3 of 3")).toBeInTheDocument();
+    expect(screen.getByTestId("cell-2-text_1").closest("tr")).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByTestId("cell-0-text_1").closest("tr")).not.toHaveAttribute("aria-current");
+  });
+
+  /** @scenario Previous and next follow the filtered order across pages */
+  it("goes next across the page edge within the filtered matches", async () => {
+    const user = userEvent.setup();
+    const requests = serve(manyRows);
+    renderEditor();
+    await applyContains(user, "text", "message");
+    await waitFor(() =>
+      expect(screen.getByTestId("dataset-row-count")).toHaveTextContent("119 of 120 records"),
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Open row 50" }));
+    expect(await screen.findByText("Match 50 of 119")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Next row" }));
+
+    expect(await screen.findByText("Match 51 of 119")).toBeInTheDocument();
+    expect(requests.at(-1)?.page).toBe(2);
+    expect(requests.at(-1)?.columnFilters).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Previous row" }));
+    expect(await screen.findByText("Match 50 of 119")).toBeInTheDocument();
+  });
+
+  it("disables previous on the first row of the dataset", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+
+    expect(await screen.findByRole("button", { name: "Previous row" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next row" })).toBeEnabled();
+  });
+
+  /** @scenario The panel shows an unsaved edit */
+  it("shows a cell edit that has not finished saving", async () => {
+    updateMutate.mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    await user.dblClick(await screen.findByTestId("cell-1-text_1"));
+    const editor = await screen.findByRole("textbox");
+    await user.clear(editor);
+    await user.type(editor, "freshly edited{Enter}");
+    await user.click(screen.getByRole("button", { name: "Open row 2" }));
+
+    expect(await within(panel()).findByText("freshly edited")).toBeInTheDocument();
+  });
+
+  /** @scenario Escape cancels a cell edit and leaves the panel open */
+  it("cancels a cell edit on Escape without closing the panel", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+    await screen.findByText("Row 1 of 3");
+
+    await user.dblClick(screen.getByTestId("cell-0-text_1"));
+    await screen.findByRole("textbox");
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    expect(screen.getByText("Row 1 of 3")).toBeInTheDocument();
+  });
+
+  it("keeps a double click on a cell editing as before", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+
+    await user.dblClick(screen.getByTestId("cell-1-text_1"));
+
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("shows hidden columns in full", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Show or hide columns" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "text" }));
+    await user.keyboard("{Escape}");
+
+    await user.click(await screen.findByRole("button", { name: "Open row 1" }));
+
+    expect(await within(panel()).findByText("please refund me")).toBeInTheDocument();
+  });
+});
+
 describe("given the grid is lent with a dataset but without the reading tools", () => {
   /** @scenario The lent grid is unchanged */
   it("has no filter, Columns menu or open button", async () => {

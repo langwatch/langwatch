@@ -9,15 +9,13 @@ import { Box, HStack, IconButton, Text, VStack } from "@langwatch/design-system/
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
+import { ROW_PANEL_WIDTH_KEY } from "../../../../behavior/datasets/editor/use-open-row.ts";
 import type { EditorColumn, EditorRecord } from "../../../../behavior/use-dataset-editor-store.ts";
 import { EMPTY_VALUE_LABEL } from "../../../../model/dataset-editor-copy.ts";
 import { formatJsonCellValue } from "../../../../model/editable-cell-value.ts";
 import { CopyValueButton } from "../../../elements/copy-value-button.tsx";
 import { AttachmentChip, readFilledValue } from "../../attachment-cell.tsx";
 import { StoredObjectImage } from "../../stored-object/stored-object-image.tsx";
-
-export const ROW_PANEL_WIDTH_KEY = "dataset-row";
-export const ROW_PANEL_DEFAULT_WIDTH_PX = 448;
 
 function FullValue({ value, type }: { value: string; type: DatasetColumnType }) {
   if (value === "") {

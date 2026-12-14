@@ -27,6 +27,8 @@ type VirtualizedTableBodyProps<TData extends DatasetTableRowData> = {
    *  drawer). When set, each row gets a filler cell too, and the host must
    *  declare matching filler + spacer entries in its colgroup/thead. */
   trailingSpacerWidth?: number;
+  /** The row the side panel shows: marked, and kept in view when the panel moves to it. */
+  openRowIndex?: number | undefined;
 };
 
 /**
@@ -44,6 +46,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
   disableVirtualization,
   displayRowCount,
   trailingSpacerWidth,
+  openRowIndex,
 }: VirtualizedTableBodyProps<TData>) {
   // Stable callbacks for virtualizer
   const getScrollElement = useCallback(() => scrollContainer, [scrollContainer]);
@@ -58,6 +61,11 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
     enabled: shouldVirtualize && !!scrollContainer,
   });
   useScrollToSelectedRow({ rowVirtualizer, enabled: shouldVirtualize && !disableVirtualization });
+  useScrollToOpenRow({
+    rowVirtualizer,
+    openRowIndex,
+    enabled: shouldVirtualize && !disableVirtualization,
+  });
 
   // Render all rows without virtualization when:
   // - Test mode (disableVirtualization prop)
@@ -70,6 +78,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             key={row.id}
             data-index={row.index}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
+            {...openRowAttributes(row.index === openRowIndex)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -129,6 +138,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             data-index={virtualRow.index}
             style={{ height: `${COMPACT_ROW_HEIGHT}px` }}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
+            {...openRowAttributes(row.index === openRowIndex)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -162,6 +172,30 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
       )}
     </>
   );
+}
+
+const scrollOpenRowIntoView = (node: HTMLTableRowElement | null) => {
+  node?.scrollIntoView?.({ block: "nearest" });
+};
+
+/** The open row is marked as current and scrolled into view when the panel moves to it. */
+const openRowAttributes = (isOpen: boolean) =>
+  isOpen ? { "aria-current": "true" as const, ref: scrollOpenRowIntoView } : {};
+
+/** A virtualised open row outside the rendered window has no element to scroll to. */
+function useScrollToOpenRow({
+  rowVirtualizer,
+  openRowIndex,
+  enabled,
+}: {
+  rowVirtualizer: ReturnType<typeof useVirtualizer<HTMLElement, Element>>;
+  openRowIndex: number | undefined;
+  enabled: boolean;
+}) {
+  useEffect(() => {
+    if (!enabled || openRowIndex === undefined) return;
+    rowVirtualizer.scrollToIndex(openRowIndex, { align: "auto" });
+  }, [enabled, openRowIndex, rowVirtualizer]);
 }
 
 /**

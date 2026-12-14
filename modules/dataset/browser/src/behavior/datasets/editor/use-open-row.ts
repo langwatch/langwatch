@@ -1,0 +1,195 @@
+import { useDrawnDrawerWidth } from "@langwatch/design-system/drawer";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import type { CellPosition } from "../../../model/dataset-table-context.tsx";
+import type { EditorRecord } from "../../use-dataset-editor-store.ts";
+
+type Crossing = { edge: "first" | "last"; from: readonly EditorRecord[] };
+type Direction = "previous" | "next";
+type Step = { kind: "row"; id: string } | { kind: "page"; page: number; edge: "first" | "last" };
+
+/** Where previous or next leads from the open row: a neighbour, a neighbouring page, or nowhere. */
+const stepFrom = ({
+  direction,
+  index,
+  records,
+  currentPage,
+  pageCount,
+}: {
+  direction: Direction;
+  index: number;
+  records: readonly EditorRecord[];
+  currentPage: number;
+  pageCount: number;
+}): Step | undefined => {
+  if (index === -1) return undefined;
+  const delta = direction === "previous" ? -1 : 1;
+  const neighbour = records[index + delta];
+  if (neighbour) return { kind: "row", id: neighbour.id };
+  const page = currentPage + delta;
+  if (page < 1 || page > pageCount) return undefined;
+  return { kind: "page", page, edge: direction === "previous" ? "last" : "first" };
+};
+
+type Settled = { action: "keep" } | { action: "set"; id: string | undefined };
+
+/** What a settled read does to the open row: wait for a crossing, move into it, or close. */
+const settleOpenRow = ({
+  crossing,
+  records,
+  index,
+}: {
+  crossing: Crossing | undefined;
+  records: readonly EditorRecord[];
+  index: number;
+}): Settled => {
+  if (!crossing) return index === -1 ? { action: "set", id: undefined } : { action: "keep" };
+  // The store still holds the page being left; the crossed page lands on the next render.
+  if (records === crossing.from) return { action: "keep" };
+  const target = crossing.edge === "first" ? records[0] : records[records.length - 1];
+  return { action: "set", id: target?.id };
+};
+
+/**
+ * The row the side panel shows. Holds the record id, not its index, so the panel follows the row
+ * through edits and reads the live store; closes when a settled read no longer holds that row.
+ * Previous and next cross to the neighbouring page and open its first or last row once it loads.
+ */
+export function useOpenRow({
+  records,
+  isSettled,
+  currentPage,
+  pageCount,
+  pageSize,
+  hasPendingWrites,
+  setPage,
+  clearRowSelection,
+}: {
+  records: readonly EditorRecord[];
+  /** The read for the page on screen has settled. */
+  isSettled: boolean;
+  currentPage: number;
+  pageCount: number;
+  pageSize: number;
+  hasPendingWrites: boolean;
+  setPage: (page: number) => void;
+  clearRowSelection: () => void;
+}) {
+  const [openId, setOpenId] = useState<string | undefined>(undefined);
+  const crossing = useRef<Crossing | undefined>(undefined);
+  const [isCrossing, setIsCrossing] = useState(false);
+
+  const index = records.findIndex((record) => record.id === openId);
+
+  const endCrossing = useCallback(() => {
+    crossing.current = undefined;
+    setIsCrossing(false);
+  }, []);
+  const close = useCallback(() => {
+    endCrossing();
+    setOpenId(undefined);
+  }, [endCrossing]);
+
+  useEffect(() => {
+    if (openId === undefined || !isSettled) return;
+    const outcome = settleOpenRow({ crossing: crossing.current, records, index });
+    if (outcome.action === "keep") return;
+    endCrossing();
+    setOpenId(outcome.id);
+  }, [openId, isSettled, records, index, endCrossing]);
+
+  const stepOf = (direction: Direction): Step | undefined => {
+    const step = stepFrom({ direction, index, records, currentPage, pageCount });
+    // A page change reloads the store, which would strand an edit still being saved.
+    const blocked = step?.kind === "page" && hasPendingWrites;
+    return isCrossing || blocked ? undefined : step;
+  };
+  const move = (direction: Direction) => {
+    const step = stepOf(direction);
+    if (step?.kind === "row") {
+      setOpenId(step.id);
+    } else if (step) {
+      crossing.current = { edge: step.edge, from: records };
+      setIsCrossing(true);
+      clearRowSelection();
+      setPage(step.page);
+    }
+  };
+
+  return {
+    openId,
+    openRowIndex: index === -1 ? undefined : index,
+    /** 1-based place among everything the read covers. */
+    position: index === -1 ? undefined : (currentPage - 1) * pageSize + index + 1,
+    record: records[index],
+    isCrossing,
+    canPrevious: stepOf("previous") !== undefined,
+    canNext: stepOf("next") !== undefined,
+    open: setOpenId,
+    close,
+    previous: () => move("previous"),
+    next: () => move("next"),
+  };
+}
+
+/** The width the row panel is drawn at, so the grid can leave that much room at its end. */
+/** The first column: the checkbox, with the open-row button beside it on the dataset page. */
+export const CHECKBOX_WIDTH_PX = 36;
+export const CHECKBOX_WITH_OPEN_WIDTH_PX = 64;
+
+export const ROW_PANEL_WIDTH_KEY = "dataset-row";
+export const ROW_PANEL_DEFAULT_WIDTH_PX = 448;
+
+/**
+ * The row panel's wiring to the grid: opening by button or Shift+Enter, the panel following a
+ * cell selected in another row, and the room the open panel takes at the end of the grid.
+ */
+export function useRowPanel({
+  enabled,
+  getRecords,
+  setSelectedCell,
+  ...read
+}: Parameters<typeof useOpenRow>[0] & {
+  enabled: boolean;
+  /** The live records, read when a row is opened so the callback stays one identity. */
+  getRecords: () => readonly EditorRecord[];
+  setSelectedCell: (cell: CellPosition | undefined) => void;
+}) {
+  const row = useOpenRow(read);
+  const { open, openId } = row;
+
+  const openRowAt = useCallback(
+    (rowIndex: number) => {
+      const id = getRecords()[rowIndex]?.id;
+      if (id !== undefined) open(id);
+    },
+    [getRecords, open],
+  );
+
+  // While the panel is open, a cell selected in another row moves it to that row.
+  const selectCell = useCallback(
+    (cell: CellPosition | undefined) => {
+      setSelectedCell(cell);
+      if (!cell || openId === undefined) return;
+      const id = getRecords()[cell.row]?.id;
+      if (id !== undefined && id !== openId) open(id);
+    },
+    [getRecords, open, openId, setSelectedCell],
+  );
+
+  const panelWidth = useDrawnDrawerWidth({
+    widthKey: ROW_PANEL_WIDTH_KEY,
+    defaultWidth: ROW_PANEL_DEFAULT_WIDTH_PX,
+  });
+
+  return {
+    ...row,
+    isEnabled: enabled,
+    /** Opens a row by its index; absent when the tools are off, so the grid draws no button. */
+    onOpenRow: enabled ? openRowAt : undefined,
+    firstColumnWidth: enabled ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
+    selectCell,
+    /** Pixels to keep clear at the grid's end while the panel is open, from `md` up. */
+    reservedWidth: enabled && row.record ? panelWidth : 0,
+  };
+}

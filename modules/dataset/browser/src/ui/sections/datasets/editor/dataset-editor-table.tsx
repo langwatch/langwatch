@@ -23,6 +23,7 @@ import {
   Button,
   Heading,
   HStack,
+  IconButton,
   Spacer,
   Spinner,
   Text,
@@ -52,11 +53,16 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Check, Download, Edit2, Plus, Trash2, Upload, X } from "react-feather";
+import { Check, Download, Edit2, Maximize2, Plus, Trash2, Upload, X } from "react-feather";
 import { useDebounce } from "use-debounce";
 import { useStore } from "zustand";
 
 import { useDatasetRecordSync } from "../../../../behavior/datasets/editor/use-dataset-record-sync.ts";
+import {
+  CHECKBOX_WIDTH_PX,
+  CHECKBOX_WITH_OPEN_WIDTH_PX,
+  useRowPanel,
+} from "../../../../behavior/datasets/editor/use-open-row.ts";
 import {
   createDatasetEditorStore,
   type EditorColumn,
@@ -72,6 +78,7 @@ import {
   formatSearchRecordCount,
   noSearchMatchesMessage,
   NO_FILTER_MATCHES_MESSAGE,
+  rowPanelTitle,
   selectedOnThisPageLabel,
   plainRecordCount,
   searchFailedMessage,
@@ -94,6 +101,7 @@ import {
   ColumnFilterProvider,
   useColumnFilterReview,
 } from "./column-filter.tsx";
+import { DatasetRowPanel } from "./dataset-row-panel.tsx";
 import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
 /**
@@ -108,7 +116,6 @@ export type DatasetEditorController = {
   getColumns: () => EditorColumn[];
 };
 
-const CHECKBOX_WIDTH_PX = 36;
 /** Below this a column's name and values stop being readable, so the grid scrolls sideways. */
 const MIN_COLUMN_WIDTH_PX = 160;
 /** The grid's id, so the selection bar can return focus to its select-all box. */
@@ -513,11 +520,14 @@ function buildTableColumns({
   selectAllRows,
   toggleRowSelection,
   withFilterControl = false,
+  onOpenRow,
 }: {
   columnHelper: ReturnType<typeof createColumnHelper<DatasetTableRowData>>;
   columns: EditorColumn[];
   /** Draws the filter funnel after each column's name (the dataset page). */
   withFilterControl?: boolean;
+  /** Draws an open-row button beside each saved row's checkbox (the dataset page). */
+  onOpenRow?: (row: number) => void;
   allSelected: boolean;
   rowCount: number;
   selectedRows: Set<number>;
@@ -543,13 +553,18 @@ function buildTableColumns({
         </Checkbox.Root>
       ),
       cell: (info) => (
-        <RowCheckbox
-          rowIndex={info.row.index}
-          checked={selectedRows.has(info.row.index)}
-          onToggle={toggleRowSelection}
-        />
+        <HStack gap={1}>
+          <RowCheckbox
+            rowIndex={info.row.index}
+            checked={selectedRows.has(info.row.index)}
+            onToggle={toggleRowSelection}
+          />
+          {onOpenRow && info.row.index < rowCount && (
+            <OpenRowButton rowIndex={info.row.index} onOpen={onOpenRow} />
+          )}
+        </HStack>
       ),
-      size: CHECKBOX_WIDTH_PX,
+      size: onOpenRow ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
       enableResizing: false,
       meta: { columnType: "checkbox", columnId: "__checkbox__" },
     }) as ColumnDef<DatasetTableRowData>,
@@ -1032,6 +1047,21 @@ export function DatasetEditorTable({
     setSelectedCell,
   });
 
+  const getRecords = useCallback(() => store.getState().records, [store]);
+  const rowPanel = useRowPanel({
+    enabled: hasReviewTools,
+    records,
+    getRecords,
+    isSettled: isReadSettled({ holdingPreviousData, isLoading: databaseDataset.isLoading }),
+    currentPage,
+    pageCount: Math.max(1, Math.ceil(totalRecordCount / pageSize)),
+    pageSize,
+    hasPendingWrites,
+    setPage,
+    clearRowSelection,
+    setSelectedCell,
+  });
+
   const hasFilterControl = !!filterReview.headerControls;
   const tableColumns = useMemo(
     () =>
@@ -1045,6 +1075,7 @@ export function DatasetEditorTable({
         selectAllRows,
         toggleRowSelection,
         withFilterControl: hasFilterControl,
+        onOpenRow: rowPanel.onOpenRow,
       }),
     [
       columnHelper,
@@ -1056,6 +1087,7 @@ export function DatasetEditorTable({
       selectAllRows,
       toggleRowSelection,
       hasFilterControl,
+      rowPanel.onOpenRow,
     ],
   );
 
@@ -1081,9 +1113,10 @@ export function DatasetEditorTable({
     displayRowCount,
     editingCell,
     selectedCell,
-    setSelectedCell,
+    setSelectedCell: rowPanel.selectCell,
     setEditingCell,
     toggleRowSelection,
+    onOpenRow: rowPanel.onOpenRow,
   });
 
   const contextValue: DatasetTableContextValue = useMemo(
@@ -1094,7 +1127,7 @@ export function DatasetEditorTable({
       selectedCell,
       setCellValue,
       setEditingCell,
-      setSelectedCell,
+      setSelectedCell: rowPanel.selectCell,
       toggleCellExpanded,
       toggleRowSelection,
       renderImage,
@@ -1108,7 +1141,7 @@ export function DatasetEditorTable({
       selectedCell,
       setCellValue,
       setEditingCell,
-      setSelectedCell,
+      rowPanel.selectCell,
       toggleCellExpanded,
       toggleRowSelection,
       editorPortalRef,
@@ -1163,7 +1196,10 @@ export function DatasetEditorTable({
         hasSearchTakenTheGrid={hasSearchTakenTheGrid}
         onAddRows={() => addRowsFromCSVModal.onOpen()}
         canEditDatasetRecord={canEditDatasetRecord}
-        onEditColumns={() => editColumnsDrawer.onOpen()}
+        onEditColumns={() => {
+          rowPanel.close();
+          editColumnsDrawer.onOpen();
+        }}
         headerActions={headerActions}
         headerSlot={headerSlot}
         reviewBar={reviewBarOf({
@@ -1186,6 +1222,8 @@ export function DatasetEditorTable({
         width="full"
         overflowX="auto"
         overflowY="auto"
+        // Room for the open row panel, so the last column can be scrolled clear of it.
+        paddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
         flex={layout.gridFlex}
         maxHeight={layout.gridMaxHeight}
         borderWidth="1px"
@@ -1210,11 +1248,12 @@ export function DatasetEditorTable({
               data-testid="dataset-editor-grid"
               style={{
                 minWidth:
-                  CHECKBOX_WIDTH_PX + visibility.visibleColumns.length * MIN_COLUMN_WIDTH_PX,
+                  rowPanel.firstColumnWidth +
+                  visibility.visibleColumns.length * MIN_COLUMN_WIDTH_PX,
               }}
             >
               <colgroup>
-                <col style={{ width: CHECKBOX_WIDTH_PX }} />
+                <col style={{ width: rowPanel.firstColumnWidth }} />
                 {visibility.visibleColumns.map((col) => (
                   <col key={col.id} />
                 ))}
@@ -1239,6 +1278,7 @@ export function DatasetEditorTable({
                   shouldVirtualize={shouldVirtualize}
                   disableVirtualization={false}
                   displayRowCount={displayRowCount}
+                  openRowIndex={rowPanel.openRowIndex}
                 />
               </tbody>
             </table>
@@ -1281,6 +1321,14 @@ export function DatasetEditorTable({
         />
       )}
       {bottomSpace && <Box height={bottomSpace} flexShrink={0} />}
+
+      <RowPanelView
+        rowPanel={rowPanel}
+        total={totalRecordCount}
+        isNarrowed={isSearching}
+        columns={columns}
+        isEditing={!!editingCell}
+      />
 
       <EditorOverlays
         isEditColumnsOpen={editColumnsDrawer.open}
@@ -1560,6 +1608,67 @@ function EditorOverlays({
         />
       )}
     </>
+  );
+}
+
+/** A read the grid can trust: loaded, and not the previous page held while the next loads. */
+function isReadSettled({
+  holdingPreviousData,
+  isLoading,
+}: {
+  holdingPreviousData: boolean;
+  isLoading: boolean;
+}): boolean {
+  return !holdingPreviousData && !isLoading;
+}
+
+/** The open row's panel, or nothing while no row is open. */
+function RowPanelView({
+  rowPanel,
+  total,
+  isNarrowed,
+  columns,
+  isEditing,
+}: {
+  rowPanel: ReturnType<typeof useRowPanel>;
+  total: number;
+  isNarrowed: boolean;
+  columns: EditorColumn[];
+  isEditing: boolean;
+}) {
+  if (!rowPanel.record || rowPanel.position === undefined) return null;
+  return (
+    <DatasetRowPanel
+      title={rowPanelTitle({ position: rowPanel.position, total, isNarrowed })}
+      record={rowPanel.record}
+      columns={columns}
+      canPrevious={rowPanel.canPrevious}
+      canNext={rowPanel.canNext}
+      onPrevious={rowPanel.previous}
+      onNext={rowPanel.next}
+      onClose={rowPanel.close}
+      canClose={() => !isEditing}
+    />
+  );
+}
+
+function OpenRowButton({ rowIndex, onOpen }: { rowIndex: number; onOpen: (row: number) => void }) {
+  return (
+    <Tooltip content="Open row (Shift+Enter)">
+      <IconButton
+        size="2xs"
+        variant="ghost"
+        color="fg.subtle"
+        aria-label={`Open row ${rowIndex + 1}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onOpen(rowIndex);
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <Maximize2 size={12} />
+      </IconButton>
+    </Tooltip>
   );
 }
 
