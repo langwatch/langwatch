@@ -3,7 +3,7 @@
  * Driven through the real validator and catalogue, like the other diagnostics.
  * @see specs/lwql/slow-queries.feature
  */
-import type { LangWatchQLStatistics } from "@langwatch/analytics-contract";
+import type { LangWatchQLDiagnostic, LangWatchQLStatistics } from "@langwatch/analytics-contract";
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -25,7 +25,13 @@ const QUICK: LangWatchQLStatistics = {
   rowsReturned: 10,
 };
 
-function slowQueryNote({ sql, statistics }: { sql: string; statistics?: LangWatchQLStatistics }) {
+function diagnoseRun({
+  sql,
+  statistics,
+}: {
+  sql: string;
+  statistics?: LangWatchQLStatistics;
+}): readonly LangWatchQLDiagnostic[] {
   const validation = validateLangWatchQL({
     sql,
     allowedTables: catalogShapes.allowedTables({ database: DATABASE, views: LWQL_VIEW_CATALOG }),
@@ -33,7 +39,7 @@ function slowQueryNote({ sql, statistics }: { sql: string; statistics?: LangWatc
     defaultDatabase: DATABASE,
   });
   if (!validation.ok) throw new Error(`fixture SQL refused: ${validation.violations[0]?.code}`);
-  const diagnostics = lwqlDiagnostics.diagnose({
+  return lwqlDiagnostics.diagnose({
     validation,
     database: DATABASE,
     views: LWQL_VIEW_CATALOG,
@@ -42,7 +48,10 @@ function slowQueryNote({ sql, statistics }: { sql: string; statistics?: LangWatc
     now: LONG_AFTER,
     ...(statistics ? { statistics } : {}),
   });
-  return diagnostics.find((diagnostic) => diagnostic.code === "SLOW_QUERY");
+}
+
+function slowQueryNote(run: { sql: string; statistics?: LangWatchQLStatistics }) {
+  return diagnoseRun(run).find((diagnostic) => diagnostic.code === "SLOW_QUERY");
 }
 
 const CAPTURED_INPUT_OVER_SPANS =
@@ -216,6 +225,29 @@ describe("given a LangWatchQL run that finished", () => {
       expect(note?.meta?.tips).toContain(
         "Add a range on model_usage_by_minute.BucketStart, so the read covers a window, not the whole history",
       );
+    });
+  });
+
+  describe("when it was slow over traces bounded only through a function", () => {
+    const diagnostics = diagnoseRun({
+      sql:
+        "SELECT count() AS n FROM traces " +
+        "WHERE toDate(OccurredAt) >= toDate({dashboard_context_period_start:DateTime})",
+      statistics: { ...QUICK, elapsedMs: 8_000 },
+    });
+    const note = diagnostics.find((diagnostic) => diagnostic.code === "SLOW_QUERY");
+
+    /** @scenario "A slow read bounded only through a function asks for a range, as UNBOUNDED_TIME_RANGE does" */
+    it("gets the unbounded note and a fix asking for a range on the time column", () => {
+      expect(diagnostics.find(({ code }) => code === "UNBOUNDED_TIME_RANGE")?.meta).toEqual({
+        view: "traces",
+        timeColumn: "OccurredAt",
+      });
+      expect(note?.message).toContain("it reads traces with no time range its scan can use");
+      expect(note?.meta?.tips).toContain(
+        "Add a range on traces.OccurredAt, so the read covers a window, not the whole history",
+      );
+      expect(note?.meta?.tips).not.toContain("Pick a shorter time range");
     });
   });
 });

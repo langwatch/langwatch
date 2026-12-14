@@ -2,6 +2,7 @@ import safe from "safe-regex2";
 
 import {
   modelCostEstimateInputSchema,
+  type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostRate,
   type ModelCostRateTier,
@@ -503,3 +504,59 @@ function guardrailReportedCost(output: unknown): number {
  * caller-supplied `regex` refuse one that is not.
  */
 export const isSafeCostRegex = (pattern: string): boolean => buildSafeRegex(pattern) !== null;
+
+/**
+ * A project's stored cost rules as catalogue rates. A stored rule leaves an unset rate null and
+ * the rate shape leaves it absent: the same fact, and a null read as a rate prices at zero.
+ */
+export function modelCostRatesOf(costs: readonly ModelCost[]): ModelCostRate[] {
+  return costs.map((cost) => ({
+    model: cost.model,
+    regex: cost.regex,
+    inputCostPerToken: cost.inputCostPerToken ?? undefined,
+    outputCostPerToken: cost.outputCostPerToken ?? undefined,
+    cacheReadCostPerToken: cost.cacheReadCostPerToken ?? undefined,
+    cacheCreationCostPerToken: cost.cacheCreationCostPerToken ?? undefined,
+    cacheCreation1hCostPerToken: cost.cacheCreation1hCostPerToken ?? undefined,
+  }));
+}
+
+/** The project's own rate for a model, as the attributes the price cascade reads. */
+export function customRateAttributesOf({
+  model,
+  rates,
+}: {
+  model: string;
+  rates: readonly ModelCostRate[];
+}): Record<string, number> {
+  const [matched] = findMatchingModelCost(model, rates);
+  if (!matched) return {};
+
+  return {
+    [ATTR.customInputRate]: matched.inputCostPerToken ?? 0,
+    [ATTR.customOutputRate]: matched.outputCostPerToken ?? 0,
+    ...(matched.cacheReadCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheReadRate]: matched.cacheReadCostPerToken }),
+    ...(matched.cacheCreationCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreationRate]: matched.cacheCreationCostPerToken }),
+    ...(matched.cacheCreation1hCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreation1hRate]: matched.cacheCreation1hCostPerToken }),
+  };
+}
+
+/** The cache quantities of one call, as the attributes the price cascade reads. */
+export function cacheUsageAttributesOf({
+  cacheReadTokens,
+  cacheWriteTokens,
+}: {
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}): Record<string, number> {
+  return {
+    ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
+    ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+  };
+}
