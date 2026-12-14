@@ -56,7 +56,8 @@ export function hasFlooredTwin({
     return strategy === "latest-in-order" || strategy === "in-tuple";
   }
   const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
-  const isFlooredFinal = strategy === "final" && !view.join && !view.dedup.aggregating;
+  const isFlooredFinal =
+    strategy === "final" && !view.join && !view.dedup.aggregating && !view.postgres;
   return isFlooredDedup || isFlooredFinal || view.join?.select !== undefined;
 }
 
@@ -77,6 +78,7 @@ export function isFloorable({
     const isOpen = typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(floorFlag);
     if (!isOpen) return false;
   }
+  // Provisioning renders an unpinned view with SHIPPED_LWQL_DEDUP, which is this default.
   return hasFlooredTwin({ view, strategy: view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY });
 }
 
