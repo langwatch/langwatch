@@ -5,8 +5,10 @@ import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
 type RecordData = Record<string, unknown>;
 
-/** The two dataset writes an experiment being left may still owe. */
+/** The two dataset writes an experiment being left may still owe, and the read they stale. */
 export type DatasetWrites = {
+  /** Marks the cached rows of a saved dataset old, so the next read is made again. */
+  refreshRecords: (datasetId: string) => void;
   updateRecord: (input: {
     projectId: string;
     datasetId: string;
@@ -86,9 +88,24 @@ export const registerDatasetWrites = (writes: DatasetWrites): void => {
   registeredWrites = writes;
 };
 
+/** Saved datasets with writes on their way: their rows are not read into the store meanwhile. */
+const held = new Map<string, number>();
+
+/** Whether writes sent on leaving an experiment are still on their way to this dataset. */
+export const isDatasetHeld = (datasetId: string): boolean => held.has(datasetId);
+
+const hold = (datasetIds: string[], on: boolean): void => {
+  for (const id of datasetIds) {
+    const count = (held.get(id) ?? 0) + (on ? 1 : -1);
+    if (count > 0) held.set(id, count);
+    else held.delete(id);
+  }
+};
+
 /**
- * Sends what the experiment being left still has queued for its saved datasets,
- * to the datasets it names. A reader who cannot save sends nothing; a failure is told.
+ * Leaving makes the cached rows of its saved datasets old and sends what is queued for them.
+ * Rows are read again only after those writes settle, for it or any experiment sharing the
+ * dataset. A reader who cannot save sends nothing; a failure is told.
  */
 export const flushLeftDatasetChanges = ({
   left,
@@ -98,9 +115,18 @@ export const flushLeftDatasetChanges = ({
   projectId: string | undefined;
 }): void => {
   const writes = registeredWrites;
-  if (!writes || !projectId || Object.keys(left.pendingSavedChanges).length === 0) return;
-  if (!readWorkbenchAccess().maySave) return;
+  if (!writes || !projectId) return;
+  const savedIds = left.datasets.flatMap((d) =>
+    d.type === "saved" && d.datasetId ? [d.datasetId] : [],
+  );
+  for (const id of savedIds) writes.refreshRecords(id);
+  const touched = Object.keys(left.pendingSavedChanges);
+  if (touched.length === 0 || !readWorkbenchAccess().maySave) return;
+  hold(touched, true);
   void sendLeftDatasetChanges({ left, projectId, writes }).then((failure) => {
+    // Marked old first, so the read made once the hold ends starts before it does.
+    for (const id of touched) writes.refreshRecords(id);
+    hold(touched, false);
     if (!failure) return;
     console.error("Failed to save dataset changes of the previous experiment:", failure.error);
     toaster.create({

@@ -25,12 +25,15 @@ export const useDatasetSyncProps = (): DatasetRecordSyncProps => {
   // Handed over so an experiment switch can send the edits still waiting out the sync debounce.
   const updateRecord = datasetClient.datasetRecord.update.useMutation();
   const deleteRecords = datasetClient.datasetRecord.deleteMany.useMutation();
+  const utils = datasetClient.useUtils();
   useEffect(() => {
     registerDatasetWrites({
+      refreshRecords: (datasetId) =>
+        void utils.datasetRecord.getAll.invalidate({ projectId: project?.id ?? "", datasetId }),
       updateRecord: (input) => updateRecord.mutateAsync(input),
       deleteRecords: (input) => deleteRecords.mutateAsync(input),
     });
-  }, [updateRecord, deleteRecords]);
+  }, [updateRecord, deleteRecords, utils, project?.id]);
 
   const resolveFullRecord = useCallback(
     (dbDatasetId: string, recordId: string) => {

@@ -180,3 +180,16 @@ Feature: Replicating an experiment creates an independent copy
     Given an autosave of an experiment was refused by the plan limit
     When another experiment is opened
     Then no second save is sent and no second error is shown
+
+  @integration
+  Scenario: Coming back to an experiment shows the dataset rows as last saved
+    Given a cell of a saved dataset was edited, or a row deleted, and the experiment is left
+    When the experiment, or another one sharing the dataset, is opened
+    Then the rows shown are the ones last saved, after the writes sent on leaving have settled
+    And editing another cell of a row sends a record holding both edits
+
+  @integration
+  Scenario: A dataset write that fails on leaving is told and the server's rows are shown
+    Given a dataset edit is queued and the write sent on leaving is refused
+    When the experiment is opened again
+    Then an error is shown and the rows are the server's

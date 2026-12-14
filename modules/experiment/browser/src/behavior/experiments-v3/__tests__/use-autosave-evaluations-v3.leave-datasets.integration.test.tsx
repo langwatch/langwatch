@@ -74,6 +74,7 @@ vi.mock("@langwatch/dataset-client", () => {
   });
   return {
     datasetClient: {
+      useUtils: () => ({ datasetRecord: { getAll: { invalidate: vi.fn() } } }),
       datasetRecord: { update: mutation("update"), deleteMany: mutation("deleteMany") },
     },
   };
