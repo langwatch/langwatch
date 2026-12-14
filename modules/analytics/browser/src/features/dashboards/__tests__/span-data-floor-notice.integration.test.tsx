@@ -94,7 +94,7 @@ describe("given a widget that reads span_metrics", () => {
     });
 
     // jsdom lays nothing out, so this proves placement in the DOM, not pixels.
-    /** @scenario "AC216 Change markers" */
+    /** @scenario "The span data notice sits in the card footer, below a chart body that clips" */
     it("draws the notice in the footer row, after a chart body that clips", async () => {
       renderCard({ sql: SPAN_SQL, from: "2026-10-10T08:30:00Z" });
       await waitFor(() => expect(footerText()).toContain("Span data from"));

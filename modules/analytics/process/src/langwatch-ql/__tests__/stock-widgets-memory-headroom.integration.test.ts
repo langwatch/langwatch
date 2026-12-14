@@ -31,11 +31,13 @@ import {
   stockQueryForms,
 } from "./stock-widgets-measurement.ts";
 
-/** Production's 1 GB is out of reach of a seed CI can write in time. */
+/**
+ * Production's 1 GB is out of reach of a seed CI can write in time. Not 192 MiB either: the spans
+ * read alone takes ~190 MiB, so no form could answer under it.
+ */
 const LOOPS_MEMORY_CAP_BYTES = 512 * 2 ** 20;
 const LIMITS = limitsAt(LOOPS_MEMORY_CAP_BYTES);
-/** The gathered form only sets the bar, so it runs fewer times than the form under test. */
-const RUNS: Record<Form, number> = { main: 3, catalogue: 5 };
+const RUNS = 5;
 /** 0.85 leaves room over the measured ~0.62 (ADR-009). */
 const HEADROOM = 0.85;
 /** Five runs of a form, each allowed the profile's 60 s. */
@@ -43,11 +45,8 @@ const CASE_TIMEOUT_MS = 600_000;
 
 /** The refusal a run stopped at the memory limit carries. */
 const MEMORY_REFUSAL: QueryMemoryExceededError["code"] = "query_memory_exceeded";
-/** How a gathered run may end: answered, or stopped at the memory limit; anything else fails. */
-const GATHERED_ENDINGS = [
-  { exceptionCode: 0, refusal: undefined },
-  { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL },
-];
+/** How every gathered run ends: stopped at the memory limit. */
+const GATHERED_ENDING = { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL };
 
 /** The queries with a gathered form, frozen before ADR-009, to compare against. */
 const COMPARED = ["up-loops/daily", "up-loops/steps"] as const;
@@ -76,7 +75,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
     views: LOOPS_VIEWS,
   });
   const measured = ({ form, label }: { form: Form; label: Label }) =>
-    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS[form] });
+    measurer.measured({ form, label, tenant: LOOPS_TENANT, runs: RUNS });
   const catalogueRows = (label: Label) =>
     executor.execute({
       sql: sqlOf({ form: "catalogue", label }),
@@ -133,7 +132,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
         const runs = await measured({ form: "catalogue", label });
-        expect(runs).toHaveLength(RUNS.catalogue);
+        expect(runs).toHaveLength(RUNS);
         expectAnswered({ runs, context: label });
         for (const run of runs) {
           expect(run.peakBytes, `${label}: ${described(runs)}`).toBeLessThan(
@@ -144,7 +143,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
       CASE_TIMEOUT_MS,
     );
 
-    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    /** @scenario "up-loops in the shipped form returns the rows the seed expects" */
     it(
       `returns the ${rowsWord(LOOPS_EXPECTED_ROWS[label])} the seed expects`,
       async () => {
@@ -156,7 +155,7 @@ describe("given a month of loops and retries, 30% of the traces from another sou
   });
 
   describe(`when ${REPEATED} runs over a seed where every trace loops`, () => {
-    /** @scenario "up-loops peaks well below the gathered form (before ADR-009) at a scaled cap" */
+    /** @scenario "up-loops in the shipped form returns the rows the seed expects" */
     it(
       "counts more than 0 repeated traces, so its one row is not an empty answer",
       async () => {
@@ -175,12 +174,12 @@ describe("given a month of loops and retries, 30% of the traces from another sou
         const gathered = await measured({ form: "main", label });
         const catalogue = await measured({ form: "catalogue", label });
         const context = `${described(catalogue)} against the gathered form ${described(gathered)}`;
-        // Only an answer or the memory limit is a measure: a broken frozen SQL must not pass.
+        // Every gathered run stops at the cap, so the bar below is HEADROOM x the cap; a broken
+        // frozen SQL, or one that answers, fails here instead of moving the bar.
+        expect(gathered).toHaveLength(RUNS);
         for (const { exceptionCode, refusal } of gathered) {
-          expect(GATHERED_ENDINGS, context).toContainEqual({ exceptionCode, refusal });
+          expect({ exceptionCode, refusal }, context).toEqual(GATHERED_ENDING);
         }
-        // The gathered form always hits the cap, so this asserts the catalogue form's median is
-        // at most HEADROOM x the cap.
         const cap = LOOPS_MEMORY_CAP_BYTES;
         expect(cappedMedian({ runs: catalogue, cap }), context).toBeLessThanOrEqual(
           HEADROOM * cappedMedian({ runs: gathered, cap }),

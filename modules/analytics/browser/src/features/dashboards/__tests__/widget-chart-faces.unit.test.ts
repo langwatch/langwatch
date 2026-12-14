@@ -11,6 +11,7 @@ import {
   implementedWidget,
   MARK_HOVER,
   NUMBERS,
+  RIGHT_AXIS_WIDTH,
   SERIES_CHART,
   SPENT_HINT,
 } from "@langwatch/analytics-catalogue";
@@ -106,10 +107,6 @@ describe("given a count chart", () => {
 });
 
 describe("given a chart with a second axis on its right", () => {
-  // Recharts starts a right tick label 8 px past the axis; "100.0%" at AXIS's 14 px takes up to
-  // ~53 px in system-ui's widest fallback, so 60 px with the chart's 4 px margin leaves slack.
-  const RIGHT_AXIS_MIN_WIDTH = 60;
-
   /** @scenario "AC216 Change markers" */
   it("gives every right axis room for its widest label, so none is cut at the card's edge", () => {
     const right = yAxes().filter(
@@ -119,7 +116,7 @@ describe("given a chart with a second axis on its right", () => {
     expect(right.map(({ key }) => key)).toEqual(expect.arrayContaining(["up-errors"]));
     for (const { key, axis } of right) {
       const width = Number(/width=\{(\d+)\}/.exec(axis)?.[1]);
-      expect(width, `${key}: ${axis}`).toBeGreaterThanOrEqual(RIGHT_AXIS_MIN_WIDTH);
+      expect(width, `${key}: ${axis}`).toBeGreaterThanOrEqual(RIGHT_AXIS_WIDTH);
     }
   });
 });

@@ -13,6 +13,7 @@ import {
   HEADLINE,
   MARK_HOVER,
   NUMBERS,
+  RIGHT_AXIS_WIDTH,
   SERIES_CHART,
   SERIES_CHART_IMPORTS,
   STAT,
@@ -72,7 +73,7 @@ function MarkedChart({ points, bars, line, marks, barFormat, lineFormat }) {
               tickFormatter={barsFormat} allowDecimals={barsFormat !== count} />
             {bars.length > 0 && line && (
               <YAxis yAxisId="line" orientation="right" tick={AXIS} tickLine={false}
-                axisLine={false} width={60} tickFormatter={lineFormat} />
+                axisLine={false} width={${RIGHT_AXIS_WIDTH}} tickFormatter={lineFormat} />
             )}
             <Tooltip contentStyle={TIP} filterNull={false} formatter={(value, name) =>
               tipValue(name === line?.label ? lineFormat : barFormat)(value, name)} />
@@ -273,6 +274,17 @@ export const REPEAT_COST_LABEL = `const repeatCostLabel = (cost, spend) => {
   return "Cost of the repeats" + (known(share) ? ": " + pct(share) + " of spend" : "");
 };`;
 
+/** The repeated traces' stat: each trace once over the period, as a share of its requests. */
+export const REPEAT_SHARE = `const repeatShare = (repeated, totals) => {
+  // Each trace once over the period: the bars count a trace per kind and bucket it repeats in.
+  const traces = num(repeated.data[0]?.traces);
+  return {
+    label: "Went in circles or retried: " + pct(traces / num(totals.data[0]?.traces)) +
+      " of requests",
+    value: count(traces),
+  };
+};`;
+
 export const LOOPS_AND_RETRIES_CODE = widgetCode({
   summary: "Traces that repeat a tool call or retry a failed step, per bucket, and their cost.",
   subtitle:
@@ -280,7 +292,17 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     "retried after a failure. Cap retries on the step that loops most.",
   source: "spans",
   recharts: SERIES_CHART_IMPORTS,
-  parts: [NUMBERS, DATES, CHART_STYLE, STAT, BUCKETS, GAP_BRIDGE, SERIES_CHART, REPEAT_COST_LABEL],
+  parts: [
+    NUMBERS,
+    DATES,
+    CHART_STYLE,
+    STAT,
+    BUCKETS,
+    GAP_BRIDGE,
+    SERIES_CHART,
+    REPEAT_COST_LABEL,
+    REPEAT_SHARE,
+  ],
   queries: ["daily", "steps", "repeated", "totals"],
   body: `  const traffic = num(totals.data[0]?.traces);
   if (!traffic) return <Panel><CallToAction /></Panel>;
@@ -294,8 +316,7 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     looped: num(row.looped_traces),
     retried: num(row.retried_traces),
   }));
-  // Each trace once over the period: the bars count a trace per kind and bucket it repeats in.
-  const repeatedTraces = num(repeated.data[0]?.traces);
+  const repeatStat = repeatShare(repeated, totals);
   const repeatCost = daily.data.reduce((sum, row) => sum + num(row.cost), 0);
   // A repeat with no cost on its spans leaves the sum short of the real cost. The rows cannot
   // tell none priced from priced at 0, so a sum of 0 names the gap instead of "Not priced".
@@ -310,8 +331,7 @@ export const LOOPS_AND_RETRIES_CODE = widgetCode({
     <Panel>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8,
         marginBottom: 8 }}>
-        <Stat label={"Went in circles or retried: " + pct(repeatedTraces / traffic) +
-          " of requests"} value={count(repeatedTraces)} />
+        <Stat label={repeatStat.label} value={repeatStat.value} />
         <Stat label={repeatCostLabel(repeatCost, spend)}
           value={costText({ sum: repeatCost, priced: true, unpriced })} />
         <div style={{ minWidth: 0, fontSize: 11 }}>

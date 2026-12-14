@@ -196,6 +196,21 @@ describe("metric instruments", () => {
 
       expect(next.recorded).toEqual(zeros);
     });
+
+    it("writes them at 0 once per activation when the counter is declared again", () => {
+      declare();
+      declare();
+      metrics.setGlobalMeterProvider(harness.provider);
+      activateMetrics();
+
+      const replacement = createRecordingMeterProvider();
+      metrics.disable();
+      metrics.setGlobalMeterProvider(replacement.provider);
+      activateMetrics();
+
+      expect(harness.recorded).toEqual(zeros);
+      expect(replacement.recorded).toEqual(zeros);
+    });
   });
 
   describe("when a histogram is declared", () => {

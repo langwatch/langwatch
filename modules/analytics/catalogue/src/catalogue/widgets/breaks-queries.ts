@@ -188,11 +188,11 @@ GROUP BY bucket
 ORDER BY bucket`;
 
 /** The steps that loop or retry in the most traces, a tie broken by name so the third is stable. */
-export const REPEATED_STEPS_SQL = `SELECT repeated_step AS step, count() AS traces
+export const REPEATED_STEPS_SQL = `SELECT step, count() AS traces
 FROM (
-  SELECT any(step) AS repeated_step
+  SELECT step
   FROM (${REPEATS})
-  GROUP BY sipHash128(step, TraceId)
+  GROUP BY step, sipHash128(TraceId)
 )
 GROUP BY step
 ORDER BY traces DESC, step ASC

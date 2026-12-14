@@ -84,6 +84,12 @@ function bucketUnit() {
   return seconds >= 604800 ? "week" : seconds >= 86400 ? "day" : "hour";
 }`;
 
+/**
+ * A right axis's width in px. Recharts starts a tick label 8 px past the axis, and "100.0%" at
+ * AXIS's 14 px takes up to ~53 px in system-ui's widest fallback: 60 leaves slack.
+ */
+export const RIGHT_AXIS_WIDTH = 60;
+
 export const CHART_STYLE = `const AXIS = { fontSize: 14, fill: dark ? C.faint : "#666666" };
 const TIP = { background: C.panel, border: "1px solid " + C.border, borderRadius: 8, fontSize: 12 };
 const dot = (color) => ({ width: 8, height: 8, borderRadius: 4, background: color });

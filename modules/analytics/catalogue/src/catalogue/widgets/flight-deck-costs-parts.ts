@@ -4,7 +4,7 @@
  * links to the traces behind a number, and the setup step for conversation outcomes.
  */
 
-import { MARK_HOVER } from "../../templates/model/widget-code-parts.ts";
+import { MARK_HOVER, RIGHT_AXIS_WIDTH } from "../../templates/model/widget-code-parts.ts";
 
 /** The Recharts components `MARKED_CHART` draws with. */
 export const MARKED_CHART_IMPORTS = [
@@ -163,7 +163,8 @@ function MarkedChart({ points, series, format, rightFormat, markers = [], domain
               domain={domain} tickFormatter={format} allowDecimals={format !== count} />
             {right && (
               <YAxis yAxisId="right" orientation="right" tick={AXIS} tickLine={false}
-                axisLine={false} width={60} domain={[0, 1]} tickFormatter={rightFormat} />
+                axisLine={false} width={${RIGHT_AXIS_WIDTH}} domain={[0, 1]}
+                tickFormatter={rightFormat} />
             )}
             <Tooltip contentStyle={TIP} formatter={tip} filterNull={false} />
             {shown.map((marker) => (

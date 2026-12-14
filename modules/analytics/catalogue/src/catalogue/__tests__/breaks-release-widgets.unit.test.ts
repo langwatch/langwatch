@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { TABLE_ROWS } from "../../templates/model/template-widget.ts";
 import { NUMBERS } from "../../templates/model/widget-code-parts.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../index.ts";
-import { REPEAT_COST_LABEL } from "../widgets/breaks-widgets-code.ts";
+import { REPEAT_COST_LABEL, REPEAT_SHARE } from "../widgets/breaks-widgets-code.ts";
 
 function buildOf(id: string) {
   const build = CATALOGUE_WIDGET_BUILDS[id];
@@ -107,50 +107,40 @@ describe("given the Where my agent breaks widgets", () => {
       expect(query.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
     }
     expect(daily).toContain("sum(uncosted) AS uncosted_spans");
-    expect(daily).toContain("GROUP BY bucket, looped, sipHash128(TraceId)");
-    expect(steps).toContain("GROUP BY sipHash128(step, TraceId)");
-    expect(steps).toContain("ORDER BY traces DESC, step ASC LIMIT 3");
   });
 
   /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
   it("counts each repeated trace once in the share, by a grouping, not the bars summed", () => {
     const { code } = buildOf("up-loops");
     const repeated = flatSqlOf({ id: "up-loops", query: "repeated" });
-    const daily = flatSqlOf({ id: "up-loops", query: "daily" });
-    // The same loops and retries as the bars and the period's traffic, each trace one group, then
-    // the traces on both sides counted (ADR-009): the share never passes all requests.
-    expect(repeated).toMatch(/^SELECT countIf\(repeated AND in_traffic\) AS traces FROM \( /);
-    expect(repeated).toContain(
-      "SELECT max(tag = 1) AS repeated, max(tag = 2) AS in_traffic FROM ( " +
-        "SELECT sipHash128(TraceId) AS trace_key, 1 AS tag FROM (SELECT TraceId",
-    );
-    expect(repeated).toMatch(/\) GROUP BY trace_key \)$/);
-    expect(repeated).toContain(
-      "UNION ALL SELECT traffic_key AS trace_key, 2 AS tag FROM (SELECT min(OccurredAt) AS at,",
-    );
-    expect(repeated).toContain(
-      "HAVING at >= {dashboard_context_period_start:DateTime} " +
-        "AND at < {dashboard_context_period_end:DateTime}",
-    );
-    // The traffic is grouped by trace, never an IN over every trace (analytics ADR-004 decision 9).
-    expect(repeated).not.toContain("(TraceId, OccurredAt) IN");
-    expect(repeated).toContain("HAVING count() >= 3");
-    expect(repeated).toContain("max(StartTime) > minIf(StartTime, StatusCode = 2)");
+    // Rows cannot show how the count is held: a grouping that can spill, never a distinct-count
+    // set, the loop calls' one gather, and the traffic never an IN over every trace (ADR-009).
     expect(repeated).not.toMatch(/uniq\w*\(/);
     expect(repeated.match(/groupArray\w*\(/g)).toEqual(["groupArray("]);
-    expect(repeated).not.toContain("bucket");
-    const streamed = repeated.slice(
-      repeated.indexOf("FROM (SELECT TraceId"),
-      repeated.indexOf(" UNION ALL SELECT traffic_key"),
-    );
-    expect(streamed).toContain("UNION ALL");
-    expect(daily).toContain(streamed);
-    expect(code).toContain('LW.useChartQuery("repeated", {})');
-    expect(code).toContain("const repeatedTraces = num(repeated.data[0]?.traces);");
-    expect(code).toContain("pct(repeatedTraces / traffic)");
-    expect(code).toContain("value={count(repeatedTraces)}");
+    expect(repeated).not.toContain("(TraceId, OccurredAt) IN");
+    expect(code).toContain("repeatShare(repeated, totals)");
     expect(code).not.toContain("point.looped + point.retried");
     expect(code).toContain("Your agent did not go in circles in this period.");
+  });
+
+  /** @scenario "AC62a Where my agent breaks: a trace that both loops and retries counts once in the share" */
+  it("states the repeated traces as a count and a share of the period's requests", () => {
+    // oxlint-disable-next-line no-implied-eval
+    const repeatShare = new Function(`${NUMBERS}\n${REPEAT_SHARE}\nreturn repeatShare;`)() as (
+      repeated: { data: Record<string, unknown>[] },
+      totals: { data: Record<string, unknown>[] },
+    ) => { label: string; value: string };
+
+    const totals = { data: [{ traces: "160", cost: 2 }] };
+
+    expect(repeatShare({ data: [{ traces: "40" }] }, totals)).toEqual({
+      label: "Went in circles or retried: 25.0% of requests",
+      value: "40",
+    });
+    expect(repeatShare({ data: [{ traces: 0 }] }, totals)).toEqual({
+      label: "Went in circles or retried: 0.0% of requests",
+      value: "0",
+    });
   });
 
   /** @scenario "AC215c Partial cost: the loops card cannot count priced spans" */

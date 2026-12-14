@@ -37,11 +37,11 @@ const moduleScopeObservations: (() => void)[] = [];
 const installedCallbacks: (() => void)[] = [];
 let activated = false;
 /**
- * Each counter's `zeroSeries` writer, run at every activation; kept until a test resets.
- * Unlike gauge callbacks they survive `deactivateMetrics`: the next activation replays them,
- * and a rebuilt app in one process only repeats a harmless zero write.
+ * Each counter's `zeroSeries` writer by name, run at every activation; kept until a test resets.
+ * Unlike gauge callbacks they survive `deactivateMetrics` so the next activation replays them;
+ * keyed by name, a counter an app rebuild declares again replaces its writer instead of adding one.
  */
-const zeroSeriesWriters: (() => void)[] = [];
+const zeroSeriesWriters = new Map<string, () => void>();
 let lagSampler: ReturnType<typeof setInterval> | undefined;
 
 function currentMeter(): Meter {
@@ -59,7 +59,7 @@ export function activateMetrics(): void {
   generation += 1;
   activated = true;
   for (const install of moduleScopeObservations) install();
-  for (const write of zeroSeriesWriters) write();
+  for (const write of zeroSeriesWriters.values()) write();
   lagSampler ??= startEventLoopLagSampler();
 }
 
@@ -70,7 +70,7 @@ export function activateMetrics(): void {
  */
 export function resetMetricsForTests(): void {
   deactivateMetrics();
-  zeroSeriesWriters.length = 0;
+  zeroSeriesWriters.clear();
 }
 
 /**
@@ -145,7 +145,7 @@ export function counter(definition: CounterDefinition): CounterHandle {
     return instrument.value;
   };
   if (zeroSeries.length > 0) {
-    zeroSeriesWriters.push(current);
+    zeroSeriesWriters.set(definition.name, current);
     if (activated) current();
   }
   return {
