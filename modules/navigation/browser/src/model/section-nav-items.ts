@@ -1,6 +1,7 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import {
   Bot,
+  BookOpen,
   Brain,
   Coins,
   Eye,
@@ -13,6 +14,7 @@ import {
   ReceiptText,
   Route,
   Shield,
+  Sparkles,
   Target,
   Users,
   Webhook,
@@ -43,6 +45,8 @@ export interface SectionNavItemData {
   group?: string;
   /** Extra words the command bar matches this page on. */
   keywords?: readonly string[];
+  /** A page outside the app: opens in a new tab and has no command bar entry. */
+  isExternal?: true;
   /** The `data-tour` target the guided tour spotlights on this entry. */
   tourId?: string;
 }
@@ -111,6 +115,36 @@ export const gatewayNavItems: readonly SectionNavItemData[] = [
     href: "/gateway/webhooks",
     includePath: "/gateway/webhooks",
     icon: Webhook,
+  },
+];
+
+export const modelsNavItems: readonly SectionNavItemData[] = [
+  {
+    label: "Overview",
+    keywords: ["models", "langwatch models", "quickstart"],
+    href: "/gateway/models",
+    icon: Sparkles,
+  },
+  {
+    label: "Usage",
+    keywords: ["models usage", "calls", "spend"],
+    href: "/gateway/models/usage",
+    includePath: "/gateway/models/usage",
+    icon: LineChart,
+  },
+  {
+    label: "API keys",
+    keywords: ["keys", "api key", "models:call"],
+    href: "/settings/api-keys",
+    includePath: "/settings/api-keys",
+    icon: KeyRound,
+  },
+  {
+    label: "Docs",
+    keywords: ["documentation", "decisions"],
+    href: "https://docs.langwatch.ai/ai-gateway/api/decisions",
+    icon: BookOpen,
+    isExternal: true,
   },
 ];
 

@@ -49,6 +49,7 @@ import { QUIET_SIDEBAR_CHIP } from "../../model/quiet-chip-style.ts";
 import { resolveSettingsBackTarget } from "../../model/resolve-settings-back-target.ts";
 import {
   gatewayNavItems,
+  modelsNavItems,
   governanceNavItems,
   type SectionNavItemData,
 } from "../../model/section-nav-items.ts";
@@ -308,6 +309,7 @@ function SectionItemsNav({
       icon={item.icon}
       label={item.label}
       href={item.href}
+      isExternal={item.isExternal}
       isActive={
         item.includePath
           ? isPathUnder({ pathname, base: item.includePath })
@@ -316,7 +318,9 @@ function SectionItemsNav({
       showLabel={showExpanded}
       tourId={item.tourId}
       rightElement={
-        isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : <OutboundArrow />
+        item.isExternal || isPathUnder({ pathname: item.href, base: sectionPath }) ? undefined : (
+          <OutboundArrow />
+        )
       }
     />
   );
@@ -475,6 +479,15 @@ function ProductSidebarBody({
   if (surface === "gateway") {
     return (
       <SectionItemsNav items={gatewayNavItems} sectionPath="/gateway" showExpanded={showExpanded} />
+    );
+  }
+  if (surface === "models") {
+    return (
+      <SectionItemsNav
+        items={modelsNavItems}
+        sectionPath="/gateway/models"
+        showExpanded={showExpanded}
+      />
     );
   }
   if (surface === "dashboards") {
