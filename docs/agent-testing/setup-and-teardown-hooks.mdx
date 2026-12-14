@@ -127,18 +127,22 @@ Teardown's return value is optional. If it returns `changes`, the run shows them
 
 ## Return what changed
 
-A hook answers with an object of two optional keys:
+Each hook returns an object with two optional keys:
 
 | Key | What it is |
 |---|---|
 | `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
 | `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
 
-LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed. A hook written before then that returns only a `state` key now hands on what that key holds, not the whole object.
+LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id.
+
+Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed. A hook written before then that returns only a `state` key now hands on only what that key holds.
 
 Write each change as a sentence a reviewer would understand, with the ids in it, such as `"Created customer cus_42 with order ord_7"`. The judge reads setup's changes to tell a right answer from a wrong one, so keep secrets out of them.
 
-The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit still succeeds: the run keeps none of them and says they were over a limit, and the judge and the simulated user see neither them nor the state. A change that is not a string fails the hook and names it. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit still succeeds: the run keeps none of them and says they were over a limit, and the judge and the simulated user see neither them nor the state.
+
+If a change is not a string, the hook fails and its error shows which change. A setup that fails this way still hands its state to teardown, so teardown can clean up.
 
 In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
 
@@ -164,7 +168,7 @@ Setup changed: Created customer cus_42 with order ord_7
 They can then check the agent's answers against the real test data. The note is part of their prompts, so it costs tokens and is sent to your model provider. The state stays out of it: it is a private handoff between setup, your agent and teardown.
 
 <Warning>
-  A setup that returns a state and no `changes` keeps the older behaviour: the note carries the whole state, as `Current test state:` followed by the JSON. The run shows a warning asking for `changes`. This fallback ends in the next major release, after which the judge stops reading the state.
+  If setup returns a state and no `changes`, LangWatch keeps the older behaviour and puts the whole state in the note, as `Current test state:` followed by the JSON. The run shows a warning asking for `changes`. This fallback ends in the next major release, after which the judge stops reading the state.
 </Warning>
 
 ## What happens when a hook fails
