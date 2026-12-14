@@ -2,6 +2,7 @@
  * @vitest-environment node
  * The installer over memory persistence, in both roles that boot it.
  */
+import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -58,6 +59,7 @@ function process(role: "api" | "worker") {
       }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
+      testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],

@@ -38,9 +38,6 @@ const logger = createLogger("langwatch:billing:subscriptionLifecycle");
 /** Stripe reads its own writes eventually; a webhook can arrive before the write settles. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
 
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
-
 type BillingSubscriptionLifecycleOptions = {
   subscriptionRepository: BillingWebhookSubscriptionRepository;
   organizationRepository: BillingWebhookOrganizationRepository;
@@ -58,6 +55,8 @@ type BillingSubscriptionLifecycleOptions = {
   >;
   /** Marks an organization that cancels into Free with too many members; absent, none is marked. */
   overPlan?: Pick<OverPlanService, "downgraded">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
 };
 
 /** What a subscription activation asks licensing about a trial's licence, and its removal. */
@@ -78,8 +77,11 @@ export class BillingSubscriptionLifecycleService {
   private readonly overPlan: BillingSubscriptionLifecycleOptions["overPlan"];
   private readonly bestEffort = BestEffortService.create();
   private readonly retirement: TieredPlanRetirementService;
+  private readonly stripeConsistencyDelayMs: number;
 
   private constructor(options: BillingSubscriptionLifecycleOptions) {
+    this.stripeConsistencyDelayMs =
+      options.stripeConsistencyDelayMs ?? STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS;
     this.subscriptionRepository = options.subscriptionRepository;
     this.organizationRepository = options.organizationRepository;
     this.licenses = options.licenses;
@@ -96,12 +98,16 @@ export class BillingSubscriptionLifecycleService {
     });
   }
 
+  private waitForStripeConsistency(): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, this.stripeConsistencyDelayMs));
+  }
+
   async handleSubscriptionDeleted({
     stripeSubscriptionId,
   }: {
     stripeSubscriptionId: string;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const existingSubscription =
       await this.subscriptionRepository.findByStripeId(stripeSubscriptionId);
@@ -158,7 +164,7 @@ export class BillingSubscriptionLifecycleService {
   }: {
     subscription: Stripe.Subscription;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const existingSubForUpdate = await this.subscriptionRepository.findByStripeId(subscription.id);
 
@@ -359,7 +365,7 @@ export class BillingSubscriptionLifecycleService {
     /** The provider subscription was just linked: the plan starts even on a row already ACTIVE. */
     startsPlan?: boolean;
   }): Promise<void> {
-    await waitForStripeConsistency();
+    await this.waitForStripeConsistency();
 
     const previousSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 

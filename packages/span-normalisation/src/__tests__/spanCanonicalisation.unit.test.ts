@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ATTR_KEYS } from "../attributeKeys.ts";
 import type { AttributeCanonicaliser } from "../canonicalAttributes.ts";
 import type { CanonicalSpanContext } from "../canonicalTypes.ts";
 import {
@@ -104,5 +105,23 @@ describe("orderedSpanCanonicalisers()", () => {
 
     expect(ids).toHaveLength(20);
     expect(ids.slice(-2)).toEqual(["fallback", "fresh-input"]);
+  });
+});
+
+describe("Feature: A span marks the end of its conversation", () => {
+  describe("given a span that sets the reserved conversation end attribute", () => {
+    describe("when its attributes are canonicalised", () => {
+      /** @scenario "A span keeps the reserved conversation end mark" */
+      it.each([true, "true"])("keeps langwatch.conversation.ended as %j", (ended) => {
+        const result = canonicaliseSpanAttributes({
+          canonicalisers: orderedSpanCanonicalisers({ codexScopes }),
+          spanAttributes: { [ATTR_KEYS.LANGWATCH_CONVERSATION_ENDED]: ended },
+          events: [],
+          span,
+        });
+
+        expect(result.attributes[ATTR_KEYS.LANGWATCH_CONVERSATION_ENDED]).toBe(ended);
+      });
+    });
   });
 });
