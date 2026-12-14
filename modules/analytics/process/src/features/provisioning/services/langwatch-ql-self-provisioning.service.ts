@@ -51,7 +51,7 @@ import {
 import { LangWatchQLPostgresViewsService } from "./langwatch-ql-postgres-views.service.ts";
 import { LWQL_POSTGRES_READER_ROLE } from "./langwatch-ql-production-provisioning.service.ts";
 import { LangWatchQLViewProvisioningService } from "./langwatch-ql-view-provisioning.service.ts";
-import { SHIPPED_LWQL_DEDUP } from "./langwatch-ql-view-statements.service.ts";
+import { NO_FILLED_TABLES, SHIPPED_LWQL_DEDUP } from "./langwatch-ql-view-statements.service.ts";
 
 const accessModel = LangWatchQLAccessModelService.create();
 const appFunctionStatements = LangWatchQLAppFunctionStatementsService.create();
@@ -214,6 +214,7 @@ export class LangWatchQLSelfProvisioningService {
     externalCollection,
     postgresKeyMap = false,
     traceRemovalsGranted = true,
+    filledTables = NO_FILLED_TABLES,
     pushedKeyMap,
   }: {
     names: LangWatchQLNames;
@@ -244,6 +245,8 @@ export class LangWatchQLSelfProvisioningService {
     postgresKeyMap?: boolean;
     /** False until the reader holds its removals grant: no view body reads the removals yet. */
     traceRemovalsGranted?: boolean;
+    /** The filled copies marked on this server, which the joins read in their tables' place. */
+    filledTables?: ReadonlySet<string>;
     /**
      * The organisation's key map is pushed (ADR-200): a local table, and no PostgreSQL-engine
      * table, collection or view over one, so nothing on the server reads LangWatch's PostgreSQL.
@@ -276,6 +279,7 @@ export class LangWatchQLSelfProvisioningService {
         only,
         catalog,
         traceRemovalsGranted,
+        filledTables,
       });
     }
     const definition =
@@ -313,6 +317,7 @@ export class LangWatchQLSelfProvisioningService {
       views: catalog,
       dedup: SHIPPED_LWQL_DEDUP,
       traceRemovalsGranted,
+      filledTables,
     });
     if (mode === "rendered") return [...structural, ...keyMap, ...engineTables, ...views];
     // A config-defined collection belongs to its file: no statement may write it.
@@ -361,6 +366,7 @@ export class LangWatchQLSelfProvisioningService {
     only,
     catalog,
     traceRemovalsGranted,
+    filledTables,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -369,6 +375,7 @@ export class LangWatchQLSelfProvisioningService {
     only: readonly string[];
     catalog: readonly LangWatchQLViewDefinition[];
     traceRemovalsGranted: boolean;
+    filledTables: ReadonlySet<string>;
   }): string[] {
     const drifted = new Set(only);
     const { engineTables, views } = clickHouseDrift.driftedViews({ only, catalog });
@@ -387,6 +394,7 @@ export class LangWatchQLSelfProvisioningService {
         views,
         dedup: SHIPPED_LWQL_DEDUP,
         traceRemovalsGranted,
+        filledTables,
       }),
     ];
   }

@@ -462,6 +462,22 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return Number(row?.granted) > 0;
   }
 
+  async holdsFillMark({
+    table,
+    column,
+    value,
+  }: {
+    table: string;
+    column: string;
+    value: string;
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT count() > 0 AS marked FROM ${table} WHERE TenantId = '' AND ${column} = {value:String}`,
+      { value },
+    );
+    return Number(row?.marked) > 0;
+  }
+
   async findViewsNaming({
     database,
     views,

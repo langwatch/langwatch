@@ -48,13 +48,21 @@ export function historyBoundOf(view: LangWatchQLViewDefinition): LangWatchQLHist
   const floored = hasFlooredTwin({ view, strategy });
   const excuses = exemption?.kind === "debt" ? (exemption.excuses ?? []) : [];
   const select = view.join?.select;
+  const filled = view.join?.filled;
+  // A filled copy is read in the join's place once marked, so it must carry the floor too.
+  const filledSql = filled?.select({
+    table: filled.table,
+    source: view.sourceTable,
+    floor: FLOOR_SENTINEL,
+  });
   const timeType = view.columns.find(({ name }) => name === view.timeColumn)?.type ?? "";
   const breaks: Record<LangWatchQLHistoryBoundClause, boolean> = {
     "floor-or-exemption": strategy !== "none" && !floored && exemption === undefined,
     "keyed-floor-debt": floored && view.dedup.floorKind === "keyed" && exemption?.kind !== "debt",
     "join-select":
       view.join !== undefined &&
-      !(select?.(view.join.table, FLOOR_SENTINEL).includes(FLOOR_SENTINEL) ?? false),
+      (!(select?.(view.join.table, FLOOR_SENTINEL).includes(FLOOR_SENTINEL) ?? false) ||
+        !(filledSql?.includes(FLOOR_SENTINEL) ?? true)),
     "time-column": !view.timeColumn && exemption === undefined,
     "time-column-type": !!view.timeColumn && !view.dedup.aggregating && !TIME_TYPE.test(timeType),
     "debt-issue": exemption?.kind === "debt" && exemption.issue.trim() === "",

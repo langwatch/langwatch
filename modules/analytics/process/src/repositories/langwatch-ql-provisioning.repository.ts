@@ -128,6 +128,11 @@ export abstract class LangWatchQLProvisioningRepository {
     table: string;
     columns: readonly string[];
   }): Promise<boolean>;
+  /**
+   * Whether `table` (qualified and validated) holds its owner's tenantless filled mark, the row
+   * whose `column` (validated) is `value`; throws when unread, a missing table included.
+   */
+  abstract holdsFillMark(input: { table: string; column: string; value: string }): Promise<boolean>;
   /** Which of `views` in `database` exist with a definition that names `relation`. */
   abstract findViewsNaming(input: {
     database: string;

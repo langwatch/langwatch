@@ -5,12 +5,18 @@
  * @see specs/coding-agent/session-attributes.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import {
+  CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  SESSION_DECLARATIONS_FILLED_MARKER,
+} from "@langwatch/clickhouse-markers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { LangWatchQLFilledJoinsService } from "../../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { flooredViewName, floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
+import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import {
   type LangWatchQLClickHouseHarness,
   type LangWatchQLPostgresHarness,
@@ -22,6 +28,7 @@ import {
 } from "./lwql-clickhouse-harness.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
+const filledJoins = LangWatchQLFilledJoinsService.create();
 
 const SESSION_ID = "session-og";
 /** A session whose rows were stamped when written and that has no declaration rows. */
@@ -372,5 +379,81 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     });
     expect(flooredUnaliased).toContain(`${flooredViewName("coding_session_events")}(lwql_floor = `);
     expect(await selectRows<Record<string, unknown>>(tenantA, flooredUnaliased)).toEqual(windowed);
+  });
+
+  /** @scenario "coding_session_events reads the declarations copy once coding-agent marks it filled" */
+  it("answers the same from coding-agent's copy once it is marked filled, and reads less", async () => {
+    const facts = harness.factDatabase;
+    const copy = `${facts}.${CODING_AGENT_SESSION_DECLARATIONS_TABLE}`;
+    const viewBody = async (name: string) => {
+      const [row] = await selectRows<{ body: string }>(
+        harness.admin,
+        "SELECT create_table_query AS body FROM system.tables " +
+          `WHERE database = '${database}' AND name = '${name}'`,
+      );
+      return row?.body ?? "";
+    };
+    const repository = ClickHouseLangWatchQLProvisioningRepository.create({
+      statements: {
+        command: async (statement) => {
+          await harness.admin.command({ query: statement });
+        },
+        rows: async (sql, params) =>
+          (
+            await harness.admin.query({
+              query: sql,
+              format: "JSONEachRow",
+              ...(params ? { query_params: { ...params } } : {}),
+            })
+          ).json<Record<string, unknown>>(),
+        insert: () => Promise.reject(new Error("the proof inserts nothing through it")),
+      },
+    });
+    const [join] = filledJoins.filledJoins();
+    if (!join) throw new Error("no view joins a filled copy");
+    const mark = filledJoins.markOf({ join, sourceDatabase: facts });
+    const before = {
+      wholeHistory: await selectRows<Record<string, unknown>>(tenantA, windowQuery(database)),
+      windowed: await selectRows<Record<string, unknown>>(tenantA, flooredWindowQuery()),
+      cost: await selectRows<Record<string, unknown>>(tenantA, costBySourceQuery(database)),
+    };
+    // A server reused from an earlier run may hold the mark already.
+    await harness.applyAsAdmin([
+      `ALTER TABLE ${copy} DELETE WHERE TenantId = '' SETTINGS mutations_sync = 2`,
+    ]);
+
+    expect(await repository.holdsFillMark(mark)).toBe(false);
+    expect(await viewBody("coding_session_events")).not.toContain(
+      CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+    );
+
+    await harness.applyAsAdmin([
+      `INSERT INTO ${copy} (TenantId, SessionId, _retention_days) ` +
+        `VALUES ('', '${SESSION_DECLARATIONS_FILLED_MARKER}', 0)`,
+    ]);
+    expect(await repository.holdsFillMark(mark)).toBe(true);
+    await harness.applyAsAdmin(
+      viewProvisioning.setupStatements({
+        names: harness.names,
+        sourceDatabase: facts,
+        dedup: SHIPPED_LWQL_DEDUP,
+        filledTables: new Set([CODING_AGENT_SESSION_DECLARATIONS_TABLE]),
+      }),
+    );
+
+    for (const name of ["coding_session_events", flooredViewName("coding_session_events")]) {
+      expect(await viewBody(name)).toContain(CODING_AGENT_SESSION_DECLARATIONS_TABLE);
+    }
+    expect(await selectRows<Record<string, unknown>>(tenantA, windowQuery(database))).toEqual(
+      before.wholeHistory,
+    );
+    expect(await selectRows<Record<string, unknown>>(tenantA, flooredWindowQuery())).toEqual(
+      before.windowed,
+    );
+    expect(await selectRows<Record<string, unknown>>(tenantA, costBySourceQuery(database))).toEqual(
+      before.cost,
+    );
+    const windowed = await measureQuery({ harness, client: tenantA, query: flooredWindowQuery() });
+    expect(windowed.rowsRead).toBeLessThan(HISTORY_ROWS / 2);
   });
 });

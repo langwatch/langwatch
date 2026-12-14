@@ -6,6 +6,11 @@
  * @see specs/lwql/api.feature
  */
 
+import {
+  CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  SESSION_DECLARATIONS_FILLED_MARKER,
+} from "@langwatch/clickhouse-markers";
+
 import { CLICKHOUSE_OVERRIDES } from "../features/lwql-catalogue/rules/lwql-clickhouse-overrides.rules.ts";
 import { CODING_TOOL_RESULTS } from "../features/lwql-catalogue/rules/lwql-coding-overrides.rules.ts";
 import {
@@ -2590,13 +2595,21 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 /**
  * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`); a
  * prompt hook's set starts at the newest prompt within 30 s, if no earlier declaration followed it.
- * Given a floored twin's bound: only sessions with a row from it, over all their history (ADR-005).
+ * Read from `from`; given a floored twin's bound, only `sessions`' sessions with a row from it.
  */
-function attributeDeclarationsSql(table: string, floor?: string): string {
+function declarationsOf({
+  from,
+  sessions,
+  floor,
+}: {
+  from: string;
+  sessions: string;
+  floor: string | undefined;
+}): string {
   const windowSessions =
     floor === undefined
       ? ""
-      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${table} WHERE TimeUnixMs >= ${floor})`;
+      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
   return `SELECT TenantId, SessionId,
   arrayMap(
     (declared, i) -> if(
@@ -2612,10 +2625,31 @@ FROM (
     arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
     arraySort(declared -> declared.1, groupArrayIf(
       (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
-  FROM ${table}
+  FROM ${from}
   WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
   GROUP BY TenantId, SessionId
 )`;
+}
+
+/** The declarations as the session events hold them: every partition a session's events are in. */
+function attributeDeclarationsSql(table: string, floor?: string): string {
+  return declarationsOf({ from: table, sessions: table, floor });
+}
+
+/**
+ * The same from coding-agent's copy, whose sort key prunes the read to the window's sessions; the
+ * window still comes from the view's own source, which its partitions bound (ADR-005).
+ */
+function copiedDeclarationsSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  return declarationsOf({ from: `${table} FINAL`, sessions: source, floor });
 }
 
 /**
@@ -2647,6 +2681,22 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
     onSourceColumns: { primary: ["TenantId", "SessionId"] },
     sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
+    filled: {
+      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+      markColumn: "SessionId",
+      markValue: SESSION_DECLARATIONS_FILLED_MARKER,
+      select: copiedDeclarationsSql,
+      // FINAL reads the sort key and the version too.
+      sourceColumns: [
+        "TenantId",
+        "SessionId",
+        "TimeUnixMs",
+        "RecordId",
+        "EventKind",
+        "Attributes",
+        "UpdatedAt",
+      ],
+    },
   },
   columns: [
     {

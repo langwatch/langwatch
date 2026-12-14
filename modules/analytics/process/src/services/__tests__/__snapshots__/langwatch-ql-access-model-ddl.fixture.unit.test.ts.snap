@@ -87,6 +87,9 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   "CREATE ROW POLICY OR REPLACE coding_agent_session_events_tenant ON langwatch.coding_agent_session_events
   USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
   TO langwatch_lwql",
+  "CREATE ROW POLICY OR REPLACE coding_agent_session_declarations_tenant ON langwatch.coding_agent_session_declarations
+  USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
+  TO langwatch_lwql",
   "CREATE ROW POLICY OR REPLACE log_records_tenant ON langwatch.log_records
   USING TenantId IN (SELECT any(TenantId) FROM langwatch.lwql_api_key_tenant_map WHERE has(splitByChar(',', getSetting('custom_api_key_hash')), KeyHash) GROUP BY KeyHash HAVING uniqExact(TenantId) = 1)
   TO langwatch_lwql",
@@ -579,6 +582,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT ON langwatch.workflow_versions_pg,
   SELECT ON langwatch.workflows_pg,
   SELECT(\`TenantId\`, \`SessionId\`, \`EventKind\`, \`Attributes\`, \`TimeUnixMs\`) ON langwatch.coding_agent_session_events,
+  SELECT(\`TenantId\`, \`SessionId\`, \`TimeUnixMs\`, \`RecordId\`, \`EventKind\`, \`Attributes\`, \`UpdatedAt\`) ON langwatch.coding_agent_session_declarations,
   SELECT(\`TenantId\`, \`CorrelationTraceId\`, \`EventName\`, \`ProviderSessionId\`, \`AttributesJson\`, \`TimeUnixMs\`) ON langwatch.log_records,
   SELECT(\`TenantId\`, \`TraceId\`, \`State\`, \`UpdatedAt\`) ON langwatch.trace_removals,
   SELECT ON langwatch.traces__floor,

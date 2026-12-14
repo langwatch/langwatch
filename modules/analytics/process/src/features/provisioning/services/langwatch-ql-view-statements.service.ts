@@ -37,6 +37,9 @@ const viewDedup = LangWatchQLViewDedupService.create();
  */
 export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = LWQL_DEFAULT_DEDUP_STRATEGY;
 
+/** No filled copy marked: every join reads its own table, as before the copy existed. */
+export const NO_FILLED_TABLES: ReadonlySet<string> = new Set();
+
 /**
  * Alias every view body gives its source table. Load-bearing, not cosmetic.
  */
@@ -246,24 +249,51 @@ function joinRelationClause({
   view,
   sourceDatabase,
   floor,
+  filledTables,
 }: {
   view: LangWatchQLViewDefinition;
   sourceDatabase: string;
   /** The floored twin's lower bound, handed to a derived relation. */
   floor: string | undefined;
+  /** The filled copies marked on this target, which a join reads in its table's place. */
+  filledTables: ReadonlySet<string>;
 }): string {
   const { join } = view;
   if (!join) {
     return "";
   }
 
-  const table = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
-  const relation = join.select ? `(\n${join.select(table, floor)}\n)` : table;
+  const database = sqlText.assertIdentifier(sourceDatabase, "sourceDatabase");
+  const table = `${database}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const derived =
+    filledRelation({ view, database, floor, filledTables }) ?? join.select?.(table, floor);
+  const relation = derived === undefined ? table : `(\n${derived}\n)`;
 
   return (
     `\n${join.kind ?? "INNER"} JOIN ${relation} ` +
     `AS ${sqlText.assertIdentifier(join.alias, "join alias")} ON ${join.on}`
   );
+}
+
+/** The copy a join reads in its table's place, once marked filled on this target; else none. */
+function filledRelation({
+  view,
+  database,
+  floor,
+  filledTables,
+}: {
+  view: LangWatchQLViewDefinition;
+  database: string;
+  floor: string | undefined;
+  filledTables: ReadonlySet<string>;
+}): string | undefined {
+  const filled = view.join?.filled;
+  if (filled === undefined || !filledTables.has(filled.table)) return undefined;
+  return filled.select({
+    table: `${database}.${sqlText.assertIdentifier(filled.table, "filled table")}`,
+    source: `${database}.${sqlText.assertIdentifier(view.sourceTable, "source table")}`,
+    ...(floor === undefined ? {} : { floor }),
+  });
 }
 
 /**
@@ -341,6 +371,7 @@ export class LangWatchQLViewStatementsService {
     floor,
     traceIds,
     traceRemovalsGranted = true,
+    filledTables = NO_FILLED_TABLES,
   }: {
     names: LangWatchQLNames;
     sourceDatabase: string;
@@ -352,6 +383,8 @@ export class LangWatchQLViewStatementsService {
     traceIds?: string;
     /** False until the reader holds its removals grant: the body then reads no removals. */
     traceRemovalsGranted?: boolean;
+    /** The filled copies marked on the target; none keeps every join on its own table. */
+    filledTables?: ReadonlySet<string>;
   }): string {
     const relation = sourceRelation({ names, sourceDatabase, view });
     // A PostgreSQL-resident source keeps one row per key, so there is no version
@@ -399,7 +432,7 @@ export class LangWatchQLViewStatementsService {
           ...floored,
           ...(traceIds === undefined ? {} : { traceIds }),
         });
-    const joinClause = joinRelationClause({ view, sourceDatabase, floor });
+    const joinClause = joinRelationClause({ view, sourceDatabase, floor, filledTables });
     const preMergeFloor = viewDedup.finalFloorClause({ view, strategy, engineDedup, ...floored });
     const enginePredicate =
       strategy === "in-tuple" ? `\n${viewDedup.predicate({ view, relation, ...floored })}` : "";

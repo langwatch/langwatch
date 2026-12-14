@@ -172,6 +172,8 @@ function removalsServer({ grant, naming }: { grant: RemovalsGrant; naming: reado
     answer(sql: string, params: Readonly<Record<string, unknown>> | undefined) {
       if (sql.includes("system.grants")) return [{ granted: held ? 1 : 0 }];
       if (!sql.includes("create_table_query")) return undefined;
+      // Only the bodies naming trace_removals: a filled copy's check asks after another relation.
+      if (params?.relation !== "trace_removals") return [];
       const asked = Array.isArray(params?.views) ? params.views.map(String) : [];
       return naming.filter((name) => asked.includes(name)).map((name) => ({ name }));
     },

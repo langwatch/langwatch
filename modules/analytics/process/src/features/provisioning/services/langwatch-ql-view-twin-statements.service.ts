@@ -37,6 +37,7 @@ interface TwinInput {
   view: LangWatchQLViewDefinition;
   dedup: LangWatchQLDedupStrategy;
   traceRemovalsGranted?: boolean;
+  filledTables?: ReadonlySet<string>;
 }
 
 export class LangWatchQLViewTwinStatementsService {
@@ -57,6 +58,7 @@ export class LangWatchQLViewTwinStatementsService {
     view,
     dedup,
     traceRemovalsGranted,
+    filledTables,
   }: TwinInput): string[] {
     const { floorColumn } = view.dedup;
     const columns = view.columns.filter((column) => column.name === floorColumn);
@@ -69,6 +71,7 @@ export class LangWatchQLViewTwinStatementsService {
         dedup,
         floor: floorBound(column.type),
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
       }),
     );
   }
@@ -84,6 +87,7 @@ export class LangWatchQLViewTwinStatementsService {
     view,
     dedup,
     traceRemovalsGranted,
+    filledTables,
   }: TwinInput): string[] {
     if (!hasTraceIdsTwin(view)) return [];
     const traceIds = `{${LWQL_TRACE_IDS_PARAMETER}:Array(String)}`;
@@ -95,6 +99,7 @@ export class LangWatchQLViewTwinStatementsService {
         dedup,
         traceIds,
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+        ...(filledTables === undefined ? {} : { filledTables }),
       }),
     ];
   }

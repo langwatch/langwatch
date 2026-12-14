@@ -114,6 +114,27 @@ interface LangWatchQLViewJoin {
    * default `TenantId`, so its row policy filters the column it carries.
    */
   readonly tenantColumn?: string;
+  /** A copy of {@link table} its owner fills, read in its place on a target once marked filled. */
+  readonly filled?: LangWatchQLFilledJoin;
+}
+
+/**
+ * Another module's copy of a joined table, which a background step fills and then marks on each
+ * ClickHouse target. Granted and policed whether marked or not; read only where marked.
+ */
+export interface LangWatchQLFilledJoin {
+  /** The copy, in the same source database as the primary. */
+  readonly table: string;
+  /** The `SessionId`-style key column whose value names the tenantless mark row. */
+  readonly markColumn: string;
+  readonly markValue: string;
+  /**
+   * The derived relation over the copy (`table`), given the view's own `source` table and, for a
+   * floored twin, its bound.
+   */
+  readonly select: (input: { table: string; source: string; floor?: string }) => string;
+  /** Columns of {@link table} the relation reads, granted on it. */
+  readonly sourceColumns: readonly string[];
 }
 
 /**
