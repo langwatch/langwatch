@@ -165,6 +165,7 @@ type RunEvaluationParams = {
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
+  isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
 };
 
@@ -353,6 +354,7 @@ export class EvaluationExecutionService {
     idempotencyKey?: string;
     signal?: AbortSignal | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
+    isGuardrail?: boolean | undefined;
     monitor?: EvaluationMonitorRun | undefined;
   }): Promise<SingleEvaluationResult> {
     return this.runEvaluation(params);

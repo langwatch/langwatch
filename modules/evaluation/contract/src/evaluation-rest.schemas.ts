@@ -22,6 +22,8 @@ export type EvaluationMonitorSummary = Readonly<{
   enabled: boolean;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
   evaluatorVersion: number | null;
+  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
+  isGuardrail?: boolean | undefined;
   /** The judge engine whose failing answers decide `passed`; null when it marks none. */
   verdictEngine?: EvaluatorEngine | null | undefined;
 }>;

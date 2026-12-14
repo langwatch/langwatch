@@ -184,8 +184,8 @@ export class InstantEvalRunService {
     const caller = await this.#callerOrRefuse({ projectId, actor });
     const rowLimit = await this.#rowLimitOrRefuse({ projectId, requested: input.limit });
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
-    const isRouted = await this.#isRouted({ projectId, accepted });
-    const ask = (isRouted: boolean) =>
+    const isRunRouted = await this.#isRouted({ projectId, accepted });
+    const ask = ({ isRouted }: { isRouted: boolean }) =>
       this.units.estimates.estimateRun({
         caller: caller.project,
         protections: caller.protections,
@@ -193,7 +193,7 @@ export class InstantEvalRunService {
         rowLimit,
         ...(isRouted ? { isRouted } : {}),
       });
-    let estimate = await ask(isRouted);
+    let estimate = await ask({ isRouted: isRunRouted });
     // An estimate is never refused by the budget: it judges nothing, and a
     // caller deciding whether to upgrade wants the price beside what is left.
     const standing = await this.units.budget.standing({ projectId });
@@ -203,7 +203,7 @@ export class InstantEvalRunService {
       standing.remainingUsd !== null &&
       estimate.priceUsd > standing.remainingUsd
     ) {
-      estimate = await ask(false);
+      estimate = await ask({ isRouted: false });
     }
 
     return standing.remainingUsd === null

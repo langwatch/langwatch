@@ -114,6 +114,7 @@ export class EvaluationJudgingService {
     /** Only a queued monitor command carries one; it becomes the retry key (decision 9). */
     idempotencyKey?: string | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
+    isGuardrail?: boolean | undefined;
     signal?: AbortSignal | undefined;
     /** Only a queued monitor's run carries one; with a trace, its verdict is kept (ADR-189). */
     monitor?: EvaluationMonitorRun | undefined;
@@ -178,6 +179,7 @@ export class EvaluationJudgingService {
     mappedData,
     idempotencyKey,
     guardrailDirection,
+    isGuardrail: isGuardrailRun = false,
     signal,
     decisionModel,
     isRoutable = false,
@@ -191,6 +193,7 @@ export class EvaluationJudgingService {
     mappedData: Record<string, unknown>;
     idempotencyKey?: string | undefined;
     guardrailDirection?: GuardrailCheckDirection | undefined;
+    isGuardrail?: boolean | undefined;
     signal?: AbortSignal | undefined;
     decisionModel?: string | undefined;
     isRoutable?: boolean | undefined;
@@ -239,7 +242,7 @@ export class EvaluationJudgingService {
       inputs,
       resolved,
       isRoutable,
-      isGuardrail: guardrailDirection !== undefined,
+      isGuardrail: guardrailDirection !== undefined || isGuardrailRun,
       text: request.text,
       questions: request.questions,
     });
