@@ -480,7 +480,7 @@ Answers at `/api/dataset/imports`, `/api/v1/dataset/imports`; also, undocumented
 
 ```typescript
 type Body = z.infer<typeof datasetRestImportSchema>; // ../contract/src/dataset-rest.schemas.ts:165
-// Response: datasetImportStartedSchema, ../contract/src/dataset.ts:684
+// Response: datasetImportStartedSchema, ../contract/src/dataset.ts:686
 interface Response {
   datasetId: string;
   slug: string;
@@ -503,7 +503,7 @@ type Body = BodyDatasetAppendImport;
 type BodyDatasetAppendImport = {
   storedObjectId: string;
 };
-// Response: datasetImportAppendedSchema, ../contract/src/dataset.ts:710
+// Response: datasetImportAppendedSchema, ../contract/src/dataset.ts:712
 interface Response {
   datasetId: string;
   recordsCreated: number;
@@ -534,7 +534,7 @@ Answers at `/api/dataset/:slugOrId/upload`, `/api/v1/dataset/:slugOrId/upload`; 
 ```typescript
 type Params = z.infer<typeof datasetRestSlugOrIdParamsSchema>; // ../contract/src/dataset-rest.schemas.ts:131
 // Multipart: { fields: datasetRestNoUploadFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:331)
-type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:710
+type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:712
 ```
 
 #### `POST /attachments` · `postApiDatasetAttachments`
@@ -551,7 +551,7 @@ interface Query {
   projectId: string;
 }
 // Multipart: { fields: datasetRestAttachmentFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:356)
-// Response: storedDatasetAttachmentSchema, ../contract/src/dataset.ts:613
+// Response: storedDatasetAttachmentSchema, ../contract/src/dataset.ts:615
 type Response = ResponseDatasetAttachment;
 type ResponseDatasetAttachment = {
   url: string;
@@ -576,7 +576,7 @@ interface Body {
   mediaType: string;
   byteLength: number;
 }
-// Response: datasetAttachmentUploadSchema, ../contract/src/dataset.ts:648
+// Response: datasetAttachmentUploadSchema, ../contract/src/dataset.ts:650
 interface Response {
   objectId: string;
   uploadUrl: string;
@@ -987,17 +987,17 @@ interface Input {
 type Output = z.infer<typeof datasetWireSchema>; // ../contract/src/dataset.ts:236
 
 // dataset.createFromStoredObject
-type Input = z.infer<typeof createDatasetFromStoredObjectInputSchema>; // ../contract/src/dataset.ts:670
-type Output = z.infer<typeof datasetImportStartedSchema>; // ../contract/src/dataset.ts:684
+type Input = z.infer<typeof createDatasetFromStoredObjectInputSchema>; // ../contract/src/dataset.ts:672
+type Output = z.infer<typeof datasetImportStartedSchema>; // ../contract/src/dataset.ts:686
 
 // dataset.appendStoredObject
-// Input: appendStoredObjectToDatasetInputSchema, ../contract/src/dataset.ts:697
+// Input: appendStoredObjectToDatasetInputSchema, ../contract/src/dataset.ts:699
 interface Input {
   projectId: string;
   slugOrId: string;
   storedObjectId: string;
 }
-type Output = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:710
+type Output = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:712
 
 // dataset.getLimits
 type Input = z.infer<typeof datasetApiProjectInputSchema>; // ../contract/src/dataset.schemas.ts:70
@@ -1013,22 +1013,22 @@ interface Output {
 }
 
 // dataset.createAttachmentUpload
-// Input: createDatasetAttachmentUploadInputSchema, ../contract/src/dataset.ts:629
+// Input: createDatasetAttachmentUploadInputSchema, ../contract/src/dataset.ts:631
 interface Input {
   projectId: string;
   filename: string;
   mediaType: string;
   byteLength: number;
 }
-type Output = z.infer<typeof datasetAttachmentUploadSchema>; // ../contract/src/dataset.ts:648
+type Output = z.infer<typeof datasetAttachmentUploadSchema>; // ../contract/src/dataset.ts:650
 
 // dataset.retryNormalize
-// Input: retryNormalizeInputSchema, ../contract/src/dataset.ts:730
+// Input: retryNormalizeInputSchema, ../contract/src/dataset.ts:732
 interface Input {
   projectId: string;
   datasetId: string;
 }
-// Output: uploadProcessingSchema, ../contract/src/dataset.ts:718
+// Output: uploadProcessingSchema, ../contract/src/dataset.ts:720
 interface Output {
   datasetId: string;
   status: "processing";

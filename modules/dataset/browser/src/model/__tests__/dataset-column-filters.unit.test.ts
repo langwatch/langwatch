@@ -133,8 +133,8 @@ describe("seen values for columns named like Object members", () => {
   });
 });
 
-/** @scenario A missing cell is empty, whatever the column is called */
 describe("cellOf()", () => {
+  /** @scenario A missing cell is empty, whatever the column is called */
   it("reads only the record's own cells", () => {
     expect(cellOf({}, "__proto__")).toBeUndefined();
     expect(cellOf({}, "constructor")).toBeUndefined();
@@ -153,10 +153,10 @@ describe("cellOf()", () => {
   });
 });
 
-/** @scenario At most 50 column filters are accepted */
 describe("the filter count limit", () => {
   const fifty = Array.from({ length: 50 }, (_, i) => contains(`c${i}`, "x"));
 
+  /** @scenario At most 50 column filters are accepted */
   it("refuses a filter on a new column once 50 are set", () => {
     expect(canSetColumnFilter({ filters: fifty, column: "extra" })).toBe(false);
     expect(setColumnFilter({ filters: fifty, filter: contains("extra", "x") })).toEqual(fifty);
