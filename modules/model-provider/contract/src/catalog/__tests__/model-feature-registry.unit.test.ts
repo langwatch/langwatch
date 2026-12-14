@@ -50,6 +50,11 @@ describe("feature registry", () => {
     expect(UNSET_ROLE_FALLBACK.JUDGE).toBe("DEFAULT");
   });
 
+  /** @scenario "The Langy role falls back to the Default role when unset" */
+  it("makes the LANGY role fall back to DEFAULT", () => {
+    expect(UNSET_ROLE_FALLBACK.LANGY).toBe("DEFAULT");
+  });
+
   describe("given the run-time agent-under-test feature", () => {
     describe("when it is looked up by key", () => {
       /** @scenario "A prompt without a model resolves the agent-under-test default" */

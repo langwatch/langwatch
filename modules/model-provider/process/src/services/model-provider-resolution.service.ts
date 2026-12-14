@@ -2,7 +2,6 @@ import {
   expandLatestAlias,
   isLatestAlias,
   isModelAllowedForFeature,
-  LANGY_CHAT_FEATURE_KEY,
   ModelNotConfiguredError,
   ModelProviderInvalidError,
   ModelRestrictedForFeatureError,
@@ -62,13 +61,6 @@ export class ModelProviderResolutionService {
 
     if (resolution) {
       return modelProviderResolutionSchema.parse({ ...resolution, feature });
-    }
-
-    if (parsed.featureKey === LANGY_CHAT_FEATURE_KEY) {
-      return this.resolve({
-        projectId: parsed.projectId,
-        featureKey: "prompt.create_default",
-      });
     }
 
     if (restrictedModels.size > 0) {
@@ -231,7 +223,7 @@ function ownKeys(feature: ModelDefaultFeature): readonly string[] {
   return [feature.key, feature.role];
 }
 
-/** The role an unset role reads once its own chain is empty (JUDGE reads DEFAULT). */
+/** The role an unset role reads once its own chain is empty (Langy and Judge read Default). */
 function fallbackKeys(feature: ModelDefaultFeature): readonly string[] {
   const fallback = UNSET_ROLE_FALLBACK[feature.role];
   return fallback ? [fallback] : [];

@@ -298,26 +298,53 @@ describe("ModelProviderResolutionService.resolve", () => {
   });
 
   describe("given Langy has no model of its own", () => {
-    it("borrows the one the playground uses", async () => {
-      // Langy is the one feature with a second chance: rather than refusing a
-      // conversation, it falls back to the general default.
+    /** @scenario "An unset Langy column resolves to the Default model" */
+    it("borrows the Default model", async () => {
+      const resolver = resolverWith({
+        configs: [
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
+          }),
+        ],
+      });
+
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({
+        model: "openai/gpt-5.5",
+        source: "role_default",
+        scope: "organization",
+        feature: { key: LANGY },
+      });
+    });
+
+    it("steps over a Default model a Langy turn cannot call", async () => {
+      // gpt-5-pro takes only high reasoning effort; a Langy turn sends medium.
       const resolver = resolverWith({
         configs: [
           config({
             scopeType: "PROJECT",
             scopeId: "project-1",
-            config: { [PLAYGROUND]: "fallback-model" },
+            config: { DEFAULT: "openai/gpt-5-pro" },
+          }),
+          config({
+            scopeType: "ORGANIZATION",
+            scopeId: "organization-1",
+            config: { DEFAULT: "openai/gpt-5.5" },
           }),
         ],
       });
 
-      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "fallback-model" });
+      await expect(resolve(resolver, LANGY)).resolves.toMatchObject({ model: "openai/gpt-5.5" });
     });
 
+    /** @scenario "Langy refuses when neither Langy nor Default has a model" */
     it("still refuses when neither has one", async () => {
       const resolver = resolverWith({ configs: [] });
 
-      await expect(resolve(resolver, LANGY)).rejects.toBeInstanceOf(ModelNotConfiguredError);
+      await expect(resolve(resolver, LANGY)).rejects.toMatchObject({
+        code: "model_not_configured",
+      });
     });
   });
 

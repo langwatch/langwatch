@@ -11,11 +11,13 @@ export const MODEL_ROLES = [
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 /**
- * The role an unset role answers with once its own scope chain is empty.
- * JUDGE reads DEFAULT until LangWatch hosts a scenario judge model; that
- * hosted model replaces this entry, as INSTANT_EVALS reads its hosted model.
+ * The role an unset role answers with once its own scope chain is empty; the resolver and the
+ * Default models table both read it. JUDGE reads DEFAULT until LangWatch hosts a judge model.
  */
-export const UNSET_ROLE_FALLBACK: Partial<Record<ModelRole, ModelRole>> = { JUDGE: "DEFAULT" };
+export const UNSET_ROLE_FALLBACK: Partial<Record<ModelRole, ModelRole>> = {
+  LANGY: "DEFAULT",
+  JUDGE: "DEFAULT",
+};
 
 export function isModelRole(value: string): value is ModelRole {
   return MODEL_ROLES.some((role) => role === value);

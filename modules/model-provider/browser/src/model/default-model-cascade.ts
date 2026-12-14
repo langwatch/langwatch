@@ -6,6 +6,7 @@
 
 import type { WireOf } from "@langwatch/api/web";
 import {
+  isModelAllowedAsRoleDefault,
   UNSET_ROLE_FALLBACK,
   type ModelDefaultConfigSnapshot as StoredModelDefaultConfigSnapshot,
   type ModelDefaultEffective,
@@ -112,18 +113,24 @@ export function resolveAtScope({
   configs,
   anchor,
   hierarchy,
+  accepts = () => true,
 }: {
   key: string;
   configs: readonly ModelDefaultConfigSnapshot[];
   anchor: AnchorScope;
   hierarchy: ScopeHierarchy;
+  /** A model the reading role cannot run is stepped over, as the server resolver does. */
+  accepts?: (model: string) => boolean;
 }): ModelDefaultEffective | null {
   for (const tier of cascadeChainFor(anchor, hierarchy)) {
     const matching = configs
       .filter((config) =>
         config.scopes.some((scope) => scope.type === tier.type && scope.id === tier.id),
       )
-      .filter((config) => config.config[key])
+      .filter((config) => {
+        const model = config.config[key];
+        return !!model && accepts(model);
+      })
       .toSorted((a, b) => toEpochMs(b.createdAt) - toEpochMs(a.createdAt));
     const winner = matching[0];
     if (winner) {
@@ -139,7 +146,7 @@ export function resolveAtScope({
 
 /**
  * A role column's cell at one scope: the role's own cascade, else its fallback role's
- * (JUDGE reads DEFAULT), flagged `inherited` so the cell renders it faded.
+ * (Langy and Judge read Default) that the role can run, flagged `inherited` so it renders faded.
  */
 export function resolveRoleAtScope({
   role,
@@ -156,6 +163,12 @@ export function resolveRoleAtScope({
   if (own) return { model: own.model, inherited: false };
   const fallback = UNSET_ROLE_FALLBACK[role];
   if (!fallback) return null;
-  const borrowed = resolveAtScope({ key: fallback, configs, anchor, hierarchy });
+  const borrowed = resolveAtScope({
+    key: fallback,
+    configs,
+    anchor,
+    hierarchy,
+    accepts: (model) => isModelAllowedAsRoleDefault(model, role),
+  });
   return borrowed ? { model: borrowed.model, inherited: true } : null;
 }
