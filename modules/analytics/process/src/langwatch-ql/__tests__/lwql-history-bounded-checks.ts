@@ -21,6 +21,8 @@ const MAX_BYTES_OVER_PLAIN = 1.5;
 const MEMORY_FLOOR_BYTES = 16 * 2 ** 20;
 /** Identical SQL measured ±6% run to run, so a twin may peak this far over its plain view. */
 const WIDE_NOISE_OVER_PLAIN = 1.1;
+/** A memory debt's twin may peak this far over plain: coding_session_events peaked 1.06x. */
+const MAX_WAIVED_MEMORY_OVER_PLAIN = 1.5;
 
 /** Per joined view, a count only its join fills: a row's own columns cannot fake it. */
 export const JOIN_PROBES: Readonly<Record<string, string>> = {
@@ -241,8 +243,8 @@ function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): s
   if (isRefused(twin) || isRefused(plain)) return [];
   // A memory debt's twin peaks about as its plain view does, so a strict bound flips on noise.
   if (waivesMemory) {
-    if (twinPeak <= MAX_BYTES_OVER_PLAIN * plainPeak) return [];
-    const over = `over ${MAX_BYTES_OVER_PLAIN}x plain ${mib(plainPeak)} MiB`;
+    if (twinPeak <= MAX_WAIVED_MEMORY_OVER_PLAIN * plainPeak) return [];
+    const over = `over ${MAX_WAIVED_MEMORY_OVER_PLAIN}x plain ${mib(plainPeak)} MiB`;
     return [`${name}: twin ${mib(twinPeak)} MiB ${over}`];
   }
   if (twinPeak <= WIDE_NOISE_OVER_PLAIN * plainPeak) return [];

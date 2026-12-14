@@ -8,6 +8,7 @@ import {
   CODING_AGENT_SESSION_DECLARATIONS_TABLE,
   deletedTraceKeys,
   SESSION_DECLARATIONS_FILLED_MARKER,
+  TRACE_REMOVALS_TABLE,
 } from "@langwatch/clickhouse-markers";
 import { ATTRIBUTE_DECLARATION_EVENT_KINDS } from "@langwatch/coding-agent-contract";
 
@@ -28,6 +29,9 @@ const COPIED_COLUMNS =
 
 /** One partition is read whole and streamed; no aggregation holds it in memory. */
 const COPY_SETTINGS = { max_threads: 4, max_execution_time: 600 } as const;
+
+/** One mutation names at most this many traces, so its statement stays small. */
+const ERASE_BATCH_TRACE_IDS = 1000;
 
 /** Copies the session events that declare attributes into the table LangWatchQL joins. */
 export class CodingAgentSessionDeclarationsClickHouseRepository implements DeclarationsRepository {
@@ -113,19 +117,36 @@ export class CodingAgentSessionDeclarationsClickHouseRepository implements Decla
   }
 
   async eraseDeletedTraces({ target }: { target: SessionDeclarationsTarget }): Promise<void> {
-    await this.clickhouse.command({
+    const { rows } = await this.clickhouse.query<{ TenantId: string; TraceId: string }>({
       ...routeOf(target),
-      sql:
-        `ALTER TABLE ${CODING_AGENT_SESSION_DECLARATIONS_TABLE} DELETE ` +
-        `WHERE (TenantId, TraceId) IN (${deletedTraceKeys({})})`,
-      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
-      kind: "write",
-      settings: { mutations_sync: 2 },
-      // One sweep over every tenant's copied rows; each row is matched to its own tenant's trace.
+      // Only the traces the copy holds rows of, so the list of deletions stays small.
+      sql: deletedTraceKeys({
+        tenantPredicate:
+          "(TenantId, TraceId) IN (SELECT DISTINCT TenantId, TraceId " +
+          `FROM ${CODING_AGENT_SESSION_DECLARATIONS_TABLE} WHERE TraceId != '')`,
+      }),
+      table: TRACE_REMOVALS_TABLE,
+      kind: "read",
+      // Every tenant's deletions the copy holds; each pair is erased under its own tenant below.
       SKIP_TENANT_CHECK: true,
-      // The sweep reaches every partition by design, once per fill of a target.
-      SKIP_COLD_SCAN_CHECK: true,
     });
+    for (const [tenantId, traceIds] of traceIdsByTenant(rows)) {
+      for (const batch of batchesOf({ items: traceIds, size: ERASE_BATCH_TRACE_IDS })) {
+        await this.clickhouse.command({
+          ...routeOf(target),
+          // Literal ids are deterministic on every replica, so no allow_nondeterministic_mutations.
+          sql:
+            `ALTER TABLE ${CODING_AGENT_SESSION_DECLARATIONS_TABLE} DELETE ` +
+            "WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: batch },
+          table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+          kind: "write",
+          settings: { mutations_sync: 2 },
+          // Routed to the target read above, which the tenant's own route may not be.
+          SKIP_TENANT_CHECK: true,
+        });
+      }
+    }
   }
 
   async markFilled({ target }: { target: SessionDeclarationsTarget }): Promise<void> {
@@ -142,6 +163,27 @@ export class CodingAgentSessionDeclarationsClickHouseRepository implements Decla
       SKIP_TENANT_CHECK: true,
     });
   }
+}
+
+/** Each tenant's distinct trace ids: a trace deleted twice has two 'deleted' rows. */
+function traceIdsByTenant(
+  rows: readonly { TenantId: string; TraceId: string }[],
+): Map<string, string[]> {
+  const byTenant = new Map<string, Set<string>>();
+  for (const row of rows) {
+    const traceIds = byTenant.get(row.TenantId) ?? new Set<string>();
+    traceIds.add(row.TraceId);
+    byTenant.set(row.TenantId, traceIds);
+  }
+  return new Map([...byTenant].map(([tenantId, traceIds]) => [tenantId, [...traceIds]]));
+}
+
+function batchesOf({ items, size }: { items: readonly string[]; size: number }): string[][] {
+  const batches: string[][] = [];
+  for (let start = 0; start < items.length; start += size) {
+    batches.push(items.slice(start, start + size));
+  }
+  return batches;
 }
 
 /** Routes a statement to the target: the shared server, or a private route's organisation. */

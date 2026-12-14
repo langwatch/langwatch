@@ -73,3 +73,11 @@ Feature: A copy of each session's declarations for LangWatchQL to join
       When the fill finishes the target
       Then it deletes every trace deleted forever from the copy, then marks the target filled
       And the copy no longer holds the erased trace, while other traces' rows stay
+
+    @unit
+    Scenario: The erase sweep deletes by named trace ids, so a replicated copy accepts it
+      Given traces deleted forever in two tenants, more than one batch of them in one tenant
+      When the fill erases them from the copy
+      Then each delete names one tenant and a batch of its trace ids, with no subquery
+      And the batches together cover exactly the deleted traces the copy holds
+      And with no deleted traces, no delete is sent
