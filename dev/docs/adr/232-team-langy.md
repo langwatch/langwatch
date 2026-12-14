@@ -282,7 +282,13 @@ Each decision carries one label, or none:
 17. **Decided: team Langy has its own flag, on by default, kept as a system kill switch**
     (product owner, 2026-12-14). Team Langy is on wherever Langy is on. Switching its flag off
     for an install, an organisation or a project restores the private-only behaviour and hides
-    team Langy's data, deleting none. While the flag is off, team Langy's surfaces are as they
+    team Langy's data, deleting none. An install switches it off with
+    `RELEASE_LANGY_TEAM_ENABLED=0`; an organisation or a project, with a targeting rule on
+    `release_langy_team_enabled`. A targeting rule on a single user or email is _not_ supported,
+    since it would split one team's answer (decision 6). While the flag store cannot be read, the
+    flag falls back to its default, on; that is safe only because team Langy sits behind
+    `release_langy_enabled`, whose default is off.
+    While the flag is off, team Langy's surfaces are as they
     are today: no Team marker, no New chat chooser, no Team group in Recent chats, and
     Daily insights on any board is today's per-person schedule, filing to the person's own inbox.
     Whether decisions 12 and 13 also wait for this flag is not decided (question 10). Hidden, not

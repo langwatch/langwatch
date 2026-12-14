@@ -896,7 +896,7 @@ Feature: Team and private Langy conversations
     Scenario: Team Langy's kill switch is on by default
       Given nobody has switched team Langy off for the install, the organisation or the project
       When team Langy's flag is read, on LangWatch Cloud or on a self-hosted install
-      Then it is on wherever Langy is on
+      Then it is on, on LangWatch Cloud and on a self-hosted install
       And an install that sets RELEASE_LANGY_TEAM_ENABLED=0 has team Langy off everywhere
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
