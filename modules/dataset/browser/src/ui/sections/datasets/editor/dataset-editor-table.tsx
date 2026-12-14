@@ -94,12 +94,10 @@ import { AddRowsFromCSVModal } from "../add-rows-from-csv-modal.tsx";
 import {
   ColumnFilterHeaderExtra,
   ColumnFilterProvider,
-  reviewBarOf,
-  SearchNotices,
-  selectionScopeLabel,
   useColumnFilterReview,
 } from "./column-filter.tsx";
 import { DatasetRowPanel, rowPanelTotal } from "./dataset-row-panel.tsx";
+import { reviewBarOf, SearchNotices, selectionScopeLabel } from "./review-bar.tsx";
 
 /**
  * Imperative surface for external writers that stream changes into the

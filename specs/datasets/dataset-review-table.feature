@@ -83,6 +83,12 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then applying or removing a filter is disabled
 
     @integration
+    Scenario: Applying an empty filter changes nothing
+      Given a dataset on its second page with a row ticked
+      When Apply is pressed with an empty box
+      Then the page and the ticked row stay as they were
+
+    @integration
     Scenario: A filter that matches nothing says so plainly
       When a column filter matches no rows
       Then the grid says no records match these filters and offers Clear filters

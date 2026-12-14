@@ -301,7 +301,7 @@ describe("given the dataset page's reading tools", () => {
       await user.click(screen.getByLabelText("Select row 2"));
     });
 
-    /** @scenario Filters wait for pending saves */
+    /** @scenario Applying an empty filter changes nothing */
     it("stays on the page when Apply is pressed with an empty box", async () => {
       await user.click(await screen.findByRole("button", { name: "Filter label" }));
       await user.click(await screen.findByRole("button", { name: "Apply" }));
