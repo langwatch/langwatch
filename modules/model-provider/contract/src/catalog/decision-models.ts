@@ -221,7 +221,7 @@ export type LangWatchHostedModel = Readonly<{
  * The judge route pricing the Evals and Judge averages were taken from. The live route pricing
  * is deployment config (INSTANT_EVAL_JUDGE_PRICING); re-take the averages when its version moves.
  */
-export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-02";
+export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
 
 /** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
 const JUDGE_LISTED_PRICE_BASE = {
@@ -234,7 +234,7 @@ const JUDGE_LISTED_PRICE_BASE = {
 /** Evals: one input price, output included. */
 const EVALS_LISTED_PRICE = { ...JUDGE_LISTED_PRICE_BASE, inputUsdPer1M: 0.37 } as const;
 
-/** Judge: under 8,000 input tokens, then Gemini Flash's 1 January price for larger calls. */
+/** Judge: one price under 8,000 input tokens, then the 1 January price for larger calls. */
 const JUDGE_LISTED_PRICE = {
   ...JUDGE_LISTED_PRICE_BASE,
   inputUsdPer1M: 0.24,

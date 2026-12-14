@@ -40,7 +40,7 @@ func langWatchKeyBundle() *domain.Bundle {
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.0546), OutputPer1MTokensUSD: usd(0)}},
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.37), OutputPer1MTokensUSD: usd(0),
-				IsAverage: true, PricingVersion: "2026-12-02"}},
+				IsAverage: true, PricingVersion: "2026-11-27.prod-1"}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -180,7 +180,7 @@ func TestModelsList_LangWatchKey_MarksTheEvalsPriceAsAnAverage(t *testing.T) {
 
 	evals := listed["langwatch/evals-preview"].Pricing
 	assert.Equal(t, true, evals["is_average"])
-	assert.Equal(t, "2026-12-02", evals["pricing_version"])
+	assert.Equal(t, "2026-11-27.prod-1", evals["pricing_version"])
 	assert.Equal(t, false, listed["langwatch/instant-preview"].Pricing["is_average"])
 }
 

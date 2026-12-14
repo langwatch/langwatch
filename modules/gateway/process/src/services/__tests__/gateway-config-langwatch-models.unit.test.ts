@@ -285,7 +285,7 @@ describe("the configuration of a project's managed model key", () => {
             input_per_1m_tokens_usd: 0.37,
             output_per_1m_tokens_usd: 0,
             is_average: true,
-            pricing_version: "2026-12-02",
+            pricing_version: "2026-11-27.prod-1",
           },
         },
         {
