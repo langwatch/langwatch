@@ -457,6 +457,23 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when one send of a routed call cannot be held and another answers", () => {
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("keeps the verdict that send gave, rather than refusing the call", async () => {
+      const { service, router, seed } = harness();
+      await seed();
+      vi.spyOn(router, "classify").mockImplementation(async ({ costCeiling }) => {
+        await costCeiling?.hold(Number.POSITIVE_INFINITY);
+        return answered(0);
+      });
+
+      const answer = await service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+      expect(answer).toMatchObject({ outcome: "judged", priceUsd: 0 });
+      expect(answer.outcome === "judged" && answer.judgement.verdicts).toHaveLength(1);
+    });
+  });
+
   describe("when an organization the meter bills makes a call", () => {
     /** @scenario "A usage-billed organization or an own decision model takes no hold" */
     it("takes no hold", async () => {

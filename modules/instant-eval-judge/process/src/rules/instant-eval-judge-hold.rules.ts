@@ -10,16 +10,16 @@ const INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD =
   BigInt(INSTANT_EVAL_FREE_BUDGET_USD) * 1_000_000_000n;
 
 /**
- * A hold outlives its call by a margin: the models door stops a call at 75 s, every send renews
- * the hold, and the store drops a hold whose process died without releasing it after this long.
+ * A hold outlives its send: the classifier may retry one send for up to 10 minutes, every send
+ * renews the hold, and the store drops a hold whose process died after this long.
  */
-export const INSTANT_EVAL_JUDGE_HOLD_TTL_MS = 3 * 60 * 1000;
+export const INSTANT_EVAL_JUDGE_HOLD_TTL_MS = 15 * 60 * 1000;
 
 /**
  * A settled hold keeps standing for the real charge until the spend row has had time to reach the
  * budget read; after that the spend counts and the hold is gone.
  */
-export const INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS = 5 * 60 * 1000;
+export const INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS = 15 * 60 * 1000;
 
 /** The id prefix that tells a single call's hold from a run's or a query's in the shared store. */
 export function instantEvalJudgeHoldIdOf({ mintedId }: { mintedId: string }): string {

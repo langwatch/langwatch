@@ -397,6 +397,8 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a judge call arrives, with a route or without
       Then its worst-case price is held against what is left, beside every other live hold of the organization, before any model is called
       And a routed call holds each send's worst case before that send goes out
+      And a send that cost less than its worst case gives the difference back at once
+      And a verdict one send gave is kept when another send could not be held
       And once answered, the hold is lowered to the price the call was charged
 
     @unit

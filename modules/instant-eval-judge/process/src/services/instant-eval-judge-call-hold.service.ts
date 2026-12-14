@@ -78,15 +78,26 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
       this.#isRefused = true;
       return Promise.resolve(false);
     }
-    const { markup } = this.deps.pricing ?? INSTANT_EVAL_PRICING;
-    const nanoUsd = instantEvalJudgeHeldPriceNanoUsdOf({ costNanoUsd, markup });
+    const nanoUsd = this.#priceOf(costNanoUsd);
     const turn = this.#queue.then(() => this.#add(nanoUsd));
     this.#queue = turn.catch(() => undefined);
     return turn;
   }
 
-  /** A send's hold stays at its worst case until the call ends; `finish` settles the whole call. */
-  settle(): void {}
+  /** Lowers the hold by what a send was held past its cost; a store that fails keeps it higher. */
+  settle({ heldNanoUsd, costNanoUsd }: { heldNanoUsd: number; costNanoUsd: number }): void {
+    const freed = this.#priceOf(heldNanoUsd) - this.#priceOf(costNanoUsd);
+    if (!(freed > 0)) return;
+    this.#queue = this.#queue
+      .then(() => this.#lower(freed))
+      .catch((error: unknown) => {
+        const { organizationId, holdId } = this.deps;
+        this.deps.logger.warn(
+          { error, organizationId, holdId },
+          "Instant Evals kept a send's hold",
+        );
+      });
+  }
 
   /** Holds the hosted classifier's worst case for a call that carries no route: its one send. */
   holdUnrouted({
@@ -112,7 +123,10 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
         if (!isHeld) giveBack();
         return isHeld;
       },
-      settle: (input) => ceiling.settle(input),
+      settle: (input) => {
+        ceiling.settle(input);
+        this.settle(input);
+      },
     };
   }
 
@@ -141,6 +155,25 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
         "Instant Evals could not settle a judge call's hold; it lapses by itself",
       );
     }
+  }
+
+  #priceOf(costNanoUsd: number): number {
+    const { markup } = this.deps.pricing ?? INSTANT_EVAL_PRICING;
+    return instantEvalJudgeHeldPriceNanoUsdOf({ costNanoUsd, markup });
+  }
+
+  /** A smaller amount under the same id always fits beside the holds it already fitted beside. */
+  async #lower(freedNanoUsd: number): Promise<void> {
+    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
+    const total = Math.max(0, this.#heldNanoUsd - freedNanoUsd);
+    const { isReserved } = await holds.reserve({
+      organizationId,
+      holdId,
+      nanoUsd: total,
+      limitNanoUsd,
+      ttlMs: INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
+    });
+    if (isReserved) this.#heldNanoUsd = total;
   }
 
   async #add(nanoUsd: number): Promise<boolean> {

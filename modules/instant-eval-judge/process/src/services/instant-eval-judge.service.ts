@@ -221,7 +221,9 @@ export class InstantEvalJudgeService {
       const costCeiling = hold.besides(call.costCeiling);
       const answer = await this.judgeAdmitted({ spend, call: { ...call, costCeiling } });
       priceUsd = answer.priceUsd;
-      if (hold.isRefused && priceUsd === 0) return exhausted({ spentNanoUsd });
+      // A send the dollar could not hold leaves a skip; a verdict another leg gave is kept.
+      const isUnanswered = answer.judgement.skippedReason !== undefined;
+      if (hold.isRefused && priceUsd === 0 && isUnanswered) return exhausted({ spentNanoUsd });
       return answer;
     } catch (error) {
       // A stop after paid legs carries what it charged; any other failure charged nothing.
