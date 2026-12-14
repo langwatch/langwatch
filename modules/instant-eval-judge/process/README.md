@@ -74,7 +74,7 @@ queryHoldPricing(): Promise<InstantEvalPricing>;
 
 #### `routedSearchCall`
 
-Whether a call of these yes or no questions really routes with the search route, and the most it can cost us. Unrouted off LangWatch Cloud, for a question that is not yes or no, for none or more than 20 questions, or where the deployed table's search slots reach only the hosted classifier: callers then send no route, so a kept answer is never named as a routed one.
+Whether yes or no questions really route with the search route, and the most it can cost us. Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search slots reach only the hosted classifier: callers then send no route.
 
 ```typescript
 routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
@@ -123,11 +123,11 @@ Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:41`. Events: `ins
 
 | Kind   | Leaf                      | Environment variable                    | Declared at                                       |
 | ------ | ------------------------- | --------------------------------------- | ------------------------------------------------- |
-| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:82`            |
-| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:83`            |
-| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:84`            |
-| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:85`            |
-| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:86`            |
+| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:85`            |
+| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:86`            |
+| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:87`            |
+| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:88`            |
+| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:89`            |
 | config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:32` |
 | config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:40` |
 | config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:42` |

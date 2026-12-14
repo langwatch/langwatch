@@ -1031,6 +1031,117 @@ describe("given a page of a routed run", () => {
   });
 });
 
+describe("given a whole routed run driven page by page against its ceiling", () => {
+  const CEILING_NANO_USD = 200_000_000;
+  const WORST_NANO_USD = 60_000_000;
+  const PAID_NANO_USD = 50_000_000;
+  const HOLD_NANO_USD = Math.ceil(CEILING_NANO_USD * 1.3);
+  const keys = Array.from({ length: 12 }, (_, at) => rowKey(`t${at}`));
+  const rows = keys.map((key) => ({ TraceId: key.traceId, annoyed: "text" }));
+  const routedRead = async () => ({ outcome: "routed", ceilingNanoUsd: 1 }) as const;
+  /** A leg that holds its worst case on the ceiling it was given, then bills what it paid. */
+  const payingAnswer: Answer = async ({ request }) => {
+    const isHeld = await request.costCeiling?.hold(WORST_NANO_USD);
+    if (!isHeld) return instantEvalSkipped("query_cost_ceiling");
+    request.costCeiling?.settle({ heldNanoUsd: WORST_NANO_USD, costNanoUsd: PAID_NANO_USD });
+    return { ...judged(0.9), costNanoUsd: PAID_NANO_USD };
+  };
+
+  async function drive({ onInsert }: { onInsert?: () => void } = {}) {
+    const { service, judge } = await judging({
+      keySource: new PagedKeys(keys),
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: routedRead },
+      answer: payingAnswer,
+      concurrency: 1,
+      ...(onInsert ? { onInsert } : {}),
+    });
+    return { service, judge };
+  }
+
+  /** @scenario "A routed run never charges more than its hold, whatever the judge would spend" */
+  it("bills at most the ceiling over every page, so never more than the hold, and skips the rest", async () => {
+    const { service, judge } = await drive();
+    let spentNanoUsd = 0;
+    let after: { traceId: string | null; spanId: string | null } = { traceId: null, spanId: null };
+    let skipped = 0;
+    for (let page = 0; page < 6; page += 1) {
+      const outcome = await service.judgePage({
+        ...INPUT,
+        page,
+        pageSize: 2,
+        afterTraceId: after.traceId,
+        afterSpanId: after.spanId,
+        routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd },
+      });
+      spentNanoUsd += outcome.costNanoUsd;
+      skipped += outcome.skipped;
+      if (!outcome.hasNextPage) break;
+      after = { traceId: outcome.cursor, spanId: outcome.cursorSpanId };
+    }
+
+    expect(spentNanoUsd).toBeGreaterThan(0);
+    expect(spentNanoUsd).toBeLessThanOrEqual(CEILING_NANO_USD);
+    expect(Math.ceil(spentNanoUsd * 1.3)).toBeLessThanOrEqual(HOLD_NANO_USD);
+    expect(skipped).toBeGreaterThan(0);
+    expect(judge.requests.every((request) => request.route?.job === "search")).toBe(true);
+  });
+
+  /** @scenario "A routed run never charges more than its hold, whatever the judge would spend" */
+  it("bills a late page under the ceiling it was given, so the run and the page stay within it", async () => {
+    const { service } = await drive();
+    const runSpent = CEILING_NANO_USD - 70_000_000;
+
+    const late = await service.judgePage({
+      ...INPUT,
+      pageSize: 4,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: runSpent },
+    });
+
+    expect(runSpent + late.costNanoUsd).toBeLessThanOrEqual(CEILING_NANO_USD);
+    expect(late.skipped).toBeGreaterThan(0);
+  });
+
+  /** @scenario "A routed page retried after a failure bills once" */
+  it("returns a cost only for the attempt that completed, so a retried page bills once", async () => {
+    let attempts = 0;
+    const { service } = await drive({
+      onInsert: () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("the judgements table is unreachable");
+      },
+    });
+    const input = {
+      ...INPUT,
+      pageSize: 2,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+    };
+
+    await expect(service.judgePage(input)).rejects.toThrow(/unreachable/);
+    const retried = await service.judgePage(input);
+
+    expect(retried.costNanoUsd).toBe(2 * PAID_NANO_USD);
+  });
+
+  /** @scenario "A routed run keeps the decision it was created with" */
+  it("judges every page routed from the intent alone, since a page never reads the flag", async () => {
+    const { service, judge } = await drive();
+
+    for (const page of [0, 1]) {
+      await service.judgePage({
+        ...INPUT,
+        page,
+        pageSize: 2,
+        routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+      });
+    }
+
+    expect(judge.requests.length).toBeGreaterThan(0);
+    expect(judge.requests.every((request) => request.route?.job === "search")).toBe(true);
+  });
+});
+
 describe("given a text a run kept its verdict for", () => {
   const routedInput = {
     ...INPUT,

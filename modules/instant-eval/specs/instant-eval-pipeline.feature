@@ -617,6 +617,25 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the page is written and the run finishes and reports the skips
 
   @unit
+  Scenario: A routed run never charges more than its hold, whatever the judge would spend
+    Given a routed run whose judge would spend more than its ceiling across its pages
+    When the run is driven page by page, each page given what is left of the ceiling
+    Then the summed charge is at most the ceiling, so at most the hold, and the rows nothing could be sent for are skipped
+    And a page judged late is given the ceiling less the run's spend, so the run and the page stay within it
+
+  @unit
+  Scenario: A routed page retried after a failure bills once
+    Given a routed page that failed before it was written
+    When the page is delivered again
+    Then only the attempt that completed reports a cost
+
+  @unit
+  Scenario: A routed run keeps the decision it was created with
+    Given a routed run created while the routed flag was on
+    When the flag is turned off before a later page
+    Then the page judges routed from its intent alone, since a page never reads the flag
+
+  @unit
   Scenario: A routed run never recalls an unrouted verdict, and an unrouted one never a routed
     Given a text a run kept a verdict for, routed or not
     When the same text is judged by a run of the other kind

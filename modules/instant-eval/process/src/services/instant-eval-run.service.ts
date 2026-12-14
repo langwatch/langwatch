@@ -426,7 +426,7 @@ export class InstantEvalRunService {
   /**
    * A routed run's estimate, which carries the ceiling it is created with, taken on every plan:
    * a run is never created routed without one, so a failed estimate refuses it. A run with no
-   * rows, or one the leaf no longer routes, is unrouted and takes today's path.
+   * rows, or one the leaf no longer routes, comes back without a ceiling and is created unrouted.
    */
   async #routedEstimateOf({
     projectId,
@@ -448,7 +448,7 @@ export class InstantEvalRunService {
       isRouted: true,
     });
 
-    return estimate.routedCeilingNanoUsd === undefined ? undefined : estimate;
+    return estimate;
   }
 
   /**

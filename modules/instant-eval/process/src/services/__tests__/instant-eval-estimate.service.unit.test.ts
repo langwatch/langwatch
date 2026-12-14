@@ -4,6 +4,7 @@
  */
 
 import type { LangWatchQLPassInput, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
+import { InstantEvalEstimateUnavailableError } from "@langwatch/instant-eval-contract";
 import {
   estimateJudgedTextTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
@@ -246,6 +247,19 @@ describe("given a routed run's estimate", () => {
     expect(result.isPriceMaximum).toBe(true);
     expect(result.requests).toBe(200);
     expect(result.totalTokens).toBe(result.avgTokens * 200);
+  });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("fails loudly when a routed estimate is asked for and no judge leaf is wired", async () => {
+    await expect(
+      harness({ total: 200 }).estimates.estimateRun({
+        caller: CALLER,
+        protections: PROTECTIONS,
+        accepted: ACCEPTED,
+        rowLimit: 10_000,
+        isRouted: true,
+      }),
+    ).rejects.toBeInstanceOf(InstantEvalEstimateUnavailableError);
   });
 
   /** @scenario "A routed run of one row can hold its first send" */

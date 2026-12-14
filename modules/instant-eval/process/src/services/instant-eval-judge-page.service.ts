@@ -7,6 +7,7 @@
 
 import { InstantEvalDecisionModelKeyInvalidError } from "@langwatch/instant-eval-contract";
 import {
+  INSTANT_EVAL_ROUTING_PROBE_TEXT,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCostCeiling,
   instantEvalPriceUsd,
@@ -391,11 +392,13 @@ export class InstantEvalJudgePageService {
     if (!routed) return null;
     try {
       if (await this.ownModels.isOwnDecisionModel({ projectId })) return null;
-      const call = await this.routing?.routedSearchCall({
-        text: "x",
+      // A run created routed with no leaf wired is judged unrouted: charged less, never more.
+      if (!this.routing) throw new Error("the judge leaf's routed read is not wired");
+      const call = await this.routing.routedSearchCall({
+        text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
         questions: loaded.questions.map(({ question }) => question),
       });
-      if (call && call.outcome !== "routed") return null;
+      if (call.outcome !== "routed") return null;
     } catch (error) {
       logger.error(
         { projectId, runId: input.runId, error },

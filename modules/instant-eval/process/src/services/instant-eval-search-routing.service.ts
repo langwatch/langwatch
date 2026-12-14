@@ -7,6 +7,7 @@
 
 import { INSTANT_EVALS_SEARCH_ROUTER_FLAG } from "@langwatch/instant-eval-contract";
 import {
+  INSTANT_EVAL_ROUTING_PROBE_TEXT,
   INSTANT_EVALS_ROUTED_FLAG,
   type InstantEvalJudgeApi,
   type InstantEvalQuestion,
@@ -19,9 +20,6 @@ import type {
 } from "./instant-eval-access.service.ts";
 
 const logger = createLogger("langwatch:instant-eval:search-routing");
-
-/** A short text for the leaf's table read: whether search routes does not depend on a text. */
-const PROBE_TEXT = "x";
 
 type SearchRoutingDeps = {
   flags: InstantEvalFlagReader;
@@ -45,9 +43,8 @@ export class InstantEvalSearchRoutingService {
     projectId: string;
     questions: readonly InstantEvalQuestion[];
   }): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
-    if (!organizationId) return false;
-    const scope = { kind: "project", projectId, organizationId } as const;
+    const scope = await this.#scopeOf(projectId);
+    if (!scope) return false;
     if (await this.deps.flags.isEnabled(INSTANT_EVALS_SEARCH_ROUTER_FLAG, scope)) return true;
     return this.#isRoutedFlagOnAndRouting({ scope, questions });
   }
@@ -65,15 +62,21 @@ export class InstantEvalSearchRoutingService {
     questions: readonly InstantEvalQuestion[];
   }): Promise<boolean> {
     try {
-      const organizationId = await this.deps.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      const scope = { kind: "project", projectId, organizationId } as const;
+      const scope = await this.#scopeOf(projectId);
+      if (!scope) return false;
       if (!(await this.#isRoutedFlagOnAndRouting({ scope, questions }))) return false;
       return !(await this.deps.ownModels.isOwnDecisionModel({ projectId }));
     } catch (error) {
       logger.error({ projectId, error }, "Instant Eval run routing could not be read; unrouted");
       return false;
     }
+  }
+
+  /** The project within its organization, which flags are read for; none without one. */
+  async #scopeOf(projectId: string) {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return undefined;
+    return { kind: "project", projectId, organizationId } as const;
   }
 
   async #isRoutedFlagOnAndRouting({
@@ -85,7 +88,10 @@ export class InstantEvalSearchRoutingService {
   }): Promise<boolean> {
     try {
       if (!(await this.deps.flags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, scope))) return false;
-      const call = await this.deps.judges.routedSearchCall({ text: PROBE_TEXT, questions });
+      const call = await this.deps.judges.routedSearchCall({
+        text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
+        questions,
+      });
       return call.outcome === "routed";
     } catch (error) {
       logger.error(

@@ -248,7 +248,8 @@ export class InstantEvalEstimateService {
     sample: readonly Record<string, unknown>[];
     accepted: AcceptedInstantEvalStatement;
   }): Promise<InstantEvalEstimate | undefined> {
-    if (!this.routing) return undefined;
+    // A routed run with no leaf wired must fail loudly, never fall back to an unbounded run.
+    if (!this.routing) throw new Error("the judge leaf's routed read is not wired");
     const questions = accepted.questions.map((question) => question.question);
     const ids = accepted.questions.map((question) => question.id);
     const text = "x".repeat(instantEvalLongestTextBytes({ rows: sample, questionIds: ids }));

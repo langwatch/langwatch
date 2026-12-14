@@ -720,6 +720,9 @@ export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteR
  */
 export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
+/** A short text for a table read: whether search routes does not depend on the text. */
+export const INSTANT_EVAL_ROUTING_PROBE_TEXT = "x";
+
 /** How a routed judgement was answered; never a provider's error text. */
 export interface InstantEvalJudgeRouting {
   /** Verdicts each backend supplied, by backend name. */
