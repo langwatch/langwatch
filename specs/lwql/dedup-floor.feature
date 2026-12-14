@@ -391,3 +391,12 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the window rule and the floor rewrite read the same statement
     Then the read reports reaches-scan exactly when the rewrite sends it to its floored twin
     And a bound in PREWHERE, on the non-leftmost side of a LEFT JOIN, on a read a WITH name spells, on a qualifier a SELECT alias shares, or on a statement naming database.view.column reports after-dedup
+
+  @unit
+  Scenario: A spans bound only in PREWHERE applies after the whole-history read
+    Given a spans read bounded below on StartTime
+    When the window rule reads it
+    Then a bound only in PREWHERE reports after-dedup, as the floor rewrite reads only WHERE
+    And the same bound in WHERE reports reaches-scan
+    And the change is deliberate: spans once reported a PREWHERE bound as reaching the scan
+    And now a bound the floor cannot use is reported as applying after the whole-history read

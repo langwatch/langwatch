@@ -195,6 +195,16 @@ describe("given a statement's view reads", () => {
       windows(`SELECT Attributes['agent.name'] AS agent FROM traces WHERE OccurredAt >= ${START}`),
     ).toEqual([{ view: "traces", window: "reaches-scan", wideColumns: ["Attributes"] }]);
   });
+
+  /** @scenario "A spans bound only in PREWHERE applies after the whole-history read" */
+  it.each([
+    ["only in PREWHERE", "after-dedup", "PREWHERE"],
+    ["in WHERE", "reaches-scan", "WHERE"],
+  ])("reports a spans read bounded %s as %s", (_case, window, clause) => {
+    expect(windows(`SELECT count() FROM spans ${clause} StartTime >= ${START}`)).toEqual([
+      { view: "spans", window, wideColumns: [] },
+    ]);
+  });
 });
 
 /** The window a view's read reports, and whether the floor rewrite sends it to its twin. */
