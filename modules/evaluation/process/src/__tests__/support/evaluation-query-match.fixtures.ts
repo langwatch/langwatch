@@ -76,8 +76,11 @@ export function queryMonitor(input: {
   sample?: number;
   query?: string | null;
   dailyCapUsd?: number;
+  /** The evaluator version the monitor runs; absent, none. */
+  evaluator?: Record<string, unknown>;
 }) {
   return buildMonitor({
+    ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
     matchPlan: input.plan,
     level: input.level ?? "trace",
@@ -189,11 +192,13 @@ export async function prepare(input: {
   traceId?: string;
   overrides?: Partial<ExecuteEvaluationCommandData>;
   dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
 }) {
   const deps = {
     ...buildExecutionDeps({ monitor: input.monitor }),
     queryMatch: input.harness.queryMatch,
     ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
   };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({

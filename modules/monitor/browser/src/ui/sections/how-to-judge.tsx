@@ -1,7 +1,7 @@
 /**
  * The editor's "How to judge" section: the engine, then its body. An LLM judge and a decision
- * model share a prompt, a result type and the answers that fail; a decision model also asks
- * extra questions and reads a reason on fail; code reads the query's variables by name.
+ * model share a prompt, a result type and the answers that fail (a decision model adds questions
+ * and reasons); code takes the query's variables; Deterministic reads a column of the query.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Lent } from "@langwatch/browser-host/lent";
@@ -24,17 +24,21 @@ import { allModelOptions } from "@langwatch/model-provider-contract";
 import { useId } from "react";
 
 import { useDecisionModels } from "../../behavior/use-decision-models.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   DEFAULT_CODE,
   withCodeInputs,
   withResultType,
   type JudgeDraft,
+  type JudgeEngineKind,
   type JudgeIssue,
 } from "../../model/online-evaluation-judge.ts";
 import { DecisionQuestions } from "../blocks/decision-asks.tsx";
 import { DecisionReasons } from "../blocks/decision-reasons.tsx";
 import { EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
+import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 
 const RESULT_TYPES = [
@@ -296,6 +300,25 @@ function CodeBody({
   );
 }
 
+/** The draft with the engine picked, its body seeded from the query where it reads one. */
+function withEngine({
+  judge,
+  engine,
+  variables,
+}: {
+  judge: JudgeDraft;
+  engine: JudgeEngineKind;
+  variables: readonly string[];
+}): JudgeDraft {
+  if (engine === "code" && judge.code === DEFAULT_CODE) {
+    return { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) };
+  }
+  if (engine === "query") {
+    return { ...judge, engine, query: withQueryColumnFor(judge.query, variables) };
+  }
+  return { ...judge, engine };
+}
+
 export function HowToJudgeSection({
   projectId,
   judge,
@@ -314,6 +337,7 @@ export function HowToJudgeSection({
   readOnlyReason?: string | undefined;
 }) {
   const engineError = issueOf(issues, "engine");
+  const isMicrobatchEnabled = useMonitorHost().isMicrobatchEnabled() === true;
   return (
     <VStack align="stretch" gap={4} data-testid="how-to-judge">
       <HStack gap={2}>
@@ -337,13 +361,8 @@ export function HowToJudgeSection({
         <>
           <EnginePicker
             value={judge.engine}
-            onChange={(engine) =>
-              onChange(
-                engine === "code" && judge.code === DEFAULT_CODE
-                  ? { ...judge, engine, code: withCodeInputs(DEFAULT_CODE, variables) }
-                  : { ...judge, engine },
-              )
-            }
+            isMicrobatchEnabled={isMicrobatchEnabled}
+            onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
           />
           {!judge.engine && (
             <Text
@@ -366,6 +385,14 @@ export function HowToJudgeSection({
               onChange={onChange}
               variables={variables}
               issues={issues}
+            />
+          )}
+          {judge.engine === "query" && (
+            <QueryJudgeBody
+              judge={judge.query}
+              onChange={(query) => onChange({ ...judge, query })}
+              variables={variables}
+              error={issueOf(issues, "column")}
             />
           )}
           {judge.engine === "code" && (

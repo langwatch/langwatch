@@ -5,20 +5,13 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
-import {
-  AVAILABLE_EVALUATORS,
-  EvaluatorApi,
-  evaluatorsSchema,
-  type EvaluatorTypes,
-} from "@langwatch/evaluator-contract";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
 import {
   MonitorApi,
   monitorConfig,
-  MonitorCheckSettingsInvalidError,
-  MonitorCheckTypeUnknownError,
   MonitorSourceProjectForbiddenError,
   monitorSettingsSchema,
   type Monitor,
@@ -57,6 +50,7 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
@@ -123,6 +117,7 @@ export class MonitorModule implements MonitorApi {
       analytics: dependencies.analytics,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
+      evaluators: dependencies.evaluators,
     });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
@@ -213,30 +208,9 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.isNameAvailable(input);
   }
 
-  /**
-   * Refuses checks that cannot run. Built-in evaluators validated against their
-   * schema; others just check type.
-   */
+  /** Refuses checks that cannot run (`assertMonitorCheckRunnable`). */
   async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
-    const { checkType, parameters } = input;
-    const isWorkflowEvaluator = checkType === "workflow";
-    const isCodeEvaluator = checkType.startsWith("code/");
-    const isCustomEvaluator = checkType.startsWith("custom/");
-
-    if (
-      AVAILABLE_EVALUATORS[checkType as EvaluatorTypes] === undefined &&
-      !isCustomEvaluator &&
-      !isWorkflowEvaluator &&
-      !isCodeEvaluator
-    ) {
-      throw new MonitorCheckTypeUnknownError(checkType);
-    }
-
-    if (isCustomEvaluator || isWorkflowEvaluator || isCodeEvaluator) return;
-
-    const settings =
-      evaluatorsSchema.shape[checkType as EvaluatorTypes].shape.settings.safeParse(parameters);
-    if (!settings.success) throw new MonitorCheckSettingsInvalidError(checkType, settings.error);
+    assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
   /** Writes the query fields only where the project has them, with the plan derived from them. */

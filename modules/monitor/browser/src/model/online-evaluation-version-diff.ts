@@ -28,7 +28,28 @@ export type EvaluatorVersionSnapshot = Readonly<{
 }>;
 
 const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
-const ENGINE_LABELS = { llm_judge: "LLM judge", decision: "Decision model", code: "Code" } as const;
+const ENGINE_LABELS = {
+  llm_judge: "LLM judge",
+  decision: "Decision model",
+  code: "Code",
+  query: "Deterministic",
+} as const;
+
+/** A deterministic judge's parts: its result type, its column and whether a match fails. */
+function withQueryFields(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+) {
+  const { resultType, column, failOnMatch } = judge.query;
+  const result = resultType === "score" ? "Score" : "Matched or No match";
+  fields.set("result", { label: "Result", kind: "value", text: result });
+  fields.set("column", { label: "Column", kind: "value", text: column });
+  if (resultType === "matched") {
+    const failOn = failOnMatch ? "Matched" : "No match";
+    fields.set("failOn", { label: "Counts as a fail", kind: "value", text: failOn });
+  }
+  return fields;
+}
 
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
 function fieldsOf(
@@ -45,6 +66,7 @@ function fieldsOf(
     fields.set("code", { label: "Code", kind: "text", text: judge.code });
     return fields;
   }
+  if (judge.engine === "query") return withQueryFields(fields, judge);
   fields.set("model", {
     label: "Model",
     kind: "value",

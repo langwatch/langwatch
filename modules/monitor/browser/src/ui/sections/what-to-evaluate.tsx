@@ -17,6 +17,7 @@ import { useState } from "react";
 
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -131,7 +132,14 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
   );
 }
 
-export function WhatToEvaluateSection({ what }: { what: WhatToEvaluate }) {
+export function WhatToEvaluateSection({
+  what,
+  reading,
+}: {
+  what: WhatToEvaluate;
+  /** How the plain-words sentence ends for the engine picked. */
+  reading?: SentenceReading;
+}) {
   const [tab, setTab] = useState<WhatTab>("plain");
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
@@ -177,6 +185,7 @@ export function WhatToEvaluateSection({ what }: { what: WhatToEvaluate }) {
             parts={what.parts}
             isEditable={what.isEditableInWords}
             onChange={what.editParts}
+            reading={reading}
           />
         </VStack>
       )}

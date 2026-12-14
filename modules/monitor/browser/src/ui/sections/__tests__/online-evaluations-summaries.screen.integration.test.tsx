@@ -135,6 +135,7 @@ const totals = (overrides: Record<string, unknown> = {}) => ({
   skipped: 0,
   passed: 0,
   passCount: 0,
+  matched: 0,
   passRate: null,
   scoreCount: 0,
   meanScore: null,
@@ -272,6 +273,43 @@ describe("given the online evaluations editor is on", () => {
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
+    });
+
+    /** @scenario A deterministic evaluation reads as matches, at no cost */
+    it("reads a deterministic evaluation's week as matches at no cost", () => {
+      state.monitors = [
+        monitor({
+          checkType: "langwatch/query",
+          evaluator: {
+            type: "evaluator",
+            config: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+            engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: true },
+          },
+        }),
+      ];
+      state.summaries = [
+        summary({
+          totals: totals({
+            runs: 2140,
+            passCount: 2140,
+            passed: 2098,
+            passRate: 0.98,
+            costUsd: 0,
+            matched: 42,
+            labels: [
+              { label: "No match", count: 2098, share: 0.98, grouped: false },
+              { label: "Matched", count: 42, share: 0.02, grouped: false },
+            ],
+          }),
+          costPerDayUsd: 0,
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      const row = rowOf("mon_judge");
+      expect(within(row).getByText("Deterministic")).toBeInTheDocument();
+      expect(within(row).getByText("42 matched of 2,140")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.00");
     });
 
     /** @scenario A viewer without cost access sees cost as hidden, not as zero */

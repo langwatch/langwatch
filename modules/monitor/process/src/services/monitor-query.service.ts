@@ -3,7 +3,16 @@
  * (release_online_evaluations_foundations), what a write leaves them as, the match plan derived
  * from them, and the shape a reader sees. ADR-235.
  */
-import type { AnalyticsApi, LangWatchQLCondition } from "@langwatch/analytics-contract";
+import type {
+  AnalyticsApi,
+  LangWatchQLCondition,
+  LangWatchQLSelection,
+} from "@langwatch/analytics-contract";
+import {
+  evaluatorRunsQueryEngine,
+  QUERY_EVALUATOR_TYPE,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   deriveMonitorMatchPlan,
@@ -43,6 +52,7 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
+  evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
 };
 
 /** What a write stores beside the fields it names. */
@@ -58,6 +68,9 @@ export type MonitorQueryColumns = Readonly<{
 }>;
 
 type MonitorWriteQueryFields = MonitorQueryWrite & {
+  checkType?: string | undefined;
+  evaluatorId?: string | null | undefined;
+  evaluatorLabel?: string | null | undefined;
   level?: MonitorLevelInput | undefined;
   executionMode?: Monitor["executionMode"] | undefined;
   threadIdleTimeout?: number | null | undefined;
@@ -121,9 +134,14 @@ export class MonitorQueryService {
       dailyCapUsd: null,
     };
     const planned = await this.plan({ projectId: input.projectId, state });
-    return "issues" in planned
-      ? { valid: false, issues: planned.issues }
-      : { valid: true, matchPlan: planned.matchPlan ?? emptyPlanFor(state) };
+    if ("issues" in planned) return { valid: false, issues: planned.issues };
+    const matchPlan = planned.matchPlan ?? emptyPlanFor(state);
+    const deterministicIssues = microbatchStatementIssues({
+      mode: matchPlan.mode,
+      selections: planned.selections,
+      isDeterministic: true,
+    });
+    return { valid: true, matchPlan, deterministicIssues };
   }
 
   /**
@@ -145,11 +163,16 @@ export class MonitorQueryService {
       throw new MonitorQueryInvalidError(touched.map((field) => unavailable(field)));
     }
     const state = stateAfter(write, existing);
+    // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
+    const isDeterministic =
+      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing }));
+    const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
     if (refused.length > 0) throw new MonitorQueryInvalidError(refused);
     if (
       touched.length === 0 &&
+      !recheck &&
       !(await this.replansOnLevelChange({ projectId, state, existing }))
     ) {
       return {};
@@ -158,7 +181,7 @@ export class MonitorQueryService {
     if (unknown.length > 0)
       throw new MonitorQueryInvalidError(unknown.map(unreadableQuerySettingIssue));
 
-    const planned = await this.plan({ projectId, state });
+    const planned = await this.plan({ projectId, state, isDeterministic });
     if ("issues" in planned) throw new MonitorQueryInvalidError(planned.issues);
     const capChanged =
       existing !== undefined &&
@@ -196,6 +219,30 @@ export class MonitorQueryService {
   }
 
   /**
+   * Whether the monitor runs the query engine after the write, decided as the run decides it: from
+   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too.
+   */
+  private async runsQueryEngine(input: {
+    projectId: string;
+    write: MonitorWriteQueryFields;
+    existing: MonitorQueryExisting | undefined;
+  }): Promise<boolean> {
+    const { projectId, write, existing } = input;
+    if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
+    const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
+    if (!id) return false;
+    const evaluator = await this.options.evaluators.findById({ id, projectId });
+    if (!evaluator) return false;
+    const label =
+      write.evaluatorLabel !== undefined ? write.evaluatorLabel : existing?.evaluatorLabel;
+    const version = await this.options.evaluators.atLabelOrLatest({
+      evaluator,
+      label: label ?? null,
+    });
+    return evaluatorRunsQueryEngine(version);
+  }
+
+  /**
    * Whether a write that names no query field still needs a new plan: the level changed on a
    * monitor holding query fields. Without the flag the stored fields are left as they are.
    */
@@ -215,7 +262,12 @@ export class MonitorQueryService {
   private async plan(input: {
     projectId: string;
     state: MonitorQueryState;
-  }): Promise<{ matchPlan: MonitorMatchPlan | null } | { issues: MonitorQueryIssue[] }> {
+    /** A deterministic check runs on the micro-batch whatever the plan's mode (ADR-247). */
+    isDeterministic?: boolean;
+  }): Promise<
+    | { matchPlan: MonitorMatchPlan | null; selections: readonly LangWatchQLSelection[] }
+    | { issues: MonitorQueryIssue[] }
+  > {
     const { projectId, state } = input;
     const issues = monitorQuerySettingIssues(state);
     const [statement, ending] = await Promise.all([
@@ -239,7 +291,7 @@ export class MonitorQueryService {
       );
     }
     if (issues.length > 0) return { issues };
-    if (!statement?.valid) return { matchPlan: null };
+    if (!statement?.valid) return { matchPlan: null, selections: [] };
     const matchPlan = deriveMonitorMatchPlan({
       level: state.level,
       conditions: statement.conditions,
@@ -250,8 +302,11 @@ export class MonitorQueryService {
     const refused = microbatchStatementIssues({
       mode: matchPlan.mode,
       selections: statement.selections,
+      isDeterministic: input.isDeterministic,
     });
-    return refused.length > 0 ? { issues: refused } : { matchPlan };
+    return refused.length > 0
+      ? { issues: refused }
+      : { matchPlan, selections: statement.selections };
   }
 
   private describeStatement(input: { projectId: string; sql: string }) {
@@ -261,7 +316,7 @@ export class MonitorQueryService {
 
 type MonitorQueryStateField = (typeof WRITE_FIELDS)[number];
 type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
-  Partial<Pick<Monitor, "executionMode">>;
+  Partial<Pick<Monitor, "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel">>;
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored; and the idle timeout an

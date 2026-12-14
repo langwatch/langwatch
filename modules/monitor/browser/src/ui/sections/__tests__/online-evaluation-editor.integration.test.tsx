@@ -81,17 +81,29 @@ function describeStatement(query: string) {
           },
         ]
       : [];
+  const selections = selectionsOf(select);
+  const outputsTraceId = selections.some(
+    ({ text, alias }) => alias === "TraceId" || (alias === null && /^(TraceId|\*)$/.test(text)),
+  );
   return {
     valid: true as const,
     matchPlan: deriveMonitorMatchPlan({
       level: "trace",
       conditions,
-      selections: selectionsOf(select),
+      selections,
       endRule: null,
       endConditions: [],
     }),
+    deterministicIssues: outputsTraceId ? [] : [TRACE_ID_MISSING],
   };
 }
+
+/** What the parse answers a deterministic check would refuse in a query with no TraceId. */
+const TRACE_ID_MISSING = {
+  field: "query" as const,
+  code: "query_trace_id_missing",
+  message: "Select TraceId as its own column: each run finds its matches by it.",
+};
 
 function wrote(procedure: string): Record<string, unknown>[] {
   return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
@@ -1213,5 +1225,213 @@ describe("given a saved online evaluation", () => {
     expect(screen.getByText("What v2 changed")).toBeInTheDocument();
     expect(screen.getByText("Against v1: Ask for short answers")).toBeInTheDocument();
     expect(screen.getByText(/and short/)).toBeInTheDocument();
+  });
+});
+
+describe("given the micro-batch is on for the project", () => {
+  const MATCHED = "SELECT TraceId, TotalPromptTokenCount > 50000 AS matched FROM traces";
+
+  function renderWithMicrobatch(host?: { params: Record<string, string> }) {
+    const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
+    return renderWithMonitorHost(
+      screenElement,
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, microbatchEnabled: true }),
+    );
+  }
+
+  async function writeStatement(statement: string) {
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+  }
+
+  /** @scenario "Deterministic is offered once the micro-batch is on" */
+  it("offers Deterministic beside the LLM judge, the decision model and code", () => {
+    renderWithMicrobatch();
+    for (const kind of ["llm_judge", "decision", "code", "query"]) {
+      expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
+    }
+    expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
+    expect(screen.getByTestId("engine-query")).not.toHaveTextContent("Soon");
+  });
+
+  /** @scenario "The plain-words sentence fits the engine picked" */
+  it("says the judge or the code reads the variables, or when the query matches", async () => {
+    renderWithMicrobatch();
+    await writeStatement(MATCHED);
+    const sentence = async () => {
+      await user().click(screen.getByText("Plain words", { selector: "span" }));
+      return screen.getByTestId("plain-words-sentence");
+    };
+
+    await pickEngine("llm_judge");
+    expect(await sentence()).toHaveTextContent("the judge reads");
+    await pickEngine("code");
+    expect(await sentence()).toHaveTextContent("the code reads");
+    await pickEngine("query");
+    expect(await sentence()).toHaveTextContent(
+      "Every trace is matched when TotalPromptTokenCount > 50000.",
+    );
+    expect(await sentence()).not.toHaveTextContent("judge");
+    expect(await sentence()).not.toHaveTextContent("as matched");
+
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    expect(await sentence()).toHaveTextContent(
+      "Every trace is scored by TotalPromptTokenCount > 50000.",
+    );
+  });
+
+  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  it("reads matched as Matched or No match, a match failing, with no model and no cap", async () => {
+    renderWithMicrobatch();
+    await writeStatement(MATCHED);
+    await pickEngine("query");
+
+    const body = screen.getByTestId("query-judge-body");
+    expect(body).toHaveTextContent("No model is called");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    expect(within(body).getByText("Matched or No match", { selector: "span" })).toBeVisible();
+    expect(within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox")).toBeChecked();
+    await waitFor(() =>
+      expect(store.estimated.at(-1)).toMatchObject({ engine: { kind: "query" } }),
+    );
+    expect(screen.queryByTestId("daily-cap")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  it("saves past a daily cap typed before Deterministic hid it", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement(MATCHED);
+    await pickEngine("llm_judge");
+    fireEvent.change(screen.getByTestId("daily-cap"), { target: { value: "abc" } });
+    await pickEngine("query");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: null });
+  });
+
+  /** @scenario "A deterministic score reads a numeric column" */
+  it("saves a langwatch/query evaluator reading tokens as a score", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId, TotalPromptTokenCount AS tokens FROM traces");
+    await pickEngine("query");
+    await user().click(
+      within(screen.getByTestId("query-judge-body")).getByText("Score", { selector: "span" }),
+    );
+    expect(screen.getByTestId("query-column")).toHaveValue("tokens");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      type: "evaluator",
+      config: {
+        evaluatorType: "langwatch/query",
+        settings: { resultType: "score", column: "tokens", failOnMatch: true },
+      },
+    });
+    expect(wrote("monitors.create")[0]).toMatchObject({ checkType: "langwatch/query" });
+  });
+
+  /** @scenario "A deterministic column the query does not select is refused" */
+  it("refuses a query that selects only TraceId", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TraceId FROM traces");
+    await pickEngine("query");
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText(
+        "Select a column for the result in the query, such as a condition AS matched.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "A deterministic query without TraceId is refused" */
+  it("refuses a query that does not select TraceId", async () => {
+    renderWithMicrobatch();
+    await name("Token spike");
+    await writeStatement("SELECT TotalPromptTokenCount > 50000 AS matched FROM traces");
+    await pickEngine("query");
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByText(TRACE_ID_MISSING.message)).toBeInTheDocument();
+  });
+
+  /** @scenario "A saved deterministic evaluation opens with its column and result type" */
+  it("opens a saved deterministic evaluation on its column, where a match passes", () => {
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        query: MATCHED,
+        checkType: "langwatch/query",
+        evaluator: {
+          ...SAVED_JUDGE,
+          config: {
+            evaluatorType: "langwatch/query",
+            settings: { resultType: "matched", column: "matched", failOnMatch: false },
+          },
+          engine: { kind: "query", resultType: "matched", column: "matched", failOnMatch: false },
+        },
+      }),
+    };
+    renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
+    expect(screen.getByTestId("engine-query")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("query-column")).toHaveValue("matched");
+    expect(
+      within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox"),
+    ).not.toBeChecked();
+  });
+
+  /** @scenario "Test it shows Matched and No match without a model call" */
+  it("shows Matched and No match for each trace at no cost", async () => {
+    store.test = {
+      kind: "answer",
+      result: {
+        ...TEST_RESULT,
+        traces: [
+          {
+            ...TEST_RESULT.traces[0],
+            variables: { matched: 1 },
+            passed: false,
+            label: "Matched",
+            costUsd: 0,
+          },
+          {
+            ...TEST_RESULT.traces[1],
+            variables: { matched: 0 },
+            passed: true,
+            label: "No match",
+            costUsd: 0,
+          },
+        ],
+        totalCostUsd: 0,
+        hasMore: false,
+      },
+    };
+    renderWithMicrobatch();
+    await writeStatement(MATCHED);
+    await pickEngine("query");
+    await user().click(screen.getByTestId("run-test"));
+
+    const rows = await screen.findByTestId("test-rows");
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: {
+        query: MATCHED,
+        evaluatorType: "langwatch/query",
+        engine: { kind: "query", column: "matched" },
+      },
+    });
+    expect(
+      within(rows)
+        .getAllByTestId("test-verdict")
+        .map((chip) => chip.textContent),
+    ).toEqual(["Matched", "No match"]);
+    expect(screen.getByTestId("test-summary")).toHaveTextContent("$0.00");
   });
 });

@@ -57,6 +57,24 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its engine reads "Code", not a model
 
     @integration
+    Scenario: A deterministic evaluation reads as matches, at no cost
+      Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
+      When the viewer opens the online evaluations list
+      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+
+    @unit
+    Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
+      Given a deterministic evaluation where a match passes, which matched 42 of 2,140 traces this week
+      When its week is read
+      Then it reads "42 matched of 2,140", the runs labelled "Matched", with a green bar
+
+    @unit
+    Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
+      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      When its window, or the judge version's row, is read
+      Then it reads as a pass rate, not as matches
+
+    @integration
     Scenario: A viewer without cost access sees cost as hidden, not as zero
       Given a viewer who may view evaluations but not cost
       When the viewer opens the online evaluations list
@@ -162,6 +180,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then each label shows its share, most common first
       And no label is coloured as a failure
+
+    @integration
+    Scenario: A deterministic evaluation leads with its matches
+      Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
+      When the viewer opens its Results tab
+      Then the headline reads "Matched", "17" and "of 850 runs, 2%"
+      And the cost reads "$0.00"
 
     @integration
     Scenario: A window without runs says so

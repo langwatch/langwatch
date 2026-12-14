@@ -42,7 +42,12 @@ function failureWords(error: unknown): string {
 type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
 /** How the panel reads a verdict: the answers that fail, and whether the judge picks categories. */
-export type VerdictReading = Readonly<{ failOn: readonly string[]; isCategory: boolean }>;
+export type VerdictReading = Readonly<{
+  failOn: readonly string[];
+  isCategory: boolean;
+  /** Whether the result is a column of the query, read with no model call (ADR-247). */
+  isDeterministic?: boolean;
+}>;
 
 /** The fails and, apart from them, the judge calls that errored: an error is no verdict. */
 function summaryOf({
@@ -251,8 +256,9 @@ function YourTraces({
       )}
       {run.status === "idle" && !blockedReason && (
         <Text textStyle="sm" color="fg.muted" data-testid="test-idle">
-          Run the judge on traces the query matched. Nothing is reported; each call is billed as a
-          test.
+          {reading.isDeterministic
+            ? "Read the result of traces the query matched from its column. Nothing is reported and no model is called."
+            : "Run the judge on traces the query matched. Nothing is reported; each call is billed as a test."}
         </Text>
       )}
       {run.status === "running" && (

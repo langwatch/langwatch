@@ -1,6 +1,7 @@
 /**
- * The engine row of How to judge: six engines, three of which the editor writes today. The rest
- * are shown with "Soon" so the row reads the same as the full set.
+ * The engine row of How to judge: six engines, four of which the editor writes today. The rest
+ * are shown with "Soon" so the row reads the same as the full set; Deterministic is "Soon" where
+ * the micro-batch does not run.
  */
 import { Box, Button, SimpleGrid, Text } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
@@ -20,10 +21,13 @@ export function EnginePicker({
   value,
   onChange,
   disabled,
+  isMicrobatchEnabled = false,
 }: {
   value: JudgeEngineKind | null;
   onChange: (engine: JudgeEngineKind) => void;
   disabled?: boolean;
+  /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
+  isMicrobatchEnabled?: boolean;
 }) {
   return (
     <SimpleGrid
@@ -40,6 +44,7 @@ export function EnginePicker({
       {ENGINE_CHOICES.map((choice) => {
         const Icon = ICONS[choice.kind];
         const isPicked = value === choice.kind;
+        const isSoon = choice.soon || (choice.needsMicrobatch && !isMicrobatchEnabled);
         return (
           <Button
             key={choice.kind}
@@ -52,9 +57,9 @@ export function EnginePicker({
             aria-pressed={isPicked}
             borderColor={isPicked ? "accent.solid" : "border"}
             borderWidth={isPicked ? "2px" : "1px"}
-            disabled={disabled || choice.soon}
+            disabled={disabled || isSoon}
             onClick={() => {
-              if (!choice.soon) onChange(choice.kind as JudgeEngineKind);
+              if (!isSoon) onChange(choice.kind as JudgeEngineKind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
@@ -62,7 +67,7 @@ export function EnginePicker({
             <Text as="span" textStyle="xs" fontWeight="medium" textAlign="center">
               {choice.label}
             </Text>
-            {choice.soon && (
+            {isSoon && (
               <Box as="span" textStyle="2xs" color="fg.muted">
                 Soon
               </Box>

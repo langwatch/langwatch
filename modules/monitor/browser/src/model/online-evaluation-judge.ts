@@ -14,22 +14,47 @@ import {
   type EvaluatorJudgeResultType,
   judgeAnswersOf,
   judgeFailOnCheckOf,
+  QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
+import {
+  DEFAULT_QUERY_JUDGE,
+  queryJudgeIssuesOf,
+  queryJudgeOfSettings,
+  queryWriteOf,
+  type QueryJudge,
+} from "./online-evaluation-deterministic.ts";
+
 /** The engines the editor can write today; the rest are shown and not offered yet. */
-export const WRITABLE_ENGINES = ["llm_judge", "decision", "code"] as const;
+export const WRITABLE_ENGINES = ["llm_judge", "decision", "code", "query"] as const;
 export type JudgeEngineKind = (typeof WRITABLE_ENGINES)[number];
 
-/** Every engine the picker shows, in the order the mocks draw them. */
+/** How the plain-words sentence ends: who reads the variables, or the query column's result. */
+export type SentenceReading =
+  | Readonly<{ kind: "reads"; words: string }>
+  | Readonly<{ kind: "query"; resultType: QueryJudge["resultType"]; column: string }>;
+
+/** The sentence ending for the engine picked; no judge reads a deterministic query's column. */
+export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
+  if (judge.engine === "query") {
+    return { kind: "query", resultType: judge.query.resultType, column: judge.query.column };
+  }
+  return { kind: "reads", words: judge.engine === "code" ? "the code reads" : "the judge reads" };
+}
+
+/**
+ * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
+ * in the one-minute micro-batch, so it is offered only where the micro-batch runs (ADR-247).
+ */
 export const ENGINE_CHOICES = [
-  { kind: "llm_judge", label: "LLM judge", soon: false },
-  { kind: "decision", label: "Decision model", soon: false },
-  { kind: "agent", label: "Agent judge", soon: true },
-  { kind: "code", label: "Code", soon: false },
-  { kind: "query", label: "Query only", soon: true },
-  { kind: "specialised", label: "Specialised model", soon: true },
+  { kind: "llm_judge", label: "LLM judge", soon: false, needsMicrobatch: false },
+  { kind: "decision", label: "Decision model", soon: false, needsMicrobatch: false },
+  { kind: "agent", label: "Agent judge", soon: true, needsMicrobatch: false },
+  { kind: "code", label: "Code", soon: false, needsMicrobatch: false },
+  { kind: "query", label: "Deterministic", soon: false, needsMicrobatch: true },
+  { kind: "specialised", label: "Specialised model", soon: true, needsMicrobatch: false },
 ] as const;
 
 export type JudgeCategory = Readonly<{ name: string; description: string }>;
@@ -51,6 +76,8 @@ export type JudgeDraft = Readonly<{
   questions: readonly DecisionQuestion[];
   reasons: readonly string[];
   code: string;
+  /** The deterministic engine's column and how it reads. */
+  query: QueryJudge;
 }>;
 
 /** The LLM judge's model until the member picks one: the catalogue default. */
@@ -83,6 +110,7 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   questions: [],
   reasons: [],
   code: DEFAULT_CODE,
+  query: DEFAULT_QUERY_JUDGE,
 };
 
 const LEGACY_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
@@ -184,7 +212,16 @@ export function withCodeInputs(code: string, variables: readonly string[]): stri
 
 /** Something that stops a save, on the part of How to judge it is about. */
 export type JudgeIssue = Readonly<{
-  field: "engine" | "model" | "prompt" | "answers" | "score" | "questions" | "reasons" | "code";
+  field:
+    | "engine"
+    | "model"
+    | "prompt"
+    | "answers"
+    | "score"
+    | "questions"
+    | "reasons"
+    | "code"
+    | "column";
   message: string;
 }>;
 
@@ -246,12 +283,23 @@ function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
 export function judgeIssuesOf({
   judge,
   variables,
+  deterministicIssues = [],
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
+  /** What the query's parse refuses for a deterministic check, such as no TraceId output. */
+  deterministicIssues?: readonly string[];
 }): JudgeIssue[] {
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
+  if (judge.engine === "query") {
+    return queryJudgeIssuesOf({ judge: judge.query, variables, deterministicIssues }).map(
+      (message) => ({
+        field: "column" as const,
+        message,
+      }),
+    );
+  }
   return [
     ...promptIssuesOf(judge, variables),
     ...resultIssuesOf(judge),
@@ -343,6 +391,14 @@ export function judgeOfEvaluator(evaluator: {
     return READ_ONLY("This evaluation runs a workflow evaluator. Edit it in its workflow.");
   }
   const legacyType = typeof config.evaluatorType === "string" ? config.evaluatorType : "";
+  if (legacyType === QUERY_EVALUATOR_TYPE) {
+    const query = queryJudgeOfSettings(config.settings);
+    return {
+      kind: "editable",
+      judge: { ...DEFAULT_JUDGE, engine: "query", query },
+      base: { type: "evaluator", config },
+    };
+  }
   const resultType = RESULT_BY_LEGACY_TYPE[legacyType];
   if (!resultType) {
     return READ_ONLY(
@@ -481,8 +537,20 @@ export function judgeWriteOf({
   evaluatorId?: string | undefined;
 }): JudgeWrite {
   if (judge.engine === "code") return codeWriteOf({ judge, variables, base, evaluatorId });
-  const kind = judge.engine === "decision" ? "decision" : "llm_judge";
   const baseConfig = base?.type === "evaluator" ? base.config : {};
+  if (judge.engine === "query") {
+    const { evaluatorType, settings, engine } = queryWriteOf(judge.query);
+    return {
+      type: "evaluator",
+      config: { ...baseConfig, evaluatorType, settings },
+      failOn: null,
+      decisionAsks: null,
+      evaluatorType,
+      settings,
+      engine,
+    };
+  }
+  const kind = judge.engine === "decision" ? "decision" : "llm_judge";
   const kept = Object.fromEntries(
     Object.entries(recordOf(baseConfig.settings)).filter(
       ([key]) => !(JUDGE_SETTING_KEYS as readonly string[]).includes(key),
@@ -530,7 +598,7 @@ export function estimateEngineOf(
   | Readonly<{ kind: JudgeEngineKind; model?: string; prompt?: string; questions?: number }>
   | undefined {
   if (!judge.engine) return undefined;
-  if (judge.engine === "code") return { kind: "code" };
+  if (judge.engine === "code" || judge.engine === "query") return { kind: judge.engine };
   const reasons = judge.resultType !== "score" && judge.reasons.some((name) => name.trim()) ? 1 : 0;
   return judge.engine === "decision"
     ? {

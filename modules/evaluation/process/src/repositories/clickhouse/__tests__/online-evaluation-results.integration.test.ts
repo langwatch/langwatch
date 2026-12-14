@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  * The list and Results tab read on the migrated `evaluation_runs`, through the routed member
  * and its tenant guard, counting the statements each read runs.
  */
@@ -47,6 +48,8 @@ const otherTenantId = `test-online-results-other-${suffix}`;
 const VERDICT = `verdict-${suffix}`;
 const SCORED = `scored-${suffix}`;
 const LABELLED = `labelled-${suffix}`;
+/** A category evaluation switched to Deterministic: Matched falls into the grouped labels. */
+const SWITCHED = `switched-${suffix}`;
 /** A second online evaluation, whose id an evaluate call on the first one's slug names. */
 const SECOND = `second-${suffix}`;
 const nowMs = Date.now();
@@ -172,6 +175,12 @@ const SEEDS: Seed[] = [
   { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
   { evaluatorId: LABELLED, hoursAgo: 6, label: "refund" },
   { evaluatorId: LABELLED, hoursAgo: 6, label: "billing" },
+  ...Array.from({ length: 11 }, (_, index) => `topic-${index}`).flatMap((label) => [
+    { evaluatorId: SWITCHED, hoursAgo: 7, label, passed: 0 },
+    { evaluatorId: SWITCHED, hoursAgo: 7, label, passed: 0 },
+  ]),
+  { evaluatorId: SWITCHED, hoursAgo: 2, label: "Matched", passed: 0 },
+  { evaluatorId: SWITCHED, hoursAgo: 2, label: "No match", passed: 1 },
   { evaluatorId: SECOND, hoursAgo: 1, passed: 1 },
   // Evaluate calls filed under the second evaluation's id: never its online runs.
   { evaluatorId: SECOND, hoursAgo: 1, passed: 0, origin: "evaluate", costUsd: 0.4 },
@@ -223,7 +232,7 @@ function repositoryOver(client: ClickHouseQueryClient) {
 }
 
 function serviceOver(client: ClickHouseQueryClient) {
-  const monitors = [VERDICT, SCORED, LABELLED].map((id) =>
+  const monitors = [VERDICT, SCORED, LABELLED, SWITCHED].map((id) =>
     buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
   );
   const service = OnlineEvaluationResultsService.create({
@@ -460,6 +469,19 @@ describe.skipIf(!clickHouseUrl)("online evaluation results on ClickHouse", () =>
         ["billing", 1],
       ]);
       expect(results.totals.labels[0]?.share).toBeCloseTo(2 / 3);
+    });
+
+    /** @scenario "The match count is exact when older labels push Matched into the grouped tail" */
+    it("counts the Matched runs before the labels are grouped", async () => {
+      const results = await serviceOver(queryClient()).getResults({
+        projectId: tenantId,
+        monitorId: SWITCHED,
+        ...window,
+      });
+
+      const shown = results.totals.labels.filter((share) => !share.grouped);
+      expect(shown.map((share) => share.label)).not.toContain("Matched");
+      expect(results.totals.matched).toBe(1);
     });
 
     /** @scenario "Scores are spread over ten equal bins" */

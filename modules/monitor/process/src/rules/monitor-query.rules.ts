@@ -147,13 +147,14 @@ const TRACE_ID_COLUMN = "TraceId";
 
 /**
  * A micro-batch run reads its matches back by the `TraceId` the statement outputs, so a plan in
- * that mode must output it as its own column. ADR-246.
+ * that mode, or any deterministic check (which always runs there), must output it. ADR-246, 247.
  */
 export function microbatchStatementIssues(input: {
   mode: MonitorMatchPlan["mode"];
   selections: readonly LangWatchQLSelection[];
+  isDeterministic?: boolean;
 }): MonitorQueryIssue[] {
-  if (input.mode !== "microbatch") return [];
+  if (input.mode !== "microbatch" && !input.isDeterministic) return [];
   const outputsTraceId = input.selections.some(
     ({ text, alias }) =>
       alias === TRACE_ID_COLUMN || (alias === null && (text === TRACE_ID_COLUMN || text === "*")),

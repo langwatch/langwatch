@@ -2,6 +2,7 @@ import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 
 import { bucketStartOf, sumCounts } from "../../rules/online-evaluation-results.rules.ts";
 import {
+  MATCHED_RESULT_LABEL,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -103,6 +104,7 @@ function countsOf(
     skipped: run.status === "skipped" ? 1 : 0,
     passed: processed && run.passed === true ? 1 : 0,
     passCount: processed && run.passed !== null ? 1 : 0,
+    matched: processed && run.label === MATCHED_RESULT_LABEL ? 1 : 0,
     scoreSum: processed ? (run.score ?? 0) : 0,
     scoreCount: processed && run.score !== null ? 1 : 0,
     labelCounts: processed && run.label ? { [run.label]: 1 } : {},
