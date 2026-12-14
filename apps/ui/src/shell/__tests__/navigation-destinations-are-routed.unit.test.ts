@@ -1,9 +1,9 @@
-import { installedModuleScreens } from "@langwatch/browser/module-screens";
 /**
  * Every destination the menus name, written as a link or declared as data, must resolve to a
  * route the table registers rather than the catch-all.
  * Spec: specs/navigation/destination-route-registration.feature
  */
+import { installedModuleScreens } from "@langwatch/browser/module-screens";
 import {
   LANGWATCH_MODELS_API_KEYS_PATH,
   LANGWATCH_MODELS_DOCS_URL,
