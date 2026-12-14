@@ -113,6 +113,8 @@ function holdUnsent({ text }: { text: string }): void {
  */
 function queueWhileBusy({ text }: { text: string }): void {
   const { activeConversationId: conversationId, turnPhase } = useLangyStore.getState();
+  // Queued is sent: the new chat's kind is decided on these words, not on what is typed later.
+  useLangyStore.getState().settlePageStart({ text });
   const queue = useLangyMessageQueue.getState();
   queue.enqueue({
     id: generate("langy").toString(),
@@ -193,6 +195,8 @@ export function useLangyPanelSend({
     const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, holdsFirstMessage });
     if (route === "ignore") return;
     if (route === "queue") return queueWhileBusy({ text });
+    // Decided on the words as sent, before the composer empties (see `selectDraftVisibility`).
+    useLangyStore.getState().settlePageStart({ text });
     if (!keepDraft) setDraft("");
     if (route === "feedback") return pinFeedbackOn(latestAssistantMessageId);
     const parts = sendPartsFor({ text, askedFrom, images: given });

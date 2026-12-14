@@ -222,9 +222,9 @@ Feature: Team and private Langy conversations
     @integration
     Scenario: A dropped page draft does not keep the new conversation private
       Given team is on offer in the project
-      And a page wrote a draft into a team member's new chat
-      When they move to another screen before sending it, so the draft is dropped
-      And they ask a question of their own
+      And a page wrote a draft and its context into a team member's new chat
+      When they move to another screen before sending it, so the draft leaves with its context
+      And they send a question of their own
       Then it starts the conversation they would have started without the draft
 
     @integration
@@ -239,10 +239,18 @@ Feature: Team and private Langy conversations
     @integration
     Scenario: A page draft cleared by hand does not keep the new conversation private
       Given team is on offer in the project
-      And a page wrote a draft into a team member's new chat
-      When they clear the draft themselves and move to another screen
-      And they ask a question of their own
+      And a page wrote a draft and its context into a team member's new chat
+      When they clear the draft and take its context off themselves
+      And they send a question of their own
       Then it starts the conversation they would have started without the draft
+
+    @integration
+    Scenario: A new chat a page wrote into stays private while anything of the page is in it
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When their first message goes out with the page's words in it, or with any context or chip still on the chat
+      Then the conversation starts private
+      And a message sent, queued or failed in that chat keeps it as it started
 
     @integration
     Scenario: A message in a conversation already open never waits for team access

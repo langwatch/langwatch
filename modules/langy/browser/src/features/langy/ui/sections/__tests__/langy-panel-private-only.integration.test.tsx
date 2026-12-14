@@ -211,15 +211,6 @@ import { useLangyMessageQueue } from "../../../../composer/behavior/langy-messag
 import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
 import { LangySidecar } from "../langy-panel.tsx";
 
-const asks: { dispose: () => void }[] = [];
-
-/** An ask for one test, let go in afterEach so no store subscription outlives the test. */
-function newAsk() {
-  const ask = createLangyAsk();
-  asks.push(ask);
-  return ask;
-}
-
 /** A person in their own personal project, where coding agents live. */
 class PersonalProjectHost extends LangyHostApi {
   project() {
@@ -409,7 +400,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const ask of asks.splice(0)) ask.dispose();
   cleanup();
   flags.released = false;
 });
@@ -682,7 +672,7 @@ describe("given team is on offer in the project", () => {
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
   it("creates a draft a page seeded as private, and New chat still starts a team one", async () => {
     const seeded = await startFromPage(() =>
-      newAsk().ask({ draft: 'Follow up on the insight "Costs doubled": ' }),
+      createLangyAsk().ask({ draft: 'Follow up on the insight "Costs doubled": ' }),
     );
 
     expect(seeded).toMatchObject({ visibility: "private" });
@@ -691,7 +681,7 @@ describe("given team is on offer in the project", () => {
 
   /** Seeds a draft about a board into the new chat, then moves the screen on so it is dropped. */
   function seedThenDrop() {
-    const ask = newAsk();
+    const ask = createLangyAsk();
     const about = { ref: "board-costs" };
     act(() => {
       ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
@@ -723,7 +713,8 @@ describe("given team is on offer in the project", () => {
 
     seedThenDrop();
 
-    expect(useLangyStore.getState().draftVisibility).toBe("team");
+    // The page's pick is held until the send decides; the marker shows what the send will be.
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "team" });
   });
@@ -746,7 +737,7 @@ describe("given team is on offer in the project", () => {
   it("goes back to team once a second page draft replaces the first and is dropped", async () => {
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
-    const ask = newAsk();
+    const ask = createLangyAsk();
     const costs = { ref: "board-costs" };
     const latency = { ref: "board-latency" };
     act(() => {
@@ -769,7 +760,7 @@ describe("given team is on offer in the project", () => {
   it("keeps the words and the private pick of a chat started after the page draft", async () => {
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
-    const ask = newAsk();
+    const ask = createLangyAsk();
     const about = { ref: "board-costs" };
     const draft = 'Follow up on the insight "Costs doubled": ';
     act(() => {
@@ -791,7 +782,7 @@ describe("given team is on offer in the project", () => {
   it("keeps a sent page draft private when the screen changes after", async () => {
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
-    const ask = newAsk();
+    const ask = createLangyAsk();
     const about = { ref: "board-costs" };
     act(() => {
       ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
@@ -807,21 +798,23 @@ describe("given team is on offer in the project", () => {
   });
 
   const COSTS = 'Follow up on the insight "Costs doubled": ';
+  const LATENCY = 'Follow up on the insight "Latency rose": ';
+  const OWN = "Where do the errors come from?";
   const ELSEWHERE = { ref: "board-errors" };
+  const COSTS_CONTEXT = {
+    kind: "dashboard",
+    ref: "board-costs",
+    label: "Costs",
+    key: "dashboard:board-costs",
+  } as const;
   type Ask = ReturnType<typeof createLangyAsk>;
   type Row = {
     state: string;
-    /** Everything before the screen moves on. */
+    /** Everything before the first message the row checks. */
     arrange: (ask: Ask) => void | Promise<void>;
-    /** What waits at the very moment the screen moves on, and only then. */
-    waits?: Partial<ReturnType<typeof useLangyStore.getState>>;
-    /** Whatever was held goes ahead once the screen has moved on. */
-    release?: () => Promise<void>;
+    /** That message going out; the person's own question unless the row says otherwise. */
+    send?: () => Promise<void>;
   };
-
-  const COSTS_CONTEXT = { kind: "dashboard", ref: "board-costs", label: "Costs" } as const;
-  const COSTS_KEY = "dashboard:board-costs";
-  const EDITED = `${COSTS} why?`;
 
   function seedAbout(
     ask: Ask,
@@ -834,18 +827,20 @@ describe("given team is on offer in the project", () => {
     });
   }
 
-  /** A first send whose create fails, handed back as the panel does when `restore` is set. */
-  async function failFirstSend({ restore }: { restore: string }) {
+  const moveOn = (ask: Ask) => act(() => ask.onScreen(ELSEWHERE));
+  const clearDraft = () => act(() => useLangyStore.getState().setDraft(""));
+
+  /** Sends what the composer holds, after writing `text` in it when given, as Enter does. */
+  async function sendFromComposer(text?: string) {
+    if (text !== undefined) act(() => useLangyStore.getState().setDraft(text));
+    await userEvent.setup().type(await screen.findByRole("textbox"), "{Enter}");
+  }
+
+  /** A first send from the composer whose create fails, handed back as the panel does. */
+  async function failFromComposer(text?: string) {
     mutation.mockRejectedValueOnce(new Error("create failed"));
-    act(() => {
-      useLangyStore.getState().setDraft("");
-      useLangyStore.getState().beginSend();
-    });
-    await sendFirstMessage().catch(() => undefined);
-    act(() => {
-      if (restore) useLangyStore.getState().setDraft(restore);
-      useLangyStore.getState().abandonSend();
-    });
+    await sendFromComposer(text);
+    await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("idle"));
   }
 
   const creates = () =>
@@ -855,86 +850,94 @@ describe("given team is on offer in the project", () => {
 
   const RESTORES: Row[] = [
     {
-      state: "an untouched page draft is dropped",
-      arrange: (ask) => seedAbout(ask, "board-costs"),
+      state: "the page draft was dropped with its context",
+      arrange: (ask) => {
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        moveOn(ask);
+      },
     },
     {
       state: "the person cleared the page draft and took its context off",
       arrange: (ask) => {
-        seedAbout(ask, "board-costs", { context: [{ ...COSTS_CONTEXT, key: COSTS_KEY }] });
-        act(() => {
-          useLangyStore.getState().setDraft("");
-          useLangyStore.getState().detachContext(COSTS_KEY);
-        });
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        clearDraft();
+        act(() => useLangyStore.getState().detachContext(COSTS_CONTEXT.key));
       },
     },
     {
-      state: "a second page draft followed a cleared one",
-      arrange: (ask) => {
+      state: "their own question failed once and is sent again",
+      arrange: async (ask) => {
         seedAbout(ask, "board-costs");
-        act(() => useLangyStore.getState().setDraft(""));
-        seedAbout(ask, "board-latency", { draft: 'Follow up on the insight "Latency rose": ' });
+        moveOn(ask);
+        await failFromComposer(OWN);
       },
+      send: () => sendFromComposer(),
     },
   ];
 
   const STAYS_PRIVATE: Row[] = [
     {
-      state: "the person cleared the page draft but its context is still attached",
+      state: "the first of two page drafts left its context on",
       arrange: (ask) => {
-        seedAbout(ask, "board-costs", { context: [{ ...COSTS_CONTEXT, key: COSTS_KEY }] });
-        act(() => useLangyStore.getState().setDraft(""));
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        clearDraft();
+        seedAbout(ask, "board-latency", { draft: LATENCY });
+        moveOn(ask);
       },
-      release: async () => {
-        expect(useLangyStore.getState().attachedContext).toHaveLength(1);
+    },
+    {
+      state: "the second of two page drafts was cleared with its context on",
+      arrange: (ask) => {
+        seedAbout(ask, "board-latency", { draft: LATENCY });
+        clearDraft();
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        clearDraft();
+        moveOn(ask);
+      },
+    },
+    {
+      state: "a chip on the page is chosen",
+      arrange: (ask) => {
+        seedAbout(ask, "board-costs");
+        moveOn(ask);
+        act(() => useLangyStore.getState().chooseChip("chip-on-page"));
       },
     },
     {
       state: "the person edited the page draft",
       arrange: (ask) => {
         seedAbout(ask, "board-costs");
-        act(() => useLangyStore.getState().setDraft(EDITED));
+        act(() => useLangyStore.getState().setDraft(`${COSTS} why?`));
+        moveOn(ask);
       },
-      release: async () => {
-        expect(useLangyStore.getState().draft).toBe(EDITED);
-      },
+      send: () => sendFromComposer(),
     },
     {
-      state: "its first send failed, was put back and is retried",
+      state: "the page draft failed to send and their own words follow",
       arrange: async (ask) => {
         seedAbout(ask, "board-costs");
-        await failFirstSend({ restore: COSTS });
+        await failFromComposer();
       },
-      release: sendFirstMessage,
     },
     {
-      state: "its send is in flight",
-      arrange: (ask) => {
+      state: "the page draft is still being sent",
+      arrange: async (ask) => {
         seedAbout(ask, "board-costs");
-        act(() => {
-          useLangyStore.getState().setDraft("");
-          useLangyStore.getState().beginSend();
-        });
+        mutation.mockReturnValueOnce(new Promise(() => undefined));
+        await sendFromComposer();
+        moveOn(ask);
       },
-      release: sendFirstMessage,
+      send: async () => undefined,
     },
     {
-      state: "it is queued for the new chat",
-      arrange: (ask) => {
+      state: "the page draft was queued while Langy checked team access",
+      arrange: async (ask) => {
+        act(() => teamAccess.loading());
         seedAbout(ask, "board-costs");
-        act(() => {
-          const queue = useLangyMessageQueue.getState();
-          queue.enqueue({ id: "queued-1", conversationId: null, text: COSTS, images: [] });
-          queue.hold(null);
-          useLangyStore.getState().setDraft("");
-        });
+        await sendFromComposer();
+        expect(useLangyStore.getState().draft).toBe("");
       },
-      release: async () => {
-        act(() => {
-          useLangyMessageQueue.getState().takeAll(null);
-        });
-        await sendFirstMessage();
-      },
+      send: async () => act(() => teamAccess.answerTeamWithNoChat()),
     },
     {
       state: "a page question waits to be sent",
@@ -943,80 +946,41 @@ describe("given team is on offer in the project", () => {
         act(() => teamAccess.loading());
         act(() => ask.ask({ question: "Why did costs double?" }));
       },
-      release: async () => {
-        act(() => teamAccess.answerTeamWithNoChat());
-        await waitFor(() => expect(creates()).not.toHaveLength(0));
-      },
+      send: async () => act(() => teamAccess.answerTeamWithNoChat()),
     },
     {
-      state: "a kickoff waits",
-      arrange: (ask) => seedAbout(ask, "board-costs"),
-      waits: { pendingKickoff: { brief: "Set up my agent" } },
-    },
-    {
-      state: "a chat start waits",
-      arrange: (ask) => seedAbout(ask, "board-costs"),
-      waits: {
-        chatStart: {
-          title: "Weekly costs",
-          intro: "I read this board, its data and its period.",
-          topic: "About this board",
-          questions: [],
-          earlierConversationId: null,
-        },
-      },
-    },
-    {
-      state: "a conversation is already open",
-      arrange: (ask) => seedAbout(ask, "board-costs"),
-      waits: { activeConversationId: "conv-open" },
-    },
-    {
-      state: "the thread holds a message that failed after the panel loaded",
+      state: "the person picked private before the page wrote in",
       arrange: async (ask) => {
-        await failFirstSend({ restore: "" });
-        // Only what is asked after the page draft is the page draft's to answer for.
-        mutation.mockClear();
+        await startPrivateFromNewChat();
         seedAbout(ask, "board-costs");
+        moveOn(ask);
       },
     },
   ];
 
-  /** Renders a new chat, sets the row up and moves the screen on from what it was about. */
-  async function moveScreenOn({ arrange, waits = {} }: Row) {
+  /** Renders a new chat and sets the row up, up to the message it checks. */
+  async function arrangeRow({ arrange }: Row) {
     sendThroughTransport();
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
-    const ask = newAsk();
-    await arrange(ask);
-
-    act(() => {
-      const prior = useLangyStore.getState();
-      useLangyStore.setState(waits);
-      ask.onScreen(ELSEWHERE);
-      // The stand-in waits for the change alone: the panel never acts on it.
-      const keys = Object.keys(waits) as (keyof typeof prior)[];
-      const back = Object.fromEntries(keys.map((key) => [key, prior[key]]));
-      useLangyStore.setState(back as Partial<typeof prior>);
-    });
+    await arrange(createLangyAsk());
   }
 
-  /** Lets the row's held send go ahead, or sends the person's next question: what it creates. */
-  async function createdVisibilities({ release }: Row) {
-    await release?.();
-    if (creates().length === 0) await sendFirstMessage();
+  /** Sends the row's message and returns the kinds every create so far asked for. */
+  async function createdVisibilities({ send = () => sendFromComposer(OWN) }: Row) {
+    await send();
+    await waitFor(() => expect(creates()).not.toHaveLength(0));
     return new Set(creates().map((input) => input.visibility));
   }
 
   /**
    * @scenario "A dropped page draft does not keep the new conversation private"
    * @scenario "A page draft cleared by hand does not keep the new conversation private"
-   * @scenario "A conversation started from a page or a board is private, even where team is on offer"
    */
   it.each(RESTORES)(
-    "restores the earlier pick when the page draft was never sent and nothing waits: $state",
+    "starts as the chat was before the page once nothing of the page is in it: $state",
     async (row) => {
-      await moveScreenOn(row);
+      await arrangeRow(row);
 
       expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
       expect(await createdVisibilities(row)).toEqual(new Set(["team"]));
@@ -1026,14 +990,13 @@ describe("given team is on offer in the project", () => {
   /**
    * @scenario "A dropped page draft does not keep the new conversation private"
    * @scenario "A page draft cleared by hand does not keep the new conversation private"
-   * @scenario "A conversation started from a page or a board is private, even where team is on offer"
+   * @scenario "A new chat a page wrote into stays private while anything of the page is in it"
    */
   it.each(STAYS_PRIVATE)(
-    "keeps the chat private when a send was attempted or something waits: $state",
+    "keeps the chat private while anything of the page is in it or was sent: $state",
     async (row) => {
-      await moveScreenOn(row);
+      await arrangeRow(row);
 
-      expect(useLangyStore.getState().draftVisibility).toBe("private");
       expect(teamMarker()).toBeNull();
       expect(await createdVisibilities(row)).toEqual(new Set(["private"]));
     },
@@ -1042,7 +1005,7 @@ describe("given team is on offer in the project", () => {
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
   it("creates a chat about a board as private, and New chat still starts a team one", async () => {
     const aboutBoard = await startFromPage(() =>
-      newAsk().startChat({
+      createLangyAsk().startChat({
         title: "Weekly costs",
         intro: "I read this board, its data and its period.",
         topic: "About this board",

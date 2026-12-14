@@ -4,7 +4,7 @@
  * moves on. Text the reader typed is never dropped. Pure.
  */
 
-import type { LangyConversationVisibility, LangyDraftAbout } from "@langwatch/langy-contract";
+import type { LangyDraftAbout } from "@langwatch/langy-contract";
 
 /**
  * A seeded draft, the context chips that came with it, and whether what it is about has
@@ -16,8 +16,6 @@ export type SeededDraft = {
   contextIds: readonly string[];
   /** Page chips the ask chose that were not chosen before it, so they leave with the seed. */
   chipIds?: readonly string[];
-  /** The new chat's pick before the seed made it page-started; absent when the seed kept it. */
-  visibilityBefore?: LangyConversationVisibility | null;
   /** The `conversationEpoch` it was seeded in: a new chat or scope is not the seed's. */
   epoch: number;
   shown: boolean;
