@@ -57,6 +57,12 @@ function resultText(dependency: EvaluationDependency): string {
   return typeof dependency.score === "number" ? String(dependency.score) : "";
 }
 
+/** The upstream result as the judge reads it: `upstream_result` and `upstream_details`. */
+export function upstreamVariablesOf(dependency: EvaluationDependency): Record<string, string> {
+  const [result, details] = MONITOR_UPSTREAM_VARIABLES;
+  return { [result]: resultText(dependency), [details]: dependency.details ?? "" };
+}
+
 /** The query's variables with the upstream result added; a selected variable keeps its name. */
 export function withUpstreamVariables({
   variables,
@@ -66,6 +72,20 @@ export function withUpstreamVariables({
   dependency: EvaluationDependency | undefined;
 }): Readonly<Record<string, unknown>> {
   if (!dependency) return variables;
-  const [result, details] = MONITOR_UPSTREAM_VARIABLES;
-  return { [result]: resultText(dependency), [details]: dependency.details ?? "", ...variables };
+  return { ...upstreamVariablesOf(dependency), ...variables };
+}
+
+/**
+ * What the judge reads beyond the trace: the statement's variables, which already carry the
+ * upstream result; else, when nothing was selected, the upstream result beside the mappings.
+ */
+export function judgedInputsOf({
+  variables,
+  dependency,
+}: {
+  variables: Readonly<Record<string, unknown>> | undefined;
+  dependency: EvaluationDependency | undefined;
+}): { variables?: Record<string, unknown>; upstream?: Record<string, unknown> } {
+  if (variables) return { variables: { ...variables } };
+  return dependency ? { upstream: upstreamVariablesOf(dependency) } : {};
 }

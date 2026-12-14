@@ -72,14 +72,33 @@ Feature: An online evaluation runs when the result it reads lands
     Then nothing is queued and the drop is logged
 
   @unit
-  Scenario: A trace whose summary cannot be read queues nothing
-    When "Task resolved" reports a processed result on a trace with no summary
+  Scenario: A trace whose summary cannot be read yet is delivered again
+    When "Task resolved" reports a processed result on a trace whose summary does not read back yet
     Then nothing is queued
+    And the result is delivered again, so the dependent run queues once the summary reads back
+
+  @unit
+  Scenario: A flag that cannot be read is delivered again
+    When "Task resolved" reports a processed result and the flag store cannot be read
+    Then nothing is queued
+    And the result is delivered again rather than read as the flag off
+
+  @unit
+  Scenario: A redelivered result keeps one queued run and another result on the trace adds its own
+    When "Task resolved" reports the same result twice and then a second result on the same trace
+    Then "Why not resolved" holds one queued run for each of the two results
 
   @unit
   Scenario: The matched dependent run reads the upstream result as variables
     When the micro-batch matches a trace queued with an upstream label "unresolved" and details
     Then the judge reads upstream_result as "unresolved" and upstream_details as the details
+
+  @unit
+  Scenario: A dependent query that selects no variables still hands the judge the upstream result
+    Given the query of "Why not resolved" selects only TraceId
+    When the micro-batch matches a trace queued with an upstream result
+    Then the judge reads the trace through its mappings as before
+    And upstream_result and upstream_details are added beside them
 
   @unit
   Scenario: A variable the query selects under the same name wins over the upstream result

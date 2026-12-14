@@ -130,8 +130,10 @@ export function useOnlineEvaluationForm({
   const api = useSaveApi();
 
   const variables = [
-    ...what.parts.variables.map((variable) => variable.name),
-    ...upstreamVariablesOf(upstreamIdsOf(what.parts)),
+    ...new Set([
+      ...what.parts.variables.map((variable) => variable.name),
+      ...upstreamVariablesOf(upstreamIdsOf(what.parts)),
+    ]),
   ];
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;
   const write = judgeWriteOf({ judge, variables, base: origin?.base, evaluatorId });

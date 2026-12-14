@@ -30,6 +30,7 @@ import { dependentEvaluationIdOf } from "../../../../rules/evaluation-dependent.
 import { isEvaluationSampled } from "../../../../rules/evaluation-sampling.rules.ts";
 import { EvaluationMicrobatchQueueService } from "../../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import {
+  DependentTraceNotReadableError,
   EvaluationDependentDispatchService,
   type EvaluationReportedResult,
 } from "../evaluation-dependent-dispatch.service.ts";
@@ -57,7 +58,7 @@ const dependentMonitor = (input: { sample?: number; level?: "trace" | "thread" }
 function harness(
   input: {
     dependents?: MonitorDependent[];
-    flag?: boolean;
+    flag?: boolean | Error;
     summary?: TraceSummaryData | null;
   } = {},
 ) {
@@ -71,7 +72,12 @@ function harness(
       findSummary: async () =>
         input.summary === undefined ? { ...SUMMARY, occurredAt: 1_000 } : input.summary,
     }),
-    flag: { isOn: async () => input.flag ?? true },
+    flag: {
+      isOnStrictly: async () => {
+        if (input.flag instanceof Error) throw input.flag;
+        return input.flag ?? true;
+      },
+    },
     queue: EvaluationMicrobatchQueueService.create({ queue }),
   });
   const report = (reported: EvaluationReportedResult = result()) =>
@@ -109,7 +115,7 @@ describe("a reported result for an evaluation others run after", () => {
       expect(findDependents).toHaveBeenCalledWith({ projectId: PROJECT, id: UPSTREAM });
       expect(await queued()).toEqual([
         {
-          traceId: TRACE,
+          slot: `${TRACE}/${dependentEvaluationIdOf({ upstreamEvaluationId: "evaluation-upstream", monitorId: DEPENDENT })}`,
           entry: {
             ticks: 0,
             data: expect.objectContaining({
@@ -148,6 +154,23 @@ describe("a reported result for an evaluation others run after", () => {
       });
       expect(a?.entry?.data.evaluationId).toBe(id);
       expect(b?.entry?.data.evaluationId).toBe(id);
+    });
+
+    /** @scenario "A redelivered result keeps one queued run and another result on the trace adds its own" */
+    it("holds one run for a redelivered result and a second for another result", async () => {
+      const { report, queued } = harness();
+
+      await report();
+      await report();
+      await report(result({ evaluationId: "evaluation-upstream-again", label: "resolved" }));
+
+      const held = await queued();
+      expect(
+        held
+          .map((one) => one.entry?.data.dependency?.evaluationId)
+          .toSorted((a, b) => String(a).localeCompare(String(b))),
+      ).toEqual(["evaluation-upstream", "evaluation-upstream-again"]);
+      expect(new Set(held.map((one) => one.entry?.data.traceId))).toEqual(new Set([TRACE]));
     });
   });
 
@@ -234,13 +257,24 @@ describe("a reported result for an evaluation others run after", () => {
       );
     });
 
-    /** @scenario "A trace whose summary cannot be read queues nothing" */
-    it("queues nothing when the trace has no summary", async () => {
+    /** @scenario "A trace whose summary cannot be read yet is delivered again" */
+    it("throws for a trace with no summary yet, so the result is delivered again", async () => {
       const { report, queued } = harness({ summary: null });
 
-      await report();
+      await expect(report()).rejects.toBeInstanceOf(DependentTraceNotReadableError);
 
       expect(await queued()).toEqual([]);
+    });
+
+    /** @scenario "A flag that cannot be read is delivered again" */
+    it("throws when the flag cannot be read, so the result is delivered again", async () => {
+      const failure = new Error("flag store down");
+      const { report, queued, findDependents } = harness({ flag: failure });
+
+      await expect(report()).rejects.toBe(failure);
+
+      expect(await queued()).toEqual([]);
+      expect(findDependents).not.toHaveBeenCalled();
     });
   });
 });

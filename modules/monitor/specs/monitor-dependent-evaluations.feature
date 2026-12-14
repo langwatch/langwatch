@@ -105,6 +105,20 @@ Feature: An online evaluation can run after another evaluation's result
     Then "Why not resolved" cannot be picked and says it would loop
 
   @unit
+  Scenario: A condition on another evaluation reads in either predicate order
+    Given a query whose condition reads "WHERE Label = 'unresolved' AND EvaluatorId = 'monitor_task'"
+    When the editor reads the condition
+    Then it reads as "After: Task resolved = unresolved", as the server reads the dependency
+
+  @unit
+  Scenario: The editor says when it could not load the other evaluations and retries
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    And the project's evaluations cannot be read
+    When a member picks "Another evaluation" as a condition field
+    Then the picker says it could not load the other evaluations, with Retry
+    And Retry reads them again
+
+  @unit
   Scenario: A save the server refuses for a loop names the evaluation in the editor
     Given release_online_evaluations_editor and release_online_evaluations_microbatch on
     When a member saves a query that the server refuses with query_dependency_cycle

@@ -68,6 +68,24 @@ describe("an online evaluation that reads another evaluation's result", () => {
       );
     });
 
+    /** @scenario "A dependent query that selects no variables still hands the judge the upstream result" */
+    it("keeps the mappings and adds upstream_result beside them", async () => {
+      const harness = matchHarness({ microbatchFlag: true });
+
+      const { deps } = await prepare({
+        monitor: dependentMonitor(),
+        harness,
+        attempt: 1,
+        overrides: { microbatch: { variables: null }, dependency: dependency() },
+      });
+
+      const [command] = deps.evaluations.executeForTrace.mock.calls[0] ?? [];
+      expect(command).toMatchObject({
+        upstream: { upstream_result: "unresolved", upstream_details: "The customer asked twice" },
+      });
+      expect(command).not.toHaveProperty("variables");
+    });
+
     /** @scenario "A variable the query selects under the same name wins over the upstream result" */
     it("keeps the query's own upstream_result", async () => {
       const harness = matchHarness({ microbatchFlag: true });

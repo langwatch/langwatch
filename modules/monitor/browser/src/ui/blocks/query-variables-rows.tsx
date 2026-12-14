@@ -15,6 +15,7 @@ import {
 import { ArrowRight, Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import {
   conditionLabel,
   conditionWords,
@@ -29,7 +30,6 @@ import {
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
-import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { LevelPicker } from "./level-picker.tsx";
 import { VariableMenu } from "./variable-menu.tsx";

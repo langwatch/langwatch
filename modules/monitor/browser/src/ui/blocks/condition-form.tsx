@@ -3,6 +3,7 @@
  * for metadata. A condition the editor cannot put in words shows its SQL instead.
  */
 import {
+  Alert,
   Button,
   Code,
   HStack,
@@ -14,6 +15,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { useId, useState } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   CUSTOM_FIELD_KEY,
@@ -27,7 +29,6 @@ import {
   offeredConditionFields,
   type QueryCondition,
 } from "../../model/online-evaluation-query-words.ts";
-import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
@@ -80,35 +81,48 @@ function UpstreamSelect({
   onDraft: (draft: ConditionWords) => void;
   invalid?: { input: "key" | "value"; errorId: string };
 }) {
-  const { choices, nameOf } = useUpstreamEvaluations();
+  const { choices, nameOf, loadFailure } = useUpstreamEvaluations();
   const picked = draft.key ?? "";
   const isUnlisted = picked !== "" && !choices.some((choice) => choice.id === picked);
   return (
-    <NativeSelect.Root size="sm" width="full">
-      <NativeSelect.Field
-        aria-label="Evaluation"
-        aria-invalid={invalid?.input === "key" ? true : undefined}
-        aria-describedby={invalid?.input === "key" ? invalid.errorId : undefined}
-        value={picked}
-        onChange={(event) => onDraft({ ...draft, key: event.target.value })}
-      >
-        <option value="" disabled>
-          Pick an evaluation
-        </option>
-        {isUnlisted && <option value={picked}>{nameOf(picked) ?? picked}</option>}
-        {choices.map((choice) => (
-          <option
-            key={choice.id}
-            value={choice.id}
-            disabled={choice.wouldLoop}
-            title={choice.wouldLoop ? "Would loop: it already runs after this one" : undefined}
-          >
-            {choice.wouldLoop ? `${choice.name} (would loop)` : choice.name}
+    <VStack align="stretch" gap={2} width="full">
+      <NativeSelect.Root size="sm" width="full">
+        <NativeSelect.Field
+          aria-label="Evaluation"
+          aria-invalid={invalid?.input === "key" ? true : undefined}
+          aria-describedby={invalid?.input === "key" ? invalid.errorId : undefined}
+          value={picked}
+          onChange={(event) => onDraft({ ...draft, key: event.target.value })}
+        >
+          <option value="" disabled>
+            Pick an evaluation
           </option>
-        ))}
-      </NativeSelect.Field>
-      <NativeSelect.Indicator />
-    </NativeSelect.Root>
+          {isUnlisted && <option value={picked}>{nameOf(picked) ?? picked}</option>}
+          {choices.map((choice) => (
+            <option
+              key={choice.id}
+              value={choice.id}
+              disabled={choice.wouldLoop}
+              title={choice.wouldLoop ? "Would loop: it already runs after this one" : undefined}
+            >
+              {choice.wouldLoop ? `${choice.name} (would loop)` : choice.name}
+            </option>
+          ))}
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+      {loadFailure && (
+        <Alert.Root status="error" size="sm" data-testid="upstream-load-failed">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>Couldn't load the other evaluations.</Alert.Title>
+          </Alert.Content>
+          <Button size="xs" variant="outline" onClick={loadFailure.retry}>
+            Retry
+          </Button>
+        </Alert.Root>
+      )}
+    </VStack>
   );
 }
 

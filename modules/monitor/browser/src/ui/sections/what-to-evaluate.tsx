@@ -16,11 +16,11 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { upstreamIdsOf } from "../../model/online-evaluation-query-words.ts";
-import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";

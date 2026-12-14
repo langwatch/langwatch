@@ -93,7 +93,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
       });
       expect(queued).toEqual([
         {
-          traceId: TRACE,
+          slot: TRACE,
           entry: {
             ticks: 0,
             data: expect.objectContaining({

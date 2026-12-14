@@ -3,9 +3,9 @@ import type { MicrobatchQueuedTrace } from "../rules/evaluation-microbatch.rules
 /** One monitor of one project. */
 export type MicrobatchMonitorKey = Readonly<{ projectId: string; monitorId: string }>;
 
-/** A queued trace and its entry; an entry this release cannot read is absent. */
+/** A queued slot and its entry; an entry this release cannot read is absent. */
 export type MicrobatchQueuedRead = Readonly<{
-  traceId: string;
+  slot: string;
   entry: MicrobatchQueuedTrace | undefined;
 }>;
 
@@ -14,7 +14,7 @@ export type MicrobatchEnqueueOutcome = "queued" | "present" | "full";
 
 /**
  * The traces each trace-level online evaluation waits to check on the one-minute micro-batch,
- * shared by every worker. ADR-246.
+ * shared by every worker, each in a slot: its trace, or a dependent run's (ADR-249). ADR-246.
  * Spec: modules/evaluation/specs/online-evaluation-microbatch.feature
  */
 export interface EvaluationMicrobatchQueueRepository {
@@ -24,7 +24,7 @@ export interface EvaluationMicrobatchQueueRepository {
    */
   enqueue(
     input: MicrobatchMonitorKey & {
-      traceId: string;
+      slot: string;
       entry: MicrobatchQueuedTrace;
       now: number;
       maxQueued: number;
@@ -39,11 +39,11 @@ export interface EvaluationMicrobatchQueueRepository {
     input: MicrobatchMonitorKey & { now: number; limit: number },
   ): Promise<MicrobatchQueuedRead[]>;
   /** Drops traces from a monitor's queue. */
-  remove(input: MicrobatchMonitorKey & { traceIds: readonly string[] }): Promise<void>;
+  remove(input: MicrobatchMonitorKey & { slots: readonly string[] }): Promise<void>;
   /** Writes back traces checked again on a later tick, due from `dueAt`; one gone stays gone. */
   retry(
     input: MicrobatchMonitorKey & {
-      traces: readonly Readonly<{ traceId: string; entry: MicrobatchQueuedTrace }>[];
+      traces: readonly Readonly<{ slot: string; entry: MicrobatchQueuedTrace }>[];
       dueAt: number;
     },
   ): Promise<void>;

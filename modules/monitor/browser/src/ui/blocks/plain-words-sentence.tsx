@@ -7,6 +7,7 @@ import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Fragment, type ReactNode } from "react";
 
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
@@ -20,7 +21,6 @@ import {
   type QueryParts,
   type QueryVariable,
 } from "../../model/online-evaluation-query-words.ts";
-import { useUpstreamEvaluations } from "../../model/online-evaluation-upstream.ts";
 import { SentenceAddLink, SentenceToken } from "../elements/sentence-token.tsx";
 import { ConditionPopover } from "./condition-popover.tsx";
 import { LevelPicker } from "./level-picker.tsx";

@@ -4,6 +4,7 @@ import { createLogger } from "@langwatch/observability";
 import type { EvaluationMicrobatchQueueRepository } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
 import {
   MICROBATCH_MAX_QUEUED,
+  microbatchSlotOf,
   queuedTraceOf,
 } from "../../../rules/evaluation-microbatch.rules.ts";
 
@@ -29,7 +30,7 @@ export class EvaluationMicrobatchQueueService {
     const outcome = await this.deps.queue.enqueue({
       projectId: data.tenantId,
       monitorId: data.evaluatorId,
-      traceId: data.traceId,
+      slot: microbatchSlotOf(data),
       entry: queuedTraceOf(data),
       now: (this.deps.now ?? Date.now)(),
       maxQueued: MICROBATCH_MAX_QUEUED,

@@ -134,6 +134,7 @@ type TraceEvaluationParams = {
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
   variables?: Record<string, unknown>;
+  upstream?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -267,6 +268,7 @@ export class EvaluationExecutionService {
       trace,
       mappings,
       variables: params.variables,
+      upstream: params.upstream,
       isThreadLevel,
       projectId,
       protections,

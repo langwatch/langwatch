@@ -7,7 +7,6 @@ import {
   monitorDependencyGraphOf,
   runsAfterMonitor,
 } from "@langwatch/monitor-contract";
-import { createContext, useContext } from "react";
 
 /** One evaluation the condition form offers; `wouldLoop` names why it cannot be picked. */
 export type UpstreamChoice = Readonly<{ id: string; name: string; wouldLoop: boolean }>;
@@ -15,9 +14,15 @@ export type UpstreamChoice = Readonly<{ id: string; name: string; wouldLoop: boo
 export type UpstreamEvaluations = Readonly<{
   choices: readonly UpstreamChoice[];
   nameOf: (id: string) => string | undefined;
+  /** Present when the first read of the project's evaluations failed. */
+  loadFailure?: Readonly<{ retry: () => void }>;
 }>;
 
-const NONE: UpstreamEvaluations = { choices: [], nameOf: () => undefined };
+/** No evaluation to run after: where the micro-batch is off, or outside the editor. */
+export const NO_UPSTREAM_EVALUATIONS: UpstreamEvaluations = {
+  choices: [],
+  nameOf: () => undefined,
+};
 
 /** The choices for the evaluation being edited, or a new one when `monitorId` is absent. */
 export function upstreamEvaluationsOf({
@@ -47,12 +52,4 @@ export function upstreamEvaluationsOf({
 /** The variables a query that runs after another evaluation hands the judge. */
 export function upstreamVariablesOf(upstreamIds: readonly string[]): readonly string[] {
   return upstreamIds.length > 0 ? MONITOR_UPSTREAM_VARIABLES : [];
-}
-
-const UpstreamEvaluationsContext = createContext<UpstreamEvaluations>(NONE);
-
-export const UpstreamEvaluationsProvider = UpstreamEvaluationsContext.Provider;
-
-export function useUpstreamEvaluations(): UpstreamEvaluations {
-  return useContext(UpstreamEvaluationsContext);
 }

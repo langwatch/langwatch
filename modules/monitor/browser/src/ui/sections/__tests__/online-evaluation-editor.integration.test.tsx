@@ -85,6 +85,7 @@ const store = vi.hoisted(() => ({
   estimated: [] as unknown[],
   refetched: [] as string[],
   projectMonitors: [] as unknown[],
+  isProjectMonitorsFailed: false,
   monitorCreateRefusal: undefined as unknown,
 }));
 
@@ -196,7 +197,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             getAllForProject: {
               useQuery: (_input: unknown, options: { enabled: boolean }) =>
-                answered(options.enabled ? store.projectMonitors : undefined),
+                store.isProjectMonitorsFailed
+                  ? { ...refetching("monitors.getAllForProject"), isError: true }
+                  : answered(options.enabled ? store.projectMonitors : undefined),
             },
             describeQuery: {
               useQuery: (input: { query: string }, options: { enabled: boolean }) =>
@@ -356,6 +359,7 @@ beforeEach(() => {
   store.estimated = [];
   store.refetched = [];
   store.projectMonitors = [];
+  store.isProjectMonitorsFailed = false;
   store.monitorCreateRefusal = undefined;
 });
 
@@ -1513,6 +1517,21 @@ describe("given the micro-batch is on for the project", () => {
       expect(why).toHaveAttribute("title", "Would loop: it already runs after this one");
       expect(within(picker).getByRole("option", { name: "Tone" })).toBeEnabled();
       expect(within(picker).queryByRole("option", { name: "Task resolved" })).toBeNull();
+    });
+
+    /** @scenario "The editor says when it could not load the other evaluations and retries" */
+    it("shows an inline error with Retry when the evaluations could not be read", async () => {
+      store.isProjectMonitorsFailed = true;
+      renderWithMicrobatch();
+
+      await user().click(await screen.findByTestId("plain-add-condition"));
+      const form = await screen.findByTestId("condition-form");
+      await user().selectOptions(within(form).getByLabelText("Field"), "evaluation");
+
+      const failed = within(form).getByTestId("upstream-load-failed");
+      expect(failed).toHaveTextContent("Couldn't load the other evaluations.");
+      await user().click(within(failed).getByRole("button", { name: "Retry" }));
+      expect(store.refetched).toContain("monitors.getAllForProject");
     });
 
     /** @scenario "A save the server refuses for a loop names the evaluation in the editor" */

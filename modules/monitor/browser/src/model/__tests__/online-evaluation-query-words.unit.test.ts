@@ -1,6 +1,7 @@
 /**
  * The words What to evaluate shows for a statement, and the printer that writes edits back.
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
+ * @see modules/monitor/specs/monitor-dependent-evaluations.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -78,6 +79,33 @@ describe("given the conditions the editor writes", () => {
         expect(conditionWords(printed)).toEqual(words);
         expect(conditionLabel(printed)).toBe(label);
       }
+    });
+  });
+
+  describe("when an evaluation condition names its answer before the evaluation", () => {
+    /** @scenario "A condition on another evaluation reads in either predicate order" */
+    it("reads as the same evaluation and answer, so the editor knows what it runs after", () => {
+      const label = conditionWords({
+        kind: "custom",
+        text: "TraceId IN (SELECT TraceId FROM evaluations WHERE Label = 'unresolved' AND EvaluatorId = 'monitor_task')",
+      });
+      const verdict = conditionWords({
+        kind: "custom",
+        text: "TraceId IN (SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatorId = 'monitor_task')",
+      });
+
+      expect(label).toEqual({
+        field: "evaluation",
+        key: "monitor_task",
+        op: "=",
+        value: "unresolved",
+      });
+      expect(verdict).toEqual({
+        field: "evaluation",
+        key: "monitor_task",
+        op: "failed",
+        value: "",
+      });
     });
   });
 

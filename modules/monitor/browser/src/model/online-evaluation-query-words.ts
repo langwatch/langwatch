@@ -217,14 +217,29 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
   return readEvaluationCondition(text);
 }
 
-/** `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'x' AND Label = 'y')`. */
+const EVALUATION_HEAD = String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+evaluations\s+WHERE\s+`;
+const EVALUATOR_ID = String.raw`EvaluatorId\s*=\s*${STRING}`;
+const EVALUATION_ANSWER = String.raw`(?:Label\s*=\s*${STRING}|Passed\s*=\s*([01]))`;
+const ID_FIRST = new RegExp(
+  String.raw`${EVALUATION_HEAD}${EVALUATOR_ID}\s+AND\s+${EVALUATION_ANSWER}\s*\)$`,
+  "i",
+);
+const ANSWER_FIRST = new RegExp(
+  String.raw`${EVALUATION_HEAD}${EVALUATION_ANSWER}\s+AND\s+${EVALUATOR_ID}\s*\)$`,
+  "i",
+);
+
+/**
+ * `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'x' AND Label = 'y')`, with
+ * the two predicates in either order, as the server reads the dependency.
+ */
 function readEvaluationCondition(text: string): ConditionWords | undefined {
-  const evaluation = new RegExp(
-    String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+evaluations\s+WHERE\s+EvaluatorId\s*=\s*${STRING}\s+AND\s+(?:Label\s*=\s*${STRING}|Passed\s*=\s*([01]))\s*\)$`,
-    "i",
-  ).exec(text);
-  if (!evaluation) return undefined;
-  const [, id = "", label, passed] = evaluation;
+  const idFirst = ID_FIRST.exec(text);
+  const answerFirst = idFirst ? undefined : ANSWER_FIRST.exec(text);
+  if (!idFirst && !answerFirst) return undefined;
+  const [id = "", label, passed] = idFirst
+    ? idFirst.slice(1)
+    : [answerFirst?.[3], answerFirst?.[1], answerFirst?.[2]];
   const key = unquote(id);
   if (label !== undefined) return { field: "evaluation", key, op: "=", value: unquote(label) };
   return { field: "evaluation", key, op: passed === "1" ? "passed" : "failed", value: "" };

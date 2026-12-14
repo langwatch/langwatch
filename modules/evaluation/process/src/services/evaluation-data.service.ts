@@ -97,6 +97,8 @@ export class EvaluationDataService {
     mappings: MappingState | null;
     /** The variables an online evaluation's statement selected; they replace the mappings. */
     variables?: Record<string, unknown>;
+    /** A dependent run's upstream result, added under the data the mappings build (ADR-249). */
+    upstream?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;
     /** The reader's redactions over the thread's other traces; full access when none is named. */
@@ -129,7 +131,9 @@ export class EvaluationDataService {
         })
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
-    if (passesEvaluatorDataThrough(evaluatorType)) return { type: "custom", data };
+    if (passesEvaluatorDataThrough(evaluatorType)) {
+      return { type: "custom", data: { ...params.upstream, ...data } };
+    }
 
     const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
     if (!evaluator) {

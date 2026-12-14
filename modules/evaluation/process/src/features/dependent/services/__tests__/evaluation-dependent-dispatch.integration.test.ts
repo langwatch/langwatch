@@ -56,7 +56,7 @@ describe.skipIf(!redisUrl)("a reported result on the Redis micro-batch queue", (
       traces: createApiFixture<TraceApi>({
         findSummary: async () => ({ ...SUMMARY, occurredAt: 1_000 }),
       }),
-      flag: { isOn: async () => true },
+      flag: { isOnStrictly: async () => true },
       queue: EvaluationMicrobatchQueueService.create({ queue }),
     });
     const report = (label: string) =>
@@ -86,7 +86,7 @@ describe.skipIf(!redisUrl)("a reported result on the Redis micro-batch queue", (
     });
     expect(queued).toEqual([
       {
-        traceId: TRACE,
+        slot: expect.stringMatching(new RegExp(`^${TRACE}/eval_dep_`)),
         entry: {
           ticks: 0,
           data: expect.objectContaining({

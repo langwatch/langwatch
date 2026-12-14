@@ -35,19 +35,23 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
    on a trace it asks `MonitorApi.findDependents` for the enabled per-message monitors whose
    `matchPlan.dependsOn` names the reporting evaluator, and queues the trace on the micro-batch for
    each one that runs there and samples the trace. The micro-batch then checks the stored query,
-   applies the daily cap and the receipt, and judges as for any other matched trace.
+   applies the daily cap and the receipt, and judges as for any other matched trace. A flag that
+   cannot be read, or a trace whose summary does not read back yet, throws, so the event is
+   delivered again rather than consumed with nothing queued.
 2. **A settled trace is not queued for a dependent plan.** On arrival such a run ends unmatched with
    the reason that it waits for the result it reads, so the queue holds only traces the upstream
    evaluation answered.
 3. **One run per upstream result and dependent.** The dependent run's evaluation id is
-   `eval_dep_` plus the first 32 hex characters of `sha256(upstream evaluation id, monitor id)`. A
-   redelivered event queues the same id; the queue keeps the first entry and the receipt judges it
-   once.
+   `eval_dep_` plus the first 32 hex characters of `sha256(upstream evaluation id, monitor id)`. The
+   queue holds a dependent run in its own slot, the trace and that id, so a redelivered event lands
+   in the same slot (which keeps its first entry, and the receipt judges it once) while a second
+   result on the same trace queues its own run.
 4. **The judge reads the upstream result.** The queued command carries `dependency` (evaluator id,
    evaluation id, label, passed, score, details). A matched run adds `upstream_result` (the label,
    else `passed`/`failed`, else the score) and `upstream_details` to the query's variables; a
-   variable the query selects under the same name wins. The editor counts both as known variables
-   once the query has a condition on another evaluation.
+   variable the query selects under the same name wins. A query that selects no variables keeps
+   its mappings, and the two are added beside the data they build. The editor counts both as known
+   variables once the query has a condition on another evaluation, in either predicate order.
 5. **Loops and long chains are refused on save.** Create and update build the project's dependency
    graph without the monitor being saved, add its new edges, and refuse with
    `MonitorQueryInvalidError` on the `query` field: `query_dependency_cycle` when the monitor would

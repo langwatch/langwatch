@@ -2,6 +2,7 @@
  * @vitest-environment node
  * What an evaluator reads from the variables an online evaluation's statement selected. ADR-246.
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
+ * @see modules/evaluation/specs/online-evaluation-dependent.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
@@ -22,7 +23,8 @@ const TRACE: Trace = {
 
 function dataFor(input: {
   evaluatorType: string;
-  variables: Record<string, unknown>;
+  variables?: Record<string, unknown>;
+  upstream?: Record<string, unknown>;
   installEnvironment?: Record<string, string>;
 }) {
   return EvaluationDataService.create(
@@ -34,6 +36,7 @@ function dataFor(input: {
     trace: TRACE,
     mappings: null,
     variables: input.variables,
+    upstream: input.upstream,
     isThreadLevel: false,
     projectId: "project-1",
     renderBudgetTokens: 8_000,
@@ -78,6 +81,21 @@ describe("given a matched run carrying the statement's variables", () => {
       });
 
       expect(data).toEqual({ type: "custom", data: { question: "", answer: "no" } });
+    });
+  });
+
+  describe("when a dependent query selected nothing and the mappings build the data", () => {
+    /** @scenario "A dependent query that selects no variables still hands the judge the upstream result" */
+    it("adds the upstream result beside the mapped trace fields", async () => {
+      const data = await dataFor({
+        evaluatorType: "custom/judge",
+        upstream: { upstream_result: "unresolved", upstream_details: "" },
+      });
+
+      expect(data).toMatchObject({
+        type: "custom",
+        data: { upstream_result: "unresolved", upstream_details: "" },
+      });
     });
   });
 });

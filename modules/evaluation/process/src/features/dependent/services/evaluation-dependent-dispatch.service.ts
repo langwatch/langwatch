@@ -20,10 +20,18 @@ import type { EvaluationMicrobatchQueueService } from "../../microbatch/services
 
 const logger = createLogger("langwatch:evaluation:dependent-dispatch");
 
+/** The trace a result reported on has no summary yet; the subscriber retries the result. */
+export class DependentTraceNotReadableError extends Error {
+  constructor({ tenantId, traceId }: { tenantId: string; traceId: string }) {
+    super(`The trace ${traceId} of project ${tenantId} has no summary yet`);
+    this.name = "DependentTraceNotReadableError";
+  }
+}
+
 type EvaluationDependentDispatchDeps = Readonly<{
   monitors: Pick<MonitorApi, "findDependents">;
   traces: Pick<TraceApi, "findSummary">;
-  flag: Pick<EvaluationMicrobatchFlagService, "isOn">;
+  flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
   queue: Pick<EvaluationMicrobatchQueueService, "enqueue">;
 }>;
 
@@ -57,7 +65,8 @@ export class EvaluationDependentDispatchService {
   }): Promise<void> {
     const { traceId } = result;
     if (result.status !== "processed" || !traceId) return;
-    if (!(await this.deps.flag.isOn(tenantId))) return;
+    // A failed flag read throws, so the result is delivered again rather than consumed as off.
+    if (!(await this.deps.flag.isOnStrictly(tenantId))) return;
     const dependents = await this.deps.monitors.findDependents({
       projectId: tenantId,
       id: result.evaluatorId,
@@ -69,13 +78,8 @@ export class EvaluationDependentDispatchService {
       traceId,
       occurredAtMs: occurredAt,
     });
-    if (!summary) {
-      logger.warn(
-        { tenantId, observedTraceId: traceId, evaluatorId: result.evaluatorId },
-        "The trace an evaluation reported on has no summary; its dependent evaluations do not run",
-      );
-      return;
-    }
+    // A result can land before its trace's summary reads back: delivered again, it runs then.
+    if (!summary) throw new DependentTraceNotReadableError({ tenantId, traceId });
     const dependency = dependencyOf(result);
     for (const { monitor } of runnable) {
       await this.enqueue({ tenantId, traceId, summary, dependency, monitor, occurredAt });

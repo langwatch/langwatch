@@ -36,7 +36,7 @@ async function queueFor(projectIds: string[]) {
     await queue.enqueue({
       projectId,
       monitorId: "monitor-1",
-      traceId: "trace-1",
+      slot: "trace-1",
       entry: queuedTraceOf({ ...ARRIVED, tenantId: projectId }),
       now: 1,
       maxQueued: 10,
