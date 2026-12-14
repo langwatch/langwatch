@@ -2593,9 +2593,9 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
- * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`); a
- * prompt hook's set starts at the newest prompt within 30 s, if no earlier declaration followed it.
- * Read from `from`; given a floored twin's bound, only `sessions`' sessions with a row from it.
+ * One row per declaration in `from`: its set, from `TimeUnixMs` (a prompt hook's: the newest prompt
+ * within 30 s no earlier declaration followed) to the next one's, `Until` (NULL: no next). A twin
+ * keeps `sessions`' sessions with a row from its bound. Why: ADR-005, "one row per declaration".
  */
 function declarationsOf({
   from,
@@ -2609,26 +2609,38 @@ function declarationsOf({
   const windowSessions =
     floor === undefined
       ? ""
-      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
-  return `SELECT TenantId, SessionId,
-  arrayMap(
-    (declared, i) -> if(
-      declared.2
-        AND arrayLast(prompt -> prompt <= declared.1, Prompts) >= declared.1 - toIntervalSecond(30)
-        AND arrayLast(prompt -> prompt <= declared.1, Prompts) > if(i = 1, toDateTime64(0, 3), Declarations[i - 1].1),
-      arrayLast(prompt -> prompt <= declared.1, Prompts),
-      declared.1),
-    Declarations, arrayEnumerate(Declarations)) AS TimeUnixMs,
-  arrayMap(declared -> declared.3, Declarations) AS Attributes
+      : `\n        AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
+  const inEffect = floor === undefined ? "" : `\nWHERE ifNull(Until > ${floor}, true)`;
+  // Linear in a session's prompts and declarations: no lambda captures another array.
+  return `SELECT TenantId, SessionId, TimeUnixMs, Until, Attributes, true AS Governs
 FROM (
-  SELECT TenantId, SessionId,
-    arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
-    arraySort(declared -> declared.1, groupArrayIf(
-      (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
-  FROM ${from}
-  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
-  GROUP BY TenantId, SessionId
-)`;
+  SELECT TenantId, SessionId, Declarations.3 AS Sets,
+    arrayMap((declaredAt, fromPrompt, prompt, previous) -> if(
+        fromPrompt AND prompt >= declaredAt - toIntervalSecond(30) AND prompt > previous,
+        assumeNotNull(prompt), declaredAt),
+      Declarations.1, Declarations.2, PromptBefore,
+      arraySlice(arrayPushFront(Declarations.1, toDateTime64(0, 3)), 1, length(Declarations))) AS Starts,
+    arrayPushBack(arrayPopFront(CAST(Starts, 'Array(Nullable(DateTime64(3)))')), NULL) AS Untils
+  FROM (
+    SELECT TenantId, SessionId, Declarations,
+      arraySort(arrayConcat(
+        arrayMap(at -> (at, false), Prompts), arrayMap(at -> (at, true), Declarations.1))) AS Moments,
+      arrayFilter((prompt, moment) -> moment.2,
+        arrayFill((prompt, moment) -> NOT moment.2, arrayMap(moment -> if(moment.2, NULL, moment.1), Moments), Moments),
+        Moments) AS PromptBefore
+    FROM (
+      SELECT TenantId, SessionId,
+        groupArrayIf(TimeUnixMs, EventKind = 'user_prompt') AS Prompts,
+        arraySort(declared -> declared.1, groupArrayIf(
+          (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+      FROM ${from}
+      WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
+      GROUP BY TenantId, SessionId
+      HAVING notEmpty(Declarations)
+    )
+  )
+)
+ARRAY JOIN Starts AS TimeUnixMs, Untils AS Until, Sets AS Attributes${inEffect}`;
 }
 
 /** The declarations as the session events hold them: every partition a session's events are in. */
@@ -2687,7 +2699,10 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     select: attributeDeclarationsSql,
     on:
       `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
-      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\` AND ` +
+      // The one declaration in effect at the row: no session's list is copied onto every row.
+      `declared.\`TimeUnixMs\` <= ${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` AND ` +
+      `ifNull(${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` < declared.\`Until\`, true)`,
     onSourceColumns: { primary: ["TenantId", "SessionId"] },
     sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
     filled: {
@@ -3056,16 +3071,14 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
         "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
       sourceColumns: ["Attributes", "TimeUnixMs"],
       joinedSourceColumns: ["Attributes", "TimeUnixMs"],
-      // The newest declaration that took effect at or before the row; a row no
-      // declaration governs keeps the set stored on it (rows stamped when written).
-      expression: (source, joined) => {
-        const governing = `arrayLastIndex(at -> at <= ${source("TimeUnixMs")}, ${joined!("TimeUnixMs")})`;
-        return plainStringMapSql(
+      // The declaration in effect at the row (the join's ON); a row no declaration
+      // governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) =>
+        plainStringMapSql(
           contentFilteredMapSql(
-            `if(${governing} = 0, ${source("Attributes")}, arrayElement(${joined!("Attributes")}, ${governing}))`,
+            `if(${joined!("Governs")}, ${joined!("Attributes")}, ${source("Attributes")})`,
           ),
-        );
-      },
+        ),
     },
   ],
 };

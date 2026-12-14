@@ -88,6 +88,34 @@ Feature: Custom session attributes on coding agent cost
     Then the executor sends it to coding_session_events__floor from that bound
     And it reads fewer rows than the older sessions hold
 
+  @integration @regression
+  Scenario: Every row carries the set of the newest declaration that took effect at or before it
+    Given sessions with prompt hook and outside declarations, re-delivered declarations and rows before any declaration
+    When coding_session_events is read whole and bounded below to a window
+    Then every row carries the set of the newest declaration that took effect at or before it
+    And a row before every declaration keeps the set stored on it
+    And no row is repeated or left out
+
+  @integration
+  Scenario: A declaration written twice governs once
+    Given the prompt hook's declaration reached LangWatch twice
+    When coding_session_events is read
+    Then the turn's rows carry its set
+    And each row is read once
+
+  @integration @regression
+  Scenario: A long session's attributes are read within the memory cap
+    Given sessions of 500 to 4,000 turns, each prompt declaring a set
+    When a dashboard widget reads a day of cost by Attributes under the shipped 1 GB cap
+    Then every read answers and peaks under 64 MiB
+    And the peak grows no faster than the session does
+
+  @integration @regression
+  Scenario: A read of one session reaches only that session's declarations
+    Given a session among hundreds of others that declared sets
+    When coding_session_events is read for that SessionId alone
+    Then it reads fewer rows than the other sessions hold
+
   # coding-agent copies the prompts and declarations into the unpartitioned
   # coding_agent_session_declarations (modules/coding-agent/specs/session-declarations.feature),
   # and marks each ClickHouse server filled once its older rows are in.

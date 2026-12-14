@@ -23,9 +23,11 @@ import {
   mapPostgresIntoClickHouse,
   measureQuery,
   selectRows,
+  selectScalar,
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
 } from "./lwql-clickhouse-harness.ts";
+import { provisionMainDeclarationsView } from "./lwql-session-declarations-main.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
@@ -111,6 +113,32 @@ const M6_ROWS: [string, number, string, string][] = [
   ["m6-old-prompt", T0 - 5_000, "user_prompt", "m6-before-only"],
   ["m6-old-declare", T0 - 4_500, "prompt_attributes_declared", "m6-before-only"],
 ];
+const TWICE = { "kanban.conversation": "twice" };
+const TIE = { "laze.channel": "tie" };
+/** A session before the window whose declaration arrived twice, then two declared at once. */
+const REDELIVERED_SESSION_ID = "session-redelivered";
+const REDELIVERED_ROWS: [string, number, string, Record<string, string>][] = [
+  ["prompt-r", T0 - 120_000, "user_prompt", {}],
+  ["call-r1", T0 - 119_700, "model_call", {}],
+  ["declare-r", T0 - 119_200, "prompt_attributes_declared", TWICE],
+  ["call-r2", T0 - 119_000, "model_call", {}],
+  ["declare-tie-a", T0 - 110_000, "attributes_declared", TIE],
+  ["declare-tie-b", T0 - 110_000, "attributes_declared", TIE],
+  ["call-r3", T0 - 109_000, "model_call", {}],
+];
+
+const STAMPED_EARLY = { "agent.name": "stamped" };
+const EARLY = { "kanban.conversation": "early" };
+/** A session whose first rows, stamped when written, come before its first declaration. */
+const EARLY_SESSION_ID = "session-early";
+const EARLY_ROWS: [string, number, string, Record<string, string>][] = [
+  ["prompt-s", T0 - 60_000, "user_prompt", STAMPED_EARLY],
+  ["call-s1", T0 - 59_700, "model_call", STAMPED_EARLY],
+  // 40 s after its prompt: it starts at its own time, so the rows above keep their own set.
+  ["declare-s", T0 - 20_000, "prompt_attributes_declared", EARLY],
+  ["call-s2", T0 - 19_000, "model_call", STAMPED_EARLY],
+];
+
 /** Older sessions with prompts and declarations only, weeks before the window. */
 const HISTORY_SESSIONS = 400;
 const HISTORY_ROWS_PER_SESSION = 100;
@@ -131,6 +159,8 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
   let postgres: LangWatchQLPostgresHarness;
   let tenantA: ClickHouseClient;
   let database: string;
+  /** Main's view, the per-session list read with `arrayLastIndex`. */
+  let mainDatabase: string;
 
   beforeAll(async () => {
     postgres = await startLangWatchQLPostgres();
@@ -190,6 +220,21 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         }),
       ),
     ]);
+    const redelivered = REDELIVERED_ROWS.map(([record, atMs, kind, attributes]) =>
+      row(a, record, atMs, kind, { attributes, sessionId: REDELIVERED_SESSION_ID }),
+    );
+    await insert(redelivered);
+    await insert(
+      EARLY_ROWS.map(([record, atMs, kind, attributes]) =>
+        row(a, record, atMs, kind, { attributes, sessionId: EARLY_SESSION_ID }),
+      ),
+    );
+    // The same declaration again, a later version of the same row, in a part of its own.
+    await insert(
+      redelivered
+        .filter((written) => written.EventKind === "prompt_attributes_declared")
+        .map((written) => ({ ...written, UpdatedAt: at(NOW + 1_000) })),
+    );
 
     await harness.applyAsAdmin([
       `INSERT INTO ${facts}.coding_agent_session_events ` +
@@ -198,7 +243,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         `toDateTime64('${at(HISTORY_AT)}', 3) + toIntervalMillisecond(number), ` +
         `toFixedString(concat('history-', toString(number)), 64), ` +
         `if(number % 2 = 0, 'user_prompt', 'prompt_attributes_declared'), 'claude_code', ` +
-        `toDateTime64('${at(NOW)}', 3), map('agent.name', 'history') ` +
+        `toDateTime64('${at(NOW)}', 3), map('agent.name', toString(number % 13)) ` +
         `FROM numbers(${HISTORY_ROWS})`,
     ]);
 
@@ -211,6 +256,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       }),
     );
     await harness.applyAccessModel({ views: LWQL_VIEW_CATALOG, sourceDatabase: facts });
+    mainDatabase = await provisionMainDeclarationsView({ harness });
     tenantA = await harness.restrictedClient({ keyHash: harness.tenantA.keyHash });
   }, 600_000);
 
@@ -251,6 +297,81 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     );
 
     expect(rows).toEqual([{ Attributes: OTTER }]);
+
+    const early = await selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${EARLY_SESSION_ID}' AND EventKind IN ('user_prompt', 'model_call') ` +
+        `ORDER BY TimeUnixMs`,
+    );
+    const a = harness.tenantA.tenantId;
+    expect(early).toEqual([
+      { RecordId: `${a}-prompt-s`, Attributes: STAMPED_EARLY },
+      { RecordId: `${a}-call-s1`, Attributes: STAMPED_EARLY },
+      { RecordId: `${a}-call-s2`, Attributes: EARLY },
+    ]);
+  });
+
+  /** @scenario Every row carries the set of the newest declaration that took effect at or before it */
+  it("gives every row, whole and windowed, the set main's per-session list gave it", async () => {
+    // Row by row, the history sessions one digest each: a read returns 10,000 rows at most.
+    const read = (from: string) =>
+      Promise.all([
+        selectRows(
+          tenantA,
+          `SELECT SessionId, trimRight(RecordId, '0') AS RecordId, EventKind, Attributes ` +
+            `FROM ${from}.coding_session_events WHERE SessionId NOT LIKE 'history-%' ` +
+            `ORDER BY SessionId, TimeUnixMs, RecordId`,
+        ),
+        selectRows(
+          tenantA,
+          `SELECT SessionId, count() AS n, toString(sum(cityHash64(RecordId, toString(Attributes)))) AS digest ` +
+            `FROM ${from}.coding_session_events WHERE SessionId LIKE 'history-%' ` +
+            `GROUP BY SessionId ORDER BY SessionId`,
+        ),
+        selectScalar<string>(tenantA, `SELECT count() AS value FROM ${from}.coding_session_events`),
+      ]);
+    const windowed = (from: string) =>
+      floorLangWatchQLDedup({ sql: windowQuery(from), database: from, views: LWQL_VIEW_CATALOG });
+    const [[rows, history, count], [mainRows, mainHistory, mainCount]] = await Promise.all([
+      read(database),
+      read(mainDatabase),
+    ]);
+    const sourceCount = await selectScalar<string>(
+      harness.admin,
+      `SELECT count() AS value FROM ${harness.factDatabase}.coding_agent_session_events FINAL ` +
+        `WHERE TenantId = '${harness.tenantA.tenantId}'`,
+    );
+
+    expect(windowed(mainDatabase)).toContain(`${flooredViewName("coding_session_events")}(`);
+    expect(rows).toEqual(mainRows);
+    expect(history).toHaveLength(HISTORY_SESSIONS);
+    expect(history).toEqual(mainHistory);
+    expect(count).toBe(mainCount);
+    expect(count).toBe(sourceCount);
+    expect(await selectRows(tenantA, windowed(database))).toEqual(
+      await selectRows(tenantA, windowed(mainDatabase)),
+    );
+  });
+
+  /** @scenario A declaration written twice governs once */
+  it("gives a twice-written declaration's turn its set, each row once", async () => {
+    const rows = await selectRows<{ RecordId: string; Attributes: Record<string, string> }>(
+      tenantA,
+      `SELECT trimRight(RecordId, '0') AS RecordId, Attributes FROM ${database}.coding_session_events ` +
+        `WHERE SessionId = '${REDELIVERED_SESSION_ID}' ORDER BY TimeUnixMs, RecordId`,
+    );
+
+    const a = harness.tenantA.tenantId;
+    expect(rows).toEqual([
+      { RecordId: `${a}-prompt-r`, Attributes: TWICE },
+      { RecordId: `${a}-call-r1`, Attributes: TWICE },
+      { RecordId: `${a}-declare-r`, Attributes: TWICE },
+      { RecordId: `${a}-call-r2`, Attributes: TWICE },
+      { RecordId: `${a}-declare-tie-a`, Attributes: TIE },
+      { RecordId: `${a}-declare-tie-b`, Attributes: TIE },
+      { RecordId: `${a}-call-r3`, Attributes: TIE },
+    ]);
   });
 
   const lateSessionRows = () =>
