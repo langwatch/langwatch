@@ -600,6 +600,26 @@ describe("given the views pinned to latest-in-order", () => {
   it("keeps FINAL on a view the stock widgets do not read", () => {
     expect(render("spans")).toContain("langwatch.stored_spans AS src FINAL");
   });
+
+  /** @scenario "A spans read bounded below on StartTime merges only the versions from it" */
+  it("floors spans' FINAL read of stored_spans on StartTime in PREWHERE, before the merge", () => {
+    const view = pickLwqlViewByName("spans");
+    if (!view) throw new Error("spans is not in the catalog");
+    const twins = twinStatements.flooredViewStatements({
+      names: NAMES,
+      sourceDatabase: SOURCE_DATABASE,
+      view,
+      dedup: SHIPPED_LWQL_DEDUP,
+    });
+
+    expect(twins).toHaveLength(1);
+    expect(twins[0]).toMatch(/^CREATE OR REPLACE VIEW langwatch\.spans__floor\n/);
+    expect(twins[0]).toContain(
+      `FROM langwatch.stored_spans AS ${LWQL_SOURCE_ALIAS} FINAL\n` +
+        `PREWHERE ${LWQL_SOURCE_ALIAS}.\`StartTime\` >= {lwql_floor:DateTime64(3)}\nWHERE `,
+    );
+    expect(render("spans")).not.toContain("PREWHERE");
+  });
 });
 
 describe("given the views over trace_evaluation_analytics", () => {

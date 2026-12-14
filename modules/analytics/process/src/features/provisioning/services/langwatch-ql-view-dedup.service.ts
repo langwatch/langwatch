@@ -149,6 +149,29 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
+   * A FINAL twin's bound, as a PREWHERE: ClickHouse filters before FINAL merges, so only versions
+   * from the bound take part. Exact while the floor column never falls between versions; always
+   * for spans, whose floor is the version itself (analytics ADR-005, amendment 2026-12-14).
+   */
+  finalFloorClause({
+    view,
+    strategy,
+    engineDedup,
+    floor,
+  }: {
+    view: LangWatchQLViewDefinition;
+    strategy: LangWatchQLDedupStrategy;
+    engineDedup: boolean;
+    /** The floored twin's lower bound; absent, every version is merged. */
+    floor?: string;
+  }): string {
+    // A PREWHERE beside a join is not the same filter on every join kind; no such view floors.
+    if (strategy !== "final" || !engineDedup || view.join) return "";
+    const condition = this.floorCondition({ view, floor, column: sourceColumn });
+    return condition === undefined ? "" : `\nPREWHERE ${condition}`;
+  }
+
+  /**
    * A keyed floored twin's condition (analytics ADR-006, amendment 2026-12-11): every version of
    * each dedup key with any version from the bound, by ADR-005's 16-byte hash. The tenant
    * leads the hash, so one tenant's key never admits another's; a view without it is refused.

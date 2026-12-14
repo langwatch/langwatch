@@ -119,6 +119,8 @@ days, two `evaluation_metrics` coverage queries that also fail on main) in every
   their `traces` read (999 vs 788 MB); one fails on both (`ext-field-accuracy/wrong`, 997 MB). One is a proof-data artefact: `up-step-latency/operations`
   reads `span_metrics` (85M rows over 60 days) where main read `spans` (42M rows, 30 days
   seeded); FINAL on either table reads every part, since `StartTime` is not in the sort key.
+  (For `spans`, a read bounded below on `StartTime` now merges only the versions from the bound:
+  ADR-005, amendment 2026-12-14.)
   Three were real regressions in the ADR-004 rewrite (`att-change/change`,
   `ck-trend/changes`, `ext-cost-per-doc/changes`, 0 of 3, out of memory): their anti-join held
   3.5M trace id strings. They now hold `cityHash64` of the id and pass 5 of 5 at 595 to 780 MB

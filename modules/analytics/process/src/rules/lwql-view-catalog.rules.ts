@@ -286,6 +286,9 @@ const SPANS: UngatedViewDefinition = {
     // `StartTime` is what the engine itself collapses on. Deduplicating on a
     // different column than the engine does would disagree with a merged part.
     versionColumn: "StartTime",
+    // The floor is the version, so the survivor is never below a version FINAL drops for being
+    // below the bound (analytics ADR-005, amendment 2026-12-14).
+    floorColumn: "StartTime",
   },
   columns: [
     {

@@ -16,6 +16,7 @@ import {
   type LangWatchQLDedupStrategy,
   type LangWatchQLKeyedFloorFlag,
   type LangWatchQLKeyedFloorGate,
+  LWQL_DEFAULT_DEDUP_STRATEGY,
 } from "./lwql-view-dedup-shape.rules.ts";
 
 /** The parameter a floored view takes its lower bound in. */
@@ -40,8 +41,8 @@ export function baseViewName(relation: string): string {
 
 /**
  * Whether a view read under `strategy` gets a floored twin: it declares a floor column, and its
- * dedup or its join's derived relation reads the bound (analytics ADR-005, amendment 2026-12-11);
- * a keyed one only under latest-in-order or in-tuple (analytics ADR-006, amendment 2026-12-11).
+ * dedup (FINAL only without a join), or its join's derived relation reads the bound (ADR-005 and
+ * its amendments); a keyed one only under latest-in-order or in-tuple (ADR-006, 2026-12-11).
  */
 export function hasFlooredTwin({
   view,
@@ -55,12 +56,14 @@ export function hasFlooredTwin({
     return strategy === "latest-in-order" || strategy === "in-tuple";
   }
   const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
-  return isFlooredDedup || view.join?.select !== undefined;
+  const isFlooredFinal = strategy === "final" && !view.join && !view.dedup.aggregating;
+  return isFlooredDedup || isFlooredFinal || view.join?.select !== undefined;
 }
 
 /**
  * Whether a bounded read of `view` is sent to its floored twin: it has one, by the strategy its
- * catalog entry pins, and a keyed twin behind a release flag only while that flag is on.
+ * catalog entry pins or else the default, and a keyed twin behind a release flag only while
+ * that flag is on.
  */
 export function isFloorable({
   view,
@@ -74,7 +77,7 @@ export function isFloorable({
     const isOpen = typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(floorFlag);
     if (!isOpen) return false;
   }
-  return hasFlooredTwin({ view, strategy: view.dedup.strategy });
+  return hasFlooredTwin({ view, strategy: view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY });
 }
 
 function floorableViews({
