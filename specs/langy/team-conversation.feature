@@ -220,14 +220,6 @@ Feature: Team and private Langy conversations
       And the person can still start a team conversation from New chat
 
     @integration
-    Scenario: A dropped page draft does not keep the new conversation private
-      Given team is on offer in the project
-      And a page wrote a draft and its context into a team member's new chat
-      When they move to another screen before sending it, so the draft leaves with its context
-      And they send a question of their own
-      Then it starts the conversation they would have started without the draft
-
-    @integration
     Scenario: A page draft leaves a later new chat as the person started it
       Given team is on offer in the project
       And a page wrote a draft into a team member's new chat
@@ -237,20 +229,12 @@ Feature: Team and private Langy conversations
       And the conversation starts private
 
     @integration
-    Scenario: A page draft cleared by hand does not keep the new conversation private
-      Given team is on offer in the project
-      And a page wrote a draft and its context into a team member's new chat
-      When they clear the draft and take its context off themselves
-      And they send a question of their own
-      Then it starts the conversation they would have started without the draft
-
-    @integration
-    Scenario: A new chat a page wrote into stays private while anything of the page is in it
+    Scenario: A new chat a page wrote into starts private, whatever goes first
       Given team is on offer in the project
       And a page wrote a draft into a team member's new chat
-      When their first message goes out with the page's words in it, or with any context or chip still on the chat
+      When their first message goes out, as the page's words, their own edit of them or their own question
+      And whether the page's draft and context were kept, cleared or dropped with a screen change
       Then the conversation starts private
-      And a message sent, queued or failed in that chat keeps it as it started
 
     @integration
     Scenario: A message in a conversation already open never waits for team access

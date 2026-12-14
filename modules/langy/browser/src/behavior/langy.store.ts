@@ -261,12 +261,6 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    */
   draftVisibility: LangyConversationVisibility | null;
   setDraftVisibility: (visibility: LangyConversationVisibility) => void;
-  /** A page wrote into this new chat; its pick from before is kept for when the hold lifts. */
-  pageStart: LangyPageStart | null;
-  /** A page wrote `words` into the new chat, so it starts private while the page is in it. */
-  holdForPage: (args: { words: string }) => void;
-  /** The chat's first send of `text` decides its kind for good (see `selectDraftVisibility`). */
-  settlePageStart: (args: { text: string }) => void;
   /** Per-session model override for the next send. "" = use the project default. */
   modelOverride: string;
   /**
@@ -473,20 +467,6 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   resetForProject: (projectId: string) => void;
 }
 
-/** What a page wrote into a new chat, and the chat's pick before it did. */
-export type LangyPageStart = { before: LangyConversationVisibility | null; words: string };
-
-/** A page wrote `words` in: private, keeping the pick from before the first page that did. */
-function heldForPage(s: LangyState, { words }: { words: string }): Partial<LangyState> {
-  const before = s.pageStart ? s.pageStart.before : s.draftVisibility;
-  return { draftVisibility: PAGE_STARTED_VISIBILITY, pageStart: { before, words } };
-}
-
-/** The first send of `text` fixes the new chat's kind by the one rule in `draftPickFor`. */
-function settledPage(s: LangyState, { text }: { text: string }): Partial<LangyState> {
-  return { draftVisibility: draftPickFor(s, { text }), pageStart: null };
-}
-
 /** A started chat, with the conversation that was open when it started, if any. */
 export type LangyChatOpening = LangyChatStart & { earlierConversationId: string | null };
 
@@ -514,7 +494,6 @@ const emptyConversationState = () => ({
   chatStart: null as LangyChatOpening | null,
   // A pick of team or private belongs to the one new chat it was made for.
   draftVisibility: null as LangyConversationVisibility | null,
-  pageStart: null as LangyPageStart | null,
   // Whatever opened this conversation chose it, so the opening rule stands down.
   awaitingOpeningChoice: false as boolean,
   // A conversation change also drops the id a panel-open warm minted: the
@@ -1132,9 +1111,6 @@ export const useLangyStore = defineSlice<LangyState>({
     setDraft: (draft) => set({ draft }),
     draftVisibility: null,
     setDraftVisibility: (draftVisibility) => set({ draftVisibility }),
-    pageStart: null,
-    holdForPage: ({ words }) => set((s) => heldForPage(s, { words })),
-    settlePageStart: ({ text }) => set((s) => settledPage(s, { text })),
     modelOverride: "",
     setModelOverride: (modelOverride) => set({ modelOverride, isModelPickedByUser: false }),
     pickModel: (modelOverride) => set({ modelOverride, isModelPickedByUser: true }),
@@ -1328,32 +1304,11 @@ export const useLangyStore = defineSlice<LangyState>({
  * `PAGE_STARTED_VISIBILITY`, so a tasks#1419 ruling for team changes that constant, not this.
  */
 export function selectDraftVisibility(
-  s: DraftPickState,
+  s: Pick<LangyState, "draftVisibility">,
   { canTeam }: { canTeam: boolean },
 ): LangyConversationVisibility {
   if (!canTeam) return LANGY_CONVERSATION_VISIBILITY.PRIVATE;
-  return draftPickFor(s, { text: s.draft }) ?? LANGY_CONVERSATION_VISIBILITY.TEAM;
-}
-
-type DraftPickState = Pick<
-  LangyState,
-  "draftVisibility" | "pageStart" | "attachedContext" | "chosenChipIds" | "draft"
->;
-
-/**
- * The one way out of a page's private hold: no context or chip is on the chat and `text` holds
- * none of the page's words. Then the chat takes the pick it had before; anything else keeps the
- * page's pick.
- */
-function draftPickFor(
-  s: DraftPickState,
-  { text }: { text: string },
-): LangyConversationVisibility | null {
-  const page = s.pageStart;
-  if (page === null || s.attachedContext.length > 0 || s.chosenChipIds.size > 0) {
-    return s.draftVisibility;
-  }
-  return text.includes(page.words.trim()) ? s.draftVisibility : page.before;
+  return s.draftVisibility ?? LANGY_CONVERSATION_VISIBILITY.TEAM;
 }
 
 /** The candidates the user has actually chosen — what the composer shows and

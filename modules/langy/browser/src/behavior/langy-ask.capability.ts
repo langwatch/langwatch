@@ -3,7 +3,7 @@ import type { LangyAskRequest, LangyDraftAbout } from "@langwatch/langy-contract
 
 import { followScreen, isOnScreen, maySeed, type SeededDraft } from "../model/langy-draft-scope.ts";
 import { useLangyPageContextStore } from "./langy-page-context.store.ts";
-import { useLangyStore } from "./langy.store.ts";
+import { PAGE_STARTED_VISIBILITY, useLangyStore } from "./langy.store.ts";
 
 type Seed = Pick<LangyAskRequest, "draft" | "about" | "context">;
 
@@ -21,7 +21,7 @@ function seedDraft({
   if (!draft || !maySeed({ composer: langy.draft, seeded })) return seeded;
   langy.setDraft(draft);
   // A new chat this page seeds is started from the page; an open conversation ignores the pick.
-  if (langy.activeConversationId === null) langy.holdForPage({ words: draft });
+  if (langy.activeConversationId === null) langy.setDraftVisibility(PAGE_STARTED_VISIBILITY);
   if (!about) return null;
   const contextIds = context.map(({ ref, key }) => key ?? ref);
   return {

@@ -692,34 +692,7 @@ describe("given team is on offer in the project", () => {
     expect(useLangyStore.getState().draft).toBe("");
   }
 
-  /** @scenario "A dropped page draft does not keep the new conversation private" */
-  it("starts the person's own question as team once a page draft is dropped", async () => {
-    renderPanel({ host: new TeamMemberHost() });
-    await openingSettled();
-    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
-
-    seedThenDrop();
-
-    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
-    await sendFirstMessage();
-    expect(createInput()).toMatchObject({ visibility: "team" });
-  });
-
-  /** @scenario "A dropped page draft does not keep the new conversation private" */
-  it("keeps a team pick from New chat once a page draft it was given is dropped", async () => {
-    renderPanel({ host: new TeamMemberHost() });
-    await openingSettled();
-    expect(await startTeamFromNewChat()).toBe("team");
-
-    seedThenDrop();
-
-    // The page's pick is held until the send decides; the marker shows what the send will be.
-    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
-    await sendFirstMessage();
-    expect(createInput()).toMatchObject({ visibility: "team" });
-  });
-
-  /** @scenario "A dropped page draft does not keep the new conversation private" */
+  /** @scenario "A new chat a page wrote into starts private, whatever goes first" */
   it("keeps a private pick from New chat once a page draft it was given is dropped", async () => {
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
@@ -731,29 +704,6 @@ describe("given team is on offer in the project", () => {
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "private" });
     expect(teamMarker()).toBeNull();
-  });
-
-  /** @scenario "A dropped page draft does not keep the new conversation private" */
-  it("goes back to team once a second page draft replaces the first and is dropped", async () => {
-    renderPanel({ host: new TeamMemberHost() });
-    await openingSettled();
-    const ask = createLangyAsk();
-    const costs = { ref: "board-costs" };
-    const latency = { ref: "board-latency" };
-    act(() => {
-      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about: costs });
-      ask.onScreen(costs);
-      ask.ask({ draft: 'Follow up on the insight "Latency rose": ', about: latency });
-      ask.onScreen(latency);
-    });
-    expect(teamMarker()).toBeNull();
-
-    act(() => ask.onScreen({ ref: "board-errors" }));
-
-    expect(useLangyStore.getState().draft).toBe("");
-    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
-    await sendFirstMessage();
-    expect(createInput()).toMatchObject({ visibility: "team" });
   });
 
   /** @scenario "A page draft leaves a later new chat as the person started it" */
@@ -848,33 +798,6 @@ describe("given team is on offer in the project", () => {
       .filter(([path]) => path === "langy.createConversation")
       .map(([, input]) => input as Record<string, unknown>);
 
-  const RESTORES: Row[] = [
-    {
-      state: "the page draft was dropped with its context",
-      arrange: (ask) => {
-        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
-        moveOn(ask);
-      },
-    },
-    {
-      state: "the person cleared the page draft and took its context off",
-      arrange: (ask) => {
-        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
-        clearDraft();
-        act(() => useLangyStore.getState().detachContext(COSTS_CONTEXT.key));
-      },
-    },
-    {
-      state: "their own question failed once and is sent again",
-      arrange: async (ask) => {
-        seedAbout(ask, "board-costs");
-        moveOn(ask);
-        await failFromComposer(OWN);
-      },
-      send: () => sendFromComposer(),
-    },
-  ];
-
   const STAYS_PRIVATE: Row[] = [
     {
       state: "the first of two page drafts left its context on",
@@ -911,6 +834,30 @@ describe("given team is on offer in the project", () => {
         moveOn(ask);
       },
       send: () => sendFromComposer(),
+    },
+    {
+      state: "the person edited inside the page draft's words",
+      arrange: (ask) => {
+        seedAbout(ask, "board-costs");
+        act(() => useLangyStore.getState().setDraft(COSTS.replace("Costs", "Costs nearly")));
+        moveOn(ask);
+      },
+      send: () => sendFromComposer(),
+    },
+    {
+      state: "the page draft was dropped with its context and their own question follows",
+      arrange: (ask) => {
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        moveOn(ask);
+      },
+    },
+    {
+      state: "the person cleared the page draft and took its context off",
+      arrange: (ask) => {
+        seedAbout(ask, "board-costs", { context: [COSTS_CONTEXT] });
+        clearDraft();
+        act(() => useLangyStore.getState().detachContext(COSTS_CONTEXT.key));
+      },
     },
     {
       state: "the page draft failed to send and their own words follow",
@@ -973,34 +920,13 @@ describe("given team is on offer in the project", () => {
     return new Set(creates().map((input) => input.visibility));
   }
 
-  /**
-   * @scenario "A dropped page draft does not keep the new conversation private"
-   * @scenario "A page draft cleared by hand does not keep the new conversation private"
-   */
-  it.each(RESTORES)(
-    "starts as the chat was before the page once nothing of the page is in it: $state",
-    async (row) => {
-      await arrangeRow(row);
+  /** @scenario "A new chat a page wrote into starts private, whatever goes first" */
+  it.each(STAYS_PRIVATE)("starts a new chat a page wrote into as private: $state", async (row) => {
+    await arrangeRow(row);
 
-      expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
-      expect(await createdVisibilities(row)).toEqual(new Set(["team"]));
-    },
-  );
-
-  /**
-   * @scenario "A dropped page draft does not keep the new conversation private"
-   * @scenario "A page draft cleared by hand does not keep the new conversation private"
-   * @scenario "A new chat a page wrote into stays private while anything of the page is in it"
-   */
-  it.each(STAYS_PRIVATE)(
-    "keeps the chat private while anything of the page is in it or was sent: $state",
-    async (row) => {
-      await arrangeRow(row);
-
-      expect(teamMarker()).toBeNull();
-      expect(await createdVisibilities(row)).toEqual(new Set(["private"]));
-    },
-  );
+    expect(teamMarker()).toBeNull();
+    expect(await createdVisibilities(row)).toEqual(new Set(["private"]));
+  });
 
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
   it("creates a chat about a board as private, and New chat still starts a team one", async () => {
