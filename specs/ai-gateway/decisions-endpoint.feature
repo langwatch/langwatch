@@ -137,6 +137,13 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       And the gateway writes no dispatch spend row for either call
 
     @unit
+    Scenario: A decisions call on a LangWatch model carrying an Idempotency-Key is refused before it runs
+      When the client POSTs /v1/decisions on a LangWatch model with the header "Idempotency-Key"
+      Then the response is 400 with code "operation_unsupported"
+      And the message names Idempotency-Key
+      And LangWatch is not called and nothing is charged
+
+    @unit
     Scenario: A virtual key cannot call a LangWatch model on the Decisions route
       Given a virtual key that is not a LangWatch API key
       When the client POSTs /v1/decisions with model "langwatch/instant-preview"

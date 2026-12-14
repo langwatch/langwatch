@@ -373,6 +373,11 @@ func TestPII_IdempotencyKey_IsRefusedBeforeTheDoor(t *testing.T) {
 	assertIdempotencyKeyRefused(t, "/v1/pii/redact", `{"text":"Call Ada on 555-0100"}`)
 }
 
+// @scenario "A decisions call on a LangWatch model carrying an Idempotency-Key is refused before it runs"
+func TestDecisions_IdempotencyKey_IsRefusedBeforeTheDoor(t *testing.T) {
+	assertIdempotencyKeyRefused(t, "/v1/decisions", lwDecisionsBody)
+}
+
 // supports: "A PII call carrying an Idempotency-Key is refused before it runs"
 func TestPII_IdempotencyKeyAfterAnEmptyOne_IsStillRefused(t *testing.T) {
 	hosted := ok200()
