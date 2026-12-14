@@ -92,6 +92,27 @@ func (rpc *RPC) HandleProbe(ctx context.Context, req *probeRequest) (*probeRespo
 	return &probeResponse{Alive: rpc.app.HasLiveWorker(req.ConversationID, sig)}, nil
 }
 
+// HandleSteer hands a person's mid-turn message to the conversation's live
+// worker for the named turn. The credentials merge exactly as /chat merges
+// them, so the pool compares the same signature a turn's Acquire would. It
+// spawns nothing; a miss answers delivered false.
+func (rpc *RPC) HandleSteer(ctx context.Context, req *steerRequest) (*steerResponse, error) {
+	if !domain.IsValidConversationID(req.ConversationID) {
+		return nil, herr.New(ctx, domain.ErrInvalidConversationID,
+			herr.M{"message": "invalid conversationId"})
+	}
+	ctx = clog.With(ctx, turnLogFields(req.ConversationID, req.ProjectID, req.TurnID)...)
+
+	creds := req.Credentials
+	creds.ProjectID = req.ProjectID
+	creds.ActorUserID = req.UserID
+	if mo := strings.TrimSpace(req.ModelOverride); mo != "" {
+		creds.Model = mo
+	}
+	delivered := rpc.app.SteerTurn(ctx, req.ConversationID, req.TurnID, req.Text, creds)
+	return &steerResponse{Delivered: delivered}, nil
+}
+
 // HandleCancel asks the conversation's live worker to abort the named
 // in-flight turn, the token-burn half of the user's Stop (ADR-078). The stop
 // is already truthful before this arrives (the durable stopped terminal is

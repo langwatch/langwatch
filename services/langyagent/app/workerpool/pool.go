@@ -693,6 +693,23 @@ func (p *Pool) CancelTurn(conversationID, turnID string) {
 	w.AbortTurn(p.baseCtx, turnID)
 }
 
+// SteerTurn hands a person's mid-turn message to the conversation's live worker.
+// A registry LOOKUP only, never Acquire: a steer must not boot a worker. The
+// worker must carry exactly the credential signature these credentials make,
+// the equality Acquire requires before it reuses a worker for a turn, so a
+// message never reaches a worker booted for another user, project or key.
+func (p *Pool) SteerTurn(conversationID, turnID, text string, creds domain.Credentials) bool {
+	wantedSig := p.signatureFor(creds)
+	p.mu.Lock()
+	w := p.workers[conversationID]
+	matches := w != nil && w.credSig == wantedSig
+	p.mu.Unlock()
+	if !matches {
+		return false
+	}
+	return w.SteerTurn(p.baseCtx, turnID, text)
+}
+
 // reserveUIDLocked finds a free UID for conversationID. Must be called with
 // p.mu held. The deterministic seed (workerUIDFor) is tried first so the same
 // conversation usually lands on the same UID across spawns; on collision we

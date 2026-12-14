@@ -218,3 +218,57 @@ func TestProbe_InvalidConversationIDReturns422(t *testing.T) {
 		t.Errorf("error type = %q, want %q", got, domain.ErrInvalidConversationID)
 	}
 }
+
+// steerIdentity is the principal and credentials half of a steer body.
+const steerIdentity = `"projectId":"project-1","userId":"user-a","credentials":` +
+	`{"langwatchApiKey":"k","llmVirtualKey":"vk","gatewayBaseUrl":"g","langwatchEndpoint":"e"}`
+
+// A steer merges its credentials exactly as /chat does, so the pool compares the
+// signature a turn would acquire with, and answers whether the worker took it.
+//
+// @scenario "The manager forwards a steer only to a worker with the turn's credentials"
+func TestSteer_MergesTheTurnsCredentialsAndReportsDelivery(t *testing.T) {
+	pool := &stubPool{steerDelivered: true}
+	router := newTestRouter(pool)
+
+	body := `{"conversationId":"c1","turnId":"turn-1","text":"use US instead",` +
+		`"modelOverride":"openai/gpt-5-mini",` + steerIdentity + `}`
+	rec := post(t, router, "/worker/steer", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (%s)", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Delivered bool `json:"delivered"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil || !resp.Delivered {
+		t.Fatalf("body = %s, want delivered true", rec.Body.String())
+	}
+	if len(pool.steered) != 1 || pool.steered[0] != "c1/turn-1/use US instead" {
+		t.Fatalf("steered = %v, want exactly c1/turn-1/use US instead", pool.steered)
+	}
+	got := pool.lastCreds
+	merged := got.ProjectID == "project-1" && got.ActorUserID == "user-a"
+	if !merged || got.Model != "openai/gpt-5-mini" {
+		t.Errorf("creds = %+v, want the turn's project, user and model merged in", pool.lastCreds)
+	}
+}
+
+// A steer with no text, no turn or a path-escaping conversation never reaches the pool.
+func TestSteer_ValidationErrors(t *testing.T) {
+	for name, body := range map[string]string{
+		"missing text":       `{"conversationId":"c1","turnId":"turn-1",` + steerIdentity + `}`,
+		"missing turnId":     `{"conversationId":"c1","text":"hi",` + steerIdentity + `}`,
+		"bad conversationId": `{"conversationId":"../x","turnId":"t","text":"hi",` + steerIdentity + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := &stubPool{steerDelivered: true}
+			rec := post(t, newTestRouter(pool), "/worker/steer", body)
+			if rec.Code != http.StatusUnprocessableEntity {
+				t.Fatalf("status = %d, want 422", rec.Code)
+			}
+			if len(pool.steered) != 0 {
+				t.Errorf("an invalid steer must never reach the pool, got %v", pool.steered)
+			}
+		})
+	}
+}

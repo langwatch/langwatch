@@ -469,6 +469,29 @@ func TestBuildWorkerEnv_CarriesConversationID(t *testing.T) {
 	}
 }
 
+// The wrapper keys its subagent registry by visibility, project and, for a
+// private conversation, the user, so it must be told the user and the key role.
+//
+// @scenario "A private conversation's subagent belongs to its person alone"
+// @scenario "A subagent is never reused across private and team conversations"
+func TestBuildWorkerEnv_CarriesTheActorUserAndProject(t *testing.T) {
+	creds := testCreds()
+	env := envMap(t, buildWorkerEnv(SpawnInput{Home: "/h", Creds: creds}))
+
+	if env["LANGY_ACTOR_USER_ID"] != creds.ActorUserID || creds.ActorUserID == "" {
+		t.Errorf("LANGY_ACTOR_USER_ID = %q, want %q", env["LANGY_ACTOR_USER_ID"], creds.ActorUserID)
+	}
+	if env["LANGWATCH_PROJECT_ID"] != creds.ProjectID || creds.ProjectID == "" {
+		t.Errorf("LANGWATCH_PROJECT_ID = %q, want %q", env["LANGWATCH_PROJECT_ID"], creds.ProjectID)
+	}
+
+	creds.LangwatchKeyRole = "team"
+	env = envMap(t, buildWorkerEnv(SpawnInput{Home: "/h", Creds: creds}))
+	if env["LANGY_KEY_ROLE"] != "team" {
+		t.Errorf("LANGY_KEY_ROLE = %q, want team", env["LANGY_KEY_ROLE"])
+	}
+}
+
 // A capability's NO_PROXY joins the worker's loopback list instead of replacing it.
 //
 // @scenario "Langy's worker reaches githubsim when the stack names it as the GitHub host"

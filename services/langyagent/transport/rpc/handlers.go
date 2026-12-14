@@ -82,6 +82,27 @@ type cancelRequest struct {
 	ProjectID      string `json:"projectId,omitempty"`
 }
 
+// steerRequest carries a person's message for a turn that is already running.
+// Everything that feeds the worker's CREDENTIAL SIGNATURE rides it, exactly as
+// on /chat, so the steer reaches only a worker booted on those credentials.
+// The text is never logged.
+type steerRequest struct {
+	ConversationID string             `json:"conversationId"          validate:"required"`
+	TurnID         string             `json:"turnId"                  validate:"required"`
+	Text           string             `json:"text"                    validate:"required"`
+	ProjectID      string             `json:"projectId"               validate:"required"`
+	UserID         string             `json:"userId"                  validate:"required"`
+	Credentials    domain.Credentials `json:"credentials"`
+	ModelOverride  string             `json:"modelOverride,omitempty"`
+}
+
+type steerResponse struct {
+	// Delivered: the conversation's live worker, booted on these credentials,
+	// took the message. False means nothing received it; the caller sends it
+	// as a turn instead.
+	Delivered bool `json:"delivered"`
+}
+
 // warmTimeout bounds a detached spawn so a wedged warm cannot leak a goroutine.
 // Consumed by RPC.HandleWarm.
 const warmTimeout = 90 * time.Second

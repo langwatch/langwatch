@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { composeSystemPrompt, prependResumeSeed } from "./system-prompt.js";
+import {
+  SUBAGENT_GUIDANCE,
+  THINKER_GUIDANCE,
+  composeSystemPrompt,
+  prependResumeSeed,
+} from "./system-prompt.js";
 
 describe("composeSystemPrompt", () => {
   describe("when persona, AGENTS.md and a turn system block", () => {
@@ -26,6 +31,33 @@ describe("composeSystemPrompt", () => {
   describe("when empty or whitespace sections", () => {
     it("drops them instead of emitting empty separators", () => {
       expect(composeSystemPrompt({ personaPrompt: "  ", agentsMd: "A", turnSystem: "" })).toBe("A");
+    });
+  });
+});
+
+describe("composeSystemPrompt with a role", () => {
+  describe("when composing for the thinker", () => {
+    /**
+     * @scenario The thinker's prompt tells it to delegate and the subagent's tells it to summarise
+     */
+    it("places the delegation guidance after the persona and before AGENTS.md", () => {
+      const prompt = composeSystemPrompt({ personaPrompt: "P", agentsMd: "A", role: "thinker" });
+      expect(prompt).toBe(`P\n\n${THINKER_GUIDANCE}\n\nA`);
+      expect(prompt).toContain("`subagent` tool");
+      expect(prompt).toContain("reuse_id");
+    });
+  });
+
+  describe("when composing for a subagent", () => {
+    it("carries the summary rule instead of the delegation guidance", () => {
+      const prompt = composeSystemPrompt({
+        personaPrompt: "P",
+        agentsMd: "A",
+        turnSystem: "T",
+        role: "subagent",
+      });
+      expect(prompt).toBe(`P\n\n${SUBAGENT_GUIDANCE}\n\nT\n\nA`);
+      expect(prompt).not.toContain(THINKER_GUIDANCE);
     });
   });
 });

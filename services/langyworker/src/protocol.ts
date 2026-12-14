@@ -24,10 +24,69 @@ export type TurnCommand = {
 export type TurnImage = { name?: string; mediaType: string; data: string };
 
 export type AbortCommand = { type: "abort"; turnId: string };
+/**
+ * A message for the named turn while it runs: handed in before the turn's
+ * next model call, or queued for after the run when that turn is not streaming.
+ */
+export type SteerCommand = { type: "steer"; turnId: string; text: string };
 export type ShutdownImminentCommand = { type: "shutdown_imminent"; deadlineMs: number };
 export type PingCommand = { type: "ping" };
 
-export type ManagerCommand = TurnCommand | AbortCommand | ShutdownImminentCommand | PingCommand;
+export type ManagerCommand =
+  | TurnCommand
+  | AbortCommand
+  | SteerCommand
+  | ShutdownImminentCommand
+  | PingCommand;
+
+type CommandFields = Record<string, unknown>;
+
+function parseTurn(cmd: CommandFields): TurnCommand | undefined {
+  if (typeof cmd.turnId !== "string" || cmd.turnId === "" || typeof cmd.prompt !== "string") {
+    return undefined;
+  }
+  return {
+    type: "turn",
+    turnId: cmd.turnId,
+    prompt: cmd.prompt,
+    ...(typeof cmd.system === "string" ? { system: cmd.system } : {}),
+    ...(typeof cmd.resumeToken === "string" ? { resumeToken: cmd.resumeToken } : {}),
+    ...imagesField(cmd.images),
+  };
+}
+
+function parseAbort(cmd: CommandFields): AbortCommand | undefined {
+  if (typeof cmd.turnId !== "string") return undefined;
+  return { type: "abort", turnId: cmd.turnId };
+}
+
+function parseSteer(cmd: CommandFields): SteerCommand | undefined {
+  if (typeof cmd.turnId !== "string" || cmd.turnId === "") return undefined;
+  if (typeof cmd.text !== "string" || cmd.text.trim() === "") return undefined;
+  return { type: "steer", turnId: cmd.turnId, text: cmd.text };
+}
+
+function parseShutdownImminent(cmd: CommandFields): ShutdownImminentCommand {
+  return {
+    type: "shutdown_imminent",
+    deadlineMs: typeof cmd.deadlineMs === "number" ? cmd.deadlineMs : 0,
+  };
+}
+
+/** One parser per command type; a type not listed here is unknown. */
+type CommandParser = (cmd: CommandFields) => ManagerCommand | undefined;
+
+const COMMAND_PARSERS: Record<ManagerCommand["type"], CommandParser> = {
+  turn: parseTurn,
+  abort: parseAbort,
+  steer: parseSteer,
+  shutdown_imminent: parseShutdownImminent,
+  ping: () => ({ type: "ping" }),
+};
+
+function isCommandType(type: unknown): type is ManagerCommand["type"] {
+  return typeof type === "string" && Object.hasOwn(COMMAND_PARSERS, type);
+}
 
 /**
  * Parse one stdin line into a command. Returns undefined for unparseable or
@@ -42,33 +101,8 @@ export function parseCommand(line: string): ManagerCommand | undefined {
     return undefined;
   }
   if (typeof value !== "object" || value === null) return undefined;
-  const cmd = value as Record<string, unknown>;
-  switch (cmd.type) {
-    case "turn":
-      if (typeof cmd.turnId !== "string" || cmd.turnId === "" || typeof cmd.prompt !== "string") {
-        return undefined;
-      }
-      return {
-        type: "turn",
-        turnId: cmd.turnId,
-        prompt: cmd.prompt,
-        ...(typeof cmd.system === "string" ? { system: cmd.system } : {}),
-        ...(typeof cmd.resumeToken === "string" ? { resumeToken: cmd.resumeToken } : {}),
-        ...imagesField(cmd.images),
-      };
-    case "abort":
-      if (typeof cmd.turnId !== "string") return undefined;
-      return { type: "abort", turnId: cmd.turnId };
-    case "shutdown_imminent":
-      return {
-        type: "shutdown_imminent",
-        deadlineMs: typeof cmd.deadlineMs === "number" ? cmd.deadlineMs : 0,
-      };
-    case "ping":
-      return { type: "ping" };
-    default:
-      return undefined;
-  }
+  const cmd = value as CommandFields;
+  return isCommandType(cmd.type) ? COMMAND_PARSERS[cmd.type](cmd) : undefined;
 }
 
 /** Keeps only well-formed images; a malformed entry is dropped, never fatal to the turn. */

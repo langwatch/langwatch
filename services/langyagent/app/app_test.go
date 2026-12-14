@@ -46,6 +46,9 @@ func (f *fakePool) KillSessionVanished(id string) { f.killed = append(f.killed, 
 func (f *fakePool) CancelTurn(conversationID, turnID string) {
 	f.canceled = append(f.canceled, conversationID+"/"+turnID)
 }
+func (f *fakePool) SteerTurn(string, string, string, domain.Credentials) bool {
+	return false
+}
 func (f *fakePool) StartReaper()                               {}
 func (f *fakePool) ShutdownHandoff(context.Context, time.Time) {}
 func (f *fakePool) Shutdown()                                  {}

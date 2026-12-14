@@ -15,7 +15,7 @@ import (
 // announces its own in the ready event; version 1 is the only one that exists.
 const protocolVersion = 1
 
-// command is a manager -> wrapper line. One struct covers all four command
+// command is a manager -> wrapper line. One struct covers all five command
 // types; omitempty keeps each wire line minimal. Field names match
 // services/langyworker/src/protocol.ts exactly.
 type command struct {
@@ -25,6 +25,8 @@ type command struct {
 	System      string `json:"system,omitempty"`
 	ResumeToken string `json:"resumeToken,omitempty"`
 	DeadlineMs  int64  `json:"deadlineMs,omitempty"`
+	// Text (steer only) is the person's message for the named turn.
+	Text string `json:"text,omitempty"`
 	// Images (turn only) carry name, mediaType and base64 data, the same
 	// field names as domain.TurnImage and the wrapper's TurnCommand.
 	Images []domain.TurnImage `json:"images,omitempty"`

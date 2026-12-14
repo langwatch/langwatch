@@ -207,6 +207,21 @@ func (a *App) CancelTurn(ctx context.Context, conversationID, turnID string) {
 	a.pool.CancelTurn(conversationID, turnID)
 }
 
+// SteerTurn hands a person's mid-turn message to the conversation's live worker
+// for the named turn. It spawns nothing: with no worker, or one booted on other
+// credentials, it reports false and the caller sends the message as a turn.
+func (a *App) SteerTurn(
+	ctx context.Context, conversationID, turnID, text string, creds domain.Credentials,
+) bool {
+	delivered := a.pool.SteerTurn(conversationID, turnID, text, creds)
+	clog.Get(ctx).Info("steer for in-flight turn",
+		zap.String("conversation_id", conversationID),
+		zap.String("turn_id", turnID),
+		zap.Bool("delivered", delivered),
+	)
+	return delivered
+}
+
 // HasLiveWorker answers the control plane's pre-flight: is there already a worker
 // for this conversation with these capabilities?
 //

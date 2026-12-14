@@ -6,7 +6,7 @@ import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it } from "vitest";
 
-import { ENABLED_TOOLS, openSessionManager } from "./session.js";
+import { ENABLED_TOOLS, SUBAGENT_ENABLED_TOOLS, openSessionManager } from "./session.js";
 
 function tempHome(): { home: string; sessionDir: string } {
   const home = mkdtempSync(join(tmpdir(), "langy-session-"));
@@ -89,16 +89,17 @@ describe("ENABLED_TOOLS", () => {
     it("names only the tools Langy's role needs", () => {
       const enabled = new Set<string>(ENABLED_TOOLS);
 
-      // Subagent spawning has no surface in the panel, and pi's own
-      // interactive prompt would ask the user through a channel the panel
-      // does not render. Neither is on the list, and the list is an
-      // allowlist, so nothing else pi ships reaches the model either.
-      for (const denied of ["task", "agent", "subagent", "ask", "prompt"]) {
+      // pi's own agent-spawning tools and its interactive prompt are not on
+      // the list: the panel renders neither, and Langy's own `subagent` tool
+      // and question card take their place. The list is an allowlist, so
+      // nothing else pi ships reaches the model either.
+      for (const denied of ["task", "agent", "ask", "prompt"]) {
         expect(enabled.has(denied)).toBe(false);
       }
       // The tools the role does need: the shell and file surface the CLI and
-      // the GitHub skill run on, the skill tool, the plan channel, and the
-      // question tool the panel renders as a choices card.
+      // the GitHub skill run on, the skill tool, the plan channel, the
+      // question tool the panel renders as a choices card, and the subagent
+      // tool the thinker delegates through.
       for (const tool of [
         "bash",
         "read",
@@ -110,9 +111,32 @@ describe("ENABLED_TOOLS", () => {
         "todowrite",
         "skill",
         "question",
+        "subagent",
       ]) {
         expect(enabled.has(tool)).toBe(true);
       }
+    });
+
+    /** @scenario Langy's thinker can hand a task to a subagent */
+    it("gives the thinker the subagent tool", () => {
+      expect(new Set<string>(ENABLED_TOOLS).has("subagent")).toBe(true);
+    });
+  });
+});
+
+describe("SUBAGENT_ENABLED_TOOLS", () => {
+  describe("when a subagent session is opened", () => {
+    /**
+     * @scenario A subagent has the thinker's tools minus subagent and every channel to the person
+     */
+    it("names the thinker's tools minus subagent, say, question and notifications", () => {
+      const toPerson = ["say", "question", "notify", "offer_notifications"];
+      const child = new Set<string>(SUBAGENT_ENABLED_TOOLS);
+      for (const denied of ["subagent", ...toPerson, "task", "agent", "ask", "prompt"]) {
+        expect(child.has(denied)).toBe(false);
+      }
+      const expected = ENABLED_TOOLS.filter((tool) => !["subagent", ...toPerson].includes(tool));
+      expect([...child]).toEqual(expected);
     });
   });
 });

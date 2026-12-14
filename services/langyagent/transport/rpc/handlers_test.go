@@ -64,6 +64,9 @@ type stubPool struct {
 	lastCreds  domain.Credentials
 	// canceled records every CancelTurn as "conversationID/turnID".
 	canceled []string
+	// steered records every SteerTurn as "conversationID/turnID/text".
+	steered        []string
+	steerDelivered bool
 }
 
 func (p *stubPool) HasLiveWorker(_ string, sig domain.CredentialSignature) bool {
@@ -85,6 +88,11 @@ func (p *stubPool) Status() (int, int)         { return 2, 20 }
 func (p *stubPool) KillSessionVanished(string) {}
 func (p *stubPool) CancelTurn(conversationID, turnID string) {
 	p.canceled = append(p.canceled, conversationID+"/"+turnID)
+}
+func (p *stubPool) SteerTurn(conversationID, turnID, text string, creds domain.Credentials) bool {
+	p.steered = append(p.steered, conversationID+"/"+turnID+"/"+text)
+	p.lastCreds = creds
+	return p.steerDelivered
 }
 func (p *stubPool) StartReaper()                               {}
 func (p *stubPool) ShutdownHandoff(context.Context, time.Time) {}

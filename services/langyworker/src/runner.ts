@@ -37,6 +37,10 @@ import type { ProtocolWriter } from "./writer.js";
 export type SessionLike = {
   prompt: (text: string, options?: { images?: ImageContent[] }) => Promise<void>;
   abort: () => Promise<void>;
+  /** pi's agent run is in flight, so a steer reaches it before its next model call. */
+  isStreaming: boolean;
+  steer: (text: string) => Promise<void>;
+  followUp: (text: string) => Promise<void>;
   agent: {
     state: {
       messages: unknown[];
@@ -166,6 +170,32 @@ export class TurnRunner {
     if (!state || state.terminalEmitted || state.turnId !== turnId) return;
     state.abortRequested = true;
     void this.options.session.abort().catch(() => undefined);
+  }
+
+  /**
+   * `steer`: the text reaches the named turn before its next model call
+   * while it streams; otherwise pi queues it as a follow-up for after the
+   * session's current or next run. Returns which of the two it did.
+   */
+  async steerTurn({
+    turnId,
+    text,
+  }: {
+    turnId: string;
+    text: string;
+  }): Promise<"steer" | "followUp"> {
+    const state = this.current;
+    const streaming =
+      state !== null &&
+      !state.terminalEmitted &&
+      state.turnId === turnId &&
+      this.options.session.isStreaming;
+    if (streaming) {
+      await this.options.session.steer(text);
+      return "steer";
+    }
+    await this.options.session.followUp(text);
+    return "followUp";
   }
 
   /**

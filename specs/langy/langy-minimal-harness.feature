@@ -14,8 +14,8 @@ Feature: Langy minimal worker
   Scenario: The worker does not expose tools the panel cannot show
     When a worker session is opened
     Then only the tools Langy's role needs are enabled
-    And subagent spawning is not among them, because the panel has no way to
-      show it
+    And pi's own agent-spawning tools are not among them, since the thinker
+      delegates through Langy's own subagent tool (langy-subagents.feature)
     And no built-in interactive prompt is among them, because Langy asks
       through its own question tool, which the panel renders as a choices card
     And the shell, file, skill and todo tools stay available, since Langy

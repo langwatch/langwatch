@@ -49,6 +49,9 @@ function makeFakeSession() {
       release?.();
       release = undefined;
     },
+    isStreaming: false,
+    steer: async () => undefined,
+    followUp: async () => undefined,
   };
   return {
     session,

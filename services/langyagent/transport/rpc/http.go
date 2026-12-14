@@ -91,6 +91,13 @@ func NewRouter(deps RouterDeps) http.Handler {
 		httprpc.HandleNoContent(rpc.maxBodyBytes, rpc.HandleCancel),
 	))
 
+	// Steer hands a person's mid-turn message to the running turn's worker,
+	// behind the same credential signature check a turn's reuse applies.
+	mux.Handle("POST /worker/steer", requireInternalSecret(
+		secrets,
+		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleSteer),
+	))
+
 	// Middleware chain — applied so RequestID is outermost (mirrors aigateway).
 	var h http.Handler = mux
 	if deps.Version != "" {

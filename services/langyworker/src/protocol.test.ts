@@ -32,6 +32,22 @@ describe("parseCommand", () => {
     });
   });
 
+  describe("when a steer line", () => {
+    /** @scenario The worker protocol carries a steer for a named turn */
+    it("parses the turn id and the text", () => {
+      expect(parseCommand('{"type":"steer","turnId":"t1","text":"use US instead"}')).toEqual({
+        type: "steer",
+        turnId: "t1",
+        text: "use US instead",
+      });
+    });
+
+    it("rejects a steer with no turn id or no text", () => {
+      expect(parseCommand('{"type":"steer","text":"use US instead"}')).toBeUndefined();
+      expect(parseCommand('{"type":"steer","turnId":"t1","text":"  "}')).toBeUndefined();
+    });
+  });
+
   describe("when a turn line carries images", () => {
     /** @scenario "A turn's images reach pi as image input" */
     it("parses each image's name, media type and base64 data", () => {

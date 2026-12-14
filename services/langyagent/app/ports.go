@@ -61,6 +61,12 @@ type WorkerPool interface {
 	// stopped terminal is already recorded upstream, so a cancel is
 	// fire-and-forget by contract.
 	CancelTurn(conversationID, turnID string)
+	// SteerTurn hands a person's mid-turn message to the conversation's live
+	// worker, for the named turn. A lookup, never a spawn: it reaches only a
+	// worker whose credential signature equals the one these credentials make,
+	// the same check a turn's Acquire applies before reusing a worker. Reports
+	// whether the message was handed to the worker.
+	SteerTurn(conversationID, turnID, text string, creds domain.Credentials) bool
 	// StartReaper begins the idle-worker sweep.
 	StartReaper()
 	// ShutdownHandoff (ADR-048) is the pre-drain SIGTERM step: it notifies each
@@ -81,6 +87,13 @@ type WorkerPool interface {
 // routes the call, and turnID names the one turn allowed to die.
 type TurnAborter interface {
 	AbortTurn(ctx context.Context, sessionID, turnID string) error
+}
+
+// TurnSteerer is the OPTIONAL capability a CodingAgent implements when it can
+// take a person's message into a running turn. An agent without it answers a
+// steer as not delivered, so the control plane can send the message as a turn.
+type TurnSteerer interface {
+	SteerTurn(ctx context.Context, sessionID, turnID, text string) error
 }
 
 // TurnBoundary is the OPTIONAL capability a CodingAgent implements when it

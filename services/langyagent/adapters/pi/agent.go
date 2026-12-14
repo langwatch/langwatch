@@ -573,6 +573,16 @@ func (a *Agent) AbortTurn(ctx context.Context, _ string, turnID string) error {
 	return a.writeCommand(ctx, command{Type: "abort", TurnID: turnID})
 }
 
+// SteerTurn is the optional app.TurnSteerer capability: it writes steer for the
+// named turn. The wrapper decides how it lands: pi's steer() while that turn
+// streams, its followUp() otherwise, so a steer never preempts or aborts.
+func (a *Agent) SteerTurn(ctx context.Context, _ string, turnID, text string) error {
+	if turnID == "" || strings.TrimSpace(text) == "" {
+		return errors.New("pi agent: steer needs a turn id and text")
+	}
+	return a.writeCommand(ctx, command{Type: "steer", TurnID: turnID, Text: text})
+}
+
 // commandWriteTimeout bounds one command write when the caller's context sets
 // no earlier deadline. A worker that has stopped reading its stdin fills the
 // pipe buffer, and an unbounded write there holds pipesMu forever: Post,

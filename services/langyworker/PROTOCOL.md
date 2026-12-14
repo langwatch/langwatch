@@ -10,6 +10,15 @@ U+2028/U+2029). stdout carries protocol lines ONLY. All logging goes to stderr.
 - The manager sets `HOME` to the worker home and writes `$HOME/.langy-worker.json`
   (see Config below) and `$HOME/AGENTS.md` before spawn. Secrets travel only in
   environment variables; the config file references env var NAMES.
+- `LANGWATCH_PROJECT_ID` and `LANGY_ACTOR_USER_ID` name the project and the
+  user the worker is bound to, and `LANGY_KEY_ROLE` (`person`, `team` or
+  `read_only`) the key role the conversation's visibility decided. They key the
+  subagent registry: a team conversation's subagents by team and project, shared
+  by its members; a private or read-only conversation's by project and user.
+  Nothing is reused across private and team conversations, and a reused
+  subagent is rebound to the turn asking for it before it runs.
+  `LANGY_SUBAGENT_COMPACTION_THRESHOLD_TOKENS` (tests only) lowers the context
+  size at which subagents compact.
 - The wrapper emits `{"type":"ready","protocol":1,"resumed":<bool>}` exactly
   once, after the pi session is constructed. `resumed` is true when the wrapper
   continued a persisted session its home still held (the home outlives the
@@ -32,6 +41,7 @@ U+2028/U+2029). stdout carries protocol lines ONLY. All logging goes to stderr.
 ```json
 {"type":"turn","turnId":"t1","prompt":"...","system":"...","resumeToken":"...","images":[{"name":"pasted-7bd830.png","mediaType":"image/png","data":"<base64>"}]}
 {"type":"abort","turnId":"t1"}
+{"type":"steer","turnId":"t1","text":"use last week instead"}
 {"type":"shutdown_imminent","deadlineMs":1755800000000}
 {"type":"ping"}
 ```
@@ -52,6 +62,14 @@ U+2028/U+2029). stdout carries protocol lines ONLY. All logging goes to stderr.
 - `abort`: abort the named turn. If `turnId` does not match the running turn
   (or nothing is running), the command is ignored. The aborted turn still
   terminates with `turn_done` outcome `aborted`.
+- `steer`: a message from the person for the named turn, sent without
+  waiting for the turn to end. While that turn's agent run is streaming, the
+  wrapper hands `text` to pi's `steer()`, which delivers it after the current
+  tool calls and before the next model call, so the rest of the turn answers it.
+  Otherwise (another turn, or no turn running) it goes to pi's `followUp()`,
+  which queues it for after the session's current or next run. A missing
+  `turnId` or empty `text` makes the line invalid. Steer never preempts or
+  aborts, and its text is never logged.
 - `shutdown_imminent`: the manager will kill the process by `deadlineMs`
   (unix ms). If a turn is in flight, the wrapper aborts the LLM call, builds a
   conversation digest (<= 64KB, newest messages kept, oldest truncated) and
@@ -95,6 +113,11 @@ absent when it ran in the sandbox; the manager's GitHub gate and the panel read
 it, since a git push or a gh call there used the developer's own credentials. `plan` is
 emitted on every successful `todowrite` tool call with the full current list;
 `status` is one of `pending`, `in_progress`, `completed`, `cancelled`.
+
+A `subagent` call is an ordinary `tool_start` / `tool_end` pair: its `output` is
+the subagent's summary followed by the list of subagents the thinker can reuse.
+The subagent's own steps run in an in-process child session and are not on the
+wire.
 
 `guided_turn` is the report of the guided turn end guard (`guided-turn-end.ts`):
 `event` is `guided_turn_continued` when the wrapper appended a continuation to a

@@ -421,6 +421,14 @@ func buildWorkerEnv(in SpawnInput) []string {
 		// It is a claim, not a credential: the control plane verifies the id
 		// belongs to the session key's owning user before doing anything.
 		"LANGY_CONVERSATION_ID="+in.ConversationID,
+		// The user the worker is bound to. An id, never a credential: with the
+		// project it keys a private conversation's subagent registry, so a
+		// private subagent is only reused for the person it was started for.
+		"LANGY_ACTOR_USER_ID="+in.Creds.ActorUserID,
+		// The key role ("person", "team" or "read_only") follows the
+		// conversation's visibility, so subagents are never reused across
+		// private and team conversations.
+		"LANGY_KEY_ROLE="+in.Creds.LangwatchKeyRole,
 	)
 	noProxy := workerenv.NoProxyHosts(in.Creds)
 	for _, c := range in.Capabilities {

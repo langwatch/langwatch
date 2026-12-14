@@ -11,7 +11,7 @@ import { type ManagerCommand, PROTOCOL_VERSION, parseCommand } from "./protocol.
 import { TurnRunner } from "./runner.js";
 import { createLangySession } from "./session.js";
 import { attachJsonlReader } from "./stdin.js";
-import { composeSystemPrompt } from "./system-prompt.js";
+import { composeSystemPrompt, type SystemPromptRole } from "./system-prompt.js";
 import { readSkillBody } from "./tools/skill.js";
 import { createTurnContext } from "./tools/turn-context.js";
 import { ProtocolWriter } from "./writer.js";
@@ -20,7 +20,7 @@ function warn(message: string): void {
   process.stderr.write(`langy-worker: ${message}\n`);
 }
 
-/** Dispatches one parsed stdin command; abort/ping never queue behind a running turn. */
+/** Dispatches one parsed stdin command; abort, steer and ping never queue behind a running turn. */
 function dispatchCommand({
   command,
   writer,
@@ -41,6 +41,11 @@ function dispatchCommand({
       break;
     case "abort":
       runner.abortTurn(command.turnId);
+      break;
+    case "steer":
+      void runner.steerTurn(command).catch((error) => {
+        warn(`steer failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
       break;
     case "shutdown_imminent":
       runner.shutdownImminent();
@@ -64,16 +69,26 @@ export async function runApp(): Promise<void> {
       return agentsMdAtBoot;
     }
   };
-  const composeSystem = (turnSystem?: string): string =>
-    composeSystemPrompt({
-      personaPrompt: config.personaPrompt,
-      agentsMd: readAgentsMd(),
-      ...(turnSystem !== undefined ? { turnSystem } : {}),
-    });
+  const composeFor =
+    (role: SystemPromptRole) =>
+    (turnSystem?: string): string =>
+      composeSystemPrompt({
+        personaPrompt: config.personaPrompt,
+        agentsMd: readAgentsMd(),
+        role,
+        ...(turnSystem !== undefined ? { turnSystem } : {}),
+      });
+  const composeThinker = composeFor("thinker");
+  const composeSubagent = composeFor("subagent");
 
   const writer = new ProtocolWriter((chunk, callback) => rawStdoutWrite(chunk, callback));
 
-  const systemPrompt = { current: composeSystem() };
+  const systemPrompt = { current: composeThinker(), subagent: composeSubagent() };
+  // Subagents read the same turn's system block as the thinker, under their own role.
+  const composeSystem = (turnSystem?: string): string => {
+    systemPrompt.subagent = composeSubagent(turnSystem);
+    return composeThinker(turnSystem);
+  };
   const turnContext = createTurnContext();
   const { session, resumed } = await createLangySession({
     config,

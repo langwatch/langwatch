@@ -379,6 +379,29 @@ func (w *Worker) AbortTurn(ctx context.Context, turnID string) {
 	}
 }
 
+// SteerTurn hands a person's message for the named turn to this worker's agent,
+// the worker half of Pool.SteerTurn. The wrapper decides how it lands (into
+// the streaming turn, or queued after it), so there is no in-flight guard here.
+// An agent without the optional app.TurnSteerer capability reports false.
+func (w *Worker) SteerTurn(ctx context.Context, turnID, text string) bool {
+	if turnID == "" || strings.TrimSpace(text) == "" {
+		return false
+	}
+	steerer, ok := w.agent.(app.TurnSteerer)
+	if !ok {
+		return false
+	}
+	if err := steerer.SteerTurn(ctx, w.sessionID, turnID, text); err != nil {
+		clog.Get(ctx).Warn("steer turn failed",
+			zap.String("conversation", w.conversationID),
+			zap.String("turn_id", turnID),
+			zap.Error(err),
+		)
+		return false
+	}
+	return true
+}
+
 // isInFlight reports whether a turn currently owns this worker (Claimed but not
 // yet Released). The shutdown-handoff step waits on this clearing so the
 // in-flight turn's StreamEvents can forward the terminal `handoff` frame to the
