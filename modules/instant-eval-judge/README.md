@@ -38,3 +38,51 @@ None: instant-eval-judge declares no peers.
 [evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [scenario](../scenario/README.md) (as a peer).
 
 <!-- readme:generated:end -->
+
+## Filling a caller's JSON schema
+
+`fitInstantEvalJsonSchema` (in the contract) says whether a decision backend can answer a caller's
+`response_format` JSON schema without inventing anything, and how. **Nothing calls it yet**: it is
+for the chat endpoint, which is built apart, and on merge no behaviour changes. Spec:
+`specs/json-schema-passthrough.feature`. Decision: `adrs/003-...md`. The corpus that tests it:
+`process/src/__tests__/json-schema-corpus/README.md`.
+
+```ts
+import { fitInstantEvalJsonSchema } from "@langwatch/instant-eval-judge-contract";
+
+const fit = fitInstantEvalJsonSchema({
+  schema, // response_format.json_schema.schema, as parsed JSON
+  questionId: "q",
+  instructions, // what the caller's messages ask; the endpoint composes it
+});
+if (fit.outcome === "refused") {
+  // Not an error: send the caller's schema to an LLM backend. fit.reason names why.
+} else {
+  // Ask fit.question of a decision backend, then write its verdict as the message content.
+  const filling = fit.fill(verdict);
+  if (filling.outcome === "filled") reply(filling.content); // JSON text valid in the schema
+}
+```
+
+The rule fills a schema only when exactly one property is the verdict (a boolean, or a list of
+two or more distinct strings) and every other required property is a constant or a `score` that is
+the probability of yes (`{"passed": true, "score": 0.94}`). It uses names for nothing else, and
+refuses nullable fields, reasoning text, nested values, references and unions. It never throws on
+anything that parses as JSON and does no IO.
+
+What the endpoint's author must do:
+
+- **Fill only from a decision backend's verdict.** When the router escalated to an LLM backend,
+  `findInstantEvalLlmVerdicts` reports a probability of 1 or 0, which is not a probability. Writing
+  it into `score` would invent a number. Send the caller's schema to the LLM instead.
+- **The rule does not see the messages.** A prompt such as "score is the share of claims
+  supported" gives `score` another meaning. `fit.scoreField` is set when a probability will be
+  written out, so the endpoint can hold those shapes back.
+- **The verdict must carry the same `questionId`** as the one given to the rule, or nothing is
+  written (`no_answer`). A verdict that is inconclusive, out of range or not offered is never
+  written either; each is named in `fill`'s `not_filled` reason.
+- **A refusal means LLM.** A schema whose root is not an object, or that is not a valid schema,
+  cannot go to an LLM backend either: that 400 is the endpoint's.
+- **Check an LLM's answer against the caller's original schema.** The Gemini wire drops some
+  keywords. The corpus's checker is test code; the endpoint needs its own. A cut-off tool call that
+  satisfies a loose schema is read as valid today (see the corpus README).
