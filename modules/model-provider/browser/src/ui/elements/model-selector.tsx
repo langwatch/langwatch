@@ -195,6 +195,8 @@ function SelectedModelValue({
   model,
   providerKey,
   size,
+  detail,
+  nameFont = "mono",
 }: {
   isProviderMissing: boolean;
   isUnknown: boolean;
@@ -202,8 +204,11 @@ function SelectedModelValue({
   model: string;
   providerKey: string;
   size: SelectorSize;
+  detail?: string | undefined;
+  nameFont?: "mono" | "body" | undefined;
 }) {
   const isSmall = size === "sm";
+  const nameStyle = { mono: isSmall ? "monoSm" : "mono", body: isSmall ? "xs" : "sm" }[nameFont];
 
   return (
     <HStack overflow="hidden" gap={2} align="center">
@@ -214,7 +219,11 @@ function SelectedModelValue({
         />
       )}
       <Box
-        textStyle={isSmall ? "monoSm" : "mono"}
+        data-testid="model-selector-name"
+        data-name-font={nameFont}
+        textStyle={nameStyle}
+        flexShrink={1}
+        minWidth="3ch"
         lineClamp={1}
         wordBreak="break-all"
         color={selectedModelColor({ isProviderMissing, isUnknown })}
@@ -222,6 +231,19 @@ function SelectedModelValue({
       >
         {label}
       </Box>
+      {detail && (
+        <Box
+          as="span"
+          data-testid="model-selector-detail"
+          textStyle="xs"
+          color="fg.subtle"
+          minWidth={0}
+          flexShrink={4}
+          truncate
+        >
+          {detail}
+        </Box>
+      )}
       {isProviderMissing && (
         <Tooltip
           content={unavailableModelReason({ model })}
@@ -353,6 +375,8 @@ export function ModelSelector({
   open,
   onOpenChange,
   builtInModels,
+  detail,
+  nameFont,
 }: {
   model: string;
   options: string[];
@@ -371,6 +395,10 @@ export function ModelSelector({
   onOpenChange?: (open: boolean) => void;
   /** Models LangWatch serves itself, listed first even with no provider configured. */
   builtInModels?: readonly BuiltInModel[];
+  /** Quiet text after the chosen model's name, such as what it costs on this surface. */
+  detail?: string;
+  /** The chosen model's name in the body font rather than the code font. */
+  nameFont?: "mono" | "body";
 }) {
   const { groupedByProvider, isEmpty, isLoading, modelOption } = useModelSelectionOptions({
     options,
@@ -419,6 +447,8 @@ export function ModelSelector({
       model={model}
       providerKey={providerKey}
       size={size}
+      detail={detail}
+      nameFont={nameFont}
     />
   );
 
