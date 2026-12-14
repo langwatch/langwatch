@@ -475,6 +475,10 @@
       "types": "./dist/components/brand/hero-lead-pill.d.ts",
       "default": "./src/components/brand/hero-lead-pill.tsx"
     },
+    "./code-textarea": {
+      "types": "./dist/components/forms/code-textarea.d.ts",
+      "default": "./src/components/forms/code-textarea.tsx"
+    },
     "./inline-code": {
       "types": "./dist/components/display/inline-code.d.ts",
       "default": "./src/components/display/inline-code.tsx"

@@ -101,6 +101,7 @@ describe("the five subscriber lanes the personal-project and traced-project maps
     const pipeline = buildNurturingPipeline({
       deliver: async () => undefined,
       organizationMembers: async () => [],
+      projectOrganization: async () => null,
       guidedTurnFailed: async () => undefined,
       usageReportReceived: async () => undefined,
       evaluationsCompleted: async () => undefined,

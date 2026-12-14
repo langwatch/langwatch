@@ -231,6 +231,47 @@ describe("runScenarioEvaluations", () => {
     });
   });
 
+  describe("given an LLM judge whose failOn is true", () => {
+    const failOnTrue = {
+      kind: "llm_judge",
+      resultType: "pass_fail",
+      failOn: ["true"],
+    } as const;
+    const judge = evaluator({
+      config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Is it rude?" } },
+      engine: { ...failOnTrue, failOn: [...failOnTrue.failOn] },
+    });
+
+    /** @scenario "A judge's failing answers decide its result on a scenario run" */
+    it("hands the runner the judge engine, from the queued definition and from a fresh read", async () => {
+      const fresh = makeDeps({ evaluators: [judge] });
+      const queued = makeDeps({ evaluators: [] });
+
+      await runScenarioEvaluations({ deps: fresh, payload, isFinalAttempt: false });
+      await runScenarioEvaluations({
+        deps: queued,
+        payload: { ...payload, definitions: [runEvaluatorDefinitionOf(judge)] },
+        isFinalAttempt: false,
+      });
+
+      for (const deps of [fresh, queued]) {
+        expect(deps.runEvaluation).toHaveBeenCalledWith(
+          expect.objectContaining({ verdictEngine: failOnTrue }),
+        );
+      }
+    });
+
+    it("hands no engine for an evaluator that marks no failing answers", async () => {
+      const deps = makeDeps();
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: false });
+
+      expect(deps.runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ verdictEngine: null }),
+      );
+    });
+  });
+
   describe("when the scenario carries no value for the mapped field", () => {
     /** @scenario "A blank scenario field skips the evaluator with a reason" */
     it("does not run the evaluator and records a skipped result", async () => {
@@ -652,6 +693,7 @@ describe("loadRunAttachments", () => {
             { identifier: "output", type: "str" },
             { identifier: "expected_output", type: "str" },
           ],
+          verdictEngine: null,
         },
       ]);
     });
