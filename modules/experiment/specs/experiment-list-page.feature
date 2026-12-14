@@ -312,9 +312,10 @@ Feature: The experiments list shows each experiment's result and opens it inline
 
   @integration
   Scenario: A run that reused earlier results shows no cost per target
-    Given an ended run whose targets' costs add up to more than the run's own cost
+    Given an ended run whose items, named after a target or not, cost more than the run's own cost
     Then each target's cost reads as unknown, with a short note that the run reused earlier results
     And when the costs add up to the run's own, they are shown
+    And while the run is live no target's cost is shown, with a note that it comes once the run ends
 
   @integration
   Scenario: An open panel keeps items that are newer than the run and reads them once

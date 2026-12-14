@@ -65,6 +65,11 @@ function LoadErrorBanner({
   );
 }
 
+function costNoteOf({ ended, reused }: { ended: boolean; reused: boolean }): string | undefined {
+  if (!ended) return "Cost per target is shown once the run ends";
+  return reused ? "This run reused earlier results, so cost per target is not known" : undefined;
+}
+
 /**
  * What an opened row shows, on one left edge: what the latest run was tested on, every target of
  * that run, and the run history. The metric it reads is the one the row leads with.
@@ -113,11 +118,13 @@ export function ExperimentRowDetails({
   });
   const targets = run ? targetResultsOf(run) : NO_TARGETS;
   const testedOn = run ? testedOnOf(run) : undefined;
-  // Only an ended run has its whole cost in the list: a live one is read ahead of its items.
+  // A live run's cost in the list is read ahead of its items, so it is compared once it has ended.
   const latest = runs.at(-1);
   const ended = latest?.timestamps.finishedAt != null || latest?.timestamps.stoppedAt != null;
-  const costsUnknown =
-    ended && !!latest && costsExceedRun({ targets, runCostUsd: runCost(latest) });
+  const costNote = costNoteOf({
+    ended,
+    reused: !!run && !!latest && costsExceedRun({ run, runCostUsd: runCost(latest) }),
+  });
   // Half-done items of a run that has ended are not drawn while the newer ones are on their way.
   const itemsBehind = !!run && items.itemsBehind;
   const shown = itemsBehind ? undefined : run;
@@ -192,7 +199,7 @@ export function ExperimentRowDetails({
             targets={targets}
             metric={metric}
             runNumber={runs.length}
-            costsUnknown={costsUnknown}
+            costNote={costNote}
           />
         )}
         {shown && metric && targets.length === 0 && (

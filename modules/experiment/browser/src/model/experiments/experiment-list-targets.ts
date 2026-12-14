@@ -308,18 +308,19 @@ export function scoreGapOf({ delta }: { delta: number }): string {
 }
 
 /**
- * Whether the targets' costs add up to more than the run's own cost. The run's cost (dataset plus
- * evaluation, own work only) leaves out cells carried over from earlier runs, which the per-target
- * numbers keep, so a larger sum means the run reused earlier results.
+ * Whether the run's items cost more than the run itself did. The run's cost (dataset plus
+ * evaluation, own work only) leaves out cells carried over from earlier runs, which the items
+ * keep, so a larger total means the run reused earlier results. Every item counts, whether it
+ * names a target or not.
  */
 export function costsExceedRun({
-  targets,
+  run,
   runCostUsd,
 }: {
-  targets: TargetResult[];
+  run: ExperimentRunWithItems;
   runCostUsd: number | undefined;
 }): boolean {
-  const summed = sum(targets.map((target) => target.costUsd ?? 0));
+  const summed = sum([...run.dataset, ...run.evaluations].map((item) => item.cost ?? 0));
   const own = runCostUsd ?? 0;
   return summed > own + 1e-6 + own * 1e-6;
 }

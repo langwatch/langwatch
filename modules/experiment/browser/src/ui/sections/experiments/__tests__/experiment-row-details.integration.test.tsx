@@ -244,3 +244,53 @@ describe("given an ended run whose targets cost more than the run did", () => {
     expect(screen.getAllByText("$0.55")).toHaveLength(2);
   });
 });
+
+describe("given a live run, or items that name no target", () => {
+  const targets = [
+    { id: "t1", name: "Target one", type: "prompt" },
+    { id: "t2", name: "Target two", type: "prompt" },
+  ];
+  const row = (targetId: string | null, index: number, cost: number) => ({
+    index,
+    targetId,
+    entry: {},
+    cost,
+    duration: null,
+    error: null,
+  });
+  const metric = { key: "c", evaluatorId: "c", label: "correct", kind: "passRate" } as const;
+  const listed = (timestamps: object, datasetCost: number) =>
+    ({
+      ...(run(5) as object),
+      timestamps,
+      summary: { evaluations: {}, datasetCost },
+    }) as never;
+
+  /** @scenario A run that reused earlier results shows no cost per target */
+  it("shows no cost per target until a live run has ended, and says so", () => {
+    server.items = {
+      ...(run(5) as object),
+      targets,
+      dataset: [row("t1", 0, 0.1)],
+      evaluations: [],
+    };
+    show({ runs: [listed({ createdAt: 1, updatedAt: 5 }, 0.1)], metric });
+    expect(screen.queryAllByText("$0.10")).toHaveLength(0);
+    expect(screen.getAllByText("Cost per target is shown once the run ends")).toHaveLength(2);
+  });
+
+  /** @scenario A run that reused earlier results shows no cost per target */
+  it("counts items that name no target when it compares with the run's own cost", () => {
+    server.items = {
+      ...(run(5, 5) as object),
+      targets,
+      dataset: [row("t1", 0, 0.1), row("t2", 1, 0.1), row(null, 2, 2)],
+      evaluations: [],
+    };
+    show({ runs: [listed({ createdAt: 1, updatedAt: 5, finishedAt: 5 }, 0.2)], metric });
+    expect(screen.queryAllByText("$0.10")).toHaveLength(0);
+    expect(
+      screen.getAllByText("This run reused earlier results, so cost per target is not known"),
+    ).toHaveLength(2);
+  });
+});

@@ -23,8 +23,6 @@ import {
 } from "../../../model/experiments/experiment-list-targets.ts";
 import { PanelTable } from "./panel-table.tsx";
 
-const COST_UNKNOWN_NOTE = "This run reused earlier results, so cost per target is not known";
-
 /**
  * Every target of the latest run, best first: provider mark, the metric with a thin bar on its own
  * 0 to 100 scale, the gap to the top target in words, items, cost, p50 latency and failed answers.
@@ -34,13 +32,13 @@ export function ExperimentTargetsTable({
   targets,
   metric,
   runNumber,
-  costsUnknown = false,
+  costNote,
 }: {
   targets: TargetResult[];
   metric: ListMetric;
   runNumber: number;
-  /** The run reused earlier results, so what each target cost is not known. */
-  costsUnknown?: boolean;
+  /** Why each target's cost is not shown; the costs are shown without it. */
+  costNote?: string;
 }) {
   const ranked = rankTargets({ targets, metric });
   const isRate = metric.kind === "passRate";
@@ -136,7 +134,7 @@ export function ExperimentTargetsTable({
                 metric={metric}
                 best={best}
                 compared={compared}
-                costUnknown={costsUnknown}
+                costNote={costNote}
                 crowned={
                   isRate &&
                   rank === 1 &&
@@ -162,7 +160,7 @@ function TargetRow({
   metric,
   best,
   compared,
-  costUnknown,
+  costNote,
   crowned,
   allTop,
 }: {
@@ -173,7 +171,7 @@ function TargetRow({
   best: RankedTarget | undefined;
   /** More than one target, so there is a gap to the top one to show. */
   compared: boolean;
-  costUnknown: boolean;
+  costNote: string | undefined;
   crowned: boolean;
   allTop: boolean;
 }) {
@@ -249,10 +247,10 @@ function TargetRow({
         {target.items.toLocaleString("en-US")}
       </Table.Cell>
       <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">
-        {costUnknown ? (
-          <Tooltip content={COST_UNKNOWN_NOTE}>
+        {costNote ? (
+          <Tooltip content={costNote}>
             <span>
-              <EmptyValue label={COST_UNKNOWN_NOTE} />
+              <EmptyValue label={costNote} />
             </span>
           </Tooltip>
         ) : (
