@@ -141,6 +141,7 @@ Each decision carries one label, or none:
     A page that asks while a new chat's first message is still sending starts its own private
     chat. The first message's conversation is then not opened when its id arrives, and keeps the
     visibility it was sent as; a page ask that starts no chat adds nothing to that one.
+    A Stop pressed before a page draft left that first message still stops its turn on its id.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the

@@ -152,7 +152,14 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
             isError: false,
           }),
         },
-        stopTurn: { useMutation: () => ({ mutateAsync: () => Promise.resolve() }) },
+        stopTurn: {
+          useMutation: () => ({
+            mutateAsync: (input: unknown) => {
+              server.stops.push(input as StopInput);
+              return Promise.resolve({ ok: true });
+            },
+          }),
+        },
         onConversationUpdate: { useSubscription: () => undefined },
       }),
       useUtils: () => trpcUtils,
@@ -225,6 +232,7 @@ class TeamMemberHost extends LangyHostApi {
 }
 
 type TurnPath = "createConversation" | "continueConversation";
+type StopInput = { projectId: string; conversationId: string; turnId: string };
 type TurnInput = {
   visibility?: string;
   conversationId?: string;
@@ -253,6 +261,7 @@ const server = {
   createdAs: new Map<string, string>(),
   holdNextCreate: null as Promise<void> | null,
   log: [] as { path: TurnPath; input: TurnInput; conversationId: string }[],
+  stops: [] as StopInput[],
 };
 
 async function serve({ path, input }: { path: TurnPath; input: TurnInput }) {
@@ -411,6 +420,7 @@ beforeEach(() => {
   server.createdAs = new Map();
   server.holdNextCreate = null;
   server.log = [];
+  server.stops = [];
   transportRef.current = null;
   chatSend.sendMessage.mockReset();
   sendThroughTransport();
@@ -547,6 +557,24 @@ describe("given a team member's first message in a new team chat is still sendin
       await waitFor(() => expect(server.log).toHaveLength(2));
       expectPageContentOnlyInPrivate();
       await expectTeamChatWearsTeamMarker();
+    });
+  });
+
+  describe("when they press Stop before the id arrives and a page then writes a draft", () => {
+    /** @scenario A Stop pressed during the first send still stops it when a page writes a draft */
+    it("stops the team chat's turn once its id arrives; the page's chat stays open", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+
+      // As Stop does while the send has no turn id to name yet.
+      act(() => useLangyStore.getState().requestStop({ dispatched: false }));
+      seedPageDraft(createLangyAsk());
+      await landHeldIds(release);
+
+      await waitFor(() => expect(server.stops).toHaveLength(1));
+      expect(server.stops[0]).toMatchObject({ conversationId: TEAM_CHAT, turnId: "turn-conv-1" });
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().draft).toBe(PAGE_DRAFT);
     });
   });
 

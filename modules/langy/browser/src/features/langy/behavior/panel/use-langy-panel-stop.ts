@@ -20,6 +20,22 @@ function announceNothingToStop(): void {
   });
 }
 
+/** A Stop pressed during a first send a page then left goes out once its ids land (ADR-232). */
+function useStopLeftFirstSend({
+  projectId,
+  dispatchStop,
+}: {
+  projectId: string | undefined;
+  dispatchStop: (target: StopTarget) => void;
+}) {
+  const left = useLangyStore((s) => s.leftTurnToStop);
+  useEffect(() => {
+    if (!left || !projectId) return;
+    useLangyStore.getState().leftTurnStopSent();
+    dispatchStop({ projectId, ...left });
+  }, [left, projectId, dispatchStop]);
+}
+
 /**
  * A user Stop is a REAL backend stop (ADR-078): the durable stopped terminal is the
  * confirmation. A stop asked before the server named the turn is KEPT and sent the moment an id
@@ -130,6 +146,7 @@ export function useLangyPanelStop({
     useLangyStore.getState().stopDispatched();
     dispatchStop(target);
   }, [stopPending, localTurnId, resolveStopTarget, dispatchStop]);
+  useStopLeftFirstSend({ projectId, dispatchStop });
 
   return handleStop;
 }

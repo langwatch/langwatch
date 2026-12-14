@@ -256,6 +256,14 @@ Feature: Team and private Langy conversations
       Then the draft and its page context go into a new private conversation
 
     @integration
+    Scenario: A Stop pressed during the first send still stops it when a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have pressed Stop
+      When a page writes a draft for them
+      Then once the id arrives, that team conversation's turn is stopped
+      And the panel stays on the page's new private chat with the draft
+
+    @integration
     Scenario: A page's context never joins a chat whose first message is still sending
       Given a team member's first message in a new team conversation is still waiting for its id
       When a page adds only its context, or writes a draft while they are typing their own words

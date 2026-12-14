@@ -241,24 +241,24 @@ export function langyTurnContext({
  * A page started its own chat while this first send waited: its conversation is noted, not
  * opened, so the page's words never join it (ADR-232, decision 10).
  */
-function landedAfterPageLeft(conversationId: string): boolean {
+function landedAfterPageLeft(ids: { conversationId: string; turnId: string }): boolean {
   const store = useLangyStore.getState();
   if (!store.awaitingFirstSend?.leftForPage) return false;
-  store.noteLeftFirstSend({ conversationId });
+  store.noteLeftFirstSend(ids);
   return true;
 }
 
 /** The ids belong elsewhere: another scope (its words leave the screen), or a page's chat. */
 function idsLandElsewhere({
   inScope,
-  conversationId,
+  ids,
   strand,
 }: {
   inScope: boolean;
-  conversationId: string;
+  ids: { conversationId: string; turnId: string };
   strand: () => void;
 }): boolean {
-  if (inScope) return landedAfterPageLeft(conversationId);
+  if (inScope) return landedAfterPageLeft(ids);
   strand();
   return true;
 }
@@ -359,7 +359,7 @@ export function useLangyPanelTransport({
             projectId: sentFrom,
           });
           const strand = () => sendStrandedRef.current?.();
-          if (idsLandElsewhere({ inScope, conversationId, strand })) {
+          if (idsLandElsewhere({ inScope, ids: { conversationId, turnId }, strand })) {
             // Its turn runs where it was sent, so the words are not handed back as a draft here.
             lastSentTextRef.current = null;
             return false;
