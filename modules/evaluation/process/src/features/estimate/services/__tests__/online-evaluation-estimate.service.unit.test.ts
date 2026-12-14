@@ -394,6 +394,18 @@ describe("OnlineEvaluationEstimateService", () => {
     expect(analytics.passes[1]?.pass).toEqual({ kind: "count", limit: 1_000_001 });
   });
 
+  /** @scenario "The cost estimate counts no model calls for the query engine" */
+  it("counts the matches of a query engine draft but no model calls and no cost", async () => {
+    const analytics = analyticsOf({ traffic: 700, matched: 14_000 });
+    const { service } = serviceOf({ analytics, price: () => 0.001 });
+
+    const estimate = validOf(await service.estimate(inputOf({ engine: { kind: "query" } }), BY));
+
+    expect(estimate.matched).toEqual({ perDay: 2_000, isAtLeast: false });
+    expect(estimate.calls).toEqual({ perDay: 0, isAtLeast: false });
+    expect(estimate.costPerDayUsd).toBe(0);
+  });
+
   /** @scenario "A project with no traffic estimates zero at the default size" */
   it("estimates zero matches at the default size when nothing was sent", async () => {
     const analytics = analyticsOf({ traffic: 0, matched: 0, sampleRows: [] });

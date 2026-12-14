@@ -7,6 +7,7 @@ import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Fragment, type ReactNode } from "react";
 
+import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import {
   conditionLabel,
   conditionWords,
@@ -43,16 +44,18 @@ function VariableToken({
   variable,
   disabled,
   onRemove,
+  label = variableLabel(variable),
 }: {
   variable: QueryVariable;
   disabled: boolean;
   onRemove: () => void;
+  label?: string;
 }) {
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
         <SentenceToken type="button" data-testid={`plain-variable-${variable.name}`}>
-          {variableLabel(variable)}
+          {label}
         </SentenceToken>
       </Popover.Trigger>
       <Popover.Content width="340px" aria-label="Variable details">
@@ -131,10 +134,13 @@ export function PlainWordsSentence({
   parts,
   isEditable,
   onChange,
+  reading = { kind: "reads", words: "the judge reads" },
 }: {
   parts: QueryParts;
   isEditable: boolean;
   onChange: (parts: QueryParts) => void;
+  /** How the sentence ends for the engine picked. */
+  reading?: SentenceReading;
 }) {
   const disabled = !isEditable;
   const conditions = parts.conditions.map((condition, index) => (
@@ -154,6 +160,11 @@ export function PlainWordsSentence({
       onRemove={() => onChange(withoutVariable({ parts, index }))}
     />
   ));
+  const columnIndex =
+    reading.kind === "query"
+      ? parts.variables.findIndex((variable) => variable.name === reading.column)
+      : -1;
+  const column = parts.variables[columnIndex];
 
   return (
     <Text
@@ -165,7 +176,23 @@ export function PlainWordsSentence({
     >
       Every <LevelToken disabled={disabled} />
       {conditions.length > 0 && <> where {joined(conditions)}</>}
-      {variables.length > 0 && <>, the judge reads {joined(variables)}</>}.
+      {reading.kind === "reads" && variables.length > 0 && (
+        <>
+          , {reading.words} {joined(variables)}
+        </>
+      )}
+      {reading.kind === "query" && column && (
+        <>
+          {reading.resultType === "score" ? " is scored by " : " is matched when "}
+          <VariableToken
+            variable={column}
+            label={column.expression}
+            disabled={disabled}
+            onRemove={() => onChange(withoutVariable({ parts, index: columnIndex }))}
+          />
+        </>
+      )}
+      .
       <ConditionPopover
         disabled={disabled}
         onSave={(condition) => onChange(withCondition({ parts, condition }))}

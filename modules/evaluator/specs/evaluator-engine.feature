@@ -33,7 +33,7 @@ Feature: The engine an evaluator judges with
     Then an LLM judge or decision engine reads as "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" by its result
     And a specialised engine reads as the check it names
     And inline code reads as "code/<evaluator id>" and workflow code as "custom/<workflow id>"
-    And an agent or query engine has no legacy type yet
+    And a query engine reads as "langwatch/query", and an agent engine has no legacy type yet
 
   @unit
   Scenario: An unknown legacy evaluator type maps onto no engine

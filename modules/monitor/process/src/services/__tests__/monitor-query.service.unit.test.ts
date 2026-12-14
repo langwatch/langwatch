@@ -3,6 +3,7 @@
  * What a write stores of the online evaluation query fields.
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -14,6 +15,7 @@ const queries = MonitorQueryService.create({
   analytics: createApiFixture<AnalyticsApi>(),
   featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
   projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+  evaluators: createApiFixture<EvaluatorApi>({ findById: async () => undefined }),
 });
 
 describe("the query columns a write stores", () => {

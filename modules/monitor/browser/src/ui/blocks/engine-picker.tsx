@@ -1,6 +1,6 @@
 /**
  * The engine row of How to judge: six compact tiles, each with its engine's colour. Engines the
- * editor does not write yet are dimmed and named "Soon" to assistive technology.
+ * editor does not write yet, and Deterministic where the micro-batch does not run, say "Soon".
  */
 import { Box, Button, SimpleGrid } from "@langwatch/design-system/primitives";
 import { Bot, Brain, Code, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
@@ -44,10 +44,13 @@ export function EnginePicker({
   value,
   onChange,
   disabled,
+  isMicrobatchEnabled = false,
 }: {
   value: JudgeEngineKind | null;
   onChange: (engine: JudgeEngineKind) => void;
   disabled?: boolean;
+  /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
+  isMicrobatchEnabled?: boolean;
 }) {
   return (
     <SimpleGrid
@@ -63,6 +66,7 @@ export function EnginePicker({
     >
       {ENGINE_CHOICES.map((choice) => {
         const isPicked = value === choice.kind;
+        const isSoon = choice.soon || (choice.needsMicrobatch && !isMicrobatchEnabled);
         return (
           <Button
             key={choice.kind}
@@ -95,16 +99,16 @@ export function EnginePicker({
               _hover: { bg: "bg.panel" },
             }}
             aria-pressed={isPicked}
-            title={choice.soon ? `${choice.label} is coming soon` : undefined}
-            disabled={disabled || choice.soon}
+            title={isSoon ? `${choice.label} is coming soon` : undefined}
+            disabled={disabled || isSoon}
             onClick={() => {
-              if (!choice.soon) onChange(choice.kind as JudgeEngineKind);
+              if (!isSoon) onChange(choice.kind as JudgeEngineKind);
             }}
             data-testid={`engine-${choice.kind}`}
           >
             <EngineIcon kind={choice.kind} />
             {choice.label}
-            {choice.soon && (
+            {isSoon && (
               <Box as="span" textStyle="2xs" color="fg.subtle" lineHeight="1">
                 Soon
               </Box>

@@ -98,6 +98,26 @@ export interface DecisionReasonsSchema extends Named<typeof decisionReasonsSchem
 export const decisionReasonsSchema: DecisionReasonsSchema = decisionReasonsSchemaDefinition;
 export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
 
+/** The legacy type a deterministic evaluator's config names; also its monitor's check type. */
+export const QUERY_EVALUATOR_TYPE = "langwatch/query";
+/** How a deterministic evaluator reads its column: Matched or No match, or a number. */
+export const QUERY_RESULT_TYPES = ["matched", "score"] as const;
+export const queryResultTypeSchema = z.enum(QUERY_RESULT_TYPES);
+export type QueryResultType = z.infer<typeof queryResultTypeSchema>;
+/** The column a deterministic evaluator reads when it names none. */
+export const QUERY_DEFAULT_COLUMN = "matched";
+
+/**
+ * The query engine: the result is a column of the online evaluation's own query, read as
+ * Matched or No match (a match fails unless `failOnMatch` is false) or as a score (ADR-247).
+ */
+const queryEngineSchemaDefinition = z.object({
+  kind: z.literal("query"),
+  resultType: queryResultTypeSchema.default("matched"),
+  column: z.string().trim().min(1).max(200).default(QUERY_DEFAULT_COLUMN),
+  failOnMatch: z.boolean().default(true),
+});
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
@@ -114,12 +134,27 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
-  z.object({ kind: z.literal("query") }),
+  queryEngineSchemaDefinition,
   z.object({ kind: z.literal("specialised"), evaluatorType: z.string().min(1) }),
 ]);
 export interface EvaluatorEngineSchema extends Named<typeof evaluatorEngineSchemaDefinition> {}
 export const evaluatorEngineSchema: EvaluatorEngineSchema = evaluatorEngineSchemaDefinition;
 export type EvaluatorEngine = z.infer<typeof evaluatorEngineSchema>;
+
+/** The query engine, which reads its result from a column of the query (ADR-247). */
+export type EvaluatorQueryEngine = Extract<EvaluatorEngine, { kind: "query" }>;
+
+/** The settings a deterministic evaluator saves; omitted fields take their defaults. */
+export const querySettingsSchema = queryEngineSchemaDefinition.omit({ kind: true });
+
+/** The query engine a deterministic evaluator's settings describe; unreadable fields default. */
+export function queryEngineOfSettings(settings: unknown): EvaluatorQueryEngine {
+  const fields = recordOf(settings);
+  const readable = Object.entries(fields).filter(([key, value]) =>
+    querySettingsSchema.validate({ [key]: value }),
+  );
+  return queryEngineSchemaDefinition.parse({ ...Object.fromEntries(readable), kind: "query" });
+}
 
 /** A judge engine: the LLM judge or the decision model, which share a result type and answers. */
 export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" | "decision" }>;

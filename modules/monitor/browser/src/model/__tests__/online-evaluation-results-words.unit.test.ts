@@ -7,6 +7,7 @@ import {
   cappedWordsOf,
   costWordsOf,
   engineBadgeOf,
+  headlineOf,
   levelNameOf,
   resultOf,
   windowBoundsOf,
@@ -18,6 +19,7 @@ const totals = (overrides: Partial<OnlineEvaluationResultTotals> = {}) => ({
   skipped: 0,
   passed: 0,
   passCount: 0,
+  matched: 0,
   passRate: null,
   scoreCount: 0,
   meanScore: null,
@@ -31,6 +33,57 @@ const NOON = Date.UTC(2026, 11, 13, 11, 0);
 
 describe("resultOf", () => {
   describe("given a pass or fail result", () => {
+    /** @scenario Matches are counted from the Matched label, whatever each version counted as a fail */
+    it("reads the Matched count when a match passes, with a green bar", () => {
+      const result = resultOf({
+        metric: "pass_rate",
+        totals: totals({
+          runs: 2_140,
+          passCount: 2_140,
+          passed: 42,
+          matched: 42,
+          labels: [
+            { label: "No match", count: 2_098, share: 0.98, grouped: false },
+            { label: "Matched", count: 42, share: 0.02, grouped: false },
+          ],
+        }),
+        matches: { failOnMatch: false },
+      });
+
+      expect(result.text).toBe("42 matched of 2,140");
+      expect(result.bar).toEqual([{ ratio: 42 / 2_140, color: "green.solid" }]);
+    });
+
+    /** @scenario A window mixing a judge version and a deterministic one reads as a pass rate */
+    it("reads a judge version's verdicts as a pass rate, not as matches", () => {
+      const judged = totals({ runs: 1_000, passCount: 1_000, passed: 900, passRate: 0.9 });
+      const mixed = totals({
+        runs: 1_010,
+        passCount: 1_010,
+        passed: 908,
+        passRate: 908 / 1_010,
+        matched: 2,
+        labels: [
+          { label: "No match", count: 8, share: 0.8, grouped: false },
+          { label: "Matched", count: 2, share: 0.2, grouped: false },
+        ],
+      });
+
+      expect(
+        resultOf({ metric: "pass_rate", totals: judged, matches: { failOnMatch: true } }),
+      ).toMatchObject({
+        text: "90% pass, 100 of 1,000 failed",
+      });
+      expect(
+        resultOf({ metric: "pass_rate", totals: mixed, matches: { failOnMatch: true } }),
+      ).toMatchObject({
+        text: "90% pass, 102 of 1,010 failed",
+      });
+      expect(
+        headlineOf({ metric: "pass_rate", totals: mixed, matches: { failOnMatch: true } }),
+      ).toMatchObject({ label: "Pass rate" });
+    });
+
     it("reads the pass rate with the failures and a green and red bar", () => {
       const result = resultOf({
         metric: "pass_rate",

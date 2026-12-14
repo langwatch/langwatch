@@ -28,6 +28,7 @@ import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositor
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
+  estimateCallsOf,
   priceEstimateCall,
   UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
@@ -163,7 +164,7 @@ export class OnlineEvaluationEstimateService {
       limit: ESTIMATE_MATCH_COUNT_LIMIT,
       days,
     });
-    const calls = { perDay: matched.perDay * (input.sample ?? 1), isAtLeast: matched.isAtLeast };
+    const calls = estimateCallsOf({ engine: input.engine, matched, sample: input.sample });
     const window = {
       start: Temporal.Instant.from(counted.value.start),
       end: Temporal.Instant.from(counted.value.end),

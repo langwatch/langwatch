@@ -5,6 +5,11 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import {
+  deterministicQueueingOf,
+  DETERMINISTIC_SKIP,
+  runsQueryEngine,
+} from "../../../rules/evaluation-deterministic.rules.ts";
 import { MICROBATCH_SKIP, runsOnMicrobatch } from "../../../rules/evaluation-microbatch.rules.ts";
 import {
   arrivingTracePlan,
@@ -63,6 +68,7 @@ export class EvaluationQueryMatchService {
   }): Promise<EvaluationQueryMatch> {
     const { data, monitor } = input;
     if (data.microbatch) return this.decideMicrobatchMatch({ data, monitor });
+    if (runsQueryEngine(monitor)) return this.decideDeterministic({ data, monitor });
     if (!monitor.query || !monitor.matchPlan || monitor.level !== "trace") return PRECONDITIONS;
     if (!(await this.editorFlag.isOn(data.tenantId))) return PRECONDITIONS;
     const plan = arrivingTracePlan(monitor.matchPlan);
@@ -72,6 +78,29 @@ export class EvaluationQueryMatchService {
       return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
     }
     return { kind: "unmatched", reason: plan.reason };
+  }
+
+  /**
+   * A deterministic evaluation reads its column from ClickHouse, so it is only ever queued for the
+   * micro-batch; with either flag off, or no query at trace level, it judges nothing (ADR-247).
+   */
+  private async decideDeterministic({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<EvaluationQueryMatch> {
+    const queueing = deterministicQueueingOf(monitor);
+    if (queueing.kind === "dropped") return { kind: "unmatched", reason: queueing.reason };
+    if (!(await this.editorFlag.isOn(data.tenantId))) {
+      return { kind: "unmatched", reason: DETERMINISTIC_SKIP.editorOff };
+    }
+    if (!(await this.queuesMicrobatch(data.tenantId))) {
+      return { kind: "unmatched", reason: DETERMINISTIC_SKIP.needsMicrobatch };
+    }
+    await this.deps.microbatch?.queue.enqueue(data);
+    return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
   }
 
   private async queuesMicrobatch(projectId: string): Promise<boolean> {
@@ -93,7 +122,9 @@ export class EvaluationQueryMatchService {
     const runs = runsOnMicrobatch(monitor) && (await this.queuesMicrobatch(data.tenantId));
     if (!microbatch || !runs) return { kind: "unmatched", reason: MICROBATCH_SKIP.moved };
     if (microbatch.isOversized) return { kind: "skipped", reason: MICROBATCH_SKIP.oversized };
-    return { kind: "matched", mappings: null, variables: microbatch.variables };
+    // A query engine reads its column from the variables, so none selected is still variables.
+    const variables = microbatch.variables ?? (runsQueryEngine(monitor) ? {} : null);
+    return { kind: "matched", mappings: null, variables };
   }
 
   private async matchSettledTrace({

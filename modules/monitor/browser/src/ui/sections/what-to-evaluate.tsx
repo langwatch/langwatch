@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -128,10 +129,13 @@ export function WhatToEvaluateSection({
   what,
   isActive,
   onActivate,
+  reading,
 }: {
   what: WhatToEvaluate;
   isActive: boolean;
   onActivate: () => void;
+  /** How the plain-words sentence ends for the engine picked. */
+  reading?: SentenceReading;
 }) {
   const [tab, setTab] = useState<WhatTab>("plain");
   const [isQueryShown, setIsQueryShown] = useState(false);
@@ -169,7 +173,6 @@ export function WhatToEvaluateSection({
         )}
 
         {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
-
         {tab === "plain" && (
           <VStack align="stretch" gap={3}>
             <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
@@ -177,6 +180,7 @@ export function WhatToEvaluateSection({
               parts={what.parts}
               isEditable={what.isEditableInWords}
               onChange={what.editParts}
+              reading={reading}
             />
           </VStack>
         )}

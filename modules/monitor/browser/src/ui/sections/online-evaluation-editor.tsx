@@ -32,7 +32,7 @@ import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditContext, EditOrigin } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
-import { estimateEngineOf } from "../../model/online-evaluation-judge.ts";
+import { estimateEngineOf, sentenceReadingOf } from "../../model/online-evaluation-judge.ts";
 import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import { testBlockedReason } from "../../model/online-evaluation-test-gate.ts";
 import { CostStrip } from "../blocks/cost-strip.tsx";
@@ -109,6 +109,16 @@ function previewOf({
 }
 
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
+/** How Test it reads a verdict: the failing answers and whether answers are categories. */
+function readingOf(judge: OnlineEvaluationForm["judge"]) {
+  const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
+  return {
+    failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
+    isCategory: isJudge && judge.resultType === "category",
+    isDeterministic: judge.engine === "query",
+  };
+}
+
 function useEditorTest({
   projectId,
   edit,
@@ -382,6 +392,7 @@ export function OnlineEvaluationEditor({
             <VStack align="stretch" gap={1.5} maxWidth="760px">
               <WhatToEvaluateSection
                 what={what}
+                reading={sentenceReadingOf(form.judge)}
                 isActive={active === "what"}
                 onActivate={() => setActive("what")}
               />
@@ -428,10 +439,7 @@ export function OnlineEvaluationEditor({
               preview={test.preview}
               canViewCost={canViewCost}
               blockedReason={test.blockedReason}
-              reading={{
-                failOn: form.judge.resultType === "score" ? [] : form.judge.failOn,
-                isCategory: form.judge.engine !== "code" && form.judge.resultType === "category",
-              }}
+              reading={readingOf(form.judge)}
               onRun={test.onRun}
               onRunOne={test.onRunOne}
             />
@@ -439,7 +447,12 @@ export function OnlineEvaluationEditor({
         </Grid>
         <CostStrip
           estimate={estimate}
-          dailyCap={{ value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }}
+          dailyCap={
+            // A deterministic evaluation calls no model, so it has no spend to cap (ADR-247).
+            form.judge.engine === "query"
+              ? undefined
+              : { value: form.dailyCap, onChange: form.setDailyCap, error: issues.dailyCap }
+          }
         />
       </Flex>
 

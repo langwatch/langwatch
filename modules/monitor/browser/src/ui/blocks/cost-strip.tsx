@@ -61,6 +61,7 @@ const PRICED_AS = {
   llm_judge: "priced as the LLM judge's model",
   decision: "priced as the Decision model",
   code: "code calls no model",
+  query: "the query's own result calls no model",
 } as const;
 
 function noteOf(estimate: CostEstimate): string {

@@ -3,6 +3,7 @@ import {
   EVALUATION_ATTEMPT_FAILED_EVENT_VERSION_LATEST,
   evaluationAttemptFailedEventDataSchema,
   type EvaluationAttemptFailedEvent,
+  type EvaluationExecutionResult,
   type EvaluationProcessingEvent,
   type ExecuteEvaluationCommandData,
   deriveVerdictPassed,
@@ -15,6 +16,12 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import { DAILY_CAP_SKIP, dailyCapDayOf } from "../../../rules/evaluation-daily-cap.rules.ts";
+import {
+  DETERMINISTIC_COST,
+  deterministicResultOf,
+  isQueryEngine,
+} from "../../../rules/evaluation-deterministic.rules.ts";
+import { executionResultOf } from "../../../rules/evaluation-execution-result.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   evaluationRetryDelayMs,
@@ -129,6 +136,17 @@ export class EvaluationExecutionOutcomeService {
     data: ExecuteEvaluationCommandData,
     prepared: PreparedEvaluation,
   ): Promise<EvaluationProcessingEvent[]> {
+    // A query engine's result is a column the micro-batch already read: no call, no cap (ADR-247).
+    if (isQueryEngine(prepared.engine)) {
+      const { engine, variables } = prepared;
+      const answer = deterministicResultOf({ engine, variables });
+      const inputs = { ...variables };
+      const result = {
+        ...executionResultOf({ result: answer, evaluationThreadId: undefined, inputs }),
+        cost: DETERMINISTIC_COST,
+      };
+      return this.report({ data, prepared, result, costId: null });
+    }
     const operationKey = `${data.tenantId}:${data.evaluationId}:execution`;
     const hold: DailyCapHold = (await this.deps.dailyCap?.hold({
       data,
@@ -148,7 +166,21 @@ export class EvaluationExecutionOutcomeService {
     // otherwise write one verdictless row per monitor and trace (#6835). An
     // evaluator's own skip is an answer, so it records a skipped run.
     if (result.notEvaluatable) return [];
+    return this.report({ data, prepared, result, costId });
+  }
 
+  /** The run's answer as its reported event, with the result columns an online run records. */
+  private async report({
+    data,
+    prepared,
+    result,
+    costId,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    prepared: PreparedEvaluation;
+    result: EvaluationExecutionResult;
+    costId: string | null;
+  }): Promise<EvaluationProcessingEvent[]> {
     const score = deriveVerdictScore(result) ?? void 0;
     const passed = deriveVerdictPassed(result) ?? void 0;
     const label = result.status === "processed" ? result.label : void 0;
