@@ -553,6 +553,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Slug: { source: "slug" },
       Type: { source: "type" },
       Config: { source: "config", content: "output" },
+      engine: "omit", // published with the engine settings, ADR-234
       WorkflowId: { source: "workflowId" },
       CopiedFromEvaluatorId: { source: "copiedFromEvaluatorId" },
       ArchivedAt: { source: "archivedAt" },
@@ -977,6 +978,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       LastError: { content: "output" },
       LastModel: "inherit",
       Origin: "inherit",
+      ScopeType: "inherit",
+      Visibility: "inherit",
       PendingHandoffToken: "omit", // secret
       PendingHandoffTurnId: "inherit",
       RunToken: "omit", // secret
@@ -1143,6 +1146,13 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       EvaluatorLabel: { source: "evaluatorLabel" },
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
+      // The online evaluation query fields (ADR-235) stay unpublished while behind their flag.
+      query: "omit",
+      endRule: "omit",
+      schedule: "omit",
+      dailyCapUsd: "omit",
+      matchPlan: "omit",
+      cappedUntil: "omit",
     },
   }),
   notifications: defineTableCatalogue({

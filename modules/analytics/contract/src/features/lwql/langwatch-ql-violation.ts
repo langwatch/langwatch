@@ -71,6 +71,11 @@ export const LWQL_VIOLATION_CODES = [
    * The statement runs verbatim and ClickHouse resolves a UDF by exact name.
    */
   "APP_FUNCTION_NAME_CASE",
+  /**
+   * A view that dedups or joins over its whole history was read with no lower bound its scan
+   * can use, while `release_lwql_require_time_bound` is on (analytics ADR-010).
+   */
+  "TIME_RANGE_REQUIRED",
 ] as const;
 
 export type LangWatchQLViolationCode = (typeof LWQL_VIOLATION_CODES)[number];
@@ -111,8 +116,13 @@ export interface LangWatchQLViolation {
   readonly allowedFunctions?: readonly string[];
   /** The views the caller may reference, on a `TABLE_NOT_ALLOWED` that named a view. */
   readonly availableViews?: readonly string[];
-  /** The view a `GATED_COLUMN` field was read from, when exactly one table resolves. */
+  /**
+   * The view a `GATED_COLUMN` field was read from, when exactly one table resolves; the view a
+   * `TIME_RANGE_REQUIRED` read named.
+   */
   readonly view?: string;
+  /** The column a `TIME_RANGE_REQUIRED` read needs a lower bound on, when the caller may see it. */
+  readonly timeColumn?: string;
   /** The columns of `view` the caller may reference, when the policy carries them. */
   readonly availableColumns?: readonly string[];
   /** The row cap a `LIMIT_TOO_HIGH` or `LIMIT_REQUIRED_PER_BRANCH` refusal names. */

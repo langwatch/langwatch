@@ -29,6 +29,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from "react
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import type { ChartFrameExecuteQuery } from "../../../behavior/frame-bridge.ts";
 import { createLangWatchQLExecute } from "../../../behavior/lwql-execute.ts";
+import { widgetServerHint } from "../../../model/dashboard-widget/widget-limit-failure.ts";
 import type { LangWatchQLParameterValue } from "../../../model/lwql-request-state.ts";
 import {
   type DataFromReads,
@@ -106,12 +107,14 @@ function toChartQueryError(error: unknown): ChartQueryError {
     handled?.code === "lwql_not_permitted"
       ? findLangWatchQLMissingGates(handled.meta.violations)
       : [];
+  const hint = handled ? widgetServerHint(handled) : undefined;
   return {
     code: handled?.code ?? "unknown",
     title: explained.title,
     message: explained.description,
     ...(handled?.retryable === true ? { retryable: true } : {}),
     ...(missingGates.length > 0 ? { missingGates } : {}),
+    ...(hint === undefined ? {} : { hint }),
   };
 }
 

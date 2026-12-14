@@ -1,5 +1,6 @@
 import type { Authorization } from "@langwatch/authorization";
 import { ownProjectIdOf } from "@langwatch/clickhouse-client";
+import type { TraceMatchSpans } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestModelProviderService } from "../../__tests__/support/model-provider.service.fake.ts";
@@ -26,6 +27,10 @@ class IngestLagRepository extends TraceProjectedReadRepository {
 
   findEvaluationEvents(): Promise<[]> {
     return Promise.resolve([]);
+  }
+
+  findEvaluationMatchSpans(): Promise<TraceMatchSpans> {
+    return Promise.resolve({ spans: [], complete: true });
   }
 
   async findIngestLag(input: {

@@ -239,14 +239,23 @@ function deriveJoinedColumnQualifier(
  * single-table view — which is what keeps every existing view's SQL identical.
  * The joined table lives in the same source database as the primary.
  */
-function joinRelationClause(view: LangWatchQLViewDefinition, sourceDatabase: string): string {
+function joinRelationClause({
+  view,
+  sourceDatabase,
+  floor,
+}: {
+  view: LangWatchQLViewDefinition;
+  sourceDatabase: string;
+  /** The floored twin's lower bound, handed to a derived relation. */
+  floor: string | undefined;
+}): string {
   const { join } = view;
   if (!join) {
     return "";
   }
 
   const table = `${sqlText.assertIdentifier(sourceDatabase, "sourceDatabase")}.${sqlText.assertIdentifier(join.table, "join table")}`;
-  const relation = join.select ? `(\n${join.select(table)}\n)` : table;
+  const relation = join.select ? `(\n${join.select(table, floor)}\n)` : table;
 
   return (
     `\n${join.kind ?? "INNER"} JOIN ${relation} ` +
@@ -386,7 +395,7 @@ export class LangWatchQLViewStatementsService {
           ...floored,
           ...(traceIds === undefined ? {} : { traceIds }),
         });
-    const joinClause = joinRelationClause(view, sourceDatabase);
+    const joinClause = joinRelationClause({ view, sourceDatabase, floor });
     const enginePredicate =
       strategy === "in-tuple" ? `\n${viewDedup.predicate({ view, relation, ...floored })}` : "";
     const where = postgres
