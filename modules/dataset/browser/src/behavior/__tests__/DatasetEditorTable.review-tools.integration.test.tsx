@@ -460,6 +460,26 @@ describe("given the row panel", () => {
     expect(within(panel()).getByText("message 1")).toBeInTheDocument();
   });
 
+  /** @scenario The panel closes when a filter read fails */
+  it("closes when a filter read fails instead of showing an unmatched row", async () => {
+    const user = userEvent.setup();
+    serve(manyRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 3" }));
+    expect(await screen.findByTestId("dataset-row-panel-body")).toBeInTheDocument();
+
+    const ok = listPaginatedQuery.getMockImplementation()!;
+    listPaginatedQuery.mockImplementation((input: Request) =>
+      input?.columnFilters?.length
+        ? { data: undefined, error: new Error("too large"), isLoading: false, refetch: vi.fn() }
+        : ok(input),
+    );
+    await applyContains(user, "text", "message");
+
+    expect(await screen.findByText("Couldn’t filter this dataset.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("dataset-row-panel-body")).toBeNull());
+  });
+
   /** @scenario The open row is marked */
   it("moves to another row when a cell there is selected, and marks it", async () => {
     const user = userEvent.setup();

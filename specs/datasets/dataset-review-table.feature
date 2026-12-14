@@ -163,6 +163,12 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then the edit ends and the panel stays
 
     @integration
+    Scenario: The panel closes when a filter read fails
+      Given the panel is open
+      When a filter is applied and the read fails
+      Then the panel is closed
+
+    @integration
     Scenario: The open row is marked
       Given the panel is open
       Then its row is marked as current

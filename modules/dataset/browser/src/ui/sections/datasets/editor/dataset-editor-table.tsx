@@ -1041,7 +1041,8 @@ export function DatasetEditorTable({
   const getRecords = useCallback(() => store.getState().records, [store]);
   const rowPanel = useRowPanel({
     enabled: hasReviewTools,
-    records,
+    // A refused filter withdraws the rows, so the panel must not keep showing one of them.
+    records: hasSearchFailed ? [] : records,
     getRecords,
     isSettled: isReadSettled({ holdingPreviousData, isLoading: databaseDataset.isLoading }),
     hasFailed: !!databaseDatasetError,
@@ -1216,6 +1217,8 @@ export function DatasetEditorTable({
         overflowY="auto"
         // Room for the open row panel, so the last column can be scrolled clear of it.
         paddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
+        // Keeps scrollIntoView from parking the last columns under the panel.
+        scrollPaddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
         flex={layout.gridFlex}
         maxHeight={layout.gridMaxHeight}
         borderWidth="1px"
