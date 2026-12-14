@@ -36,16 +36,13 @@ describe("platform health's probe model setting", () => {
       "open ai/gpt-6-luna",
       "openai//gpt-6-luna",
       "openai/gpt@6",
-    ])(
-      "refuses %j at config load, naming PLATFORM_HEALTH_PROBE_MODEL",
-      (value) => {
-        expect(() => probeModelOf({ PLATFORM_HEALTH_PROBE_MODEL: value })).toThrow(
-          expect.objectContaining({
-            code: "config_refused",
-            refusals: [expect.stringContaining("PLATFORM_HEALTH_PROBE_MODEL")],
-          }),
-        );
-      },
-    );
+    ])("refuses %j at config load, naming PLATFORM_HEALTH_PROBE_MODEL", (value) => {
+      expect(() => probeModelOf({ PLATFORM_HEALTH_PROBE_MODEL: value })).toThrow(
+        expect.objectContaining({
+          code: "config_refused",
+          refusals: [expect.stringContaining("PLATFORM_HEALTH_PROBE_MODEL")],
+        }),
+      );
+    });
   });
 });
