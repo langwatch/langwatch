@@ -72,8 +72,9 @@ describe("given the hosted model list", () => {
     const price = hosted("langwatch/judge-preview")?.listedPrice;
     const tiers = price?.unit === "tokens" ? (price.tiers ?? []) : [];
     const rateFor = (inputTokens: number) =>
-      tiers.find((tier) => tier.belowInputTokens === undefined || inputTokens < tier.belowInputTokens)
-        ?.inputUsdPer1M;
+      tiers.find(
+        (tier) => tier.belowInputTokens === undefined || inputTokens < tier.belowInputTokens,
+      )?.inputUsdPer1M;
     expect(rateFor(7999)).toBe(0.24);
     expect(rateFor(8000)).toBe(1.57);
   });
