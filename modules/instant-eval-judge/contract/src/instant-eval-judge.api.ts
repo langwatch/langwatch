@@ -57,12 +57,6 @@ export interface InstantEvalJudgeApi {
    */
   recordSpend(input: InstantEvalJudgeSpendRecord): Promise<void>;
   /**
-   * An unrouted judged query's hold rates: the dearest base input rate a search or LLM-judge route
-   * could reach (a scenario-only backend is left out), never below the classifier's (ADR-190 d7).
-   * A routed query is held at its cost ceiling instead (ADR-190 d13).
-   */
-  queryHoldPricing(): Promise<InstantEvalPricing>;
-  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */

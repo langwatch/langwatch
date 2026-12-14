@@ -51,21 +51,6 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
     Then the cost is 0 and its input tokens are not priced at the classifier's rate
 
   @unit
-  Scenario: The judge's query hold rate is the dearest rate a route can reach
-    Given a route table whose enabled backends have different input rates
-    When a judged query's budget hold is priced
-    Then it is priced at the dearest base input rate any enabled backend or fallback of a search or LLM-judge route reaches
-    And never below the classifier's published rate, at the one markup
-    And no judged query is held at it: an unrouted query is held at the classifier's published rate, a routed one at its cost ceiling (ADR-190 decisions 7 and 13)
-
-  @unit
-  Scenario: A scenario route's backends never raise a judged query's hold
-    Given a route table whose scenario judging route reaches a backend dearer than any other
-    When a judged query's budget hold is priced
-    Then it is priced over the backends a search or LLM-judge route can reach, a gate's included
-    And the scenario route's backend still needs a price to boot, since its judgements are billed
-
-  @unit
   Scenario: A routed cost with no input tokens is still billed
     Given a routed judge call, run, page or judged query whose cost is above zero and whose input tokens are zero
     When its spend is recorded or checked against the budget

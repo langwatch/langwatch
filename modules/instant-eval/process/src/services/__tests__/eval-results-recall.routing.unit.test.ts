@@ -14,7 +14,6 @@ import {
 } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
-  INSTANT_EVAL_PRICING,
   type InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -124,7 +123,6 @@ function routedProject() {
   const judges = createApiFixture<InstantEvalJudgeApi>(
     {
       recordSpend: async () => undefined,
-      queryHoldPricing: async () => INSTANT_EVAL_PRICING,
     },
     "InstantEvalJudgeApi",
   );

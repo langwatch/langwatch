@@ -365,20 +365,18 @@ function kindIssues({
   return issues;
 }
 
-/**
- * Every slot of the table, yes-or-no and per routed kind, so a check misses none. With `jobs`,
- * only the slots those jobs can take: theirs, and each routed kind's default, which any job takes.
- */
+/** Every slot of the table, yes-or-no and per routed kind, so a check misses none. */
 export function instantEvalJudgeRouteSlotsOf(
   table: InstantEvalJudgeRouteTable,
-  jobs: readonly InstantEvalJudgeJob[] = INSTANT_EVAL_JUDGE_JOBS,
 ): InstantEvalJudgeRouteSlot[] {
-  const slots = jobs.flatMap((job) => Object.values(table.routes[job]));
+  const slots = INSTANT_EVAL_JUDGE_JOBS.flatMap((job) => Object.values(table.routes[job]));
   for (const kind of INSTANT_EVAL_JUDGE_ROUTED_KINDS) {
     const routing = table.kinds[kind];
     if (!routing) continue;
     slots.push(routing.default);
-    for (const job of jobs) slots.push(...Object.values(routing.routes[job] ?? {}));
+    for (const job of INSTANT_EVAL_JUDGE_JOBS) {
+      slots.push(...Object.values(routing.routes[job] ?? {}));
+    }
   }
   return slots;
 }

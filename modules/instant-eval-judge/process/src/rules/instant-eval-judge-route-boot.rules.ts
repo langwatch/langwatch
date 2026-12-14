@@ -7,17 +7,14 @@
 
 import {
   INSTANT_EVAL_JUDGE_MODES,
-  INSTANT_EVAL_PRICING,
   instantEvalJudgeEnabledFallbacksOf,
   instantEvalJudgeEntryBackends,
   instantEvalJudgeRouteSlotsOf,
   isInstantEvalJudgeEntryEnabled,
   type InstantEvalJudgeBackendKind,
-  type InstantEvalJudgeJob,
   type InstantEvalJudgeRouteEntry,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
-  type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 
 import { instantEvalJudgeScenarioDecisionBackendsOf } from "./instant-eval-judge-route.rules.ts";
@@ -48,38 +45,11 @@ export function instantEvalJudgeRouteBootIssues({
   return issues;
 }
 
-/** The jobs a judged query or an evaluation routes; a scenario judgement holds no query budget. */
-const QUERY_HOLD_JOBS: readonly InstantEvalJudgeJob[] = ["search", "llm_judge"];
-
-/**
- * An unrouted judged query's hold: the dearest base input rate a search or LLM-judge route can
- * reach (a scenario route's backends are left out), never below the classifier's, at the one
- * markup (ADR-190 decision 7). A routed query is held at its cost ceiling (decision 13).
- */
-export function instantEvalJudgeQueryHoldPricingOf({
-  table,
-  pricing,
-  classifierPricing = INSTANT_EVAL_PRICING,
-}: {
-  table: InstantEvalJudgeRouteTable;
-  pricing: InstantEvalJudgeRoutePricing;
-  classifierPricing?: InstantEvalPricing;
-}): InstantEvalPricing {
-  const rates = [...reachableBackendsOf(table, QUERY_HOLD_JOBS)].map(
-    (name) => pricing.backends[name]?.usdPerMillionInputTokens ?? 0,
-  );
-  const usdPerMillionInputTokens = Math.max(classifierPricing.usdPerMillionInputTokens, ...rates);
-  return { ...classifierPricing, usdPerMillionInputTokens };
-}
-
 /** Each enabled backend a usable entry of the jobs (all, unless named) may call, with fallbacks. */
-function reachableBackendsOf(
-  table: InstantEvalJudgeRouteTable,
-  jobs?: readonly InstantEvalJudgeJob[],
-): Set<string> {
+function reachableBackendsOf(table: InstantEvalJudgeRouteTable): Set<string> {
   const reachable = new Set<string>();
   // Score and category slots too: an LLM only a score route names must be billable as well.
-  const entries = instantEvalJudgeRouteSlotsOf(table, jobs).flatMap((slot) =>
+  const entries = instantEvalJudgeRouteSlotsOf(table).flatMap((slot) =>
     INSTANT_EVAL_JUDGE_MODES.flatMap((mode) => slot[mode] ?? []),
   );
   for (const entry of entries) {

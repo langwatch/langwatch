@@ -1,5 +1,4 @@
 import {
-  INSTANT_EVAL_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   INSTANT_EVAL_JUDGE_JOBS,
@@ -16,10 +15,7 @@ import {
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import { prepareInstantEvalText } from "../instant-eval-classifier-text.rules.ts";
-import {
-  instantEvalJudgeQueryHoldPricingOf,
-  instantEvalJudgeRouteBootIssues,
-} from "../instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeRouteBootIssues } from "../instant-eval-judge-route-boot.rules.ts";
 import {
   instantEvalJudgeCallCostOf,
   instantEvalJudgeSendWorstCaseNanoUsd,
@@ -566,63 +562,25 @@ describe("a send's worst case", () => {
   });
 });
 
-describe("the query hold rate", () => {
-  const priced = (usdPerMillionInputTokens: number) => ({
-    usdPerMillionInputTokens,
-    usdPerMillionOutputTokens: 0,
-  });
-
-  /** @scenario "The judge's query hold rate is the dearest rate a route can reach" */
-  it("holds at the dearest input rate a route can reach, skipping switched-off backends", () => {
-    const off = syntheticRouteTable({
-      backends: { "llm-a": { kind: "anthropic_messages", model: "m", enabled: false } },
-    });
-    const hold = instantEvalJudgeQueryHoldPricingOf({
-      table: off,
-      pricing: {
-        version: "t",
-        backends: {
-          "decision-a": priced(0.1),
-          "decision-b": priced(0.05),
-          "llm-a": priced(9),
-          "llm-b": priced(2),
-        },
-      },
-    });
-    expect(hold).toEqual({ usdPerMillionInputTokens: 2, markup: INSTANT_EVAL_PRICING.markup });
-  });
-
-  /** @scenario "A scenario route's backends never raise a judged query's hold" */
-  it("leaves out a backend only scenario judging can reach, and keeps a gate's", () => {
+describe("the boot check on a scenario route's backend", () => {
+  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  it("still asks a price for a backend only scenario judging reaches", () => {
     const pricing = {
       version: "t",
       backends: {
-        "gate-a": priced(3),
-        "decision-a": priced(0.1),
-        "llm-a": priced(9),
-        "llm-b": priced(2),
+        "gate-a": { usdPerMillionInputTokens: 3, usdPerMillionOutputTokens: 0 },
+        "decision-a": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0 },
+        "llm-a": { usdPerMillionInputTokens: 9, usdPerMillionOutputTokens: 0 },
+        "llm-b": { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 0 },
       },
     };
-    const scenarioOnLlmA = gatedRouteTable({ scenarioPrimary: "llm-a" });
-    const hold = instantEvalJudgeQueryHoldPricingOf({ table: scenarioOnLlmA, pricing });
-    expect(hold.usdPerMillionInputTokens).toBe(3);
-    // The boot check still asks a price for it: a scenario judgement is billed too.
     const { "llm-a": _dear, ...withoutScenarioPrice } = pricing.backends;
     expect(
       instantEvalJudgeRouteBootIssues({
-        table: scenarioOnLlmA,
+        table: gatedRouteTable({ scenarioPrimary: "llm-a" }),
         pricing: { version: "t", backends: withoutScenarioPrice },
       }),
     ).toEqual(["backend llm-a: no price in the route pricing"]);
-  });
-
-  /** @scenario "The judge's query hold rate is the dearest rate a route can reach" */
-  it("holds at the classifier's published rate under the public table", () => {
-    const hold = instantEvalJudgeQueryHoldPricingOf({
-      table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
-      pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
-    });
-    expect(hold).toEqual(INSTANT_EVAL_PRICING);
   });
 });
 

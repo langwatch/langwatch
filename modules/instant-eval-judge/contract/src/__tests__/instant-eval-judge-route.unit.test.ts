@@ -586,8 +586,8 @@ describe("given a gated entry", () => {
     expect(isInstantEvalJudgeEntryEnabled({ entry: gated, table })).toBe(true);
   });
 
-  /** @scenario "A scenario route's backends never raise a judged query's hold" */
-  it("lists the slots of the named jobs only, with each routed kind's default", () => {
+  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  it("lists every slot of the table, each routed kind's default and routes included", () => {
     const withKinds = instantEvalJudgeRouteTableSchema.parse({
       ...gatedTable(),
       kinds: {
@@ -598,11 +598,11 @@ describe("given a gated entry", () => {
         },
       },
     });
-    const primaries = (jobs?: readonly ("search" | "llm_judge" | "scenario_judge")[]) =>
-      instantEvalJudgeRouteSlotsOf(withKinds, jobs).map((routeSlot) => routeSlot.instant.primary);
-    expect(primaries(["search"])).toEqual(["jev", "jev", "llm-b"]);
-    expect(primaries(["scenario_judge"])).toEqual(["jev", "jev", "llm-b", "decision-a"]);
-    expect(primaries()).toHaveLength(8);
+    const primaries = instantEvalJudgeRouteSlotsOf(withKinds).map(
+      (routeSlot) => routeSlot.instant.primary,
+    );
+    expect(primaries).toHaveLength(8);
+    expect(primaries).toContain("decision-a");
   });
 });
 
