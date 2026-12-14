@@ -45,10 +45,18 @@ export const failedRowRuns = ({
     failedRowsByTarget({ targets, evaluators, results, rowCount, targetId, evaluatorId }),
   ).map(({ targetIds, rowIndices }) => ({ targetIds, rows: rowIndices }));
 
+/** What the runs were planned against: the board, its targets and the dataset's rows. */
+const boardOf = (): string => {
+  const state = useEvaluationsV3Store.getState();
+  const targetIds = state.targets.map((target) => target.id).join(",");
+  const rows = state.getRowCount(state.activeDatasetId);
+  return [state.experimentId, state.activeDatasetId, targetIds, rows].join("|");
+};
+
 /**
- * Runs each group in turn and reports once all of them reached `done`. Silent when a run never
- * started, was stopped, ended early or errored, or the board shows another experiment or
- * dataset by then. Only the rows a run actually covered count: a blank row is skipped.
+ * Runs each group in turn and reports once all reached `done`. Silent otherwise. The board must
+ * match the plan before every run: `execute` reads the store when called, so a later run would
+ * go to the wrong board. Only the rows a run covered count (a blank row is skipped).
  */
 export const runAndReport = async ({
   execute,
@@ -59,9 +67,10 @@ export const runAndReport = async ({
   runs: Run[];
   evaluatorId?: string;
 }): Promise<void> => {
-  const before = useEvaluationsV3Store.getState();
+  const planned = boardOf();
   const ran: Run[] = [];
   for (const run of runs) {
+    if (boardOf() !== planned) return;
     const outcome = await execute({
       type: "target-rows",
       targetIds: run.targetIds,
@@ -70,11 +79,8 @@ export const runAndReport = async ({
     if (!outcome?.completed) return;
     ran.push({ ...run, rows: run.rows.filter((row) => outcome.rowIndices.includes(row)) });
   }
-  const after = useEvaluationsV3Store.getState();
-  const isSameBoard =
-    after.experimentId === before.experimentId && after.activeDatasetId === before.activeDatasetId;
-  if (!isSameBoard) return;
-  const { targets, evaluators, results } = after;
+  if (boardOf() !== planned) return;
+  const { targets, evaluators, results } = useEvaluationsV3Store.getState();
   const outcome = rerunOutcomeOf({ runs: ran, evaluatorId, targets, evaluators, results });
   if (outcome) toaster.create(outcome);
 };

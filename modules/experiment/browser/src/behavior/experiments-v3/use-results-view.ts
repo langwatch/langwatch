@@ -191,12 +191,14 @@ const useStoredView = ({
 
 /** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
 const useRerunFailed = ({
+  setIsChaining,
   execute,
   targets,
   evaluators,
   results,
   rowCount,
 }: {
+  setIsChaining: (isChaining: boolean) => void;
   execute: ExecuteFailedRows;
   targets: TargetConfig[];
   evaluators: EvaluatorConfig[];
@@ -207,9 +209,11 @@ const useRerunFailed = ({
     ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
       const runs = failedRowRuns({ targets, evaluators, results, rowCount, targetId, evaluatorId });
       if (runs.length === 0) return;
-      void runAndReport({ execute, runs, evaluatorId });
+      // The chain counts as running between two of its runs too.
+      setIsChaining(true);
+      void runAndReport({ execute, runs, evaluatorId }).finally(() => setIsChaining(false));
     },
-    [execute, targets, evaluators, results, rowCount],
+    [execute, targets, evaluators, results, rowCount, setIsChaining],
   );
 
 export const useResultsView = ({
@@ -244,8 +248,9 @@ export const useResultsView = ({
   const isActive = isResultsViewActive(view);
   const isRunning = (results.executingCells?.size ?? 0) > 0;
   // Any run holds the rows, also a single-evaluator rerun that adds no executing cells.
+  const [isChaining, setIsChaining] = useState(false);
   const isRunningAny =
-    isRunning || (results.runningEvaluators?.size ?? 0) > 0 || isExecutionRunning;
+    isRunning || (results.runningEvaluators?.size ?? 0) > 0 || isExecutionRunning || isChaining;
   const holdsRows = isRunningAny && isActive;
   const hasResults = useMemo(
     () => hasRunResults({ results }) || isRunning || isExecutionRunning,
@@ -293,7 +298,14 @@ export const useResultsView = ({
   const { counts, showCounts, failedByTarget, failedByEvaluator } = summary;
   const { scoredEvaluatorIds, scoredByTarget } = summary;
 
-  const rerunFailed = useRerunFailed({ execute, targets, evaluators, results, rowCount });
+  const rerunFailed = useRerunFailed({
+    setIsChaining,
+    execute,
+    targets,
+    evaluators,
+    results,
+    rowCount,
+  });
 
   const selectVisibleRows = useCallback(() => {
     selectOnlyRows({ rowIndices: visibleRows });

@@ -510,6 +510,57 @@ describe("Workbench results filter", () => {
       expect(screen.queryByText(/rerun rows? now/)).toBeNull();
     });
 
+    /** @scenario "A chain of reruns stops when the board changes between two runs" */
+    it.each([
+      ["experiment", () => useEvaluationsV3Store.setState({ experimentId: "another" })],
+      ["dataset", () => useEvaluationsV3Store.setState({ activeDatasetId: "other-data" })],
+      [
+        "target set",
+        () =>
+          useEvaluationsV3Store.setState((state) => ({
+            targets: state.targets.filter((t) => t.id !== "target-b"),
+          })),
+      ],
+      [
+        "row count",
+        () =>
+          useEvaluationsV3Store.setState((state) => {
+            const [first, ...rest] = state.datasets;
+            const records = { question: first!.inline!.records.question!.slice(0, 5) };
+            return { datasets: [{ ...first!, inline: { ...first!.inline!, records } }, ...rest] };
+          }),
+      ],
+    ])("starts no second run once the %s changed during the first", async (_name, change) => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      sse.respond = () => {
+        change();
+        return [STARTED, verdictEvent({ row: 3, passed: true }), DONE];
+      };
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+
+      expect(sse.requests).toHaveLength(1);
+      expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A chain of reruns stops when the board changes between two runs" */
+    it("starts no second run when the first was stopped", async () => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      sse.respond = () => [STARTED, { type: "stopped" }];
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+
+      expect(sse.requests).toHaveLength(1);
+    });
+
     /** @scenario "A rerun counts only the rows that ran" */
     it("leaves a blank row, which the run skips, out of the message", async () => {
       const user = userEvent.setup();

@@ -173,6 +173,12 @@ Feature: Workbench results filter, sort and rerun failed
     When the experiment or the active dataset changes before the rerun is done
     Then no message says how many rows pass
 
+  @integration
+  Scenario: A chain of reruns stops when the board changes between two runs
+    Given failed rows that need two runs, one per target
+    When the experiment, dataset, targets or rows change, or the first run is stopped
+    Then no second run starts and no message is shown
+
   @unit
   @integration
   Scenario: A rerun counts only the rows that ran
