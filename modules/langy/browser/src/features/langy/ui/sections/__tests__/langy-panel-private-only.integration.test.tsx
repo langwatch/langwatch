@@ -200,6 +200,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
 });
 
 import { createLangyAsk } from "../../../../../behavior/langy-ask.capability.ts";
+import { useLangyPageContextStore } from "../../../../../behavior/langy-page-context.store.ts";
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
 import {
   LangyHostApi,
@@ -726,6 +727,43 @@ describe("given team is on offer in the project", () => {
     expect(useLangyStore.getState().draftVisibility).toBe("private");
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario "A page draft leaves a later new chat as the person started it" */
+  it("keeps a later chat's words and chip when another page writes in", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const chip = {
+      id: "dashboard:board-costs",
+      kind: "dashboard" as const,
+      label: "Costs",
+      ref: "costs",
+    };
+    const about = { ref: "board-costs" };
+    const draft = 'Follow up on the insight "Costs doubled": ';
+    act(() => {
+      useLangyPageContextStore.getState().register([chip]);
+      ask.ask({ draft, about, context: [{ ...chip, key: chip.id }] });
+      ask.onScreen(about);
+    });
+    await startPrivateFromNewChat();
+    act(() => {
+      useLangyStore.getState().setDraft(draft);
+      useLangyStore.getState().chooseChip(chip.id);
+    });
+
+    act(() => {
+      ask.ask({
+        draft: 'Follow up on the insight "Latency rose": ',
+        about: { ref: "board-latency" },
+      });
+      ask.onScreen({ ref: "board-latency" });
+      ask.onScreen({ ref: "board-errors" });
+    });
+
+    expect(useLangyStore.getState().draft).toBe(draft);
+    expect(useLangyStore.getState().chosenChipIds.has(chip.id)).toBe(true);
   });
 
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
