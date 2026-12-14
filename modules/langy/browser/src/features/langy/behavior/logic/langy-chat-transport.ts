@@ -78,8 +78,6 @@ export interface LangyChatTransportDeps {
   getContext: () => LangyTurnRequestContext;
   /** A send is starting: the panel notes where it leaves from, for `onIds` to check against. */
   onSendStart: () => void;
-  /** The send failed before the server named its turn, so no `onIds` follows. */
-  onSendFailed?: () => void;
   /**
    * Adopt the conversation + turn the server started in `projectId`. Answering `false` means the
    * panel moved somewhere else while the send was in flight: the turn is not streamed here.
@@ -144,9 +142,6 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
         ctx,
         options,
         idempotencyKey,
-      }).catch((error: unknown) => {
-        deps.onSendFailed?.();
-        throw error;
       });
       const adopted = deps.onIds({ conversationId, turnId, projectId: ctx.projectId });
       if (!adopted) return emptyTurnStream();

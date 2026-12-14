@@ -255,8 +255,6 @@ describe("the scope reset's coverage", () => {
           "historyLoadConversationId",
           "activeConversationScope",
           "conversationEpoch",
-          // Counts on across a move, so a send started before it can never match again.
-          "startOvers",
           // The announcement flag is the reset's own bookkeeping: true after
           // any announcement, so re-announcements of the same scope read as
           // heartbeats instead of sweeps.
