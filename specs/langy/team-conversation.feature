@@ -264,6 +264,38 @@ Feature: Team and private Langy conversations
       And the panel stays on the page's new private chat with the draft
 
     @integration
+    Scenario: A message queued behind the first send stays with it when a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page writes a draft for them and the id arrives
+      Then the queued message waits in that team conversation for Send now
+      And Send now sends it on in the team conversation
+
+    @integration
+    Scenario: A message queued behind the first send stays with it when a page asks
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page asks a question and the id arrives
+      Then the question goes into a new private conversation without the queued message
+      And the queued message waits in the team conversation for Send now
+
+    @integration
+    Scenario: A page's new chat keeps its own queue apart from the first send's
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it
+      When a page writes a draft for them, they send it, and the id arrives
+      Then the draft goes alone into a new private conversation
+      And the queued message waits in the team conversation for Send now
+
+    @integration
+    Scenario: A message queued behind a failed first send comes back held to the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have queued a message behind it, and a page has written a draft for them
+      When that first message fails to send
+      Then the queued message waits in the page's new chat for Send now
+      And nothing is sent by itself
+
+    @integration
     Scenario: A page's context never joins a chat whose first message is still sending
       Given a team member's first message in a new team conversation is still waiting for its id
       When a page adds only its context, or writes a draft while they are typing their own words

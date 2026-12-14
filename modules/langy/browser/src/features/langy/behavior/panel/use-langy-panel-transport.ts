@@ -22,6 +22,7 @@ import { navigateDedupKey, reserveNavigate } from "../../../../model/langy-navig
 import { executeUiAction } from "../../../../model/ui-actions/execute-ui-action.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
 import { isOnPageOwningAction } from "../../../../model/ui-actions/manifest-routes.ts";
+import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
 import {
   createLangyChatTransport,
   type LangyTurnRequestContext,
@@ -244,6 +245,8 @@ export function langyTurnContext({
 function landedAfterPageLeft(ids: { conversationId: string; turnId: string }): boolean {
   const store = useLangyStore.getState();
   if (!store.awaitingFirstSend?.leftForPage) return false;
+  // Before the note: ending the wait otherwise hands its queue back to the page's chat.
+  useLangyMessageQueue.getState().adoptLeftFirstSend(ids.conversationId);
   store.noteLeftFirstSend(ids);
   return true;
 }

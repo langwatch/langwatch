@@ -145,12 +145,35 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
           useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
         },
         messages: {
-          useQuery: () => ({
-            data: undefined,
-            isLoading: false,
-            isFetching: false,
-            isError: false,
-          }),
+          useQuery: ({ conversationId }: { conversationId: string }) => {
+            const text = server.history[conversationId];
+            const data = text
+              ? {
+                  messages: [
+                    {
+                      id: `history-${conversationId}`,
+                      role: "user" as const,
+                      parts: [{ type: "text", text }],
+                      createdAtMs: 0,
+                    },
+                  ],
+                  lastError: null,
+                  isTurnInFlight: false,
+                  inFlightTurnId: null,
+                  shouldAskFeedback: false,
+                  eventCursor: null,
+                  currentTurnId: null,
+                }
+              : undefined;
+            return {
+              data,
+              isLoading: false,
+              isFetching: false,
+              isError: false,
+              isSuccess: !!data,
+              isFetched: !!data,
+            };
+          },
         },
         stopTurn: {
           useMutation: () => ({
@@ -187,6 +210,10 @@ import {
   type LangyHostTeam,
   type LangyRouteReading,
 } from "../../../../../model/langy-host.ts";
+import {
+  isQueueHeld,
+  useLangyMessageQueue,
+} from "../../../../composer/behavior/langy-message-queue.store.ts";
 import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
 import { LangySidecar } from "../langy-panel.tsx";
 
@@ -245,6 +272,7 @@ const PAGE_DRAFT = 'Follow up on the insight "Costs doubled": ';
 const PAGE_QUESTION = "Why did costs double?";
 const FOLLOW_UP = "And what about last week?";
 const TYPED = "half a thought of my own";
+const QUEUED = "and the agents in the support project too";
 const ASKED_FROM = "dashboard:board-costs";
 const COSTS_CONTEXT = {
   kind: "dashboard",
@@ -262,6 +290,8 @@ const server = {
   holdNextCreate: null as Promise<void> | null,
   log: [] as { path: TurnPath; input: TurnInput; conversationId: string }[],
   stops: [] as StopInput[],
+  /** What a conversation's stored history reads back as, once a test has it persisted. */
+  history: {} as Record<string, string>,
 };
 
 async function serve({ path, input }: { path: TurnPath; input: TurnInput }) {
@@ -283,6 +313,27 @@ function holdNextCreate(): () => void {
   });
   return () => release();
 }
+
+/** Holds the next create until the returned fail runs, as a send that never gets its ids. */
+function failNextCreate(): () => void {
+  let fail!: (error: Error) => void;
+  server.holdNextCreate = new Promise<void>((_resolve, reject) => {
+    fail = reject;
+  });
+  return () => fail(new Error("create failed"));
+}
+
+/** What waits in the queue, as [the conversation it waits for, its text]. */
+const queued = () => {
+  const { messages } = useLangyMessageQueue.getState();
+  return messages.map(({ conversationId, text }) => [conversationId, text]);
+};
+
+const queueHeldFor = (conversationId: string | null) =>
+  isQueueHeld({ held: useLangyMessageQueue.getState().held, conversationId });
+
+const requestsCarrying = (text: string) =>
+  server.log.filter(({ input }) => JSON.stringify(input.messages ?? []).includes(text));
 
 let messageSeq = 0;
 /** The engine forwards a send to the panel's real transport, with useChat's status around it. */
@@ -408,6 +459,12 @@ async function landHeldIds(release: () => void) {
   await finishTurn();
 }
 
+/** Their own message, sent while the first one waits, goes into the new chat's queue. */
+async function queueBehindFirstSend({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  await typeAndSend({ user, text: QUEUED });
+  await waitFor(() => expect(queued()).toEqual([[null, QUEUED]]));
+}
+
 function seedPageDraft(ask: ReturnType<typeof createLangyAsk>) {
   act(() => {
     ask.ask({ draft: PAGE_DRAFT, about: { ref: COSTS_CONTEXT.ref }, context: [COSTS_CONTEXT] });
@@ -421,12 +478,14 @@ beforeEach(() => {
   server.holdNextCreate = null;
   server.log = [];
   server.stops = [];
+  server.history = {};
   transportRef.current = null;
   chatSend.sendMessage.mockReset();
   sendThroughTransport();
   engine.set("ready");
   engine.setMessages([]);
   window.localStorage.clear();
+  useLangyMessageQueue.setState({ messages: [], held: {} });
   // A person arriving in the project with nothing chosen yet, as on a first open.
   useLangyStore.setState({
     isOpen: true,
@@ -439,6 +498,7 @@ beforeEach(() => {
     unconfirmedConversations: {},
     startedVisibility: {},
     turnPhase: "idle",
+    awaitingFirstSend: null,
   });
 });
 
@@ -575,6 +635,104 @@ describe("given a team member's first message in a new team chat is still sendin
       expect(server.stops[0]).toMatchObject({ conversationId: TEAM_CHAT, turnId: "turn-conv-1" });
       expect(useLangyStore.getState().activeConversationId).toBeNull();
       expect(useLangyStore.getState().draft).toBe(PAGE_DRAFT);
+    });
+  });
+
+  describe("when they queue a message behind it and a page then writes a draft", () => {
+    /** @scenario A message queued behind the first send stays with it when a page writes a draft */
+    it("holds the queued message in the team chat, where Send now sends it on", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await queueBehindFirstSend({ user });
+
+      seedPageDraft(createLangyAsk());
+      await landHeldIds(release);
+
+      expect(queued()).toEqual([[TEAM_CHAT, QUEUED]]);
+      expect(queueHeldFor(TEAM_CHAT)).toBe(true);
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      // Opened, the team chat reads back its stored first message; an empty one shows no thread.
+      server.history[TEAM_CHAT] = OWN;
+      act(() => useLangyStore.getState().selectConversation(TEAM_CHAT));
+      await user.click(await screen.findByRole("button", { name: "Send now" }));
+
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      expect(ledger()[1]).toMatchObject({
+        path: "continueConversation",
+        conversationId: TEAM_CHAT,
+        landsIn: "team",
+      });
+      expect(requestsCarrying(QUEUED)).toHaveLength(1);
+    });
+  });
+
+  describe("when they queue a message behind it and a page then asks a question", () => {
+    /** @scenario A message queued behind the first send stays with it when a page asks */
+    it("asks in a new private chat and holds the queued message in the team chat", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await queueBehindFirstSend({ user });
+
+      act(() =>
+        createLangyAsk().ask({
+          question: PAGE_QUESTION,
+          context: [COSTS_CONTEXT],
+          askedFrom: ASKED_FROM,
+        }),
+      );
+      await landHeldIds(release);
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      await waitFor(() => expect(engine.read()).toBe("streaming"));
+      await finishTurn();
+
+      expect(ledger()[1]).toMatchObject({ path: "createConversation", landsIn: "private" });
+      expect(queued()).toEqual([[TEAM_CHAT, QUEUED]]);
+      expect(queueHeldFor(TEAM_CHAT)).toBe(true);
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+    });
+  });
+
+  describe("when they queue a message, then send a page's draft before the id arrives", () => {
+    /** @scenario A page's new chat keeps its own queue apart from the first send's */
+    it("sends the draft alone into a new private chat; the team chat keeps its own", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await queueBehindFirstSend({ user });
+
+      seedPageDraft(createLangyAsk());
+      await typeAndSend({ user, text: "" });
+      await waitFor(() => expect(useLangyStore.getState().draft).toBe(""));
+      await landHeldIds(release);
+
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      expect(ledger()[1]).toMatchObject({
+        path: "createConversation",
+        landsIn: "private",
+        carriesPage: true,
+      });
+      expect(requestsCarrying(QUEUED)).toEqual([]);
+      expect(queued()).toEqual([[TEAM_CHAT, QUEUED]]);
+      expect(queueHeldFor(TEAM_CHAT)).toBe(true);
+    });
+  });
+
+  describe("when they queue a message, a page writes a draft, and the first send fails", () => {
+    /** @scenario A message queued behind a failed first send comes back held to the page's chat */
+    it("hands the queued message back to the page's chat, held for Send now", async () => {
+      const user = userEvent.setup();
+      await openNewTeamChat();
+      const fail = failNextCreate();
+      await typeAndSend({ user, text: OWN });
+      await waitFor(() => expect(server.log).toHaveLength(1));
+      await queueBehindFirstSend({ user });
+
+      seedPageDraft(createLangyAsk());
+      await act(async () => fail());
+      await waitFor(() => expect(engine.read()).toBe("ready"));
+
+      await waitFor(() => expect(queued()).toContainEqual([null, QUEUED]));
+      expect(queueHeldFor(null)).toBe(true);
+      expect(server.log).toHaveLength(1);
     });
   });
 
