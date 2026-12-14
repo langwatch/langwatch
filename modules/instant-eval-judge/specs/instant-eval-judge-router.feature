@@ -490,7 +490,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
 
   # LangWatch Evals (preview) is the router: the picker saves it as langwatch/instant-evals, the id the
   # previous release reads, and langwatch/evals-preview reads the same. The LangWatch Instant (preview) id,
-  # langwatch/instant-preview, is the hosted decision model alone, never routed (ADR-182).
+  # langwatch/instant-preview, is the hosted decision model alone, never sent the llm_judge route (ADR-182);
+  # its yes or no questions may send the search route behind the routed Instant flag (ADR-190 decision 14).
 
   @unit
   Scenario: An LLM judge on LangWatch Evals (preview) is routed when the flag is on
@@ -501,12 +502,51 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the flag is read for the project within its organization, so an organization rule applies
 
   @unit
-  Scenario: An LLM judge on LangWatch Instant (preview) is never routed
-    Given the router flag is on for the project's organization
+  Scenario: An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route
+    Given the router flag is on and the routed Instant flag is off for the project's organization
     And an LLM judge evaluation whose model is LangWatch Instant (preview)
     When it runs on Instant Evals
     Then the judge call carries no route
     And the router flag is not read
+
+  @unit
+  Scenario: With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route
+    Given the routed Instant flag is on for the project's organization
+    And the judge's own question and any it asks are all yes or no
+    And the deployed table's search slots reach an LLM
+    When an LLM judge evaluation whose model is LangWatch Instant (preview) runs on Instant Evals
+    Then the judge call carries the route for the "search" job, with no mode
+    And the flag is read for the project within its organization, so an organization rule applies
+    And a judge saved on either LangWatch Evals id sends it too while the router flag is off
+    And a verdict kept for it is recalled only by a call that sent the same route
+
+  @unit
+  Scenario: With the judge router flag on, LangWatch Evals keeps the llm_judge route
+    Given the router flag and the routed Instant flag are both on
+    And an LLM judge evaluation whose model is LangWatch Evals (preview)
+    When it runs on Instant Evals
+    Then the judge call carries the route for the "llm_judge" job
+    And the routed Instant flag is not read
+
+  @unit
+  Scenario: A judge with no search table, or on an own model, sends no route
+    Given the routed Instant flag is on for the project's organization
+    When the deployed table's search slots reach no LLM, or the project judges on its own model
+    Then the judge call carries no route
+    And an own model reads no flag and asks the table nothing
+
+  @unit
+  Scenario: With the routed Instant flag off a judge on LangWatch Instant sends no route
+    Given the routed Instant flag is off for the project's organization
+    When an LLM judge evaluation whose model is LangWatch Instant (preview) runs
+    Then the judge call carries no route
+    And the table is not asked
+
+  @unit
+  Scenario: A judge with a reason or other non-yes/no question keeps the single call
+    Given the routed Instant flag is on and the evaluator also asks a score, a category or a reason
+    When it runs on Instant Evals
+    Then the table says unrouted for those questions, and the judge call carries no route
 
   @unit
   Scenario: A judge saved on langwatch/instant-evals, the id the picker writes, is routed

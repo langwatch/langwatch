@@ -84,7 +84,8 @@ export interface EvaluationExecutionDeps {
   evaluators: EvaluatorApi;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
-  judges: Pick<InstantEvalJudgeApi, "judge">;
+  judges: Pick<InstantEvalJudgeApi, "judge"> &
+    Partial<Pick<InstantEvalJudgeApi, "routedSearchCall">>;
   /** Checks a PII evaluator's text on the PII redaction model where routed (ADR-213). */
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */

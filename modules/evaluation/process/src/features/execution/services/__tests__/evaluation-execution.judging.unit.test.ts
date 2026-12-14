@@ -60,11 +60,15 @@ function buildService({
   decisionModel = { kind: "langwatch" },
   isRouted = false,
   isHostedOff = false,
+  isInstantRouted = false,
+  searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
 }: {
   judge?: Judge;
   decisionModel?: DecisionModelResolution;
   isRouted?: boolean;
   isHostedOff?: boolean;
+  isInstantRouted?: boolean;
+  searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
 } = {}) {
   const calls: InstantEvalJudgeCall[] = [];
   const judgeSpy = vi.fn<Judge>(async (input) => {
@@ -83,6 +87,8 @@ function buildService({
   type FlagTarget = { projectId: string; organizationId: string | undefined };
   const isRoutedSpy = vi.fn(async (_input: FlagTarget) => isRouted);
   const isHostedOffSpy = vi.fn(async (_input: FlagTarget) => isHostedOff);
+  const isInstantRoutedSpy = vi.fn(async (_input: FlagTarget) => isInstantRouted);
+  const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
     runs: { findTraceEvaluations: async () => [] },
@@ -107,11 +113,15 @@ function buildService({
         throw new Error("a judge never runs an evaluation workflow");
       },
     },
-    judges: { judge: judgeSpy },
+    judges: { judge: judgeSpy, routedSearchCall },
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: resolveDecisionModel,
     }),
-    judgeRouting: { isRouted: isRoutedSpy, isHostedOff: isHostedOffSpy },
+    judgeRouting: {
+      isRouted: isRoutedSpy,
+      isHostedOff: isHostedOffSpy,
+      isInstantRouted: isInstantRoutedSpy,
+    },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
@@ -127,6 +137,8 @@ function buildService({
     resolveDecisionModel,
     isRouted: isRoutedSpy,
     isHostedOff: isHostedOffSpy,
+    isInstantRouted: isInstantRoutedSpy,
+    routedSearchCall,
   };
 }
 
@@ -512,8 +524,8 @@ describe("EvaluationExecutionService with the judge router", () => {
   });
 
   describe("given the router flag is on and the judge runs on LangWatch Instant (preview)", () => {
-    /** @scenario "An LLM judge on LangWatch Instant (preview) is never routed" */
-    it("sends no route and never reads the flag", async () => {
+    /** @scenario "An LLM judge on LangWatch Instant (preview) is never sent the llm_judge route" */
+    it("sends no llm_judge route and never reads the judge router flag", async () => {
       const { service, calls, isRouted } = buildService({ isRouted: true });
 
       await runBooleanJudge(service, "langwatch/instant-preview");
@@ -566,6 +578,108 @@ describe("EvaluationExecutionService with the judge router", () => {
       expect(isRouted).not.toHaveBeenCalled();
       expect(calls[0]).not.toHaveProperty("route");
       expect(calls[0]?.decisionModel).toMatchObject({ model: "openai/decisions:gpt-6-luna" });
+    });
+  });
+});
+
+describe("EvaluationExecutionService with the routed Instant flag", () => {
+  const run = (service: EvaluationExecutionService, model: string = INSTANT_PREVIEW) =>
+    service.executeForTrace({
+      projectId: PROJECT_ID,
+      traceId: "trace-1",
+      evaluatorType: "langevals/llm_boolean",
+      settings: { ...BOOLEAN_SETTINGS, model },
+      mappings: null,
+    });
+  const INSTANT_PREVIEW = "langwatch/instant-preview";
+
+  describe("given the flag is on and the judge runs on LangWatch Instant (preview)", () => {
+    /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+    /** @scenario "A judge with a reason or other non-yes/no question keeps the single call" */
+    it("sends the search route and asks the table about this text and question", async () => {
+      const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+        isInstantRouted: true,
+      });
+
+      await run(service);
+
+      expect(calls[0]?.route).toEqual({ job: "search" });
+      expect(isInstantRouted).toHaveBeenCalledWith({
+        projectId: PROJECT_ID,
+        organizationId: "organization-1",
+      });
+      expect(routedSearchCall).toHaveBeenCalledWith({
+        text: calls[0]?.text,
+        questions: calls[0]?.questions,
+      });
+    });
+
+    /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
+    it("sends it for either hosted id when the judge router flag is off", async () => {
+      const { service, calls } = buildService({ isInstantRouted: true });
+
+      await run(service, LANGWATCH_EVALS_MODEL_ID);
+
+      expect(calls[0]?.route).toEqual({ job: "search" });
+    });
+
+    /** @scenario "With the judge router flag on, LangWatch Evals keeps the llm_judge route" */
+    it("keeps llm_judge for LangWatch Evals when the judge router flag is on too", async () => {
+      const { service, calls, isInstantRouted } = buildService({
+        isInstantRouted: true,
+        isRouted: true,
+      });
+
+      await run(service, LANGWATCH_EVALS_MODEL_ID);
+
+      expect(calls[0]?.route).toEqual({ job: "llm_judge" });
+      expect(isInstantRouted).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A judge with no search table, or on an own model, sends no route" */
+    it("sends no route when the table does not route the call", async () => {
+      const { service, calls } = buildService({
+        isInstantRouted: true,
+        searchCall: { outcome: "unrouted" },
+      });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+    });
+
+    /** @scenario "A judge with no search table, or on an own model, sends no route" */
+    it("sends no route and reads nothing for an own decision model", async () => {
+      const { service, calls, isInstantRouted, routedSearchCall } = buildService({
+        isInstantRouted: true,
+        decisionModel: {
+          kind: "own",
+          model: "openai/decisions:gpt-6-luna",
+          wire: "openai_decisions",
+          providerModel: "gpt-6-luna",
+          endpoint: "https://api.openai.com/v1/decisions",
+          authHeader: "bearer",
+          apiKey: "customer-key",
+        },
+      });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+      expect(isInstantRouted).not.toHaveBeenCalled();
+      expect(routedSearchCall).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the flag is off", () => {
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it("sends no route and asks the table nothing", async () => {
+      const { service, calls, routedSearchCall } = buildService({ isInstantRouted: false });
+
+      await run(service);
+
+      expect(calls[0]).not.toHaveProperty("route");
+      expect(routedSearchCall).not.toHaveBeenCalled();
     });
   });
 });
