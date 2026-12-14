@@ -1,10 +1,12 @@
 /**
  * An answer's text to parsed JSON to the caller's schema, ending in a named failure rather than a
- * guess. `format` is an annotation here, not checked, as in ajv's default for draft 2020-12.
+ * guess. Format checking is switched off on purpose: `format` is an annotation here.
+ * Drafts 07, 2019-09 and 2020-12 are supported; any other `$schema` is not.
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
 
 import Ajv from "ajv";
+import Ajv2019 from "ajv/dist/2019.js";
 import Ajv2020 from "ajv/dist/2020.js";
 
 export type AnswerFailure = "no_answer" | "not_json" | "does_not_match_schema";
@@ -28,9 +30,14 @@ function compile(schema: unknown): Validate {
     typeof schema === "object" && schema !== null && !Array.isArray(schema)
       ? (schema as Record<string, unknown>).$schema
       : undefined;
-  const is2020 = typeof declared === "string" && declared.includes("2020-12");
-  const ajv = is2020 ? new Ajv2020(options) : new Ajv(options);
-  return ajv.compile(schema as object) as Validate;
+  const text = typeof declared === "string" ? declared : "";
+  return classFor(text).compile(schema as object) as Validate;
+}
+
+function classFor(declared: string): Ajv {
+  if (declared.includes("2020-12")) return new Ajv2020(options);
+  if (declared.includes("2019-09")) return new Ajv2019(options);
+  return new Ajv(options);
 }
 
 /** Whether `json` is valid against `schema`, the caller's own and never a rewritten copy. */

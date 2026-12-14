@@ -159,6 +159,40 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(reasonOf(verdictDescribed)).toBe("number_meaning_unknown");
   });
 
+  it.each([
+    ["an extra constraint", { type: "number", minimum: 0, maximum: 1, multipleOf: 0.1 }],
+    ["an unknown keyword", { type: "number", minimum: 0, maximum: 1, examplesX: 1 }],
+    ["words in a comment", { type: "number", minimum: 0, maximum: 1, $comment: "share" }],
+  ])("does not fill a score with %s", (_name, score) => {
+    const result = fit(object({ passed: { type: "boolean" }, score }, ["passed"]));
+    expect(result.outcome === "fits" && result.scoreField).toBeFalsy();
+    const required = fit(object({ passed: { type: "boolean" }, score }, ["passed", "score"]));
+    expect(required.outcome).toBe("refused");
+  });
+
+  it("never gives a score to a choice verdict", () => {
+    const score = { type: "number", minimum: 0, maximum: 1 };
+    const properties = { passed: { enum: ["a", "b"] }, score };
+    const optional = fit(object(properties, ["passed"]));
+    expect(optional).toMatchObject({ outcome: "fits" });
+    expect(optional.outcome === "fits" && optional.scoreField).toBeUndefined();
+    expect(filled(optional, { label: "a" })).toEqual({ passed: "a" });
+    expect(reasonOf(object(properties, ["passed", "score"]))).toBe("number_meaning_unknown");
+  });
+
+  it.each([
+    ["a const", { const: Number.POSITIVE_INFINITY }],
+    ["a one-value enum", { enum: [Number.POSITIVE_INFINITY] }],
+    ["a typed const", { type: "number", const: Number.POSITIVE_INFINITY }],
+  ])("refuses %s holding a non-finite number", (_name, field) => {
+    const schema = object({ k: { type: "boolean" }, n: field }, ["k", "n"]);
+    expect(reasonOf(schema)).toBe("invalid_schema");
+  });
+
+  it("names a null properties value as an invalid schema", () => {
+    expect(reasonOf({ type: "object", properties: null, required: [] })).toBe("invalid_schema");
+  });
+
   /** @scenario "A field only a writer could fill is sent to an LLM" */
   it.each([
     ["free text", { type: "string" }, "free_text"],

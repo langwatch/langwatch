@@ -221,6 +221,55 @@ describe("the cost of a run", () => {
   });
 });
 
+describe("calls that go wrong", () => {
+  const withoutUsage = (body: unknown): object => {
+    const { usage: _usage, usageMetadata: _metadata, ...rest } = body as Record<string, unknown>;
+    return rest;
+  };
+
+  it("charges the whole worst case for every call whose usage was not read", async () => {
+    const {
+      jev,
+      decisions,
+      anthropic_messages: anthropic,
+      openai_responses: openai,
+    } = FAKE_UPSTREAMS;
+    const question = { id: "q", kind: "boolean", instructions: "x" } as const;
+    const once = (fake: (typeof FAKE_UPSTREAMS)[keyof typeof FAKE_UPSTREAMS], body: unknown) =>
+      agent
+        .get(fake.origin)
+        .intercept({ path: fake.path, method: "POST" })
+        .reply(200, withoutUsage(body));
+    if (decisions.family !== "decision" || jev.family !== "decision") throw new Error("kinds");
+    if (anthropic.family !== "llm" || openai.family !== "llm") throw new Error("kinds");
+    once(decisions, decisions.answer({ question, decision: { probability: 0.9 } }).body);
+    once(jev, jev.answer({ question, decision: { probability: 0.9 } }).body);
+    for (const fake of [anthropic, openai]) {
+      once(fake, fake.toolCall({ tool: "answer", input: { ok: true } }).body);
+      once(
+        fake,
+        fake.toolCall({ tool: "evaluation", input: { reasoning: "r", result: true } }).body,
+      );
+    }
+    expect(await start()).toBe(0);
+    const worst = printed[0]?.match(/worst case: ([\d.]+) USD/)?.[1];
+    const spent = printed.at(-1)?.match(/spent: ([\d.]+) USD/)?.[1];
+    expect(Number(spent)).toBeGreaterThan(0);
+    expect(Number(spent)).toBeCloseTo(Number(worst), 3);
+  });
+
+  it("records a refused call and carries on instead of losing the table", async () => {
+    for (const fake of Object.values(FAKE_UPSTREAMS)) {
+      logs.push(installReply({ agent, fake, reply: { status: 400, body: { error: "no" } } }));
+    }
+    expect(await start()).toBe(0);
+    const table = printed.filter((line) => line.includes(" | "));
+    expect(table).toHaveLength(7);
+    expect(table.slice(1).every((line) => line.includes("| false |"))).toBe(true);
+    expect(printed.at(-1)).toMatch(/^spent: [\d.]+ USD$/);
+  });
+});
+
 describe("the loop", () => {
   const call = (worstNanoUsd: number, id: string): LiveCall => ({
     fixtureId: id,

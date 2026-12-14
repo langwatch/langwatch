@@ -390,6 +390,29 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
   },
   {
     ...base,
+    id: "hand-made/score-multiple-of",
+    family: "score",
+    schema: unscored({
+      passed: { type: "boolean" },
+      score: { type: "number", minimum: 0, maximum: 1, multipleOf: 0.1 },
+    }),
+    expected: { outcome: "refused", reason: "number_meaning_unknown" },
+    examples: [{ json: { passed: true, score: 0.9 } }],
+  },
+  {
+    ...base,
+    id: "hand-made/const-too-large-for-json",
+    family: "invalid",
+    schema: objectSchema({
+      properties: { ok: { type: "boolean" }, big: { const: Number.POSITIVE_INFINITY } },
+      required: ["ok", "big"],
+    }),
+    expected: { outcome: "refused", reason: "invalid_schema" },
+    examples: [],
+    notSendable: "A number too large for JSON becomes null on the wire, so no provider takes it.",
+  },
+  {
+    ...base,
     id: "hand-made/integer-zero-or-one",
     family: "score",
     schema: unscored({

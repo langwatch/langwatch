@@ -6,6 +6,7 @@
  */
 import {
   fitInstantEvalJsonSchema,
+  isInstantEvalJudgeLlmKind,
   type InstantEvalJudgeBackendKind,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
@@ -21,11 +22,9 @@ import {
   type LlmFake,
 } from "./fake-upstreams.ts";
 import { objectSchema } from "./fixture-types.ts";
+import { INSTRUCTIONS, QUESTION_ID } from "./run-constants.ts";
 import {
-  INSTRUCTIONS,
-  isLlmKind,
   isSameVerdict,
-  QUESTION_ID,
   runDecisionKind,
   runLlmKind,
   type RunOutcome,
@@ -50,8 +49,8 @@ const ENUM_SCHEMA = objectSchema({
 });
 
 const KINDS = Object.keys(FAKE_UPSTREAMS) as InstantEvalJudgeBackendKind[];
-const LLM_KINDS = KINDS.filter(isLlmKind);
-const DECISION_KINDS = KINDS.filter((kind) => !isLlmKind(kind));
+const LLM_KINDS = KINDS.filter(isInstantEvalJudgeLlmKind);
+const DECISION_KINDS = KINDS.filter((kind) => !isInstantEvalJudgeLlmKind(kind));
 
 let agent: MockAgent;
 

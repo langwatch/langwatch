@@ -7,7 +7,6 @@
 
 import {
   fitInstantEvalJsonSchema,
-  INSTANT_EVAL_JUDGE_LLM_KINDS,
   type InstantEvalJsonSchemaFit,
   type InstantEvalJudgeBackendKind,
   type InstantEvalJudgeLlmKind,
@@ -33,10 +32,7 @@ import {
   type UpstreamLog,
 } from "./fake-upstreams.ts";
 import type { FixtureDecision } from "./fixture-types.ts";
-
-export const QUESTION_ID = "q";
-export const INSTRUCTIONS = "Judge the reply.";
-const TOOL = "answer";
+import { INSTRUCTIONS, QUESTION_ID, TOOL } from "./run-constants.ts";
 
 export type RunFailure =
   | "no_answer"
@@ -50,9 +46,6 @@ export type RunOutcome =
   | Readonly<{ outcome: "valid"; json: unknown; verdict?: boolean | string }>
   | Readonly<{ outcome: "failed"; failure: RunFailure }>
   | Readonly<{ outcome: "refused"; requests: number }>;
-
-export const isLlmKind = (kind: InstantEvalJudgeBackendKind): kind is InstantEvalJudgeLlmKind =>
-  (INSTANT_EVAL_JUDGE_LLM_KINDS as readonly string[]).includes(kind);
 
 function decisionFakeOf(kind: InstantEvalJudgeBackendKind): DecisionFake {
   const fake = FAKE_UPSTREAMS[kind];

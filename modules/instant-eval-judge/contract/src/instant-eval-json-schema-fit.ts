@@ -158,7 +158,7 @@ function readRoot(schema: unknown): Root | InstantEvalJsonSchemaRefusal {
   if (keys.some((key) => !ROOT_KEYWORDS.includes(key))) return "unsupported_keyword";
   if (additional !== undefined && typeof additional !== "boolean") return "unsupported_keyword";
   const declared = own({ record: schema, key: "properties" });
-  const properties = declared ?? {};
+  const properties = declared === undefined ? {} : declared;
   if (!isRecord(properties)) return "invalid_schema";
   const required = readRequired(own({ record: schema, key: "required" }));
   if (required === "invalid") return "invalid_schema";
@@ -217,7 +217,7 @@ const unfillable = (reason: InstantEvalJsonSchemaRefusal): Shape => ({
 function shapeOf(schema: Json): Shape {
   const keys = Object.keys(schema);
   const types = readTypes(schema);
-  if (types === "invalid" || hasInvalidEnum(schema) || hasInvalidConst(schema)) {
+  if (types === "invalid" || hasInvalidEnum(schema) || hasInvalidConst({ schema, types })) {
     return unfillable("invalid_schema");
   }
   if (keys.some((key) => REFERENCE_KEYWORDS.includes(key))) return unfillable("reference");
@@ -241,19 +241,18 @@ function hasInvalidEnum(schema: Json): boolean {
   if (list === undefined) return false;
   if (!Array.isArray(list) || list.length === 0) return true;
   const scalars = list.filter(isScalar);
-  return new Set(scalars).size !== scalars.length;
+  return new Set(scalars).size !== scalars.length || list.some(isNonFinite);
 }
 
-function hasInvalidConst(schema: Json): boolean {
+/** JSON text such as 1e400 parses to Infinity, which JSON.stringify would write as null. */
+const isNonFinite = (value: unknown): boolean =>
+  typeof value === "number" && !Number.isFinite(value);
+
+function hasInvalidConst({ schema, types }: { schema: Json; types: readonly string[] }): boolean {
   if (!has({ record: schema, key: "const" })) return false;
-  const types = readTypes(schema);
   const value = own({ record: schema, key: "const" });
-  return (
-    types !== "invalid" &&
-    isScalar(value) &&
-    types.length > 0 &&
-    !types.some((type) => isOfType({ value, type }))
-  );
+  if (isNonFinite(value)) return true;
+  return isScalar(value) && types.length > 0 && !types.some((type) => isOfType({ value, type }));
 }
 
 function isOfType({ value, type }: { value: Scalar; type: string }): boolean {
@@ -403,7 +402,7 @@ function findScoreField({
   if (!score || verdict.shape.kind !== "boolean") return undefined;
   if (!VERDICT_NAMES.includes(verdict.name.toLowerCase())) return undefined;
   const isDescribed = [root.schema, verdict.schema, score.schema].some((schema) =>
-    has({ record: schema, key: "description" }),
+    ["description", "$comment"].some((key) => has({ record: schema, key })),
   );
   if (isDescribed || !isPlainUnitScore(score.schema)) return undefined;
   return score.name;

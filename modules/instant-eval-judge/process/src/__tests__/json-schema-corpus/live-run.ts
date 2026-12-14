@@ -34,20 +34,18 @@ import { MemoryInstantEvalRateLimiter } from "../support/instant-eval-rate-limit
 import { checkAnswerText } from "./answer-check.ts";
 import { CORPUS } from "./corpus.ts";
 import type { SchemaFixture } from "./fixture-types.ts";
+import { INSTRUCTIONS, QUESTION_ID, TOOL } from "./run-constants.ts";
 
 /** The most any live run may be allowed to spend, in code: no default, no environment override. */
 export const LIVE_CEILING_USD = 5;
 
 /** The output cap of every live call, or the backend's own when that is lower. */
-export const LIVE_OUTPUT_CAP_TOKENS = 4_000;
+const LIVE_OUTPUT_CAP_TOKENS = 4_000;
 
 /** Sends the classifier channel may make for one call. */
 const CLASSIFIER_ATTEMPTS = 5;
 
-const QUESTION_ID = "q";
 const LIVE_TEXT = "The reply under judgement.";
-const LIVE_INSTRUCTIONS = "Judge the reply.";
-const TOOL = "answer";
 const EXPECTED_LLM_OUTPUT_TOKENS = 400;
 const USD_PER_NANO = 1e-9;
 
@@ -60,7 +58,7 @@ const KEY_VARIABLES: Record<InstantEvalJudgeBackendKind, string> = {
   gemini_generate_content: "INSTANT_EVAL_GEMINI_API_KEY",
 };
 
-export type LiveRefusal = Readonly<{ outcome: "refused"; reason: string }>;
+type LiveRefusal = Readonly<{ outcome: "refused"; reason: string }>;
 
 const refuse = (reason: string): LiveRefusal => ({ outcome: "refused", reason });
 
@@ -178,7 +176,7 @@ function bodyOf({
     return instantEvalLlmJudgeBodyOf({ wire: kind, model, prompt, maxOutputTokens });
   }
   const tools = [{ name: TOOL, description: "Give the answer.", parameters: schemaOf(fixture) }];
-  const prompt = { system: LIVE_INSTRUCTIONS, user: LIVE_TEXT, tools, forcedTool: TOOL };
+  const prompt = { system: INSTRUCTIONS, user: LIVE_TEXT, tools, forcedTool: TOOL };
   return instantEvalLlmToolCallBodyOf({ wire: kind, model, prompt, maxOutputTokens });
 }
 
@@ -189,12 +187,17 @@ function questionOf(fixture: SchemaFixture): InstantEvalQuestion | undefined {
   const fit = fitInstantEvalJsonSchema({
     schema: fixture.schema,
     questionId: QUESTION_ID,
-    instructions: LIVE_INSTRUCTIONS,
+    instructions: INSTRUCTIONS,
   });
   return fit.outcome === "fits" ? fit.question : undefined;
 }
 
 /** Every call of a whole run: the cost is known before the first send. */
+/** The output cap of one call: the live cap, or the backend's own when that is lower. */
+function outputCapOf(config: { maxOutputTokens?: number | undefined }): number {
+  return Math.min(LIVE_OUTPUT_CAP_TOKENS, config.maxOutputTokens ?? LIVE_OUTPUT_CAP_TOKENS);
+}
+
 export function planLiveCalls({
   table,
   pricing,
@@ -211,7 +214,7 @@ export function planLiveCalls({
       name,
       kind: config.kind,
       model: config.model,
-      outputCap: Math.min(LIVE_OUTPUT_CAP_TOKENS, config.maxOutputTokens ?? LIVE_OUTPUT_CAP_TOKENS),
+      outputCap: outputCapOf(config),
     };
     for (const fixture of corpus) {
       const question = questionOf(fixture);
@@ -247,7 +250,7 @@ function rolesOf({
   return hasQuestion ? ["schema", "direct"] : ["schema"];
 }
 
-export const toUsd = (nanoUsd: number): number => nanoUsd * USD_PER_NANO;
+const toUsd = (nanoUsd: number): number => nanoUsd * USD_PER_NANO;
 
 /** What one send reported. `usage` absent means it was not read, so the worst case is charged. */
 export interface LiveSendResult {
@@ -258,7 +261,7 @@ export interface LiveSendResult {
   readonly verdict?: boolean | string;
 }
 
-export interface LiveRow {
+interface LiveRow {
   readonly fixtureId: string;
   readonly backend: string;
   readonly conforms: boolean;
@@ -267,7 +270,7 @@ export interface LiveRow {
   readonly costUsd: number;
 }
 
-export type LiveReport =
+type LiveReport =
   | Readonly<{ outcome: "completed"; rows: readonly LiveRow[]; spentUsd: number }>
   | Readonly<{ outcome: "stopped"; rows: readonly LiveRow[]; spentUsd: number; before: LiveCall }>;
 
@@ -291,7 +294,7 @@ export async function runLiveCalls({
     if (spentNano + call.worstNanoUsd > capNano) {
       return { outcome: "stopped", rows, spentUsd: toUsd(spentNano), before: call };
     }
-    const result = await send(call);
+    const result = await sendSafely({ send, call });
     const cost = costOf({ call, result, pricing });
     spentNano += cost;
     const key = `${call.fixtureId}|${call.backend}`;
@@ -302,6 +305,28 @@ export async function runLiveCalls({
     rows.push(rowOf({ call, result, cost, sameVerdict }));
   }
   return { outcome: "completed", rows, spentUsd: toUsd(spentNano) };
+}
+
+/** A send that throws is a failed call with unread usage, so the worst case is charged. */
+async function sendSafely({
+  send,
+  call,
+}: {
+  send: (call: LiveCall) => Promise<LiveSendResult>;
+  call: LiveCall;
+}): Promise<LiveSendResult> {
+  try {
+    return await send(call);
+  } catch {
+    return { conforms: false };
+  }
+}
+
+/** A real call always reports input tokens, so none means the usage was not read. */
+function usageOf(tokens: { inputTokens: number; outputTokens: number }): {
+  usage?: { inputTokens: number; outputTokens: number };
+} {
+  return tokens.inputTokens > 0 ? { usage: tokens } : {};
 }
 
 function costOf({
@@ -339,7 +364,7 @@ function rowOf({
 }
 
 /** What a run reads from its setting: the tables, and a key for each enabled backend. */
-export type LiveSetup =
+type LiveSetup =
   | LiveRefusal
   | Readonly<{
       outcome: "ok";
@@ -358,7 +383,7 @@ function parseJson(raw: string | undefined): unknown {
 }
 
 /** The route table, the prices and the keys, each checked before anything can be sent. */
-export async function readLiveSetup({
+async function readLiveSetup({
   env,
 }: {
   env: Readonly<Record<string, string | undefined>>;
@@ -391,13 +416,11 @@ export async function readLiveSetup({
 }
 
 /** The figures printed before the first send. */
-export function describeLivePlan({
-  calls,
-  capUsd,
-}: {
-  calls: readonly LiveCall[];
-  capUsd: number;
-}): { text: string; worstUsd: number; expectedUsd: number } {
+function describeLivePlan({ calls, capUsd }: { calls: readonly LiveCall[]; capUsd: number }): {
+  text: string;
+  worstUsd: number;
+  expectedUsd: number;
+} {
   const sum = (pick: (call: LiveCall) => number) =>
     toUsd(calls.reduce((total, call) => total + pick(call), 0));
   const worstUsd = sum((call) => call.worstNanoUsd);
@@ -412,7 +435,7 @@ export function describeLivePlan({
 }
 
 /** The channels of a run, on the keys it read; `dispatcher` is a suite's stand-in socket. */
-export function makeLiveSender({
+function makeLiveSender({
   setup,
   corpus,
   dispatcher,
@@ -434,10 +457,7 @@ export function makeLiveSender({
     const config = table.backends[call.backend];
     if (!fixture || !config) return { conforms: false };
     const question = questionOf(fixture);
-    const outputCap = Math.min(
-      LIVE_OUTPUT_CAP_TOKENS,
-      config.maxOutputTokens ?? LIVE_OUTPUT_CAP_TOKENS,
-    );
+    const outputCap = outputCapOf(config);
     if (isInstantEvalJudgeLlmKind(call.kind)) {
       return sendToLlm({
         llm,
@@ -504,26 +524,29 @@ async function sendToLlm({
       text: LIVE_TEXT,
     });
     if (answer.outcome !== "answered") return { conforms: false };
-    const usage = { inputTokens: answer.inputTokens, outputTokens: answer.outputTokens };
+    const usage = usageOf({
+      inputTokens: answer.inputTokens,
+      outputTokens: answer.outputTokens,
+    });
     const verdict = directVerdictOf(answer);
     return {
       conforms: verdict !== undefined,
-      usage,
+      ...usage,
       ...(verdict === undefined ? {} : { verdict }),
     };
   }
   const answer = await llm.call({
     ...common,
-    system: LIVE_INSTRUCTIONS,
+    system: INSTRUCTIONS,
     user: LIVE_TEXT,
     tools: [{ name: TOOL, description: "Give the answer.", parameters: schemaOf(fixture) }],
     forcedTool: TOOL,
   });
   if (answer.outcome !== "answered") return { conforms: false };
-  const usage = { inputTokens: answer.inputTokens, outputTokens: answer.outputTokens };
+  const usage = usageOf({ inputTokens: answer.inputTokens, outputTokens: answer.outputTokens });
   const checked = checkAnswerText({ schema: fixture.schema, text: JSON.stringify(answer.input) });
-  if (checked.outcome !== "valid") return { conforms: false, usage };
-  return { conforms: true, usage, ...verdictOf({ fixture, json: checked.json }) };
+  if (checked.outcome !== "valid") return { conforms: false, ...usage };
+  return { conforms: true, ...usage, ...verdictOf({ fixture, json: checked.json }) };
 }
 
 function directVerdictOf(answer: object): boolean | string | undefined {
@@ -557,7 +580,7 @@ async function sendToDecision({
   const fit = fitInstantEvalJsonSchema({
     schema: fixture.schema,
     questionId: QUESTION_ID,
-    instructions: LIVE_INSTRUCTIONS,
+    instructions: INSTRUCTIONS,
   });
   if (!key || fit.outcome !== "fits") return { conforms: false };
   const judgement =
@@ -577,15 +600,19 @@ async function sendToDecision({
           model: config.model ?? "",
         });
   const [verdict] = judgement.verdicts;
-  const usage = { inputTokens: judgement.inputTokens, outputTokens: judgement.outputTokens ?? 0 };
+  if (judgement.skippedReason) return { conforms: false };
+  const usage = usageOf({
+    inputTokens: judgement.inputTokens,
+    outputTokens: judgement.outputTokens ?? 0,
+  });
   const filling = verdict ? fit.fill(verdict) : undefined;
-  if (filling?.outcome !== "filled") return { conforms: false, usage };
+  if (filling?.outcome !== "filled") return { conforms: false, ...usage };
   const checked = checkAnswerText({ schema: fixture.schema, text: filling.content });
-  return { conforms: checked.outcome === "valid", usage };
+  return { conforms: checked.outcome === "valid", ...usage };
 }
 
 /** The table printed at the end: by fixture and backend, no answer text. */
-export function formatLiveReport(report: LiveReport): string[] {
+function formatLiveReport(report: LiveReport): string[] {
   const head = "fixture | backend | conforms | same verdict | cost USD";
   const lines = report.rows.map(
     (row) =>
@@ -598,7 +625,7 @@ export function formatLiveReport(report: LiveReport): string[] {
   return [head, ...lines, ...stop, `spent: ${report.spentUsd.toFixed(4)} USD`];
 }
 
-export interface StartLiveRunInput {
+interface StartLiveRunInput {
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly print: (line: string) => void;

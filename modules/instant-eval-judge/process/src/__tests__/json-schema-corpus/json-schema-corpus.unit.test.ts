@@ -7,6 +7,7 @@
 import {
   fitInstantEvalJsonSchema,
   INSTANT_EVAL_JSON_SCHEMA_REFUSALS,
+  isInstantEvalJudgeLlmKind,
   type InstantEvalJudgeBackendKind,
   type InstantEvalQuestion,
   type InstantEvalVerdict,
@@ -19,21 +20,19 @@ import { isValidAgainst } from "./answer-check.ts";
 import { CORPUS, HAND_MADE_FIXTURES, REAL_FIXTURES } from "./corpus.ts";
 import { FAKE_UPSTREAMS } from "./fake-upstreams.ts";
 import type { FixtureDecision, SchemaFixture } from "./fixture-types.ts";
+import { INSTRUCTIONS, QUESTION_ID } from "./run-constants.ts";
 import {
   askLlmDirectly,
   expectedVerdictOf,
   isSameVerdict,
-  INSTRUCTIONS,
-  isLlmKind,
-  QUESTION_ID,
   runDecisionKind,
   runLlmKind,
   verdictOfJson,
 } from "./run-fixture.ts";
 
 const KINDS = Object.keys(FAKE_UPSTREAMS) as InstantEvalJudgeBackendKind[];
-const DECISION_KINDS = KINDS.filter((kind) => !isLlmKind(kind));
-const LLM_KINDS = KINDS.filter(isLlmKind);
+const DECISION_KINDS = KINDS.filter((kind) => !isInstantEvalJudgeLlmKind(kind));
+const LLM_KINDS = KINDS.filter(isInstantEvalJudgeLlmKind);
 
 let agent: MockAgent;
 
@@ -74,7 +73,7 @@ describe("the corpus itself", () => {
   it("has unique ids and a pinned size and shape", () => {
     const ids = CORPUS.map((fixture) => fixture.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(HAND_MADE_FIXTURES.length).toBe(63);
+    expect(HAND_MADE_FIXTURES.length).toBe(65);
     expect(HAND_MADE_FIXTURES.every((fixture) => fixture.source === "hand-made")).toBe(true);
     expect(REAL_FIXTURES.every((fixture) => fixture.source !== "hand-made")).toBe(true);
   });
@@ -401,7 +400,7 @@ describe("strict mode", () => {
       for (const kind of KINDS) {
         const answers = await Promise.all(
           [fixture, twin].map(async (one) =>
-            isLlmKind(kind)
+            isInstantEvalJudgeLlmKind(kind)
               ? runLlmKind({
                   kind,
                   agent: await fresh(),
