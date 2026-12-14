@@ -49,7 +49,7 @@ type RunDeps = Readonly<{
   organizations: Pick<OrganizationApi, "listTeams">;
   projects: Pick<ProjectApi, "listByOrganization" | "findById" | "createInOrganization">;
   evaluators: Pick<EvaluatorApi, "getAll" | "create" | "getById">;
-  monitors: Pick<MonitorApi, "list" | "create">;
+  monitors: Pick<MonitorApi, "list" | "create" | "findUnreadableQuerySettings">;
   prompts: Pick<PromptApi, "getAllPrompts" | "getAllVersions" | "createPrompt" | "updatePrompt">;
   datasets: Pick<DatasetApi, "findDatasetSummaries" | "copyDataset">;
   now: () => Instant;

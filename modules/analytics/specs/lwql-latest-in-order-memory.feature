@@ -33,3 +33,20 @@ Feature: Small LangWatchQL reads over a long history
     When a one-day read of RecordId with CostUsd, and one of an Attributes key, runs on coding_session_events
     Then each read returns the latest version of each recent event
     And its peak memory and rows read are measured from the query log, as for the trace reads
+
+  # The keyed floor (analytics ADR-006, amendment 2026-12-11), with release_lwql_keyed_floor on.
+  @integration
+  Scenario: A small read on traces through the keyed floor costs its window, not its history
+    Given a second project whose traces history runs twice as far back at the same density
+    When the one-day scalar and Attributes reads run on traces through the keyed floor, in both projects
+    Then each returns the latest version of each recent trace
+    And the statement sent reads traces__floor, and reads fewer bytes than the read sent as written, under half for the Attributes read
+    And at twice the history each peaks within 1.25 times, or 8 MiB above, the first project's, and reads no more extra bytes than the added history's TenantId, TraceId and OccurredAt hold, plus 10%
+
+  @integration @regression
+  Scenario: A 30-day Attributes read on traces the view cannot answer at the cap answers through the keyed floor
+    Given a project whose traces history is four times the shared seed's
+    When a 30-day read of one Attributes key runs on traces as written and through the keyed floor, three times each
+    Then as written it is refused as query_memory_exceeded at the shipped 1 GB cap
+    And through the keyed floor it answers, peaking under 0.8 of the cap
+    And the keyed twin returns the view's own rows for those 30 days, EXCEPT ALL empty both ways, both counts printed

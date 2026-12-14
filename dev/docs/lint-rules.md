@@ -194,8 +194,8 @@ Messages:
 
 - `bannedModelName`
   - what: This literal names the retired or overpriced model `{{name}}`.
-  - fix: Use `gpt-5-mini` instead. Read the `testing` skill.
-  - why: gpt-5-mini is the cheapest and most capable model, and the whole suite should default to it.
+  - fix: Use `gpt-6-luna` instead. Read the `testing` skill.
+  - why: One cheap, current model across the suite keeps it affordable.
 
 ## `langwatch/banned-verb-prefix`
 

@@ -15,6 +15,24 @@ export type EvaluationCostRow = Readonly<{
   traceId: string;
   amount: number;
   currency: string;
+  /** The UTC day the run's daily cap counts it toward, fixed when the run starts (ADR-241). */
+  capDay?: string;
+}>;
+
+/** What one monitor's runs cost in a window, how many runs spent, and their cost ids. */
+export type EvaluationMonitorSpend = Readonly<{
+  amount: number;
+  calls: number;
+  spendIds: string[];
+}>;
+
+/** One monitor's online runs that count toward `capDay`, written in `[from, to)` (epoch ms). */
+export type MonitorSpendWindow = Readonly<{
+  projectId: string;
+  monitorId: string;
+  capDay: string;
+  from: number;
+  to: number;
 }>;
 
 /** The row a caller reads back, which is only ever its id. */
@@ -37,4 +55,6 @@ export interface EvaluationCostRepository {
   /** Writes one ledger entry exactly as the caller shaped it (the public evaluate doors). */
   createEntry(input: EvaluationCostRecord): Promise<void>;
   findById(input: { id: string; projectId: string }): Promise<EvaluationCostReference | undefined>;
+  /** The runs of the window as one read, so the total and the ids always agree. */
+  findMonitorSpend(input: MonitorSpendWindow): Promise<EvaluationMonitorSpend>;
 }

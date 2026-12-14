@@ -72,7 +72,7 @@ turns it red.
 
 ## The flaky-test hunt
 
-`.github/scripts/run-package-suites.ts` reads `PACKAGE_SUITES_VITEST_ARGS` and
+`cmd/packagesuites` reads `PACKAGE_SUITES_VITEST_ARGS` and
 `PACKAGE_SUITES_REPORT_DIR`. When set, a script whose last command is `vitest run`
 gets the shuffle and seed arguments and a JSON report named after its package and
 script; pnpm appends arguments to the end of a script, so a script that does not

@@ -23,6 +23,13 @@ Feature: Evaluator versions and deploy labels
     And version 2 carries the new settings, the commit message and the user as author
     And reading the evaluator with no label or version returns the version 2 settings
 
+  @integration
+  Scenario: An update answers the number of the version it wrote
+    Given an evaluator at version 1
+    When two updates change its settings one after the other
+    Then the first update answers version 2 and the second version 3
+    And an update that changes nothing answers no version
+
   @unit
   Scenario: An update that changes nothing writes no version
     Given an evaluator "Toxicity" at version 1
