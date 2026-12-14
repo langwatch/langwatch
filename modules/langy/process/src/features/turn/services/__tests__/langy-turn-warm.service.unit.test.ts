@@ -12,6 +12,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  conversationDetail,
   langyTurnDependencies,
   type LangyTurnDepsOverrides,
   projectsOfKind,
@@ -368,6 +369,52 @@ describe("LangyTurnWarmService.warmConversationWorker", () => {
       );
 
       expect(result.warmed).toBe(false);
+      expect(mocks.mintSessionKey).not.toHaveBeenCalled();
+      expect(mocks.warm).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a new private conversation", () => {
+    it("names the person's key role on the probe and on the worker's credentials", async () => {
+      const { deps, mocks } = makeDeps();
+      const service = LangyTurnWarmService.create(deps);
+
+      await service.warmConversationWorker(warmInput());
+
+      expect(mocks.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
+      const warmArgs = mocks.warm.mock.calls[0]![0];
+      expect(langyWorkerCredentialsSchema.parse(warmArgs.credentials)).toMatchObject({
+        langwatchApiKey: "sk-lw-warm",
+        langwatchKeyRole: "person",
+      });
+    });
+  });
+
+  describe("given a team conversation a team member opens", () => {
+    /** @scenario "A team turn never runs on a worker started with a person's key" */
+    it("warms nothing, so no worker of the team conversation holds the person's key", async () => {
+      const { deps, mocks } = makeDeps({
+        conversations: {
+          ensureConversation: vi.fn(async () => ({
+            id: "conv-team",
+            isNew: false,
+            visibility: "team" as const,
+          })),
+          findByIdVisible: vi.fn(async () =>
+            conversationDetail({ id: "conv-team", visibility: "team" }),
+          ),
+        },
+      });
+      const service = LangyTurnWarmService.create(deps);
+
+      const result = await service.warmConversationWorker(
+        warmInput({ requestedConversationId: "conv-team" }),
+      );
+
+      expect(result).toEqual({ conversationId: "conv-team", warmed: false });
+      expect(mocks.probe).not.toHaveBeenCalled();
       expect(mocks.mintSessionKey).not.toHaveBeenCalled();
       expect(mocks.warm).not.toHaveBeenCalled();
     });

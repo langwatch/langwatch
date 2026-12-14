@@ -31,6 +31,7 @@ const sharedByAnother: LangyConversationDetail = {
   lastModel: null,
   eventCursor: null,
   origin: "interactive",
+  access: "open",
 };
 
 const connected: ConnectedWorkspace = {

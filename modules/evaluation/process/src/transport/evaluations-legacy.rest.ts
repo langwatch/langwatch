@@ -44,6 +44,7 @@ import {
   getEvaluatorDefaultSettings,
   type CustomEvaluatorDefinition,
   type EvaluatorDefinition,
+  type EvaluatorEngine,
   type EvaluatorTypes,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -399,6 +400,8 @@ type ResolvedEvaluator = Readonly<{
   workflowDefinition?: Readonly<{ name: string; requiredFields: string[] }> | undefined;
   /** The evaluator version the saved evaluator or monitor resolved; null when none. */
   evaluatorVersion?: number | null;
+  /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+  verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
 
 async function handleEvaluatorCall({
@@ -534,6 +537,7 @@ async function resolveSavedEvaluator(
         ? { name: resolved.name, requiredFields: resolved.requiredFields }
         : void 0,
       evaluatorVersion: resolved.evaluatorVersion,
+      verdictEngine: resolved.verdictEngine ?? null,
     };
   } catch (error) {
     if (error instanceof EvaluatorNotFoundError) {
@@ -569,6 +573,7 @@ async function resolveMonitorEvaluator(
     settings: monitor.parameters as Record<string, unknown> | undefined,
     name: monitor.name,
     evaluatorVersion: monitor.evaluatorVersion,
+    verdictEngine: monitor.verdictEngine ?? null,
   };
 }
 
@@ -707,11 +712,12 @@ async function runAndReport({
   isGuardrail: boolean;
 }): Promise<LegacyAnswer> {
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
+  // Only a guardrail files under the monitor's id, where an evaluate call reads as online.
   const evaluatorId =
     saved.savedEvaluatorId ??
-    monitor?.id ??
+    (isGuardrail ? monitor?.id : undefined) ??
     params.evaluator_id ??
-    deriveEvaluatorId({ name: params.name ?? checkType });
+    deriveEvaluatorId({ name: params.name ?? monitor?.name ?? checkType });
   const evaluatorName = saved.name;
   const evaluatorVersion = saved.evaluatorVersion ?? null;
 
@@ -722,6 +728,7 @@ async function runAndReport({
       data,
       settings,
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
+      verdictEngine: saved.verdictEngine ?? null,
     });
 
   let result: SingleEvaluationResult;
