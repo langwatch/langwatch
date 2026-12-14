@@ -6,14 +6,20 @@ import { type Instant, nowInstant } from "@langwatch/time";
 import type Stripe from "stripe";
 
 import type { StripePaymentsChannel } from "../channels/stripe-payments.channel.ts";
-import type { CreditPurchaseRepository } from "../repositories/credit-purchase.repository.ts";
+import type {
+  CreditPurchaseRecord,
+  CreditPurchaseRepository,
+} from "../repositories/credit-purchase.repository.ts";
 import {
   CREDIT_CHECKOUT_PURPOSE,
+  creditAlertAmountOf,
+  type CreditCheckoutMetadata,
   creditCheckoutOf,
   creditExpiryOf,
 } from "../rules/credit-checkout.rules.ts";
 import { disputeStopsCredit } from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
 
 const logger = createLogger("langwatch:billing:creditPurchaseWebhook");
 
@@ -25,10 +31,12 @@ export type CreditWebhookRouting =
 type CreditPurchaseWebhookOptions = Readonly<{
   purchases: Pick<
     CreditPurchaseRepository,
-    "recordPaid" | "markDisputed" | "markKept" | "markRefunded"
+    "recordPaid" | "markDisputed" | "markKept" | "markRefunded" | "findByPaymentIntent"
   >;
   /** Stripe's word on the payment when it is recorded: a refund or chargeback may come first. */
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
+  /** Tells ops in Slack; absent where none is composed. A failed post never fails the webhook. */
+  alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
   /** Records the paid purchase's fact for nurturing; absent where none is composed. */
   announcer?: Pick<BillingLifecycleAnnouncerService, "creditsPurchased">;
   /** Our clock: a purchase starts when we record it, never at Stripe's event time. */
@@ -59,21 +67,35 @@ export class CreditPurchaseWebhookService {
       case "checkout.session.completed":
       case "checkout.session.async_payment_succeeded":
         return this.checkoutPaid({ eventId: event.id, session: event.data.object });
+      case "checkout.session.async_payment_failed":
+        return this.checkoutFailed({ eventId: event.id, session: event.data.object });
+      case "payment_intent.payment_failed":
+        return this.paymentFailed({ eventId: event.id, intent: event.data.object });
       case "charge.dispute.created":
       case "charge.dispute.updated":
-      case "charge.dispute.funds_withdrawn":
+      case "charge.dispute.funds_withdrawn": {
+        const dispute = event.data.object;
         // An inquiry stops nothing until it turns into a chargeback (decision 11).
-        if (!disputeStopsCredit(event.data.object.status)) return HANDLED;
-        return this.stamp({ event, mark: "markDisputed", paymentIntent: event.data.object });
+        if (!disputeStopsCredit(dispute.status)) return HANDLED;
+        const stamped = await this.stamp({ event, mark: "markDisputed", paymentIntent: dispute });
+        await this.alertEach({
+          purchases: stamped,
+          event: "dispute_opened",
+          reason: dispute.reason,
+        });
+        return HANDLED;
+      }
       case "charge.dispute.closed":
-        if (event.data.object.status === "won") {
-          return this.stamp({ event, mark: "markKept", paymentIntent: event.data.object });
-        }
-        // Lost stays stopped (stamped now if no earlier event did); warning_closed stops nothing.
-        if (!disputeStopsCredit(event.data.object.status)) return HANDLED;
-        return this.stamp({ event, mark: "markDisputed", paymentIntent: event.data.object });
-      case "charge.refunded":
-        return this.stamp({ event, mark: "markRefunded", paymentIntent: event.data.object });
+        return this.disputeClosed({ event, dispute: event.data.object });
+      case "charge.refunded": {
+        const stamped = await this.stamp({
+          event,
+          mark: "markRefunded",
+          paymentIntent: event.data.object,
+        });
+        await this.alertEach({ purchases: stamped, event: "refunded" });
+        return HANDLED;
+      }
       default:
         return { outcome: "not_credits" };
     }
@@ -102,21 +124,59 @@ export class CreditPurchaseWebhookService {
     const paidAsAsked =
       session.currency === checkout.chargedCurrency.toLowerCase() &&
       session.amount_subtotal === checkout.chargedAmountMinor;
-    if (!paidAsAsked) {
-      logger.error(
-        {
-          eventId,
-          sessionId: session.id,
-          organizationId: checkout.organizationId,
-          currency: session.currency,
-          amountSubtotal: session.amount_subtotal,
-          chargedAmountMinor: checkout.chargedAmountMinor,
-        },
-        "Credits checkout was paid a different amount than it asked; no credit recorded",
-      );
-      return HANDLED;
-    }
+    if (!paidAsAsked) return this.paidOtherAmount({ eventId, session, checkout });
+    return this.record({ eventId, session, checkout });
+  }
+
+  /** Stripe took another amount or currency than the checkout asked: no credit, ops told. */
+  private async paidOtherAmount({
+    eventId,
+    session,
+    checkout,
+  }: {
+    eventId: string;
+    session: Stripe.Checkout.Session;
+    checkout: CreditCheckoutMetadata;
+  }): Promise<CreditWebhookRouting> {
+    logger.error(
+      {
+        eventId,
+        sessionId: session.id,
+        organizationId: checkout.organizationId,
+        currency: session.currency,
+        amountSubtotal: session.amount_subtotal,
+        chargedAmountMinor: checkout.chargedAmountMinor,
+      },
+      "Credits checkout was paid a different amount than it asked; no credit recorded",
+    );
+    await this.alert({
+      event: "amount_mismatch",
+      organizationId: checkout.organizationId,
+      amount: `${creditAlertAmountOf(checkout)}; Stripe took ${session.amount_subtotal ?? "?"} ${session.currency ?? "?"} (minor units)`,
+      stripeId:
+        (typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : (session.payment_intent?.id ?? null)) ?? session.id,
+    });
+    return HANDLED;
+  }
+
+  /** Records the paid purchase once, after reading the payment's standing at Stripe. */
+  private async record({
+    eventId,
+    session,
+    checkout,
+  }: {
+    eventId: string;
+    session: Stripe.Checkout.Session;
+    checkout: CreditCheckoutMetadata;
+  }): Promise<CreditWebhookRouting> {
     const { payment_intent: intent, invoice } = session;
+    const paymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
+    // Read before recording: credit never becomes spendable while a refund may be unseen.
+    const standing = paymentIntentId
+      ? await this.options.payments.getPaymentStanding({ paymentIntentId })
+      : null;
     const purchasedAt = this.now();
     const { purchase, recorded } = await this.options.purchases.recordPaid({
       organizationId: checkout.organizationId,
@@ -124,7 +184,7 @@ export class CreditPurchaseWebhookService {
       chargedAmountMinor: checkout.chargedAmountMinor,
       chargedCurrency: checkout.chargedCurrency,
       stripeCheckoutSessionId: session.id,
-      stripePaymentIntentId: typeof intent === "string" ? intent : (intent?.id ?? null),
+      stripePaymentIntentId: paymentIntentId,
       stripeInvoiceId: typeof invoice === "string" ? invoice : (invoice?.id ?? null),
       purchasedByUserId: checkout.purchasedByUserId ?? null,
       purchasedAt,
@@ -134,8 +194,20 @@ export class CreditPurchaseWebhookService {
       { eventId, organizationId: purchase.organizationId, purchaseId: purchase.id, recorded },
       recorded ? "Credits purchase recorded" : "Credits purchase already recorded",
     );
-    if (purchase.stripePaymentIntentId) {
-      await this.stampStanding({ eventId, stripePaymentIntentId: purchase.stripePaymentIntentId });
+    if (recorded) {
+      await this.alert({
+        event: "purchase_recorded",
+        organizationId: purchase.organizationId,
+        amount: creditAlertAmountOf(purchase),
+        stripeId: purchase.stripePaymentIntentId ?? session.id,
+      });
+    }
+    if (standing && purchase.stripePaymentIntentId) {
+      await this.stampStanding({
+        eventId,
+        stripePaymentIntentId: purchase.stripePaymentIntentId,
+        standing,
+      });
     }
     // Restated on a replay from the stored row, so a fact lost before is sent again, as one.
     await this.options.announcer?.creditsPurchased({
@@ -150,21 +222,93 @@ export class CreditPurchaseWebhookService {
     return HANDLED;
   }
 
+  /** A delayed payment that failed at the bank: no credit; ops hear of it from the intent. */
+  private checkoutFailed({
+    eventId,
+    session,
+  }: {
+    eventId: string;
+    session: Stripe.Checkout.Session;
+  }): CreditWebhookRouting {
+    if (session.mode !== "payment" || session.metadata?.purpose !== CREDIT_CHECKOUT_PURPOSE) {
+      return { outcome: "not_credits" };
+    }
+    logger.warn({ eventId, sessionId: session.id }, "Credits delayed payment failed; no credit");
+    return HANDLED;
+  }
+
+  /** A declined card, short funds or a delayed payment that failed: nothing to record. */
+  private async paymentFailed({
+    eventId,
+    intent,
+  }: {
+    eventId: string;
+    intent: Stripe.PaymentIntent;
+  }): Promise<CreditWebhookRouting> {
+    const reading = creditCheckoutOf(intent.metadata);
+    if (reading.kind === "other") return { outcome: "not_credits" };
+    const failure = intent.last_payment_error;
+    const reason = failure?.decline_code ?? failure?.code ?? "unknown";
+    logger.warn(
+      { eventId, organizationId: reading.checkout.organizationId, reason },
+      "Credits payment failed; no credit recorded",
+    );
+    await this.alert({
+      event: "payment_failed",
+      organizationId: reading.checkout.organizationId,
+      amount: creditAlertAmountOf(reading.checkout),
+      stripeId: intent.id,
+      reason,
+    });
+    return HANDLED;
+  }
+
+  /** Won restores from now; lost stays stopped (stamped now if no earlier event did). */
+  private async disputeClosed({
+    event,
+    dispute,
+  }: {
+    event: Stripe.Event;
+    dispute: Stripe.Dispute;
+  }): Promise<CreditWebhookRouting> {
+    if (dispute.status === "won") {
+      const kept = await this.stamp({ event, mark: "markKept", paymentIntent: dispute });
+      await this.alertEach({ purchases: kept, event: "dispute_won" });
+      return HANDLED;
+    }
+    // warning_closed was an inquiry and never stopped the credit.
+    if (!disputeStopsCredit(dispute.status)) return HANDLED;
+    await this.stamp({ event, mark: "markDisputed", paymentIntent: dispute });
+    const intentId =
+      typeof dispute.payment_intent === "string"
+        ? dispute.payment_intent
+        : (dispute.payment_intent?.id ?? null);
+    if (intentId) {
+      await this.alertEach({
+        purchases: await this.options.purchases.findByPaymentIntent({
+          stripePaymentIntentId: intentId,
+        }),
+        event: "dispute_lost",
+        reason: dispute.reason,
+      });
+    }
+    return HANDLED;
+  }
+
   /**
    * A refund or chargeback Stripe sent before this purchase was recorded matched nothing then:
-   * read the payment now and stamp it at our clock. Run on every delivery, so a failed read
-   * answers an error and Stripe's retry stamps it; each stamp is set once.
+   * the payment, read before recording, is stamped at our clock. Run on every delivery, so a
+   * failed read answers an error and Stripe's retry stamps it; each stamp is set once.
    */
   private async stampStanding({
     eventId,
     stripePaymentIntentId,
+    standing,
   }: {
     eventId: string;
     stripePaymentIntentId: string;
+    standing: { refunded: boolean; disputeStatuses: readonly string[] };
   }): Promise<void> {
-    const standing = await this.options.payments.getPaymentStanding({
-      paymentIntentId: stripePaymentIntentId,
-    });
     const at = this.now();
     const marks = [
       ...(standing.disputeStatuses.some(disputeStopsCredit) ? ["markDisputed" as const] : []),
@@ -178,6 +322,38 @@ export class CreditPurchaseWebhookService {
           `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
         );
       }
+      await this.alertEach({
+        purchases: stamped,
+        event: mark === "markRefunded" ? "refunded" : "dispute_opened",
+      });
+    }
+  }
+
+  private async alertEach({
+    purchases,
+    event,
+    reason,
+  }: {
+    purchases: readonly CreditPurchaseRecord[];
+    event: CreditsPaymentAlert["event"];
+    reason?: string | null;
+  }): Promise<void> {
+    for (const purchase of purchases) {
+      await this.alert({
+        event,
+        organizationId: purchase.organizationId,
+        amount: creditAlertAmountOf(purchase),
+        stripeId: purchase.stripePaymentIntentId ?? purchase.stripeCheckoutSessionId,
+        ...(reason ? { reason } : {}),
+      });
+    }
+  }
+
+  private async alert(alert: CreditsPaymentAlert): Promise<void> {
+    try {
+      await this.options.alerts?.sendSlackCreditsPayment(alert);
+    } catch (error) {
+      logger.error({ error, organizationId: alert.organizationId }, "Credits alert not posted");
     }
   }
 
@@ -189,10 +365,12 @@ export class CreditPurchaseWebhookService {
     event: Stripe.Event;
     mark: "markDisputed" | "markKept" | "markRefunded";
     paymentIntent: Pick<Stripe.Dispute | Stripe.Charge, "payment_intent">;
-  }): Promise<CreditWebhookRouting> {
-    const intent = paymentIntent.payment_intent;
-    const stripePaymentIntentId = typeof intent === "string" ? intent : intent?.id;
-    if (!stripePaymentIntentId) return HANDLED;
+  }): Promise<CreditPurchaseRecord[]> {
+    const stripePaymentIntentId =
+      typeof paymentIntent.payment_intent === "string"
+        ? paymentIntent.payment_intent
+        : (paymentIntent.payment_intent?.id ?? null);
+    if (!stripePaymentIntentId) return [];
     const stamped = await this.options.purchases[mark]({ stripePaymentIntentId, at: this.now() });
     for (const purchase of stamped) {
       logger.warn(
@@ -200,6 +378,6 @@ export class CreditPurchaseWebhookService {
         `Credits purchase ${purchase.id} is now ${purchase.state}`,
       );
     }
-    return HANDLED;
+    return stamped;
   }
 }

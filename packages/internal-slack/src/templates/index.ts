@@ -1,6 +1,7 @@
 import type { RegisteredNotice } from "../notice.ts";
 import { accountPaymentFailedNotice } from "./account-payment-failed-notice.ts";
 import { billingThresholdFailureNotice } from "./billing-threshold-failure-notice.ts";
+import { CREDITS_PAYMENT_EVENTS, creditsPaymentNotice } from "./credits-payment-notice.ts";
 import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
@@ -38,6 +39,7 @@ export const slackNotices: readonly RegisteredNotice[] = [
   licensePurchaseNotice,
   billingThresholdFailureNotice,
   accountPaymentFailedNotice,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
@@ -50,6 +52,8 @@ export type { ScimSyncSummaryNoticeProps, SignUpCardNoticeProps, SignUpRefusalDi
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  CREDITS_PAYMENT_EVENTS,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   planLimitReachedNotice,

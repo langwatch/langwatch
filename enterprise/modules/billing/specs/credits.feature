@@ -132,6 +132,34 @@ Feature: Prepaid credits are bought once and spent first
       Then the purchase starts at 10:05
 
     @unit
+    Scenario: A paid checkout whose standing cannot be read records no credit
+      Given a paid credits checkout
+      And Stripe cannot say whether its payment was refunded or disputed
+      When the paid checkout is delivered
+      Then no purchase is recorded and the webhook answers an error, so Stripe delivers it again
+
+    @unit
+    Scenario: A declined or failed credits payment records nothing and tells ops
+      Given a credits checkout whose card is declined, short of funds, or whose delayed payment fails
+      When Stripe delivers payment_intent.payment_failed or checkout.session.async_payment_failed
+      Then no purchase is recorded
+      And ops are told in Slack with Stripe's reason
+
+    @unit
+    Scenario: An unknown Stripe event changes nothing
+      Given a recorded purchase
+      When Stripe delivers an event type billing does not handle
+      Then the webhook answers ok and the purchase and its alerts are unchanged
+
+    @unit
+    Scenario: Ops hear of every credits payment event in Slack
+      Given SLACK_CHANNEL_SUBSCRIPTIONS is configured
+      When a purchase is recorded, a payment fails, a dispute opens, is won or lost, a payment is refunded, or Stripe took another amount
+      Then one alert per change goes to the subscriptions channel, naming the organisation, the amount and the Stripe payment
+      And a replayed delivery that changes nothing posts nothing new
+      And a failed post never fails the webhook
+
+    @unit
     Scenario Outline: A purchase lasts 12 calendar months
       Given a purchase recorded on <purchased>
       Then it expires on <expires>, <days> days later
@@ -158,6 +186,13 @@ Feature: Prepaid credits are bought once and spent first
       And spend between the 5th and the 9th is not paid from it
 
     @unit
+    Scenario: A dispute won before its opening event is seen keeps the credit paying
+      Given a recorded purchase
+      When Stripe delivers charge.dispute.closed as won before charge.dispute.created
+      Then the purchase is stamped disputed and kept at the same moment
+      And the later charge.dispute.created stops nothing
+
+    @unit
     Scenario: A dispute won in a later month never lowers a month already sent
       Given a purchase that paid $2 in January and was disputed on January 20th
       And $3 of spend after the dispute that January's bill charged
@@ -167,7 +202,7 @@ Feature: Prepaid credits are bought once and spent first
 
     @unit
     Scenario: An inquiry that closes without a chargeback never stops the credit
-      Given a  purchase with  left
+      Given a $10 purchase with $6 left
       When Stripe opens an inquiry on its payment (warning_needs_response)
       And the inquiry closes as warning_closed
       Then the purchase pays throughout, with no dispute stamped

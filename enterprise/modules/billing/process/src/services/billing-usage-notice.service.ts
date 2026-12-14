@@ -7,8 +7,10 @@ import type {
   SubscriptionNotificationPayload,
 } from "@langwatch/enterprise-billing-contract";
 import {
+  type CREDITS_PAYMENT_EVENTS,
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
   planLimitReachedNotice,
@@ -92,6 +94,18 @@ type NotificationServiceOptions = {
  * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
  * no business logic -- just "send X via channel Y."
  */
+/** A prepaid credits payment event as ops hear of it (ADR-250). */
+export type CreditsPaymentAlert = Readonly<{
+  event: (typeof CREDITS_PAYMENT_EVENTS)[number];
+  organizationId: string;
+  /** What was bought, and what was charged when not dollars. */
+  amount: string;
+  /** The payment intent, or the checkout session when Stripe gave none. */
+  stripeId: string;
+  /** Stripe's decline code or dispute reason, when it gave one. */
+  reason?: string;
+}>;
+
 export class NotificationService {
   private readonly config: NotificationServiceOptions["config"];
   private readonly slack: BillingAlertChannel;
@@ -263,6 +277,21 @@ export class NotificationService {
       missingConfigLog:
         "SLACK_CHANNEL_SUBSCRIPTIONS is not configured; skipping Enterprise payment failed alert",
       errorLog: "Failed to send Slack Enterprise payment failed notification",
+    });
+  }
+
+  /** Ops hear of a prepaid credits payment event (ADR-250). */
+  async sendSlackCreditsPayment(input: CreditsPaymentAlert): Promise<void> {
+    await this.sendSlackMessage({
+      channelUrl: this.config.slackSubscriptionsChannel,
+      message: (origin) =>
+        creditsPaymentNotice.render({
+          props: { ...input, stripeTestMode: this.config.stripeTestMode ?? false },
+          origin,
+        }),
+      missingConfigLog:
+        "SLACK_CHANNEL_SUBSCRIPTIONS is not configured; skipping the credits payment alert",
+      errorLog: "Failed to send the Slack credits payment notification",
     });
   }
 

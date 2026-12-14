@@ -62,10 +62,6 @@ describe("MemoryCreditPurchaseRepository", () => {
     const purchases = MemoryCreditPurchaseRepository.create(MemoryBillingStore.create());
     await purchases.recordPaid(paid());
 
-    expect(
-      await purchases.markKept({ stripePaymentIntentId: "pi_one", at: at("2026-02-01T00:00:00Z") }),
-    ).toEqual([]);
-
     const disputed = await purchases.markDisputed({
       stripePaymentIntentId: "pi_one",
       at: at("2026-02-05T00:00:00Z"),
@@ -103,6 +99,30 @@ describe("MemoryCreditPurchaseRepository", () => {
         at: at("2026-02-11T00:00:00Z"),
       }),
     ).toEqual([]);
+  });
+
+  /** @scenario "A dispute won before its opening event is seen keeps the credit paying" */
+  it("stamps a win seen before its dispute as a dispute of no length, which a later opening leaves", async () => {
+    const purchases = MemoryCreditPurchaseRepository.create(MemoryBillingStore.create());
+    await purchases.recordPaid(paid());
+
+    const kept = await purchases.markKept({
+      stripePaymentIntentId: "pi_one",
+      at: at("2026-02-01T00:00:00Z"),
+    });
+
+    expect(kept).toMatchObject([
+      { state: "kept", disputedAt: at("2026-02-01T00:00:00Z"), keptAt: at("2026-02-01T00:00:00Z") },
+    ]);
+    expect(
+      await purchases.markDisputed({
+        stripePaymentIntentId: "pi_one",
+        at: at("2026-02-02T00:00:00Z"),
+      }),
+    ).toEqual([]);
+    expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: "pi_one" })).toMatchObject([
+      { state: "kept" },
+    ]);
   });
 
   it("claims the depletion notice once, and only in the purchase's organization", async () => {

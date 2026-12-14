@@ -111,3 +111,18 @@ export function creditReturnUrlsOf({
 export function creditExpiryOf({ purchasedAt }: { purchasedAt: Instant }): Instant {
   return purchasedAt.toZonedDateTimeISO("UTC").add({ months: CREDIT_EXPIRY_MONTHS }).toInstant();
 }
+
+/** "$10.00", or "$10.00 (EUR 8.50 charged)" when charged in another currency: an ops alert's amount. */
+export function creditAlertAmountOf({
+  amountUsdCents,
+  chargedAmountMinor,
+  chargedCurrency,
+}: {
+  amountUsdCents: number;
+  chargedAmountMinor: number;
+  chargedCurrency: string;
+}): string {
+  const usd = `$${(amountUsdCents / 100).toFixed(2)}`;
+  if (chargedCurrency.toUpperCase() === "USD") return usd;
+  return `${usd} (${chargedCurrency.toUpperCase()} ${(chargedAmountMinor / 100).toFixed(2)} charged)`;
+}

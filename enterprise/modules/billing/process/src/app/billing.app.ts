@@ -212,6 +212,8 @@ type BillingStripe = Readonly<{
 
 type StripeWebhookComposition = Readonly<{
   host: BillingWebhookHost;
+  /** Posts a prepaid credits payment event to ops; absent, ops are not told. */
+  creditsAlerts?: Pick<BillingUsageNoticeService, "sendSlackCreditsPayment">;
   /** Main's licence purchase: signs, records, mails and announces; absent without the key. */
   licensePurchase?: LicensePurchaseHandler;
   /** Delivers a renewed licence subscription's next term, as a purchase is; absent without the key. */
@@ -372,6 +374,7 @@ export class BillingModule
       lifecycle,
       webhook: {
         host: SlackBillingWebhookHostChannel.create({ notices }),
+        creditsAlerts: notices,
         licenses: setup.dependencies.licensing,
         licensePurchase,
         licenseRenewal: licensePurchase,
@@ -1129,6 +1132,7 @@ export class BillingModule
         purchases: repositories.creditPurchases,
         payments: stripe.channels.payments,
         ...(announcer ? { announcer } : {}),
+        ...(webhook.creditsAlerts ? { alerts: webhook.creditsAlerts } : {}),
       }),
       ...(webhook.stripeConsistencyDelayMs === undefined
         ? {}

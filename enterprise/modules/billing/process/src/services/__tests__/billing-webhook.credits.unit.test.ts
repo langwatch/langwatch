@@ -20,6 +20,7 @@ import { MemoryBillingSubscriptionRepository } from "../../repositories/memory/m
 import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "../billing-lifecycle-announcer.service.ts";
 import { EEWebhookService } from "../billing-stripe-webhook.service.ts";
+import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../credit-purchase-webhook.service.ts";
 
 const ORGANIZATION = "org_acme";
@@ -93,6 +94,10 @@ describe("given the Stripe callback with credits composed", () => {
   let announced: Announced[];
   let clock: Instant;
   let payments: MemoryStripePaymentsChannel;
+  let host: {
+    creditsAlerts: CreditsPaymentAlert[];
+    sendSlackCreditsPayment: (alert: CreditsPaymentAlert) => Promise<void>;
+  };
 
   const webhook = ({ withCredits = true }: { withCredits?: boolean } = {}) => {
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
@@ -121,6 +126,7 @@ describe("given the Stripe callback with credits composed", () => {
     CreditPurchaseWebhookService.create({
       purchases: MemoryCreditPurchaseRepository.create(store),
       payments,
+      alerts: host,
       announcer: {
         creditsPurchased: async (input) => {
           announced.push(input);
@@ -134,6 +140,13 @@ describe("given the Stripe callback with credits composed", () => {
     announced = [];
     clock = RECORDED_AT;
     payments = MemoryStripePaymentsChannel.create();
+    const creditsAlerts: CreditsPaymentAlert[] = [];
+    host = {
+      creditsAlerts,
+      sendSlackCreditsPayment: async (alert) => {
+        creditsAlerts.push(alert);
+      },
+    };
   });
 
   describe("when a paid credits checkout is delivered", () => {
@@ -397,6 +410,190 @@ describe("given the Stripe callback with credits composed", () => {
 
       expect(result).toEqual({ status: "ok" });
       expect(store.creditPurchases).toEqual([]);
+    });
+  });
+  describe("when ops are told in Slack", () => {
+    const dispute = (status: string) => ({
+      id: "dp_1",
+      payment_intent: "pi_credits_1",
+      status,
+      reason: "fraudulent",
+    });
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it("posts one purchase alert, not again on a replay", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(host.creditsAlerts).toEqual([
+        {
+          event: "purchase_recorded",
+          organizationId: ORGANIZATION,
+          amount: "$10.00 (EUR 8.50 charged)",
+          stripeId: "pi_credits_1",
+        },
+      ]);
+    });
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it("posts a mismatch alert and records nothing when Stripe took another amount", async () => {
+      await webhook().handleEvent(checkoutEvent({ session: { amount_subtotal: 100 } }));
+
+      expect(store.creditPurchases).toEqual([]);
+      expect(host.creditsAlerts).toMatchObject([
+        { event: "amount_mismatch", organizationId: ORGANIZATION, stripeId: "pi_credits_1" },
+      ]);
+    });
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it.each([
+      { status: "won", event: "dispute_won" },
+      { status: "lost", event: "dispute_lost" },
+    ])(
+      "posts opened once, then $event when the dispute closes $status",
+      async ({ status, event }) => {
+        await webhook().handleEvent(checkoutEvent());
+        await webhook().handleEvent(
+          chargeEvent("charge.dispute.created", dispute("needs_response")),
+        );
+        await webhook().handleEvent(
+          chargeEvent("charge.dispute.created", dispute("needs_response")),
+        );
+        await webhook().handleEvent(chargeEvent("charge.dispute.closed", dispute(status)));
+
+        expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+          "purchase_recorded",
+          "dispute_opened",
+          event,
+        ]);
+        expect(host.creditsAlerts[1]).toMatchObject({ reason: "fraudulent" });
+      },
+    );
+
+    /** @scenario "Ops hear of every credits payment event in Slack" */
+    it("posts a refund alert once", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const refund = chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" });
+      await webhook().handleEvent(refund);
+      await webhook().handleEvent(refund);
+
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "refunded",
+      ]);
+    });
+
+    it("posts nothing for a dispute on a payment that bought no credits", async () => {
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", { ...dispute("lost"), payment_intent: "pi_seat" }),
+      );
+
+      expect(host.creditsAlerts).toEqual([]);
+    });
+
+    it("still answers ok when Slack refuses the alert", async () => {
+      host.sendSlackCreditsPayment = async () => {
+        throw new Error("Slack is down");
+      };
+
+      await expect(webhook().handleEvent(checkoutEvent())).resolves.toEqual({ status: "ok" });
+      expect(store.creditPurchases).toHaveLength(1);
+    });
+  });
+
+  describe("when the credits payment fails", () => {
+    const failedIntent = (metadata: Record<string, string>) =>
+      createApiFixture<Stripe.Event>({
+        id: "evt_payment_failed",
+        type: "payment_intent.payment_failed",
+        created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+        data: {
+          object: {
+            id: "pi_credits_1",
+            object: "payment_intent",
+            metadata,
+            status: "requires_payment_method",
+            last_payment_error: { code: "card_declined", decline_code: "insufficient_funds" },
+          } as never,
+        },
+      } as never);
+
+    /** @scenario "A declined or failed credits payment records nothing and tells ops" */
+    it("records nothing and posts the decline with Stripe's reason", async () => {
+      const result = await webhook().handleEvent(failedIntent(creditsMetadata));
+
+      expect(result).toEqual({ status: "ok" });
+      expect(store.creditPurchases).toEqual([]);
+      expect(host.creditsAlerts).toEqual([
+        {
+          event: "payment_failed",
+          organizationId: ORGANIZATION,
+          amount: "$10.00 (EUR 8.50 charged)",
+          stripeId: "pi_credits_1",
+          reason: "insufficient_funds",
+        },
+      ]);
+    });
+
+    it("leaves a failed payment that bought no credits to the subscription path", async () => {
+      await webhook().handleEvent(failedIntent({ purpose: "seat" }));
+
+      expect(host.creditsAlerts).toEqual([]);
+    });
+
+    /** @scenario "A declined or failed credits payment records nothing and tells ops" */
+    it("records nothing when a delayed payment fails after the checkout completed", async () => {
+      await webhook().handleEvent(checkoutEvent({ session: { payment_status: "unpaid" } }));
+      const failed = checkoutEvent({ session: { payment_status: "unpaid" } });
+      failed.type = "checkout.session.async_payment_failed" as never;
+
+      await expect(webhook().handleEvent(failed)).resolves.toEqual({ status: "ok" });
+      expect(store.creditPurchases).toEqual([]);
+    });
+  });
+
+  describe("when Stripe's events arrive out of order or twice", () => {
+    /** @scenario "A dispute won before its opening event is seen keeps the credit paying" */
+    it("keeps the purchase paying from the win when the win comes before the dispute", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 24 });
+      const won = { id: "dp_1", payment_intent: "pi_credits_1", status: "won" };
+      await webhook().handleEvent(chargeEvent("charge.dispute.closed", won));
+      clock = RECORDED_AT.add({ hours: 48 });
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { ...won, status: "needs_response" }),
+      );
+
+      const [purchase] = store.creditPurchases;
+      expect(purchase).toMatchObject({ state: "kept" });
+      expect(purchase?.keptAt?.toString()).toBe("2026-12-15T10:05:00Z");
+    });
+
+    /** @scenario "A paid checkout whose standing cannot be read records no credit" */
+    it("records no credit while Stripe cannot say whether it was refunded", async () => {
+      payments.refuseStanding({ error: new Error("Stripe is unreachable") });
+
+      await expect(webhook().handleEvent(checkoutEvent())).resolves.toMatchObject({
+        status: "error",
+      });
+      expect(store.creditPurchases).toEqual([]);
+      expect(host.creditsAlerts).toEqual([]);
+    });
+
+    /** @scenario "An unknown Stripe event changes nothing" */
+    it("answers ok to an event type it does not know and changes nothing", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const unknown = createApiFixture<Stripe.Event>({
+        id: "evt_unknown",
+        type: "radar.early_fraud_warning.created",
+        created: 0,
+        data: { object: { id: "issfr_1", payment_intent: "pi_credits_1" } as never },
+      } as never);
+
+      await expect(webhook().handleEvent(unknown)).resolves.toEqual({ status: "ok" });
+      expect(store.creditPurchases).toMatchObject([{ state: "paid" }]);
+      expect(host.creditsAlerts).toHaveLength(1);
     });
   });
 });

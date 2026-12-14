@@ -81,6 +81,18 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     return rows.map(toRecord);
   }
 
+  async findByPaymentIntent({
+    stripePaymentIntentId,
+  }: {
+    stripePaymentIntentId: string;
+  }): Promise<CreditPurchaseRecord[]> {
+    const rows = await this.prisma.creditPurchase.findMany({
+      where: { stripePaymentIntentId },
+      orderBy: [{ purchasedAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(toRecord);
+  }
+
   async markDisputed({
     stripePaymentIntentId,
     at,
@@ -102,11 +114,18 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     stripePaymentIntentId: string;
     at: Instant;
   }): Promise<CreditPurchaseRecord[]> {
-    return this.stamp({
+    const kept = await this.stamp({
       stripePaymentIntentId,
       where: { disputedAt: { not: null }, keptAt: null, refundedAt: null },
       data: { keptAt: toDate(at), state: "kept" },
     });
+    // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
+    const unseen = await this.stamp({
+      stripePaymentIntentId,
+      where: { disputedAt: null, keptAt: null, refundedAt: null },
+      data: { disputedAt: toDate(at), keptAt: toDate(at), state: "kept" },
+    });
+    return [...kept, ...unseen];
   }
 
   async markRefunded({

@@ -55,6 +55,20 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
       );
   }
 
+  async findByPaymentIntent({
+    stripePaymentIntentId,
+  }: {
+    stripePaymentIntentId: string;
+  }): Promise<CreditPurchaseRecord[]> {
+    return this.store.creditPurchases
+      .filter((row) => row.stripePaymentIntentId === stripePaymentIntentId)
+      .toSorted(
+        (a, b) =>
+          a.purchasedAt.epochMilliseconds - b.purchasedAt.epochMilliseconds ||
+          a.id.localeCompare(b.id),
+      );
+  }
+
   async markDisputed(input: {
     stripePaymentIntentId: string;
     at: Instant;
@@ -71,12 +85,21 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     stripePaymentIntentId: string;
     at: Instant;
   }): Promise<CreditPurchaseRecord[]> {
-    return this.stamp({
+    const kept = this.stamp({
       ...input,
       stamp: "keptAt",
       state: "kept",
       when: (row) => row.disputedAt !== null && row.keptAt === null && row.refundedAt === null,
     });
+    // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
+    const unseen = this.stamp({
+      ...input,
+      stamp: "keptAt",
+      state: "kept",
+      when: (row) => row.disputedAt === null && row.keptAt === null && row.refundedAt === null,
+      alsoDisputed: true,
+    });
+    return [...kept, ...unseen];
   }
 
   async markRefunded(input: {
@@ -117,17 +140,19 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     stamp,
     state,
     when,
+    alsoDisputed = false,
   }: {
     stripePaymentIntentId: string;
     at: Instant;
     stamp: Stamp;
     state: CreditPurchaseRecord["state"];
     when: (row: CreditPurchaseRecord) => boolean;
+    alsoDisputed?: boolean;
   }): CreditPurchaseRecord[] {
     const stamped: CreditPurchaseRecord[] = [];
     this.store.creditPurchases.forEach((row, index) => {
       if (row.stripePaymentIntentId !== stripePaymentIntentId || !when(row)) return;
-      const next = { ...row, [stamp]: at, state };
+      const next = { ...row, ...(alsoDisputed ? { disputedAt: at } : {}), [stamp]: at, state };
       this.store.creditPurchases[index] = next;
       stamped.push(next);
     });

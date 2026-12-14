@@ -196,6 +196,145 @@ No such price",
 }
 `;
 
+exports[`given the Slack notice registry > when credits-payment / a declined card is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "⚠️ Credits payment failed",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Amount*
+$10.00",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Stripe payment*
+\`pi_1QxAcmeExample\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Reason*
+insufficient_funds",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">No credit was recorded and nothing was charged.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "credits-payment_0",
+          "style": "primary",
+          "text": {
+            "text": "Open in Stripe",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://dashboard.stripe.com/payments/pi_1QxAcmeExample",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "⚠️ Credits payment failed · Organization id: organization_KAXYxPR8MU · Amount: $10.00 · Stripe payment: pi_1QxAcmeExample · Reason: insufficient_funds",
+}
+`;
+
+exports[`given the Slack notice registry > when credits-payment / a purchase recorded is rendered > matches its stored rendering 1`] = `
+{
+  "blocks": [
+    {
+      "text": {
+        "emoji": true,
+        "text": "🎉 Credits purchased",
+        "type": "plain_text",
+      },
+      "type": "header",
+    },
+    {
+      "fields": [
+        {
+          "text": "*Organization id*
+\`organization_KAXYxPR8MU\`",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Amount*
+$50.00 (EUR 42.50 charged)",
+          "type": "mrkdwn",
+        },
+        {
+          "text": "*Stripe payment*
+\`pi_1QxAcmeExample\`",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "section",
+    },
+    {
+      "text": {
+        "text": ">The credit counts from now and lasts 12 months.",
+        "type": "mrkdwn",
+      },
+      "type": "section",
+    },
+    {
+      "elements": [
+        {
+          "action_id": "credits-payment_0",
+          "style": "primary",
+          "text": {
+            "text": "Open in Stripe",
+            "type": "plain_text",
+          },
+          "type": "button",
+          "url": "https://dashboard.stripe.com/payments/pi_1QxAcmeExample",
+        },
+      ],
+      "type": "actions",
+    },
+    {
+      "elements": [
+        {
+          "text": "app.langwatch.ai · <!date^1790000000^{date_short_pretty} at {time}|2026-09-21T14:13Z>",
+          "type": "mrkdwn",
+        },
+      ],
+      "type": "context",
+    },
+  ],
+  "text": "🎉 Credits purchased · Organization id: organization_KAXYxPR8MU · Amount: $50.00 (EUR 42.50 charged) · Stripe payment: pi_1QxAcmeExample",
+}
+`;
+
 exports[`given the Slack notice registry > when duplicate-active-subscriptions / an ops… is rendered > matches its stored rendering 1`] = `
 {
   "blocks": [

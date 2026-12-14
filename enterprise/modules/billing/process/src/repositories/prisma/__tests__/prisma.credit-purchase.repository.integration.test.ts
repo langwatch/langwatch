@@ -89,4 +89,39 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       keptAt: null,
     });
   });
+
+  /** @scenario "A dispute won before its opening event is seen keeps the credit paying" */
+  it("stamps a win seen before its dispute as a dispute of no length", async () => {
+    const intent = `pi_${suffix}_won_first`;
+    await purchases.recordPaid({
+      organizationId,
+      amountUsdCents: 1000,
+      chargedAmountMinor: 1000,
+      chargedCurrency: "USD",
+      stripeCheckoutSessionId: `cs_${suffix}_won_first`,
+      stripePaymentIntentId: intent,
+      stripeInvoiceId: null,
+      purchasedByUserId: null,
+      purchasedAt: at("2026-04-01T00:00:00Z"),
+      expiresAt: at("2027-04-01T00:00:00Z"),
+    });
+
+    const kept = await purchases.markKept({
+      stripePaymentIntentId: intent,
+      at: at("2026-04-02T00:00:00Z"),
+    });
+
+    expect(kept).toMatchObject([
+      { state: "kept", disputedAt: at("2026-04-02T00:00:00Z"), keptAt: at("2026-04-02T00:00:00Z") },
+    ]);
+    expect(
+      await purchases.markDisputed({
+        stripePaymentIntentId: intent,
+        at: at("2026-04-03T00:00:00Z"),
+      }),
+    ).toEqual([]);
+    expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: intent })).toMatchObject([
+      { state: "kept" },
+    ]);
+  });
 });
