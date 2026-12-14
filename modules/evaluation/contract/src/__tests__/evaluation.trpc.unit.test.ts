@@ -17,6 +17,7 @@ describe("given the evaluations tRPC declaration", () => {
       "getMonitorPerformanceForProject",
       "getOnlineEvaluationResults",
       "listOnlineEvaluationSummaries",
+      "previewOnlineEvaluationTest",
       "runEvaluation",
       "testOnlineEvaluation",
       "warmupLambda",
