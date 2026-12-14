@@ -24,6 +24,7 @@ import {
   BillingSubscriptionLifecycleService,
   type LicenseClearer,
 } from "./billing-subscription-lifecycle.service.ts";
+import type { CreditPurchaseWebhookService } from "./credit-purchase-webhook.service.ts";
 import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
 import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
@@ -124,6 +125,8 @@ type WebhookServiceOptions = {
   seatPurchases?: Pick<SeatPurchaseService, "settle">;
   /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
   stripeConsistencyDelayMs?: number;
+  /** Records paid credits checkouts and their disputes and refunds; absent, none are. */
+  credits?: Pick<CreditPurchaseWebhookService, "route">;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -139,6 +142,7 @@ export class EEWebhookService implements WebhookService {
   private readonly checkout: BillingCheckoutCompletionService;
   private readonly seatInvoices: BillingSeatInvoicePaidService;
   private readonly stripeConsistencyDelayMs: number;
+  private readonly credits?: Pick<CreditPurchaseWebhookService, "route">;
 
   private constructor({
     subscriptionRepository,
@@ -158,7 +162,9 @@ export class EEWebhookService implements WebhookService {
     duplicates,
     seatPurchases,
     stripeConsistencyDelayMs = STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS,
+    credits,
   }: WebhookServiceOptions) {
+    this.credits = credits;
     this.stripeConsistencyDelayMs = stripeConsistencyDelayMs;
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
@@ -208,6 +214,9 @@ export class EEWebhookService implements WebhookService {
 
   async handleEvent(event: Stripe.Event): Promise<HandleEventResult> {
     try {
+      const credits = await this.credits?.route(event);
+      if (credits?.outcome === "handled") return credits.result;
+
       if (event.type === "checkout.session.completed") {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;

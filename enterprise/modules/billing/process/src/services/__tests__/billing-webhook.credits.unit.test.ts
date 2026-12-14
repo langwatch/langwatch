@@ -1,0 +1,297 @@
+/**
+ * @vitest-environment node
+ *
+ * The Stripe callback records a paid credits checkout once, at our own clock, and a dispute, a
+ * won dispute and a refund stamp the purchase (ADR-250, specs/credits.feature).
+ */
+import type { LicensingApi, LicenseStatus } from "@langwatch/enterprise-licensing-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal, type Instant } from "@langwatch/time";
+import type Stripe from "stripe";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
+import { MemoryBillingWebhookOrganizationRepository } from "../../repositories/memory/memory.billing-webhook-organization.repository.ts";
+import { MemoryBillingWebhookSubscriptionRepository } from "../../repositories/memory/memory.billing-webhook-subscription.repository.ts";
+import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
+import { MemoryCreditPurchaseRepository } from "../../repositories/memory/memory.credit-purchase.repository.ts";
+import { MemoryBillingSubscriptionRepository } from "../../repositories/memory/memory.subscription.repository.ts";
+import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
+import type { BillingLifecycleAnnouncerService } from "../billing-lifecycle-announcer.service.ts";
+import { EEWebhookService } from "../billing-stripe-webhook.service.ts";
+import { CreditPurchaseWebhookService } from "../credit-purchase-webhook.service.ts";
+
+const ORGANIZATION = "org_acme";
+const STRIPE_PAID_AT = Temporal.Instant.from("2026-12-14T10:00:00Z");
+const RECORDED_AT = Temporal.Instant.from("2026-12-14T10:05:00Z");
+
+type Announced = Parameters<BillingLifecycleAnnouncerService["creditsPurchased"]>[0];
+
+const creditsMetadata = creditCheckoutMetadataOf({
+  organizationId: ORGANIZATION,
+  amountUsdCents: 1000,
+  chargedAmountMinor: 850,
+  chargedCurrency: "EUR",
+  returnTo: "billing",
+  purchasedByUserId: "user_ana",
+});
+
+function checkoutEvent({
+  type = "checkout.session.completed",
+  session = {},
+}: {
+  type?: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
+  session?: Partial<Stripe.Checkout.Session>;
+} = {}): Stripe.Event {
+  return createApiFixture<Stripe.Event>({
+    id: `evt_${type}`,
+    type,
+    created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+    data: {
+      object: createApiFixture<Stripe.Checkout.Session>({
+        id: "cs_credits_1",
+        object: "checkout.session",
+        mode: "payment",
+        payment_status: "paid",
+        customer: "cus_acme",
+        currency: "eur",
+        amount_subtotal: 850,
+        amount_total: 1029,
+        payment_intent: "pi_credits_1",
+        invoice: "in_credits_1",
+        subscription: null,
+        payment_link: null,
+        client_reference_id: `credits_${ORGANIZATION}`,
+        metadata: creditsMetadata,
+        created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+        ...session,
+      }) as never,
+    },
+  } as never);
+}
+
+function chargeEvent(
+  type: "charge.dispute.created" | "charge.dispute.closed" | "charge.refunded",
+  object: Record<string, unknown>,
+): Stripe.Event {
+  return createApiFixture<Stripe.Event>({
+    id: `evt_${type}`,
+    type,
+    created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+    data: { object: object as never },
+  } as never);
+}
+
+describe("given the Stripe callback with credits composed", () => {
+  let store: MemoryBillingStore;
+  let announced: Announced[];
+  let clock: Instant;
+
+  const webhook = ({ withCredits = true }: { withCredits?: boolean } = {}) => {
+    const subscriptions = MemoryBillingSubscriptionRepository.create(store);
+    return EEWebhookService.create({
+      subscriptionRepository: MemoryBillingWebhookSubscriptionRepository.create({
+        subscriptions,
+        store,
+      }),
+      organizationRepository: MemoryBillingWebhookOrganizationRepository.create(store),
+      stripeSubscriptions: MemoryStripeSubscriptionsChannel.create(),
+      itemCalculator: { calculateQuantityForPrice: () => 0, prices: {} as never },
+      licenses: createApiFixture<LicensingApi>({
+        getLicenseStatus: async () => ({ hasLicense: false }) as LicenseStatus,
+      }),
+      host: {
+        sendSlackSubscriptionEvent: async () => {},
+        sendSlackBillingThresholdFailureAlert: async () => {},
+        sendSlackAccountPaymentFailed: async () => {},
+      },
+      stripeConsistencyDelayMs: 0,
+      ...(withCredits ? { credits: credits() } : {}),
+    });
+  };
+
+  const credits = () =>
+    CreditPurchaseWebhookService.create({
+      purchases: MemoryCreditPurchaseRepository.create(store),
+      announcer: {
+        creditsPurchased: async (input) => {
+          announced.push(input);
+        },
+      },
+      now: () => clock,
+    });
+
+  beforeEach(() => {
+    store = MemoryBillingStore.create();
+    announced = [];
+    clock = RECORDED_AT;
+  });
+
+  describe("when a paid credits checkout is delivered", () => {
+    /** @scenario "The paid checkout webhook records one purchase" */
+    it("records one purchase for the organisation with its amount and charge", async () => {
+      const result = await webhook().handleEvent(checkoutEvent());
+
+      expect(result).toEqual({ status: "ok" });
+      expect(store.creditPurchases).toMatchObject([
+        {
+          organizationId: ORGANIZATION,
+          amountUsdCents: 1000,
+          chargedAmountMinor: 850,
+          chargedCurrency: "EUR",
+          stripeCheckoutSessionId: "cs_credits_1",
+          stripePaymentIntentId: "pi_credits_1",
+          stripeInvoiceId: "in_credits_1",
+          purchasedByUserId: "user_ana",
+          state: "paid",
+        },
+      ]);
+    });
+
+    /** @scenario "A purchase counts from when we record it, not from Stripe's event time" */
+    it("starts the purchase at our clock and ends it 12 months later", async () => {
+      await webhook().handleEvent(checkoutEvent());
+
+      const [purchase] = store.creditPurchases;
+      expect(purchase?.purchasedAt.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(purchase?.expiresAt.toString()).toBe("2027-12-14T10:05:00Z");
+    });
+
+    /** @scenario "A replayed webhook records nothing new" */
+    it("keeps one purchase when the same checkout is delivered again", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 1 });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(store.creditPurchases).toHaveLength(1);
+      expect(store.creditPurchases[0]?.purchasedAt.toString()).toBe("2026-12-14T10:05:00Z");
+    });
+
+    it("records the fact once, restated identically on a replay", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 1 });
+      await webhook().handleEvent(checkoutEvent());
+
+      const [first, second] = announced;
+      expect(first).toMatchObject({
+        organizationId: ORGANIZATION,
+        purchaseId: store.creditPurchases[0]?.id,
+        amountUsdCents: 1000,
+        chargedAmountMinor: 850,
+        chargedCurrency: "EUR",
+        purchasedByUserId: "user_ana",
+      });
+      expect(first?.purchasedAt.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(second).toEqual(first);
+    });
+
+    it("records an asynchronous payment only once it succeeds", async () => {
+      await webhook().handleEvent(checkoutEvent({ session: { payment_status: "unpaid" } }));
+      expect(store.creditPurchases).toEqual([]);
+
+      await webhook().handleEvent(
+        checkoutEvent({ type: "checkout.session.async_payment_succeeded" }),
+      );
+
+      expect(store.creditPurchases).toHaveLength(1);
+    });
+
+    it("records nothing when the amount Stripe took is not the one the checkout asked", async () => {
+      const result = await webhook().handleEvent(
+        checkoutEvent({ session: { amount_subtotal: 1 } }),
+      );
+
+      expect(result).toEqual({ status: "ok" });
+      expect(store.creditPurchases).toEqual([]);
+      expect(announced).toEqual([]);
+    });
+  });
+
+  describe("when a subscription checkout is delivered", () => {
+    it("records no purchase and answers as the subscription path did before", async () => {
+      const subscriptionCheckout = () =>
+        checkoutEvent({ session: { mode: "subscription", subscription: "sub_1", metadata: {} } });
+      const before = await webhook({ withCredits: false }).handleEvent(subscriptionCheckout());
+
+      const after = await webhook().handleEvent(subscriptionCheckout());
+
+      expect(after).toEqual(before);
+      expect(store.creditPurchases).toEqual([]);
+    });
+  });
+
+  describe("when the payment is disputed", () => {
+    /** @scenario "A dispute removes a purchase's remaining credit" */
+    it("stamps the purchase disputed at our clock", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 5 * 24 });
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+      );
+
+      expect(store.creditPurchases[0]).toMatchObject({ state: "disputed" });
+      expect(store.creditPurchases[0]?.disputedAt?.toString()).toBe("2026-12-19T10:05:00Z");
+    });
+
+    /** @scenario "A dispute we win restores the credit from then on" */
+    it("stamps the purchase kept when the dispute is won, never before", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 5 * 24 });
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+      );
+      clock = RECORDED_AT.add({ hours: 9 * 24 });
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "won",
+        }),
+      );
+
+      const [purchase] = store.creditPurchases;
+      expect(purchase).toMatchObject({ state: "kept" });
+      expect(purchase?.disputedAt?.toString()).toBe("2026-12-19T10:05:00Z");
+      expect(purchase?.keptAt?.toString()).toBe("2026-12-23T10:05:00Z");
+    });
+
+    it("keeps the purchase disputed when the dispute is lost", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+      );
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "lost",
+        }),
+      );
+
+      expect(store.creditPurchases[0]).toMatchObject({ state: "disputed", keptAt: null });
+    });
+
+    it("stamps the purchase refunded when Stripe refunds the payment", async () => {
+      await webhook().handleEvent(checkoutEvent());
+
+      await webhook().handleEvent(
+        chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" }),
+      );
+
+      expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+    });
+
+    it("answers ok for a dispute on a payment that bought no credits", async () => {
+      const result = await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { id: "dp_2", payment_intent: "pi_seat" }),
+      );
+
+      expect(result).toEqual({ status: "ok" });
+      expect(store.creditPurchases).toEqual([]);
+    });
+  });
+});
