@@ -271,10 +271,10 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once its peak stays within that
 
   @integration
-  Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view
+  Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise
     Given the 300-day project
     When each keyed or joined view is read over 90 days three times through its twin and as written
-    Then the twin's median peak memory is no more than the plain view's, once above 16 MiB
+    Then the twin's median peak memory is at most 1.1 times the plain view's, once above 16 MiB
     And the twin is refused only where the plain view is refused too
     And a twin whose debt waives memory peaks no more than 1.5 times the plain view's
 

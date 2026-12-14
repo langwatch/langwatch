@@ -439,7 +439,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
     CASE_TIMEOUT_MS,
   );
 
-  /** @scenario "Over 90 days a keyed or joined twin takes no more memory than its plain view" */
+  /** @scenario "Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise" */
   it(
     "peaks no higher through its twin than as written over 90 days, and is refused only if that is",
     async () => {

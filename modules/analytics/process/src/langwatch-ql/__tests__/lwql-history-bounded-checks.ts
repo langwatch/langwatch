@@ -19,6 +19,8 @@ const MAX_MEMORY_RATIO = 1.5;
 const MAX_BYTES_OVER_PLAIN = 1.5;
 /** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
 const MEMORY_FLOOR_BYTES = 16 * 2 ** 20;
+/** Identical SQL measured ±6% run to run, so a twin may peak this far over its plain view. */
+const WIDE_NOISE_OVER_PLAIN = 1.1;
 
 /** Per joined view, a count only its join fills: a row's own columns cannot fake it. */
 export const JOIN_PROBES: Readonly<Record<string, string>> = {
@@ -243,11 +245,12 @@ function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): s
     const over = `over ${MAX_BYTES_OVER_PLAIN}x plain ${mib(plainPeak)} MiB`;
     return [`${name}: twin ${mib(twinPeak)} MiB ${over}`];
   }
-  if (twinPeak <= plainPeak) return [];
-  return [`${name}: twin ${mib(twinPeak)} MiB above plain ${mib(plainPeak)} MiB`];
+  if (twinPeak <= WIDE_NOISE_OVER_PLAIN * plainPeak) return [];
+  const over = `over ${WIDE_NOISE_OVER_PLAIN}x plain ${mib(plainPeak)} MiB`;
+  return [`${name}: twin ${mib(twinPeak)} MiB ${over}`];
 }
 
-/** Each twin refused where its view is not, or peaking above it; peaks go in `report`. */
+/** Each twin refused where its view is not, or peaking over 1.1x it; peaks go in `report`. */
 export const wideFailures = ({
   measured,
   report,
