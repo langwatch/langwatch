@@ -73,6 +73,26 @@ Feature: An online evaluation is defined by a LangWatchQL query
     And the same statement selecting TraceId as its own column is saved
 
   @unit
+  Scenario: A deterministic check whose query outputs no TraceId is refused on a streaming plan
+    Given a trace-level query whose plan streams, selecting "CapturedOutput AS matched" and no TraceId
+    When a monitor with the check type langwatch/query is saved with it
+    Then the save is refused with query_trace_id_missing, since a deterministic check always runs on the micro-batch
+    And the same query saved with a judge check type is accepted on its streaming plan
+    And switching an existing judge monitor on that query to langwatch/query is refused the same way
+
+  @unit
+  Scenario: A deterministic query may output TraceId through an alias or a star
+    Given trace-level queries selecting "TraceId AS TraceId" or "*" beside the matched column
+    When a monitor with the check type langwatch/query is saved with each
+    Then each is saved
+
+  @unit
+  Scenario: A draft is described with what a deterministic check would refuse
+    When the editor describes a valid draft whose query outputs no TraceId
+    Then the answer is valid, with query_trace_id_missing among the deterministic issues
+    And a draft that outputs TraceId has no deterministic issues
+
+  @unit
   Scenario: A condition on another evaluation's result waits for the micro-batch
     When a trace-level monitor is saved with a condition on the label evaluator "monitor-a" gave
     Then the condition keeps its trace filter but runs on a one-minute trace micro-batch

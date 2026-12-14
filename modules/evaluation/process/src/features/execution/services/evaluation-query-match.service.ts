@@ -6,6 +6,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import {
+  deterministicQueueingOf,
   DETERMINISTIC_SKIP,
   runsQueryEngine,
 } from "../../../rules/evaluation-deterministic.rules.ts";
@@ -90,12 +91,14 @@ export class EvaluationQueryMatchService {
     data: ExecuteEvaluationCommandData;
     monitor: MonitorWithEvaluator;
   }): Promise<EvaluationQueryMatch> {
-    if (!runsOnMicrobatch(monitor)) {
-      return { kind: "unmatched", reason: DETERMINISTIC_SKIP.needsQuery };
+    const queueing = deterministicQueueingOf(monitor);
+    if (queueing.kind === "dropped") return { kind: "unmatched", reason: queueing.reason };
+    if (!(await this.editorFlag.isOn(data.tenantId))) {
+      return { kind: "unmatched", reason: DETERMINISTIC_SKIP.editorOff };
     }
-    const isOn =
-      (await this.editorFlag.isOn(data.tenantId)) && (await this.queuesMicrobatch(data.tenantId));
-    if (!isOn) return { kind: "unmatched", reason: DETERMINISTIC_SKIP.needsMicrobatch };
+    if (!(await this.queuesMicrobatch(data.tenantId))) {
+      return { kind: "unmatched", reason: DETERMINISTIC_SKIP.needsMicrobatch };
+    }
     await this.deps.microbatch?.queue.enqueue(data);
     return { kind: "unmatched", reason: QUERY_MATCH_SKIP.queued };
   }

@@ -262,7 +262,14 @@ export type MonitorQueryIssue = z.infer<typeof monitorQueryIssueSchema>;
 
 /** A draft's plan, or why it has none. */
 const monitorQueryDescriptionSchemaDefinition = z.discriminatedUnion("valid", [
-  z.object({ valid: z.literal(true), matchPlan: monitorMatchPlanSchema }).strict(),
+  z
+    .object({
+      valid: z.literal(true),
+      matchPlan: monitorMatchPlanSchema,
+      /** What a deterministic check (ADR-247) would refuse on top, such as no TraceId output. */
+      deterministicIssues: z.array(monitorQueryIssueSchema).optional(),
+    })
+    .strict(),
   z.object({ valid: z.literal(false), issues: z.array(monitorQueryIssueSchema).min(1) }).strict(),
 ]);
 export interface MonitorQueryDescriptionSchema extends Named<

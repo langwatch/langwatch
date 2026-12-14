@@ -2,6 +2,7 @@
  * The online evaluation results read model over `evaluation_runs`: each run at its latest
  * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
  */
+import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
 
 export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
 
@@ -41,7 +42,7 @@ export type OnlineEvaluationResultBucketQuery = {
 };
 
 /** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
-export const MATCHED_RESULT_LABEL = "Matched";
+export const MATCHED_RESULT_LABEL = DETERMINISTIC_LABELS.matched;
 
 export type OnlineEvaluationScoreQuery = {
   tenantId: string;

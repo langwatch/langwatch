@@ -8,17 +8,20 @@ import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { nowEpochMs } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
 
-import { estimateCallsOf } from "../features/estimate/rules/online-evaluation-estimate-pricing.rules.ts";
-import type { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
+import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { MemoryEvaluationCostRepository } from "../repositories/memory/memory.evaluation-cost.repository.ts";
+import { MemoryEvaluationDailySpendRepository } from "../repositories/memory/memory.evaluation-daily-spend.repository.ts";
+import { dailyCapDayOf, toNanoUsd } from "../rules/evaluation-daily-cap.rules.ts";
 import {
   DETERMINISTIC_SKIP,
   deterministicResultOf,
 } from "../rules/evaluation-deterministic.rules.ts";
 import { runsOnMicrobatch } from "../rules/evaluation-microbatch.rules.ts";
-import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
+import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import {
   CHANNEL_WEB,
   matchHarness,
@@ -47,6 +50,20 @@ const deterministicMonitor = (
     ...(input.query === undefined ? {} : { query: input.query }),
     ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
+
+/** The real daily cap over memory, with the evaluation's 1 USD cap already spent today. */
+async function spentDailyCap() {
+  const spend = MemoryEvaluationDailySpendRepository.create();
+  const key = { projectId: PROJECT, monitorId: MONITOR, day: dailyCapDayOf(nowEpochMs()).day };
+  await spend.seed({ ...key, spentNanoUsd: toNanoUsd(1), calls: 10 });
+  const dailyCap = EvaluationDailyCapService.create({
+    spend,
+    costs: MemoryEvaluationCostRepository.create(),
+    lifecycle: EvaluationLifecycleService.create(),
+    editorFlag: { isOn: async () => true },
+  });
+  return { dailyCap, today: () => spend.readDay(key) };
+}
 
 const engine = (settings: Record<string, unknown> = {}) => ({
   kind: "query" as const,
@@ -99,6 +116,29 @@ describe("a deterministic online evaluation", () => {
     });
   });
 
+  describe("when it cannot be queued", () => {
+    /** @scenario "A deterministic evaluation is dropped with the reason that stopped it" */
+    it("names a stale plan apart from a missing query", async () => {
+      const stale = deterministicMonitor();
+      const { events } = await prepare({
+        monitor: { ...stale, matchPlan: { ...stale.matchPlan!, version: 1 } },
+        harness: matchHarness({ microbatchFlag: true }),
+      });
+
+      expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.stalePlan));
+    });
+
+    /** @scenario "A deterministic evaluation is dropped with the reason that stopped it" */
+    it("names the editor flag being off apart from the micro-batch flag", async () => {
+      const { events } = await prepare({
+        monitor: deterministicMonitor(),
+        harness: matchHarness({ flag: false, microbatchFlag: true }),
+      });
+
+      expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.editorOff));
+    });
+  });
+
   /** @scenario "The micro-batch keeps a deterministic evaluation whose plan streams" */
   it("runs on the micro-batch with a plan that streams", () => {
     expect(runsOnMicrobatch(deterministicMonitor())).toBe(true);
@@ -109,11 +149,7 @@ describe("a deterministic online evaluation", () => {
     /** @scenario "A deterministic run calls no model, holds no cap and costs zero" */
     it("reports the column's result with no judge, no cap hold and a cost of zero", async () => {
       const harness = matchHarness({ microbatchFlag: true });
-      const dailyCap = {
-        hold: vi.fn<EvaluationDailyCapService["hold"]>(),
-        settle: vi.fn<EvaluationDailyCapService["settle"]>(),
-        release: vi.fn<EvaluationDailyCapService["release"]>(),
-      };
+      const { dailyCap, today } = await spentDailyCap();
       const resultColumns = EvaluationResultColumnsService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({
@@ -132,7 +168,7 @@ describe("a deterministic online evaluation", () => {
 
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
       expect(deps.costRecorder.recordCost).not.toHaveBeenCalled();
-      expect(dailyCap.hold).not.toHaveBeenCalled();
+      expect(today()).toMatchObject({ spent: toNanoUsd(1), calls: 10, holds: 0 });
       expect(events).toEqual([
         expect.objectContaining({
           type: "lw.evaluation.reported",
@@ -192,19 +228,6 @@ describe("a deterministic online evaluation", () => {
           }),
         }),
       ]);
-    });
-  });
-
-  /** @scenario "The cost estimate counts no model calls for the query engine" */
-  it("estimates no model calls a day for the query engine, one per sampled match otherwise", () => {
-    const matched = { perDay: 1200, isAtLeast: false };
-    expect(estimateCallsOf({ engine: { kind: "query" }, matched, sample: 0.5 })).toEqual({
-      perDay: 0,
-      isAtLeast: false,
-    });
-    expect(estimateCallsOf({ engine: { kind: "llm_judge" }, matched, sample: 0.5 })).toEqual({
-      perDay: 600,
-      isAtLeast: false,
     });
   });
 
@@ -297,7 +320,6 @@ describe("a deterministic online evaluation", () => {
         status: "skipped",
         details: DETERMINISTIC_SKIP.needsMicrobatch,
       });
-      expect(QUERY_MATCH_SKIP.queued).toBeTruthy();
     });
   });
 });

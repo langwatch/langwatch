@@ -95,9 +95,25 @@ export function matchReadingOf(
     : undefined;
 }
 
-/** How many runs matched: counted before labels are grouped, whatever a version failed on. */
-function matchedOf({ totals }: { totals: OnlineEvaluationResultTotals }) {
-  return totals.matched;
+/** The label a deterministic run that did not match records (ADR-247). */
+const NO_MATCH_LABEL = "No match";
+
+/**
+ * The match reading for these totals: only when every verdict in them is a Matched or No match
+ * run, so a version, or a window, that also holds another engine's verdicts reads as a pass rate.
+ */
+function matchReadingFor({
+  totals,
+  matches,
+}: {
+  totals: OnlineEvaluationResultTotals;
+  matches: MatchReading | undefined;
+}): MatchReading | undefined {
+  if (!matches || totals.passCount === 0) return undefined;
+  const noMatch = totals.labels.find(
+    (entry) => !entry.grouped && entry.label === NO_MATCH_LABEL,
+  )?.count;
+  return totals.matched + (noMatch ?? 0) === totals.passCount ? matches : undefined;
 }
 
 /** The level an evaluation judges at, as the editor names it. */
@@ -139,14 +155,15 @@ export function resultOf({
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
 }): WeekResult {
-  if (metric === "pass_rate" && matches && totals.passCount > 0) {
-    const matched = matchedOf({ totals });
+  const reading = matchReadingFor({ totals, matches });
+  if (metric === "pass_rate" && reading) {
+    const matched = totals.matched;
     return {
       text: `${count(matched)} matched of ${count(totals.passCount)}`,
       bar: [
         {
           ratio: matched / totals.passCount,
-          color: matches.failOnMatch ? "red.solid" : "green.solid",
+          color: reading.failOnMatch ? "red.solid" : "green.solid",
         },
       ],
       waiting: false,
@@ -192,8 +209,8 @@ export function headlineOf({
   totals: OnlineEvaluationResultTotals;
   matches?: MatchReading | undefined;
 }): { label: string; value: string; hint: string } | null {
-  if (metric === "pass_rate" && matches && totals.passCount > 0) {
-    const matched = matchedOf({ totals });
+  if (metric === "pass_rate" && matchReadingFor({ totals, matches })) {
+    const matched = totals.matched;
     return {
       label: "Matched",
       value: count(matched),

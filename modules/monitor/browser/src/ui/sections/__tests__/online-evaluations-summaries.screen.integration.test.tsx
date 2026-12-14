@@ -296,6 +296,10 @@ describe("given the online evaluations editor is on", () => {
             passRate: 0.98,
             costUsd: 0,
             matched: 42,
+            labels: [
+              { label: "No match", count: 2098, share: 0.98, grouped: false },
+              { label: "Matched", count: 42, share: 0.02, grouped: false },
+            ],
           }),
           costPerDayUsd: 0,
         }),

@@ -64,9 +64,15 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @unit
     Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
-      Given a deterministic evaluation whose versions disagree on whether a match fails
+      Given a deterministic evaluation where a match passes, which matched 42 of 2,140 traces this week
       When its week is read
-      Then the matches are the runs labelled "Matched", not a count derived from passes
+      Then it reads "42 matched of 2,140", the runs labelled "Matched", with a green bar
+
+    @unit
+    Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
+      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      When its window, or the judge version's row, is read
+      Then it reads as a pass rate, not as matches
 
     @integration
     Scenario: A viewer without cost access sees cost as hidden, not as zero

@@ -283,20 +283,22 @@ function decisionIssuesOf(judge: JudgeDraft): JudgeIssue[] {
 export function judgeIssuesOf({
   judge,
   variables,
-  statement = "",
+  deterministicIssues = [],
 }: {
   judge: JudgeDraft;
   variables: readonly string[];
-  /** The query, which a deterministic evaluation reads TraceId and its column from. */
-  statement?: string;
+  /** What the query's parse refuses for a deterministic check, such as no TraceId output. */
+  deterministicIssues?: readonly string[];
 }): JudgeIssue[] {
   if (!judge.engine) return [{ field: "engine", message: "Pick how to judge." }];
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
   if (judge.engine === "query") {
-    return queryJudgeIssuesOf({ judge: judge.query, variables, statement }).map((message) => ({
-      field: "column" as const,
-      message,
-    }));
+    return queryJudgeIssuesOf({ judge: judge.query, variables, deterministicIssues }).map(
+      (message) => ({
+        field: "column" as const,
+        message,
+      }),
+    );
   }
   return [
     ...promptIssuesOf(judge, variables),

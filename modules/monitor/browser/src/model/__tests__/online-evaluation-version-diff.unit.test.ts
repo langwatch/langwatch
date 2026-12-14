@@ -60,6 +60,64 @@ describe("given two versions of an LLM judge", () => {
   });
 });
 
+describe("given two versions of a deterministic judge", () => {
+  const deterministic = (settings: Record<string, unknown>) => ({
+    id: "version",
+    type: "evaluator",
+    config: { evaluatorType: "langwatch/query", settings },
+  });
+
+  /** @scenario "Compare shows what a deterministic version changed" */
+  it("reads a changed column and a flipped fail as their own rows", () => {
+    expect(
+      evaluatorVersionChanges({
+        before: deterministic({ resultType: "matched", column: "matched", failOnMatch: true }),
+        after: deterministic({ resultType: "matched", column: "spike", failOnMatch: true }),
+      }),
+    ).toEqual([
+      {
+        key: "column",
+        label: "Column",
+        status: "changed",
+        kind: "value",
+        before: "matched",
+        after: "spike",
+      },
+    ]);
+    expect(
+      evaluatorVersionChanges({
+        before: deterministic({ resultType: "matched", column: "matched", failOnMatch: true }),
+        after: deterministic({ resultType: "matched", column: "matched", failOnMatch: false }),
+      }),
+    ).toEqual([
+      {
+        key: "failOn",
+        label: "Counts as a fail",
+        status: "changed",
+        kind: "value",
+        before: "Matched",
+        after: "No match",
+      },
+    ]);
+  });
+
+  /** @scenario "Compare shows what a deterministic version changed" */
+  it("reads a move from an LLM judge as the engine becoming Deterministic", () => {
+    const changes = evaluatorVersionChanges({
+      before: judge({ model: "openai/gpt-5", prompt: "Same" }),
+      after: deterministic({ resultType: "matched", column: "matched", failOnMatch: true }),
+    });
+    expect(changes.find((change) => change.key === "engine")).toMatchObject({
+      before: "LLM judge",
+      after: "Deterministic",
+    });
+    expect(changes.find((change) => change.key === "column")).toMatchObject({
+      status: "added",
+      after: "matched",
+    });
+  });
+});
+
 describe("given two versions of a judge the editor cannot read", () => {
   /** @scenario "Compare shows the stored settings of a judge the editor cannot read" */
   it("compares their stored settings instead of finding nothing", () => {

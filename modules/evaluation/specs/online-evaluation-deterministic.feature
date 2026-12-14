@@ -65,6 +65,13 @@ Feature: A deterministic online evaluation reads its result from a column of its
     Then the run is dropped because the query engine needs a query at trace level
 
   @unit
+  Scenario: A deterministic evaluation is dropped with the reason that stopped it
+    Given a deterministic evaluation with a query at trace level
+    When its match plan is from an earlier release
+    Then the run is dropped because the query has no current match plan
+    And with release_online_evaluations_editor off it is dropped because online evaluation queries are off
+
+  @unit
   Scenario: The micro-batch keeps a deterministic evaluation whose plan streams
     Given the evaluation's plan streams
     Then the micro-batch runs it
@@ -131,10 +138,10 @@ Feature: A deterministic online evaluation reads its result from a column of its
 
   @integration
   Scenario: A matched trace's deterministic result is reported from the page pass
-    Given a queued trace whose tool repeats reach 9
+    Given a deterministic evaluation on a streaming plan whose query flags inputs that mention a refund
+    And two queued traces, one mentioning a refund and one not
     When the project's micro-batch runs
-    Then the trace's run is sent with "matched" as the page pass computed it
-    And no judge is called
+    Then each trace's run is sent with "matched" as the page pass computed it, 1 and 0
 
   @unit
   Scenario: The cost estimate counts no model calls for the query engine

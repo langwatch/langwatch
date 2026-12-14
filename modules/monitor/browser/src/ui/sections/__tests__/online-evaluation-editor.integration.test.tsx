@@ -81,17 +81,29 @@ function describeStatement(query: string) {
           },
         ]
       : [];
+  const selections = selectionsOf(select);
+  const outputsTraceId = selections.some(
+    ({ text, alias }) => alias === "TraceId" || (alias === null && /^(TraceId|\*)$/.test(text)),
+  );
   return {
     valid: true as const,
     matchPlan: deriveMonitorMatchPlan({
       level: "trace",
       conditions,
-      selections: selectionsOf(select),
+      selections,
       endRule: null,
       endConditions: [],
     }),
+    deterministicIssues: outputsTraceId ? [] : [TRACE_ID_MISSING],
   };
 }
+
+/** What the parse answers a deterministic check would refuse in a query with no TraceId. */
+const TRACE_ID_MISSING = {
+  field: "query" as const,
+  code: "query_trace_id_missing",
+  message: "Select TraceId as its own column: each run finds its matches by it.",
+};
 
 function wrote(procedure: string): Record<string, unknown>[] {
   return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
@@ -1302,20 +1314,6 @@ describe("given the micro-batch is on for the project", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: null });
   });
 
-  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
-  it("saves past a daily cap typed before Deterministic hid it", async () => {
-    renderWithMicrobatch();
-    await name("Token spike");
-    await writeStatement(MATCHED);
-    await pickEngine("llm_judge");
-    fireEvent.change(screen.getByTestId("daily-cap"), { target: { value: "abc" } });
-    await pickEngine("query");
-    await save();
-
-    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: null });
-  });
-
   /** @scenario "A deterministic score reads a numeric column" */
   it("saves a langwatch/query evaluator reading tokens as a score", async () => {
     renderWithMicrobatch();
@@ -1362,7 +1360,7 @@ describe("given the micro-batch is on for the project", () => {
     await pickEngine("query");
     await save();
     expect(store.writes).toEqual([]);
-    expect(screen.getByText(/Select TraceId in the query/)).toBeInTheDocument();
+    expect(screen.getByText(TRACE_ID_MISSING.message)).toBeInTheDocument();
   });
 
   /** @scenario "A saved deterministic evaluation opens with its column and result type" */

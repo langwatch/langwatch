@@ -10,7 +10,7 @@ import type { QueryResultType } from "@langwatch/evaluator-contract";
 import { useId } from "react";
 
 import {
-  QUERY_RESULT_TYPES,
+  QUERY_RESULT_TYPE_CHOICES,
   type QueryJudge,
 } from "../../model/online-evaluation-deterministic.ts";
 
@@ -39,7 +39,7 @@ export function QueryJudgeBody({
         <SegmentedControl
           size="sm"
           aria-label="Result type"
-          items={[...QUERY_RESULT_TYPES]}
+          items={[...QUERY_RESULT_TYPE_CHOICES]}
           value={judge.resultType}
           onValueChange={({ value }) =>
             onChange({ ...judge, resultType: (value ?? "matched") as QueryResultType })

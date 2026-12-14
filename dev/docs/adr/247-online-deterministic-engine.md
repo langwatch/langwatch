@@ -4,6 +4,9 @@
 
 **Status:** Proposed
 
+**Amends:** [ADR-234](./234-evaluator-engine-union.md) decisions 1, 3, 4 and 5: `query` has fields,
+is derived from `langwatch/query` and aliases back to it.
+
 > One line: an evaluator version on the `query` engine names a column of the online evaluation's
 > query and how to read it (Matched or No match, or a score). Its runs always go through the
 > one-minute micro-batch (ADR-246), take the column from the variables the page pass selected,
@@ -36,13 +39,16 @@
    reads the engine from them, so a previous release reads the stored engine and the editor edits
    the config. The legacy alias of the engine is `langwatch/query`, which is also the monitor's
    check type. A monitor save accepts that check type on its type alone, as it does code and
-   workflow checks.
+   workflow checks: the settings live on the evaluator, read field by field with defaults. The
+   save does refuse a query that outputs no `TraceId` (`query_trace_id_missing`) whatever the
+   plan's mode, as decision 3 runs it on the micro-batch, and the editor's describe answers the
+   same refusal as the draft's deterministic issues.
 3. **Always the micro-batch.** A trace-level online evaluation with a query whose version runs
    the query engine runs on the micro-batch whatever its plan's mode, since only ClickHouse
    computes the column. With `release_online_evaluations_editor` and
    `release_online_evaluations_microbatch` on, the arriving trace is queued as ADR-246 says. Either
-   flag off, no query, or a level other than trace drops the arriving run with a reason and no
-   result. A version 1 plan is never run.
+   flag off, no query, a level other than trace, or a plan from an earlier version drops the
+   arriving run with a reason naming which. A version 1 plan is never run.
 4. **Every row is a result.** The query's WHERE says which traces are evaluated; the column says
    the result. A trace the page pass returns a row for records one result. A trace with no row was
    not matched and records nothing, as ADR-246 says.
@@ -68,7 +74,9 @@
    fails. It refuses to save until the query selects `TraceId` and the column. The cost strip shows
    no model calls and no daily cap. With the flag off the card stays Soon.
 9. **Results.** A Matched or No match evaluation is put into words as matches: the list reads
-   "42 matched of 2,140", and the Results tab leads with the Matched count. A score evaluation
+   "42 matched of 2,140", and the Results tab leads with the Matched count, which ClickHouse counts
+   before labels are grouped. A window or version row that also holds another engine's verdicts
+   reads as a pass rate. A score evaluation
    reads as any score.
 
 ## Rationale / Trade-offs

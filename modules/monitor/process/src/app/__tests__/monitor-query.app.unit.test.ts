@@ -57,6 +57,14 @@ const READS_TRACE =
   "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces " +
   "WHERE Attributes['metadata.channel'] = 'web'";
 const CUSTOM_AS_ID = "SELECT TraceId AS id FROM traces WHERE 1 = 1";
+const COSTLY_NO_ID =
+  "SELECT CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+const COSTLY_ALIASED =
+  "SELECT TraceId AS TraceId, CapturedOutput AS matched FROM traces " +
+  "WHERE Attributes['metadata.channel'] = 'web'";
+const COSTLY_STAR =
+  "SELECT *, CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+const MATCHED_COLUMN = { text: "CapturedOutput AS matched", alias: "matched", appFunction: null };
 const IN_WINDOW =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
 
@@ -88,6 +96,16 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
         appFunction: "llm_readable_trace",
       },
     ],
+  }),
+  [COSTLY_NO_ID]: described({ selections: [MATCHED_COLUMN] }),
+  [COSTLY_ALIASED]: described({
+    selections: [
+      { text: "TraceId AS TraceId", alias: "TraceId", appFunction: null },
+      MATCHED_COLUMN,
+    ],
+  }),
+  [COSTLY_STAR]: described({
+    selections: [{ text: "*", alias: null, appFunction: null }, MATCHED_COLUMN],
   }),
   [IN_WINDOW]: described({
     conditions: [],
@@ -226,6 +244,60 @@ describe("the online evaluation query on a monitor", () => {
           query: "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId",
         }),
       ).resolves.toMatchObject({ matchPlan: { mode: "microbatch" } });
+    });
+  });
+
+  describe("when a deterministic check's query outputs no TraceId on a streaming plan", () => {
+    const deterministic = { ...created, checkType: "langwatch/query", level: "trace" as const };
+
+    /** @scenario "A deterministic check whose query outputs no TraceId is refused on a streaming plan" */
+    it("refuses it, where a judge check saves the same query streaming", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...deterministic, query: COSTLY_NO_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      const judged = await app.create({ ...created, level: "trace", query: COSTLY_NO_ID });
+      expect(judged.matchPlan).toMatchObject({ mode: "streaming" });
+
+      await expect(
+        refusalOf(
+          app.update({
+            ...created,
+            id: judged.id,
+            mappings: {},
+            checkType: "langwatch/query",
+            level: "trace",
+          }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
+    /** @scenario "A deterministic query may output TraceId through an alias or a star" */
+    it("saves a query outputting TraceId through an alias or a star", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...deterministic, query: COSTLY_ALIASED })).resolves.toMatchObject({
+        query: COSTLY_ALIASED,
+      });
+      await expect(app.create({ ...deterministic, query: COSTLY_STAR })).resolves.toMatchObject({
+        query: COSTLY_STAR,
+      });
+    });
+
+    /** @scenario "A draft is described with what a deterministic check would refuse" */
+    it("describes the draft with the deterministic issues beside its plan", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: COSTLY_NO_ID }),
+      ).resolves.toMatchObject({
+        valid: true,
+        deterministicIssues: [{ code: "query_trace_id_missing" }],
+      });
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: COSTLY_ALIASED }),
+      ).resolves.toMatchObject({ valid: true, deterministicIssues: [] });
     });
   });
 

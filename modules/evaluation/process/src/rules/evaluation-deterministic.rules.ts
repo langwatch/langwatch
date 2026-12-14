@@ -9,7 +9,7 @@ import {
   readEvaluatorEngine,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { MONITOR_MATCH_PLAN_VERSION, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 /** The labels a Matched or No match result records. */
 export const DETERMINISTIC_LABELS = { matched: "Matched", noMatch: "No match" } as const;
@@ -18,13 +18,13 @@ export const DETERMINISTIC_LABELS = { matched: "Matched", noMatch: "No match" } 
 export const DETERMINISTIC_SKIP = {
   needsMicrobatch: "The query engine runs only in the one-minute micro-batch",
   needsQuery: "The query engine needs a query at trace level",
+  stalePlan: "The query has no current match plan: save the evaluation again to plan it",
+  editorOff: "Online evaluation queries are off for this project",
   noValue: "The query computed nothing for this trace",
 } as const;
 
-/** What a deterministic run costs: nothing, recorded as zero rather than unknown. */
 /** A deterministic run's cost, whatever it reports: it calls no model (ADR-247). */
 export const DETERMINISTIC_COST = { amount: 0, currency: "USD" } as const;
-const NO_COST = DETERMINISTIC_COST;
 
 const TRUE_VALUES: ReadonlySet<unknown> = new Set([true, 1, "true", "1"]);
 const FALSE_VALUES: ReadonlySet<unknown> = new Set([false, 0, "false", "0"]);
@@ -37,6 +37,19 @@ export function runsQueryEngine(
   if (!evaluator) return false;
   const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: () => false });
   return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/** Whether a deterministic evaluation can be queued for the micro-batch, or why it is dropped. */
+export function deterministicQueueingOf(
+  monitor: Pick<MonitorWithEvaluator, "query" | "matchPlan" | "level">,
+): { kind: "queueable" } | { kind: "dropped"; reason: string } {
+  if (!monitor.query || monitor.level !== "trace") {
+    return { kind: "dropped", reason: DETERMINISTIC_SKIP.needsQuery };
+  }
+  if (monitor.matchPlan?.version !== MONITOR_MATCH_PLAN_VERSION) {
+    return { kind: "dropped", reason: DETERMINISTIC_SKIP.stalePlan };
+  }
+  return { kind: "queueable" };
 }
 
 export function isQueryEngine(
@@ -99,7 +112,7 @@ export function deterministicResultOf({
   if (engine.resultType === "score") {
     const reading = scoreReadingOf(value);
     if (reading.kind === "unreadable") return unreadable(column, value, "a number");
-    return { status: "processed", score: reading.score, cost: NO_COST };
+    return { status: "processed", score: reading.score, cost: DETERMINISTIC_COST };
   }
   const reading = matchReadingOf(value);
   if (reading === "unreadable") return unreadable(column, value, "true or false");
@@ -108,6 +121,6 @@ export function deterministicResultOf({
     status: "processed",
     passed: engine.failOnMatch ? !matched : matched,
     label: matched ? DETERMINISTIC_LABELS.matched : DETERMINISTIC_LABELS.noMatch,
-    cost: NO_COST,
+    cost: DETERMINISTIC_COST,
   };
 }

@@ -23,31 +23,28 @@ export const DEFAULT_QUERY_JUDGE: QueryJudge = {
   failOnMatch: true,
 };
 
-export const QUERY_RESULT_TYPES: readonly Readonly<{ value: QueryResultType; label: string }>[] = [
+export const QUERY_RESULT_TYPE_CHOICES: readonly Readonly<{
+  value: QueryResultType;
+  label: string;
+}>[] = [
   { value: "matched", label: "Matched or No match" },
   { value: "score", label: "Score" },
 ];
 
-/** Whether the statement's SELECT list names TraceId, which the micro-batch keys its rows by. */
-export function selectsTraceId(statement: string): boolean {
-  const selected = /^\s*SELECT\s+([\s\S]*?)\s+FROM\s/i.exec(statement)?.[1] ?? "";
-  return /(^|,)\s*(?:[^,]*\s+AS\s+)?TraceId\s*(?=,|$)/i.test(selected);
-}
-
-/** What stops a deterministic evaluation from saving: no TraceId, or a column not selected. */
+/**
+ * What stops a deterministic evaluation from saving: what the parse refuses for the engine (no
+ * TraceId output), or a column the query does not select.
+ */
 export function queryJudgeIssuesOf({
   judge,
   variables,
-  statement,
+  deterministicIssues,
 }: {
   judge: QueryJudge;
   variables: readonly string[];
-  statement: string;
+  deterministicIssues: readonly string[];
 }): string[] {
-  const issues: string[] = [];
-  if (!selectsTraceId(statement)) {
-    issues.push("Select TraceId in the query: each row it returns is one trace's result.");
-  }
+  const issues = [...deterministicIssues];
   if (variables.length === 0) {
     issues.push("Select a column for the result in the query, such as a condition AS matched.");
   } else if (!variables.includes(judge.column)) {

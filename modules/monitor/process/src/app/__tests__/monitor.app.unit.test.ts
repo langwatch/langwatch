@@ -243,15 +243,12 @@ describe("MonitorModule", () => {
     });
 
     /** @scenario "A deterministic evaluation saves with the check type langwatch/query" */
-    it("refuses deterministic settings it cannot read", async () => {
+    it("accepts the empty parameters the editor saves, the settings being on the evaluator", async () => {
       const { app } = harness();
 
       await expect(
-        app.assertCheckRunnable({
-          checkType: "langwatch/query",
-          parameters: { resultType: "score", column: "", failOnMatch: false },
-        }),
-      ).rejects.toMatchObject({ code: "monitor_check_settings_invalid" });
+        app.assertCheckRunnable({ checkType: "langwatch/query", parameters: {} }),
+      ).resolves.toBeUndefined();
     });
   });
 

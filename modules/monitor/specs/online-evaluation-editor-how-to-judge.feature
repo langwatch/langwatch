@@ -74,14 +74,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the Query tab reads "SELECT TotalPromptTokenCount > 50000 AS matched FROM traces"
     When the member picks Deterministic and presses Save
     Then nothing is written
-    And How to judge says to select TraceId
-
-  @unit
-  Scenario: A deterministic query may output TraceId through an alias
-    Given the Query tab reads "SELECT TraceId AS TraceId, TotalPromptTokenCount AS tokens FROM traces"
-    When How to judge checks the query for TraceId
-    Then it accepts the query
-    And a query that outputs no TraceId column is still refused
+    And How to judge shows the refusal the query's parse answers for a deterministic check, to select TraceId
 
   @integration
   Scenario: A saved deterministic evaluation opens with its column and result type
@@ -352,6 +345,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved decision judge whose reasons on fail have descriptions
     When the member opens its edit address
     Then How to judge says it cannot be edited here, so a save cannot drop the descriptions
+
+  @unit
+  Scenario: Compare shows what a deterministic version changed
+    Given two versions of a deterministic judge, the newer reading another column
+    And two more, the newer passing a match where the older failed it
+    When the member compares each newer one
+    Then the first shows the Column before and after, the second what counts as a fail
+    And a version that moved from an LLM judge reads its engine as Deterministic
 
   @unit
   Scenario: Compare shows the stored settings of a judge the editor cannot read

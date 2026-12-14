@@ -34,7 +34,11 @@ type DrawnParts = Readonly<{
   printsBack: boolean;
   /** Whether the parse planned it on the one-minute micro-batch (ADR-246). */
   isMicrobatch?: boolean;
+  /** What the parse says a deterministic check would refuse in it (ADR-247). */
+  deterministicIssues?: readonly string[];
 }>;
+
+const NO_ISSUES: readonly string[] = [];
 
 const INITIAL: DrawnParts = {
   statement: printStatement(DEFAULT_QUERY_PARTS),
@@ -55,6 +59,8 @@ export type WhatToEvaluate = Readonly<{
   isConfirmed: boolean;
   /** Whether the last statement that parsed runs on the one-minute micro-batch (ADR-246). */
   isMicrobatch: boolean;
+  /** What a deterministic check would refuse in the last statement that parsed (ADR-247). */
+  deterministicIssues: readonly string[];
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
   retry: () => void;
@@ -116,6 +122,7 @@ export function useWhatToEvaluate({
       parts,
       printsBack: printsBack({ statement, parts }),
       isMicrobatch: answer.matchPlan.mode === "microbatch",
+      deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
     };
     if (accepted.statement !== statement) setAccepted(parsed);
     if (drawn.statement !== statement) setDrawn(parsed);
@@ -137,6 +144,7 @@ export function useWhatToEvaluate({
     check,
     isConfirmed: answer?.valid === true,
     isMicrobatch: accepted.isMicrobatch === true,
+    deterministicIssues: accepted.deterministicIssues ?? NO_ISSUES,
     writeStatement: setStatement,
     editParts: (parts) => {
       const printed = printStatement(parts);
