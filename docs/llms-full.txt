@@ -44926,9 +44926,11 @@ These views deduplicate rows, or join in other rows, over the project's whole hi
 
 A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
-On `evaluations`, `simulations` and `coding_sessions`, the bound narrows what is deduplicated only where the keyed floor for those views is switched on, which stays off until its memory saving is measured. There, until it is, the bound applies after the whole-history read.
+On `evaluations`, `simulations` and `coding_sessions`, the bound does not narrow what is deduplicated: it applies after the whole-history read.
 
-Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there. A bound in `PREWHERE`, on the right side of a `LEFT JOIN`, written as `database.view.column`, on a qualifier a `SELECT` alias also names, or on a view whose name a `WITH` also spells, applies only after the whole-history read. Write it in `WHERE`:
+Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there.
+
+A bound in `PREWHERE`, on the right side of a `LEFT JOIN`, written as `database.view.column`, on a qualifier that is also a `SELECT` alias, or on a view whose name a `WITH` also uses, applies only after the whole-history read. Write it in `WHERE`:
 
 ```sql
 SELECT count() AS traces
@@ -44942,9 +44944,11 @@ A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a
 
 On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
 
-A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. So is a read whose only bound applies after the whole-history read, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
+A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that gives the view, the column and both rewrites.
 
-A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip names the fix.
+A read whose only bound applies after the whole-history read is refused the same way, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
+
+A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
 
 ## What does a query cost
 
@@ -44961,7 +44965,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 400 | `lwql_unknown_identifier` | The statement uses a column that does not exist |
 | 400 | `lwql_invalid_query` | The database rejected the statement as written, for example an aggregate in `WHERE` or a type clash |
 | 400 | `lwql_parameter_missing` | The statement declares a parameter the request has no value for. `meta.parameters` lists them: send each under `parameters` |
-| 400 | `lwql_parameter_invalid` | A parameter value does not match its declared type. `meta.parameter` names it: send a `DateTime` as `YYYY-MM-DD HH:MM:SS` in UTC |
+| 400 | `lwql_parameter_invalid` | A parameter value does not match its declared type. `meta.parameter` gives it: send a `DateTime` as `YYYY-MM-DD HH:MM:SS` in UTC |
 | 401 | `missing_credentials`, `invalid_credentials` | No API key, or a key LangWatch does not know |
 | 403 | `lwql_not_enabled` | LangWatchQL is not enabled for this project. Ask an administrator to enable it |
 | 404 | `project_not_found` | A project named in `projectId` or `projects` does not exist, or the key cannot read it with `analytics:view` |
@@ -46245,8 +46249,8 @@ LangWatch sends the external id on every `AssumeRole` call. A role connection wi
 # FILE: ./hybrid-setup/dashboards.mdx
 
 ---
-title: Dashboards on your own ClickHouse (hybrid install)
-description: "Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team"
+title: Dashboards on your own ClickHouse (hybrid setup)
+description: "Run dashboards on your own ClickHouse in a hybrid setup, configured together with the LangWatch team"
 ---
 
 In a [hybrid setup](/hybrid-setup/overview), dashboards can query your own
@@ -46276,8 +46280,8 @@ and the reader's row policy filters every table through it.
 
 LangWatch can write your organisation's key rows to your ClickHouse over the
 existing link, adding the rows it lacks when projects change and every five
-minutes. While a project a run names has no row yet, LangWatch refuses that run
-instead of returning empty results.
+minutes. While a run reads a project that has no row yet, LangWatch refuses that
+run instead of returning empty results.
 
 LangWatch only adds rows: an archived or removed project's row stays in the map.
 Which projects a caller may read is checked in LangWatch's PostgreSQL on every
@@ -46288,12 +46292,8 @@ Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
 server, so LangWatch refuses a run on such a dataset with
 `lwql_dataset_not_on_server`.
 
-The operator of the LangWatch deployment sets
-`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
-runs a release that reads it. Before deploying an older release, the operator
-unsets it and removes the organisation's
-`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
-release then cannot sign in, so dashboards refuse instead of showing empty.
+If LangWatch stops writing your organisation's key rows, it also removes the
+reader's sign-in, so dashboards show an error instead of empty results.
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
@@ -95303,7 +95303,9 @@ Read the view's grain, its time column, and which columns are `available` to you
 
 Every query reads the dashboard's own period: bound the view's time column with `{dashboard_context_period_start:DateTime}` and `{dashboard_context_period_end:DateTime}` (Step 2), never a fixed window such as `subtractDays(now(), 400)`. Try the statement once before writing the widget, with the dashboard period from your context: `langwatch query run "<sql>" --start "<period start>" --end "<period end>" --format json` (this command takes `--format`, not `-f`). Zero rows over the period is an answer, not a bug.
 
-**A bound the scan can use.** Every read of a time-windowed view bounds its own time column with a lower bound in `WHERE` of the SELECT that reads the view: the bare column, or in a join the view's own alias (`t.OccurredAt`). These do not count: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING` or `PREWHERE`, a bound on the right side of a `LEFT JOIN`, one written as `database.view.column`, and a SELECT alias with the column's name. If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+**A bound the scan can use.** Every read of a time-windowed view bounds its own time column with a lower bound in `WHERE` of the SELECT that reads the view: the bare column, or in a join the view's own alias (`t.OccurredAt`). If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+
+These do not count as that bound: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING` or `PREWHERE`, a bound on the right side of a `LEFT JOIN`, one written as `database.view.column`, and a SELECT alias with the column's name.
 
 ## Step 2: Write the queries file
 

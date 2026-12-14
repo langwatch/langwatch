@@ -42,7 +42,9 @@ Read the view's grain, its time column, and which columns are `available` to you
 
 Every query reads the dashboard's own period: bound the view's time column with `{dashboard_context_period_start:DateTime}` and `{dashboard_context_period_end:DateTime}` (Step 2), never a fixed window such as `subtractDays(now(), 400)`. Try the statement once before writing the widget, with the dashboard period from your context: `langwatch query run "<sql>" --start "<period start>" --end "<period end>" --format json` (this command takes `--format`, not `-f`). Zero rows over the period is an answer, not a bug.
 
-**A bound the scan can use.** Every read of a time-windowed view bounds its own time column with a lower bound in `WHERE` of the SELECT that reads the view: the bare column, or in a join the view's own alias (`t.OccurredAt`). These do not count: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING` or `PREWHERE`, a bound on the right side of a `LEFT JOIN`, one written as `database.view.column`, and a SELECT alias with the column's name. If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+**A bound the scan can use.** Every read of a time-windowed view bounds its own time column with a lower bound in `WHERE` of the SELECT that reads the view: the bare column, or in a join the view's own alias (`t.OccurredAt`). If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+
+These do not count as that bound: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING` or `PREWHERE`, a bound on the right side of a `LEFT JOIN`, one written as `database.view.column`, and a SELECT alias with the column's name.
 
 ## Step 2: Write the queries file
 
