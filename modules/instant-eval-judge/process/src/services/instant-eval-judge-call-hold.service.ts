@@ -14,8 +14,13 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
-import type { InstantEvalJudgeHoldRepository } from "../repositories/instant-eval-judge-hold.repository.ts";
+import type {
+  InstantEvalJudgeHoldOutcome,
+  InstantEvalJudgeHoldRepository,
+} from "../repositories/instant-eval-judge-hold.repository.ts";
 import {
+  INSTANT_EVAL_JUDGE_HOLD_RENEW_MS,
+  INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS,
   INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
   INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS,
   instantEvalJudgeHeldPriceNanoUsdOf,
@@ -38,9 +43,11 @@ type InstantEvalJudgeCallHoldDeps = Readonly<{
 
 export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeiling {
   #heldNanoUsd = 0;
+  #heldBesideNanoUsd = 0;
   #isRefused = false;
   #isTouched = false;
   #queue: Promise<unknown> = Promise.resolve();
+  #renewal: ReturnType<typeof setInterval> | undefined;
 
   private constructor(private readonly deps: InstantEvalJudgeCallHoldDeps) {}
 
@@ -69,9 +76,14 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return this.#isRefused;
   }
 
+  /** What the organization's other live holds came to when a send was last refused. */
+  get heldBesideNanoUsd(): number {
+    return this.#heldBesideNanoUsd;
+  }
+
   /**
    * Adds a send's worst case (our cost) beside every other live hold, atomically; false when it
-   * does not fit. A store that cannot answer rejects, so no send goes out unheld.
+   * does not fit. A store that cannot answer in time rejects, so no send goes out unheld.
    */
   hold(costNanoUsd: number): Promise<boolean> {
     if (!Number.isFinite(costNanoUsd) || costNanoUsd < 0) {
@@ -89,14 +101,13 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     const freed = this.#priceOf(heldNanoUsd) - this.#priceOf(costNanoUsd);
     if (!(freed > 0)) return;
     this.#queue = this.#queue
-      .then(() => this.#lower(freed))
-      .catch((error: unknown) => {
-        const { organizationId, holdId } = this.deps;
-        this.deps.logger.warn(
-          { error, organizationId, holdId },
-          "Instant Evals kept a send's hold",
-        );
-      });
+      .then(() => this.#reserve(Math.max(0, this.#heldNanoUsd - freed), "in_flight"))
+      .then((outcome) => {
+        if (outcome.isReserved) this.#heldNanoUsd = Math.max(0, this.#heldNanoUsd - freed);
+      })
+      .catch((error: unknown) =>
+        this.#warn({ error, message: "Instant Evals kept a send's hold" }),
+      );
   }
 
   /** Holds the hosted classifier's worst case for a call that carries no route: its one send. */
@@ -130,30 +141,24 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     };
   }
 
-  /** Lowers the hold to the call's charge, standing until its spend row lands; else drops it. */
+  /**
+   * Lowers the hold to the call's charge, standing until its spend row lands, or drops a call that
+   * charged nothing. A charge that cannot replace the hold keeps it, and a store that cannot
+   * answer in time leaves it to lapse: either way the hold stays conservative.
+   */
   async finish({ priceUsd }: { priceUsd: number | undefined }): Promise<void> {
-    await this.#queue;
+    clearInterval(this.#renewal);
     const isCharged = priceUsd !== undefined && priceUsd > 0;
-    if (!isCharged && !this.#isTouched) return;
-    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
+    const { holds, organizationId, holdId } = this.deps;
     try {
+      await this.#within(this.#queue);
       if (isCharged) {
-        const { isReserved } = await holds.reserve({
-          organizationId,
-          holdId,
-          nanoUsd: instantEvalJudgeSettledNanoUsdOf({ priceUsd }),
-          limitNanoUsd,
-          ttlMs: INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS,
-        });
-        // A charge past the room (billed beyond its worst case) is already in the spend row.
-        if (isReserved) return;
+        await this.#reserve(instantEvalJudgeSettledNanoUsdOf({ priceUsd }), "settled");
+        return;
       }
-      await holds.release({ organizationId, holdId });
+      if (this.#isTouched) await this.#within(holds.release({ organizationId, holdId }));
     } catch (error) {
-      this.deps.logger.warn(
-        { error, organizationId, holdId },
-        "Instant Evals could not settle a judge call's hold; it lapses by itself",
-      );
+      this.#warn({ error, message: "Instant Evals could not settle a judge call's hold" });
     }
   }
 
@@ -162,36 +167,54 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return instantEvalJudgeHeldPriceNanoUsdOf({ costNanoUsd, markup });
   }
 
-  /** A smaller amount under the same id always fits beside the holds it already fitted beside. */
-  async #lower(freedNanoUsd: number): Promise<void> {
-    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
-    const total = Math.max(0, this.#heldNanoUsd - freedNanoUsd);
-    const { isReserved } = await holds.reserve({
-      organizationId,
-      holdId,
-      nanoUsd: total,
-      limitNanoUsd,
-      ttlMs: INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
-    });
-    if (isReserved) this.#heldNanoUsd = total;
-  }
-
   async #add(nanoUsd: number): Promise<boolean> {
-    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
     const total = this.#heldNanoUsd + nanoUsd;
     this.#isTouched = true;
-    const { isReserved } = await holds.reserve({
-      organizationId,
-      holdId,
-      nanoUsd: total,
-      limitNanoUsd,
-      ttlMs: INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
-    });
+    const { isReserved, heldNanoUsd } = await this.#reserve(total, "in_flight");
     if (!isReserved) {
       this.#isRefused = true;
+      this.#heldBesideNanoUsd = heldNanoUsd;
       return false;
     }
     this.#heldNanoUsd = total;
+    this.#renewal ??= this.#renewEvery();
     return true;
+  }
+
+  /** Keeps a long call's hold alive: classifier retries and rate waits may outlast one lifetime. */
+  #renewEvery(): ReturnType<typeof setInterval> {
+    const renewal = setInterval(() => {
+      this.#queue = this.#queue
+        .then(() => this.#reserve(this.#heldNanoUsd, "in_flight"))
+        .catch((error: unknown) =>
+          this.#warn({ error, message: "Instant Evals hold not renewed" }),
+        );
+    }, INSTANT_EVAL_JUDGE_HOLD_RENEW_MS);
+    renewal.unref?.();
+    return renewal;
+  }
+
+  #reserve(nanoUsd: number, phase: "in_flight" | "settled"): Promise<InstantEvalJudgeHoldOutcome> {
+    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
+    const ttlMs =
+      phase === "settled" ? INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS : INSTANT_EVAL_JUDGE_HOLD_TTL_MS;
+    return this.#within(holds.reserve({ organizationId, holdId, nanoUsd, limitNanoUsd, ttlMs }));
+  }
+
+  /** The store's answer, or a rejection once it has not come in time: never an endless wait. */
+  #within<T>(answer: Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the Instant Evals hold store did not answer in time")),
+        INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS,
+      );
+    });
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+  }
+
+  #warn({ error, message }: { error: unknown; message: string }): void {
+    const { organizationId, holdId } = this.deps;
+    this.deps.logger.warn({ error, organizationId, holdId }, message);
   }
 }

@@ -217,13 +217,19 @@ export class InstantEvalJudgeService {
     let priceUsd: number | undefined;
     try {
       // A call with no route is one classifier send; a routed one holds each send in the router.
-      if (!call.route && !(await hold.holdUnrouted(call))) return exhausted({ spentNanoUsd });
+      // A refusal names spend and the holds beside it, as a run's refusal does.
+      const usedNanoUsd = () => spentNanoUsd + BigInt(hold.heldBesideNanoUsd);
+      if (!call.route && !(await hold.holdUnrouted(call))) {
+        return exhausted({ spentNanoUsd: usedNanoUsd() });
+      }
       const costCeiling = hold.besides(call.costCeiling);
       const answer = await this.judgeAdmitted({ spend, call: { ...call, costCeiling } });
       priceUsd = answer.priceUsd;
       // A send the dollar could not hold leaves a skip; a verdict another leg gave is kept.
       const isUnanswered = answer.judgement.skippedReason !== undefined;
-      if (hold.isRefused && priceUsd === 0 && isUnanswered) return exhausted({ spentNanoUsd });
+      if (hold.isRefused && priceUsd === 0 && isUnanswered) {
+        return exhausted({ spentNanoUsd: usedNanoUsd() });
+      }
       return answer;
     } catch (error) {
       // A stop after paid legs carries what it charged; any other failure charged nothing.

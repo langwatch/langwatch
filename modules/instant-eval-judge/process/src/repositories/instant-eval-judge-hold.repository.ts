@@ -8,6 +8,8 @@
 export interface InstantEvalJudgeHoldOutcome {
   /** Whether the amount fit under the limit beside every other live hold of the organization. */
   readonly isReserved: boolean;
+  /** What the organization's other live holds came to, beside this one. */
+  readonly heldNanoUsd: number;
 }
 
 export interface InstantEvalJudgeHoldRepository {

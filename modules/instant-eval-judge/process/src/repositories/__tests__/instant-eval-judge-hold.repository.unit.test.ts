@@ -103,7 +103,8 @@ describe("given the Redis hold store", () => {
       ttlMs: 90_000,
     });
 
-    expect(outcome).toEqual({ isReserved: true });
+    // The script answers 40 in total, all of it this hold: nothing else is held beside it.
+    expect(outcome).toEqual({ isReserved: true, heldNanoUsd: 0 });
     expect(evals[0]!.script).toBe(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT);
     expect(evals[0]!.keyCount).toBe(1);
     expect(evals[0]!.args[0]).toBe("langwatch:{instant-evals:free-budget:org_1}:reservations");
@@ -123,7 +124,7 @@ describe("given the Redis hold store", () => {
         limitNanoUsd: 60,
         ttlMs: 90_000,
       }),
-    ).resolves.toEqual({ isReserved: false });
+    ).resolves.toEqual({ isReserved: false, heldNanoUsd: 55 });
   });
 
   it("reads an unreadable reply as a refusal, never as a hold", async () => {
@@ -160,11 +161,11 @@ describe("given the Redis hold store", () => {
    */
   it("keeps the reserve script as reviewed, with an index lifetime that never shrinks", () => {
     expect(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).toContain(
-      "if redis.call('TTL', index) < ttl then",
+      "if redis.call('PTTL', index) < ttl * 1000 then",
     );
-    expect(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).not.toMatch(/^redis\.call\('EXPIRE', index/m);
+    expect(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).not.toMatch(/^redis\.call\('P?EXPIRE', index/m);
     const hash = createHash("sha256").update(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).digest("hex");
 
-    expect(hash).toBe("5e3d5939aa819c4d2236aff27e816dc6cd59fb3298f8037b4cb511bdb62ce321");
+    expect(hash).toBe("fbd28638f76ff5c9621e16c964536f563df5d6341dc4a08ae3c9593c085302b3");
   });
 });

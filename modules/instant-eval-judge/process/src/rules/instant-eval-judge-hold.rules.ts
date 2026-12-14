@@ -15,6 +15,12 @@ const INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD =
  */
 export const INSTANT_EVAL_JUDGE_HOLD_TTL_MS = 15 * 60 * 1000;
 
+/** A call still out renews its hold this often, well inside the hold's lifetime. */
+export const INSTANT_EVAL_JUDGE_HOLD_RENEW_MS = 5 * 60 * 1000;
+
+/** How long a call waits on the hold store: then a send is not sent, or a hold is left to lapse. */
+export const INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS = 5_000;
+
 /**
  * A settled hold keeps standing for the real charge until the spend row has had time to reach the
  * budget read; after that the spend counts and the hold is gone.

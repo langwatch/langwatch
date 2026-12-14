@@ -30,11 +30,13 @@ import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval
 import type { InstantEvalProviderSpend } from "../../channels/instant-eval-judge.channels.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
+import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { RedisInstantEvalJudgeHoldRepository } from "../../repositories/redis/redis.instant-eval-judge-hold.repository.ts";
 import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
@@ -85,6 +87,8 @@ function harness({
   mint,
   decisionAnswer,
   spend,
+  holdStore,
+  decisionsInputTokens = 1_000_000,
 }: {
   isCloud?: boolean;
   hasClassifier?: boolean;
@@ -98,12 +102,16 @@ function harness({
   /** Stands in for the request id source; a counter otherwise. */
   mint?: () => string;
   decisionAnswer?: () => InstantEvalDecisionModelAnswer;
+  /** The hold store; the memory one otherwise. */
+  holdStore?: InstantEvalJudgeHoldRepository;
+  /** What the hosted Decisions backend bills per send. */
+  decisionsInputTokens?: number;
   spend?: InstantEvalProviderSpend;
 } = {}) {
   const holds = MemoryInstantEvalJudgeHoldRepository.create();
   const repositories = {
     ...MemoryInstantEvalJudgeRepositories.create(),
-    holds,
+    holds: holdStore ?? holds,
     // Project's and organization's tables, stood in: the project is placed or it is not.
     projects: MemoryInstantEvalJudgeProjectRepository.create({
       rows: new Map(isProjectKnown ? [[PROJECT_ID, { organizationId: ORGANIZATION_ID }]] : []),
@@ -124,6 +132,13 @@ function harness({
       })),
   });
   const limiter = MemoryInstantEvalRateLimiter.create();
+  const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
+    answer: () => ({
+      verdicts: [{ questionId: QUESTION.id, probability: 0.05 }],
+      inputTokens: decisionsInputTokens,
+      isTextTruncated: false,
+    }),
+  });
   const routePricing = {
     version: "test",
     backends: {
@@ -134,13 +149,7 @@ function harness({
     table: syntheticRouteTable(),
     pricing: routePricing,
     classifier: hasClassifier ? classifier : undefined,
-    hostedDecisions: ScriptedInstantEvalHostedDecisionsChannel.create({
-      answer: () => ({
-        verdicts: [{ questionId: QUESTION.id, probability: 0.05 }],
-        inputTokens: 1_000_000,
-        isTextTruncated: false,
-      }),
-    }),
+    hostedDecisions,
     llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({
       answer: () => ({ outcome: "answered", verdict: true, inputTokens: 1, outputTokens: 1 }),
     }),
@@ -193,6 +202,7 @@ function harness({
   return {
     service,
     router,
+    hostedDecisions,
     classifier: { classify: classifySpy },
     decisionModels,
     recorded,
@@ -457,18 +467,20 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
-  describe("when one send of a routed call cannot be held and another answers", () => {
+  describe("when one leg of a paired routed call cannot be held and the other answers", () => {
     /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
-    it("keeps the verdict that send gave, rather than refusing the call", async () => {
-      const { service, router, seed } = harness();
+    it("keeps the verdict the held leg gave, rather than refusing the call", async () => {
+      // The pair's second backend has no price, so its worst case can never be held.
+      const { service, hostedDecisions, classifier, seed } = harness({ decisionsInputTokens: 0 });
       await seed();
-      vi.spyOn(router, "classify").mockImplementation(async ({ costCeiling }) => {
-        await costCeiling?.hold(Number.POSITIVE_INFINITY);
-        return answered(0);
+
+      const answer = await service.judge({
+        ...call,
+        route: { job: "llm_judge", mode: "instant", tokens: 100 },
       });
 
-      const answer = await service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
-
+      expect(hostedDecisions.requests).toHaveLength(1);
+      expect(classifier.classify).not.toHaveBeenCalled();
       expect(answer).toMatchObject({ outcome: "judged", priceUsd: 0 });
       expect(answer.outcome === "judged" && answer.judgement.verdicts).toHaveLength(1);
     });
@@ -489,14 +501,24 @@ describe("given a judge call on LangWatch cloud", () => {
 
   describe("when the hold store cannot be reached", () => {
     /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
-    it("sends nothing and fails the call, charging nothing", async () => {
-      const { service, classifier, holds, recorded, seed } = harness();
+    it.each([
+      { kind: "Instant", route: undefined },
+      { kind: "Evals", route: { job: "llm_judge", tokens: 100 } as const },
+    ])("sends nothing for an $kind call and fails it, charging nothing", async ({ route }) => {
+      const unreachable = RedisInstantEvalJudgeHoldRepository.create({
+        redis: { eval: () => Promise.reject(new Error("the store is away")) },
+      });
+      const { service, classifier, hostedDecisions, recorded, seed } = harness({
+        holdStore: unreachable,
+      });
       await seed();
-      vi.spyOn(holds, "reserve").mockRejectedValue(new Error("the store is away"));
 
-      await expect(service.judge(call)).rejects.toThrow("the store is away");
+      await expect(service.judge({ ...call, ...(route ? { route } : {}) })).rejects.toThrow(
+        "the store is away",
+      );
 
       expect(classifier.classify).not.toHaveBeenCalled();
+      expect(hostedDecisions.requests).toEqual([]);
       expect(recorded).toEqual([]);
     });
   });

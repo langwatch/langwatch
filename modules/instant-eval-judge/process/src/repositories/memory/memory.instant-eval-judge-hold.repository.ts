@@ -38,9 +38,10 @@ export class MemoryInstantEvalJudgeHoldRepository implements InstantEvalJudgeHol
     ttlMs: number;
   }): Promise<InstantEvalJudgeHoldOutcome> {
     const live = this.#live(organizationId);
-    if (this.#sum({ live, except: holdId }) + nanoUsd > limitNanoUsd) return { isReserved: false };
+    const heldNanoUsd = this.#sum({ live, except: holdId });
+    if (heldNanoUsd + nanoUsd > limitNanoUsd) return { isReserved: false, heldNanoUsd };
     live.set(holdId, { nanoUsd, expiresAt: this.now().epochMilliseconds + ttlMs });
-    return { isReserved: true };
+    return { isReserved: true, heldNanoUsd };
   }
 
   async release({

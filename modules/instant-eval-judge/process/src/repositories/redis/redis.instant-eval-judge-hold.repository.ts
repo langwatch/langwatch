@@ -52,9 +52,10 @@ if held + amount > limit then
 end
 redis.call('SET', prefix .. id, tostring(amount), 'EX', ttl)
 redis.call('SADD', index, id)
--- A short hold never shortens the index a run's day-long hold stands under.
-if redis.call('TTL', index) < ttl then
-  redis.call('EXPIRE', index, ttl)
+-- A short hold never shortens the index a run's day-long hold stands under; milliseconds, so the
+-- index never lapses a moment before the hold it lists.
+if redis.call('PTTL', index) < ttl * 1000 then
+  redis.call('PEXPIRE', index, ttl * 1000)
 end
 return {1, tostring(held + amount)}
 `;
@@ -101,7 +102,11 @@ export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHold
       String(Math.max(1, Math.ceil(ttlMs / 1000))),
     );
     // A reply that is not the script's two numbers holds nothing, so nothing is sent.
-    return { isReserved: Array.isArray(reply) && Number(reply[0]) === 1 };
+    if (!Array.isArray(reply) || reply.length < 2) return { isReserved: false, heldNanoUsd: 0 };
+    const isReserved = Number(reply[0]) === 1;
+    const total = Number(reply[1]);
+    // Held, the script answers the total with this hold; refused, the others' holds alone.
+    return { isReserved, heldNanoUsd: isReserved ? total - Math.round(nanoUsd) : total };
   }
 
   async release({
