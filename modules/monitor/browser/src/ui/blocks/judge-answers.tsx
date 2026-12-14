@@ -38,16 +38,21 @@ function AnswerToggle({
   return (
     <HStack
       gap={0}
-      borderWidth="1px"
+      height="28px"
       borderRadius="full"
-      borderColor={isFail ? "border.error" : "border"}
-      bg={isFail ? "bg.error" : "bg.subtle"}
+      bg={isFail ? "red.subtle" : "green.subtle"}
+      color={isFail ? "red.fg" : "green.fg"}
       data-testid={`answer-${answer}`}
     >
       <Button
-        size="xs"
+        size="sm"
         variant="plain"
-        color={isFail ? "fg.error" : "fg"}
+        height="28px"
+        paddingX={3}
+        paddingY={1}
+        textStyle="sm"
+        color="inherit"
+        fontWeight="medium"
         aria-pressed={isFail}
         aria-label={`${answer}: ${isFail ? "counts as a fail" : "does not count as a fail"}`}
         onClick={onToggle}
@@ -55,11 +60,42 @@ function AnswerToggle({
         {answer}
       </Button>
       {onRemove && (
-        <IconButton size="2xs" variant="plain" aria-label={`Remove ${answer}`} onClick={onRemove}>
+        <IconButton
+          size="2xs"
+          variant="plain"
+          color="inherit"
+          marginLeft={-2}
+          aria-label={`Remove ${answer}`}
+          onClick={onRemove}
+        >
           <X size={12} />
         </IconButton>
       )}
     </HStack>
+  );
+}
+
+/** A trace the judge could not read gets no answer: it counts as neither a pass nor a fail. */
+function SkipChip() {
+  return (
+    <Text
+      as="span"
+      display="inline-flex"
+      alignItems="center"
+      height="28px"
+      paddingX={3}
+      borderRadius="full"
+      borderWidth="1px"
+      borderStyle="dashed"
+      borderColor="border.emphasized"
+      textStyle="sm"
+      fontWeight="medium"
+      color="fg.subtle"
+      title="A skipped trace counts as neither a pass nor a fail"
+      data-testid="answer-skip"
+    >
+      Skip
+    </Text>
   );
 }
 
@@ -88,7 +124,7 @@ export function JudgeAnswers({
   return (
     <FieldGroup label="Result" error={error}>
       <VStack align="stretch" gap={2} width="full">
-        <Wrap gap={2} data-testid="judge-answers">
+        <Wrap gap={1.5} alignItems="center" data-testid="judge-answers">
           {answers.map((answer) => (
             <AnswerToggle
               key={answer}
@@ -108,6 +144,7 @@ export function JudgeAnswers({
               }
             />
           ))}
+          {answers.length > 0 && <SkipChip />}
           {isCategory && answers.length === 0 && (
             <Text textStyle="sm" color="fg.muted">
               No answers yet.
@@ -145,7 +182,7 @@ export function JudgeAnswers({
             )}
           </HStack>
         )}
-        <Text textStyle="xs" color="fg.muted">
+        <Text textStyle="xs" color="fg.subtle">
           Click an answer to mark it. Red counts as a fail in alerts and the pass rate.
         </Text>
       </VStack>
