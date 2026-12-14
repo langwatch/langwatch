@@ -220,15 +220,15 @@ export class InstantEvalJudgeService {
       // A refusal names spend and the holds beside it, as a run's refusal does.
       const usedNanoUsd = () => spentNanoUsd + BigInt(hold.heldBesideNanoUsd);
       if (!call.route && !(await hold.holdUnrouted(call))) {
-        return exhausted({ spentNanoUsd: usedNanoUsd() });
+        return unheld({ hold, spentNanoUsd: usedNanoUsd() });
       }
       const costCeiling = hold.besides(call.costCeiling);
       const answer = await this.judgeAdmitted({ spend, call: { ...call, costCeiling } });
       priceUsd = answer.priceUsd;
       // A send the dollar could not hold leaves a skip; a verdict another leg gave is kept.
       const isUnanswered = answer.judgement.skippedReason !== undefined;
-      if (hold.isRefused && priceUsd === 0 && isUnanswered) {
-        return exhausted({ spentNanoUsd: usedNanoUsd() });
+      if ((hold.isRefused || hold.isUnavailable) && priceUsd === 0 && isUnanswered) {
+        return unheld({ hold, spentNanoUsd: usedNanoUsd() });
       }
       return answer;
     } catch (error) {
@@ -459,6 +459,21 @@ type InstantEvalJudgeRefusal = Extract<InstantEvalJudgeAnswer, { outcome: "refus
 export type InstantEvalJudgeAdmission =
   | Readonly<{ outcome: "admitted"; organizationId: string; spentNanoUsd?: bigint }>
   | InstantEvalJudgeRefusal;
+
+/**
+ * A call nothing could be sent for: refused as exhausted when the dollar had no room, failed as
+ * not answered when the hold store could not answer, so an outage never reads as a spent budget.
+ */
+function unheld({
+  hold,
+  spentNanoUsd,
+}: {
+  hold: Pick<InstantEvalJudgeCallHoldService, "isUnavailable">;
+  spentNanoUsd: bigint;
+}): InstantEvalJudgeRefusal {
+  if (hold.isUnavailable) throw new Error("Instant Evals could not hold the free budget");
+  return exhausted({ spentNanoUsd });
+}
 
 /** The free budget refusal, naming what the organization has spent. */
 function exhausted({ spentNanoUsd }: { spentNanoUsd: bigint }): InstantEvalJudgeRefusal {

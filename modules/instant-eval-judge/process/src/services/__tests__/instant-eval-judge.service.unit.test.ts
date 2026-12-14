@@ -20,6 +20,7 @@ import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/inst
 import { ScriptedInstantEvalDecisionModelChannel } from "../../__tests__/support/instant-eval-decision-model.test-fakes.ts";
 import { syntheticRouteTable } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import {
+  hangUntilAborted,
   publicInstantEvalJudgeRouter,
   ScriptedInstantEvalHostedDecisionsChannel,
   ScriptedInstantEvalLlmJudgeChannel,
@@ -89,6 +90,9 @@ function harness({
   spend,
   holdStore,
   decisionsInputTokens = 1_000_000,
+  decisionsProbability = 0.05,
+  llmUsdPerMillion,
+  llmAnswer,
 }: {
   isCloud?: boolean;
   hasClassifier?: boolean;
@@ -106,6 +110,11 @@ function harness({
   holdStore?: InstantEvalJudgeHoldRepository;
   /** What the hosted Decisions backend bills per send. */
   decisionsInputTokens?: number;
+  /** How sure the Decisions backend is; under the table's threshold escalates to an LLM. */
+  decisionsProbability?: number;
+  /** The escalation LLM's price; absent, it has none and can never be held. */
+  llmUsdPerMillion?: number;
+  llmAnswer?: Parameters<typeof ScriptedInstantEvalLlmJudgeChannel.create>[0]["answer"];
   spend?: InstantEvalProviderSpend;
 } = {}) {
   const holds = MemoryInstantEvalJudgeHoldRepository.create();
@@ -134,7 +143,7 @@ function harness({
   const limiter = MemoryInstantEvalRateLimiter.create();
   const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
     answer: () => ({
-      verdicts: [{ questionId: QUESTION.id, probability: 0.05 }],
+      verdicts: [{ questionId: QUESTION.id, probability: decisionsProbability }],
       inputTokens: decisionsInputTokens,
       isTextTruncated: false,
     }),
@@ -143,6 +152,14 @@ function harness({
     version: "test",
     backends: {
       "decision-a": { usdPerMillionInputTokens: routeUsdPerMillion, usdPerMillionOutputTokens: 0 },
+      ...(llmUsdPerMillion === undefined
+        ? {}
+        : {
+            "llm-b": {
+              usdPerMillionInputTokens: llmUsdPerMillion,
+              usdPerMillionOutputTokens: llmUsdPerMillion,
+            },
+          }),
     },
   };
   const router = InstantEvalJudgeRouterService.create({
@@ -151,7 +168,9 @@ function harness({
     classifier: hasClassifier ? classifier : undefined,
     hostedDecisions,
     llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({
-      answer: () => ({ outcome: "answered", verdict: true, inputTokens: 1, outputTokens: 1 }),
+      answer:
+        llmAnswer ??
+        (() => ({ outcome: "answered", verdict: true, inputTokens: 1, outputTokens: 1 })),
     }),
     limiter,
   });
@@ -424,22 +443,30 @@ describe("given a judge call on LangWatch cloud", () => {
   describe("when a free organization's routed call is stopped after paid legs", () => {
     /** @scenario "A judge call that fails or bills nothing releases its hold" */
     it("lowers its hold to what the stopped legs were charged", async () => {
-      const { service, router, holds, seed } = harness();
+      // The Decisions leg is paid and unsure; the caller stops while the escalation is out.
+      const caller = new AbortController();
+      const { service, holds, seed } = harness({
+        decisionsInputTokens: 5000,
+        decisionsProbability: 0.5,
+        llmUsdPerMillion: 1,
+        llmAnswer: (_request, signal) => {
+          const stopped = hangUntilAborted<never>(signal);
+          caller.abort(new DOMException("stopped", "AbortError"));
+          return stopped;
+        },
+      });
       await seed();
-      vi.spyOn(router, "classify").mockRejectedValue(
-        new InstantEvalJudgeStoppedError({
-          inputTokens: 1000,
-          costNanoUsd: 5000,
-          cause: new DOMException("stopped", "AbortError"),
-        }),
-      );
 
-      await expect(
-        service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } }),
-      ).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
+      const judging = service.judge({
+        ...call,
+        route: { job: "llm_judge", tokens: 100 },
+        signal: caller.signal,
+      });
 
+      // 5,000 Decisions tokens at a dollar per million: five thousandths of a dollar of our cost.
+      await expect(judging).rejects.toMatchObject({ costNanoUsd: 5_000_000 });
       expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(
-        5000 * INSTANT_EVAL_PRICING.markup,
+        5_000_000 * INSTANT_EVAL_PRICING.markup,
       );
     });
   });
@@ -514,7 +541,7 @@ describe("given a judge call on LangWatch cloud", () => {
       await seed();
 
       await expect(service.judge({ ...call, ...(route ? { route } : {}) })).rejects.toThrow(
-        "the store is away",
+        "could not hold the free budget",
       );
 
       expect(classifier.classify).not.toHaveBeenCalled();

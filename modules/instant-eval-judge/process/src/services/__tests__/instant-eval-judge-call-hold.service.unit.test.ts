@@ -5,13 +5,16 @@
  */
 
 import { createTestLogger } from "@langwatch/test-harness";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { Temporal } from "@langwatch/time";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
+import { RedisInstantEvalJudgeHoldRepository } from "../../repositories/redis/redis.instant-eval-judge-hold.repository.ts";
 import {
   INSTANT_EVAL_JUDGE_HOLD_RENEW_MS,
   INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS,
+  INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
 } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "../instant-eval-judge-call-hold.service.ts";
 
@@ -93,7 +96,7 @@ describe("given a call with room for 100 units", () => {
   });
 
   describe("when a charged call's settled hold cannot replace its hold", () => {
-    /** @scenario "A judge call that fails or bills nothing releases its hold" */
+    /** @scenario "A charged call keeps its hold when the charge cannot replace it" */
     it("keeps the hold it had rather than dropping it", async () => {
       const holds = MemoryInstantEvalJudgeHoldRepository.create();
       const hold = callHold({ holds, roomNanoUsd: 100n });
@@ -113,46 +116,71 @@ describe("given a hold store that does not answer", () => {
   });
 
   /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
-  it("refuses the send once the wait is over, and finishing never waits forever", async () => {
+  it("sends nothing once the wait is over, and finishing never waits forever", async () => {
     vi.useFakeTimers();
-    const silent: InstantEvalJudgeHoldRepository = {
-      reserve: () => new Promise(() => undefined),
-      release: () => new Promise(() => undefined),
-    };
+    const silent = RedisInstantEvalJudgeHoldRepository.create({
+      redis: { eval: () => new Promise(() => undefined) },
+    });
     const hold = callHold({ holds: silent, roomNanoUsd: 100n });
 
-    const held = hold.hold(10).then(
-      () => "held",
-      (error: unknown) => (error instanceof Error ? error.message : "refused"),
-    );
+    const held = hold.hold(10);
     await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
-    expect(await held).toMatch("did not answer in time");
 
+    expect(await held).toBe(false);
+    expect(hold.isUnavailable).toBe(true);
+    // A second send of the same call is not waited on again.
+    expect(await hold.hold(10)).toBe(false);
     const finished = hold.finish({ priceUsd: 0 });
     await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
     await expect(finished).resolves.toBeUndefined();
   });
 });
 
-describe("given a call still out after a renewal period", () => {
+describe("given a call still out past its hold's lifetime", () => {
+  let holds: MemoryInstantEvalJudgeHoldRepository;
+  let hold: InstantEvalJudgeCallHoldService;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    holds = MemoryInstantEvalJudgeHoldRepository.create({
+      now: () => Temporal.Instant.fromEpochMilliseconds(Date.now()),
+    });
+    hold = callHold({ holds, roomNanoUsd: 100n });
+    await hold.hold(10);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  /** @scenario "A judge call's hold lapses when its process dies" */
-  it("renews its hold while out, and stops renewing once finished", async () => {
-    vi.useFakeTimers();
-    const holds = MemoryInstantEvalJudgeHoldRepository.create();
-    const reserve = vi.spyOn(holds, "reserve");
-    const hold = callHold({ holds, roomNanoUsd: 100n });
-    await hold.hold(10);
-
-    await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_RENEW_MS);
-    const afterRenewal = reserve.mock.calls.length;
+  /** @scenario "A judge call still out keeps its hold alive" */
+  it("renews the hold so it is still there, and lets it go once finished", async () => {
+    await vi.advanceTimersByTimeAsync(
+      INSTANT_EVAL_JUDGE_HOLD_TTL_MS + INSTANT_EVAL_JUDGE_HOLD_RENEW_MS,
+    );
+    const heldWhileOut = await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID });
     await hold.finish({ priceUsd: 0 });
-    await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_RENEW_MS * 2);
 
-    expect(afterRenewal).toBe(2);
-    expect(reserve).toHaveBeenCalledTimes(2);
+    expect(heldWhileOut).toBe(10);
+    expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+  });
+
+  /** @scenario "A judge call still out keeps its hold alive" */
+  it("renews without checking the room, so another call's grown hold never lapses it", async () => {
+    // Another call, admitted earlier with more room, now holds past this call's limit.
+    await holds.reserve({
+      organizationId: ORGANIZATION_ID,
+      holdId: "other",
+      nanoUsd: 500,
+      limitNanoUsd: 1_000,
+      ttlMs: INSTANT_EVAL_JUDGE_HOLD_TTL_MS * 4,
+    });
+
+    await vi.advanceTimersByTimeAsync(
+      INSTANT_EVAL_JUDGE_HOLD_TTL_MS + INSTANT_EVAL_JUDGE_HOLD_RENEW_MS,
+    );
+
+    expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(510);
+    await hold.finish({ priceUsd: 0 });
   });
 });

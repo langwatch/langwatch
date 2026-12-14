@@ -417,6 +417,19 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And a call stopped after paid legs lowers its hold to what those legs were charged
 
     @unit
+    Scenario: A judge call still out keeps its hold alive
+      Given a free organization's judge call whose classifier retries or waits for its rate
+      When the call is still out after several minutes
+      Then it renews its hold well inside the hold's lifetime, without checking the room again
+      And it stops renewing once the call ends
+
+    @unit
+    Scenario: A charged call keeps its hold when the charge cannot replace it
+      Given a free organization's judge call billed past the room its hold had
+      When the call ends
+      Then the hold it had stays until it lapses, rather than being dropped before the spend row lands
+
+    @unit
     Scenario: A judge call's hold lapses when its process dies
       Given a judge call that holds its worst case and whose process dies
       When the hold's lifetime has passed
@@ -433,6 +446,7 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given a free organization and a hold store that cannot be reached
       When a judge call arrives
       Then no model is called, nothing is charged, and the call fails as not answered
+      And a store that does not answer is waited on for a few seconds at most, and a verdict an earlier send gave is kept
 
     @integration
     Scenario: Judge calls and runs share one hold store on a real Redis

@@ -45,6 +45,7 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
   #heldNanoUsd = 0;
   #heldBesideNanoUsd = 0;
   #isRefused = false;
+  #isUnavailable = false;
   #isTouched = false;
   #queue: Promise<unknown> = Promise.resolve();
   #renewal: ReturnType<typeof setInterval> | undefined;
@@ -76,6 +77,11 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return this.#isRefused;
   }
 
+  /** Whether the store could not answer a send's hold in time: that send was not sent. */
+  get isUnavailable(): boolean {
+    return this.#isUnavailable;
+  }
+
   /** What the organization's other live holds came to when a send was last refused. */
   get heldBesideNanoUsd(): number {
     return this.#heldBesideNanoUsd;
@@ -83,15 +89,23 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
 
   /**
    * Adds a send's worst case (our cost) beside every other live hold, atomically; false when it
-   * does not fit. A store that cannot answer in time rejects, so no send goes out unheld.
+   * does not fit or the store cannot answer in time, so no send goes out unheld.
    */
   hold(costNanoUsd: number): Promise<boolean> {
     if (!Number.isFinite(costNanoUsd) || costNanoUsd < 0) {
       this.#isRefused = true;
       return Promise.resolve(false);
     }
+    // A store that did not answer once is not waited on again within the same call.
+    if (this.#isUnavailable) return Promise.resolve(false);
     const nanoUsd = this.#priceOf(costNanoUsd);
-    const turn = this.#queue.then(() => this.#add(nanoUsd));
+    const turn = this.#queue
+      .then(() => this.#add(nanoUsd))
+      .catch((error: unknown) => {
+        this.#isUnavailable = true;
+        this.#warn({ error, message: "Instant Evals could not hold a send; it is not sent" });
+        return false;
+      });
     this.#queue = turn.catch(() => undefined);
     return turn;
   }
@@ -101,7 +115,7 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     const freed = this.#priceOf(heldNanoUsd) - this.#priceOf(costNanoUsd);
     if (!(freed > 0)) return;
     this.#queue = this.#queue
-      .then(() => this.#reserve(Math.max(0, this.#heldNanoUsd - freed), "in_flight"))
+      .then(() => this.#reserve(Math.max(0, this.#heldNanoUsd - freed), "unchecked"))
       .then((outcome) => {
         if (outcome.isReserved) this.#heldNanoUsd = Math.max(0, this.#heldNanoUsd - freed);
       })
@@ -185,7 +199,10 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
   #renewEvery(): ReturnType<typeof setInterval> {
     const renewal = setInterval(() => {
       this.#queue = this.#queue
-        .then(() => this.#reserve(this.#heldNanoUsd, "in_flight"))
+        .then(() => this.#reserve(this.#heldNanoUsd, "unchecked"))
+        .then(({ isReserved }) => {
+          if (!isReserved) throw new Error("the hold store refused an unchecked renewal");
+        })
         .catch((error: unknown) =>
           this.#warn({ error, message: "Instant Evals hold not renewed" }),
         );
@@ -194,8 +211,16 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return renewal;
   }
 
-  #reserve(nanoUsd: number, phase: "in_flight" | "settled"): Promise<InstantEvalJudgeHoldOutcome> {
-    const { holds, organizationId, holdId, limitNanoUsd } = this.deps;
+  /**
+   * `in_flight` and `settled` check the room; `unchecked` renews or lowers an amount already
+   * held, which is never refused because another call's hold has grown since.
+   */
+  #reserve(
+    nanoUsd: number,
+    phase: "in_flight" | "settled" | "unchecked",
+  ): Promise<InstantEvalJudgeHoldOutcome> {
+    const { holds, organizationId, holdId } = this.deps;
+    const limitNanoUsd = phase === "unchecked" ? Number.MAX_SAFE_INTEGER : this.deps.limitNanoUsd;
     const ttlMs =
       phase === "settled" ? INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS : INSTANT_EVAL_JUDGE_HOLD_TTL_MS;
     return this.#within(holds.reserve({ organizationId, holdId, nanoUsd, limitNanoUsd, ttlMs }));
