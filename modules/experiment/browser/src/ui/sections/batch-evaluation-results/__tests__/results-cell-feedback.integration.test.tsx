@@ -5,7 +5,7 @@
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -54,18 +54,15 @@ const handleOf = (entries: FeedbackEntry[]): ResultFeedbackHandle => ({
   remove: vi.fn(async () => {}),
 });
 
-const renderCell = ({
-  output,
-  handle,
-}: {
-  output: BatchTargetOutput;
-  handle: ResultFeedbackHandle;
-}) =>
-  renderWithDesignSystem(
-    <ResultFeedbackProvider value={handle}>
-      <BatchTargetCell targetOutput={output} rowIndex={3} renderFeedback={renderResultFeedback} />
-    </ResultFeedbackProvider>,
-  );
+type CellInput = { output: BatchTargetOutput; handle: ResultFeedbackHandle };
+
+const cellOf = ({ output, handle }: CellInput) => (
+  <ResultFeedbackProvider value={handle}>
+    <BatchTargetCell targetOutput={output} rowIndex={3} renderFeedback={renderResultFeedback} />
+  </ResultFeedbackProvider>
+);
+
+const renderCell = (input: CellInput) => renderWithDesignSystem(cellOf(input));
 
 const pointAtCell = () => fireEvent.pointerEnter(screen.getByTestId("target-cell-target-1"));
 
@@ -97,6 +94,25 @@ describe("results cell feedback", () => {
       cell: { rowIndex: 3, targetId: "target-1", traceId: "trace-1" },
       verdict: "down",
       comment: undefined,
+    });
+  });
+
+  /** @scenario A comment typed on one output is never saved on the output that replaces it */
+  it("saves a typed comment on the run it was typed on when the page switches runs", async () => {
+    const [first, second] = [handleOf([]), handleOf([])];
+    const user = userEvent.setup();
+    const { rerender } = renderCell({ output: targetOutput(), handle: first });
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "About run A");
+
+    rerender(cellOf({ output: targetOutput({ traceId: "trace-2" }), handle: second }));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+
+    expect(second.rate).not.toHaveBeenCalled();
+    expect(first.rate).toHaveBeenLastCalledWith({
+      cell: { rowIndex: 3, targetId: "target-1", traceId: "trace-1" },
+      verdict: "up",
+      comment: "About run A",
     });
   });
 
