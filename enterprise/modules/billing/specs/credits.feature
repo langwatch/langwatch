@@ -134,6 +134,41 @@ Feature: Prepaid credits are bought once and spent first
       Given spend beyond the balance within the routing cache's 60 seconds
       Then the balance reads $0.00
 
+    @unit
+    Scenario: A check that costs more than what is left is split
+      Given a purchase with $1 left
+      When a $3 billable check lands
+      Then credits pay $1 of it and $2 is left for the bill, or absorbed
+
+    @unit
+    Scenario: A purchase that expired in the window still counts what it paid before
+      Given a purchase that paid spend before the window and expired inside it
+      And a newer purchase that is still active
+      When the window's credit spend is worked out
+      Then the older purchase pays only what it had left, and the newer one keeps the rest
+
+    @unit
+    Scenario: An organisation that never bought credits reads no spend rows
+      Given an organisation with no purchases
+      When its balance, payer or monthly report is read
+      Then no spend row is read and the monthly report sums the ledger as before
+
+  Rule: The credits summary is read from purchases and billable spend
+
+    @unit
+    Scenario: The summary shows this month's credit spend and what expires within 30 days
+      Given a purchase expiring in 20 days and one expiring in 90 days
+      And credit spend earlier this month and last month
+      When the summary is read
+      Then usage this month counts only this month's credit spend
+      And credits expiring in the next 30 days count only the first purchase's money left
+
+    @unit
+    Scenario: Each purchase shows whether it is active, used, expired or disputed
+      Given an active, a spent, an expired and a disputed purchase
+      When the summary is read
+      Then each shows its status and only the active one shows money left
+
   Rule: Who pays is one rule
 
     @unit

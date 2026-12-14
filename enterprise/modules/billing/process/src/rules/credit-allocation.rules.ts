@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * Credits pay billable spend rows, oldest usable purchase first, recomputed on every read: no
+ * draws table (ADR-250 decision 3). Money is integer nano-USD, times epoch milliseconds.
+ * Spec: enterprise/modules/billing/specs/credits.feature.
+ */
+import {
+  type CreditPurchaseStatus,
+  NANO_USD_PER_CENT,
+} from "@langwatch/enterprise-billing-contract";
+
+import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repository.ts";
+
+/** A purchase as allocation reads it. */
+export type CreditAllocationPurchase = Readonly<{
+  id: string;
+  purchasedAtMs: number;
+  expiresAtMs: number;
+  amountNanoUsd: number;
+  disputedAtMs: number | null;
+  keptAtMs: number | null;
+  refundedAtMs: number | null;
+}>;
+
+/** One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance. */
+export type CreditSpendRow = Readonly<{
+  requestId: string;
+  occurredAtMs: number;
+  costNanoUsd: number;
+}>;
+
+/** What allocation answers: credit paid per request id, and what each purchase has left. */
+export type CreditAllocation = Readonly<{
+  perRow: ReadonlyMap<string, number>;
+  remainingNanoUsdByPurchase: ReadonlyMap<string, number>;
+}>;
+
+export function creditAllocationPurchaseOf(record: CreditPurchaseRecord): CreditAllocationPurchase {
+  return {
+    id: record.id,
+    purchasedAtMs: record.purchasedAt.epochMilliseconds,
+    expiresAtMs: record.expiresAt.epochMilliseconds,
+    amountNanoUsd: record.amountUsdCents * NANO_USD_PER_CENT,
+    disputedAtMs: record.disputedAt?.epochMilliseconds ?? null,
+    keptAtMs: record.keptAt?.epochMilliseconds ?? null,
+    refundedAtMs: record.refundedAt?.epochMilliseconds ?? null,
+  };
+}
+
+/**
+ * Whether a purchase may pay for spend at `atMs`: inside [purchasedAt, expiresAt), not in a
+ * dispute [disputedAt, keptAt), and never from a refund on. A won dispute is never back-dated.
+ */
+export function isCreditUsableAt({
+  purchase,
+  atMs,
+}: {
+  purchase: CreditAllocationPurchase;
+  atMs: number;
+}): boolean {
+  if (atMs < purchase.purchasedAtMs || atMs >= purchase.expiresAtMs) return false;
+  if (purchase.refundedAtMs !== null && atMs >= purchase.refundedAtMs) return false;
+  const disputed =
+    purchase.disputedAtMs !== null &&
+    atMs >= purchase.disputedAtMs &&
+    (purchase.keptAtMs === null || atMs < purchase.keptAtMs);
+  return !disputed;
+}
+
+/** Plain code-unit order, so the answer never depends on a locale. */
+function compareIds(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
+const oldestFirst = (purchases: readonly CreditAllocationPurchase[]) =>
+  purchases.toSorted((a, b) => a.purchasedAtMs - b.purchasedAtMs || compareIds(a.id, b.id));
+
+/**
+ * Rows in (occurredAt, request id) order each take from the oldest usable purchase with money
+ * left, then the next. What credits cannot cover is not credit-paid: the bill takes it for a
+ * usage-billed organisation, and it is absorbed for the rest (decision 8).
+ */
+export function allocateCredits({
+  purchases,
+  rows,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  rows: readonly CreditSpendRow[];
+}): CreditAllocation {
+  const ordered = oldestFirst(purchases);
+  const remaining = new Map(ordered.map(({ id, amountNanoUsd }) => [id, amountNanoUsd]));
+  const perRow = new Map<string, number>();
+  const inOrder = rows.toSorted(
+    (a, b) =>
+      a.occurredAtMs - b.occurredAtMs ||
+      compareIds(a.requestId, b.requestId) ||
+      a.costNanoUsd - b.costNanoUsd,
+  );
+  for (const row of inOrder) {
+    let owed = Math.max(row.costNanoUsd, 0);
+    let paid = 0;
+    for (const purchase of ordered) {
+      if (owed === 0) break;
+      const left = remaining.get(purchase.id) ?? 0;
+      if (left === 0 || !isCreditUsableAt({ purchase, atMs: row.occurredAtMs })) continue;
+      const taken = Math.min(left, owed);
+      remaining.set(purchase.id, left - taken);
+      owed -= taken;
+      paid += taken;
+    }
+    perRow.set(row.requestId, (perRow.get(row.requestId) ?? 0) + paid);
+  }
+  return { perRow, remainingNanoUsdByPurchase: remaining };
+}
+
+/** The balance at `atMs`: what purchases usable then have left. Never below zero. */
+export function creditBalanceNanoUsdAt({
+  purchases,
+  remainingNanoUsdByPurchase,
+  atMs,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  remainingNanoUsdByPurchase: ReadonlyMap<string, number>;
+  atMs: number;
+}): number {
+  return purchases
+    .filter((purchase) => isCreditUsableAt({ purchase, atMs }))
+    .reduce((sum, { id }) => sum + Math.max(remainingNanoUsdByPurchase.get(id) ?? 0, 0), 0);
+}
+
+/** Where allocation starts reading rows, or `none` when no purchase could pay in the window. */
+export type CreditRowsReadStart = { outcome: "none" } | { outcome: "from"; fromMs: number };
+
+/**
+ * Where allocation must start reading rows for [fromMs, toMs): the oldest purchase that could
+ * pay there, then back through every older purchase still alive at that start, so a purchase's
+ * earlier use is counted before a newer one pays. Each step moves to a strictly older purchase.
+ */
+export function creditRowsReadStart({
+  purchases,
+  fromMs,
+  toMs,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  fromMs: number;
+  toMs: number;
+}): CreditRowsReadStart {
+  const bought = purchases.filter(({ purchasedAtMs }) => purchasedAtMs < toMs);
+  const paying = bought.filter(({ expiresAtMs }) => expiresAtMs > fromMs);
+  if (paying.length === 0) return { outcome: "none" };
+  let startMs = Math.min(...paying.map(({ purchasedAtMs }) => purchasedAtMs));
+  for (let step = 0; step < bought.length; step++) {
+    const older = bought.filter(
+      ({ purchasedAtMs, expiresAtMs }) => purchasedAtMs < startMs && expiresAtMs > startMs,
+    );
+    if (older.length === 0) break;
+    startMs = Math.min(...older.map(({ purchasedAtMs }) => purchasedAtMs));
+  }
+  return { outcome: "from", fromMs: startMs };
+}
+
+/** The billable spend in [fromMs, toMs) and the part of it credits paid. */
+export function creditSpendInWindow({
+  rows,
+  perRow,
+  fromMs,
+  toMs,
+}: {
+  rows: readonly CreditSpendRow[];
+  perRow: ReadonlyMap<string, number>;
+  fromMs: number;
+  toMs: number;
+}): { billableNanoUsd: number; creditPaidNanoUsd: number } {
+  const inWindow = rows.filter(({ occurredAtMs }) => occurredAtMs >= fromMs && occurredAtMs < toMs);
+  const ids = new Set(inWindow.map(({ requestId }) => requestId));
+  return {
+    billableNanoUsd: inWindow.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),
+    creditPaidNanoUsd: [...ids].reduce((sum, id) => sum + (perRow.get(id) ?? 0), 0),
+  };
+}
+
+/**
+ * A purchase as the screens show it at `atMs`: disputed (or refunded) first, then spent, then
+ * past its 12 months, else active.
+ */
+export function creditPurchaseStatusAt({
+  purchase,
+  remainingNanoUsd,
+  atMs,
+}: {
+  purchase: CreditAllocationPurchase;
+  remainingNanoUsd: number;
+  atMs: number;
+}): CreditPurchaseStatus {
+  const refunded = purchase.refundedAtMs !== null && atMs >= purchase.refundedAtMs;
+  const disputed =
+    purchase.disputedAtMs !== null &&
+    atMs >= purchase.disputedAtMs &&
+    (purchase.keptAtMs === null || atMs < purchase.keptAtMs);
+  if (refunded || disputed) return "disputed";
+  if (remainingNanoUsd <= 0) return "used";
+  if (atMs >= purchase.expiresAtMs) return "expired";
+  return "active";
+}
