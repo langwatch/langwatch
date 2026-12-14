@@ -82,7 +82,7 @@ export const OnboardingApi = moduleApi<OnboardingApi>()("onboarding");
 
 /**
  * Handled errors of the guided onboarding (ADR-045): the failures a caller
- * can act on. A path name outside the four the product knows is the one the
+ * can act on. A path name outside the five the product knows is the one the
  * CLI can produce, since it takes the path as free text.
  */
 

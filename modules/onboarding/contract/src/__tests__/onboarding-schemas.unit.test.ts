@@ -4,14 +4,15 @@ import { GUIDED_PATHS, GUIDED_PATH_TITLES } from "../onboarding-guided-paths.ts"
 import { parseGuidedOnboardingState, signUpDataSchema } from "../onboarding-schemas.ts";
 
 describe("guided path enum", () => {
-  /** @scenario "the guided path enum carries the four paths with their titles" */
-  it("carries the four paths with their titles", () => {
-    expect(GUIDED_PATHS).toEqual(["llmops", "coding", "gateway", "governance"]);
+  /** @scenario "the guided path enum carries the five paths with their titles" */
+  it("carries the five paths with their titles", () => {
+    expect(GUIDED_PATHS).toEqual(["llmops", "coding", "gateway", "governance", "models"]);
     expect(GUIDED_PATH_TITLES).toEqual({
       llmops: "Evals & LLM Ops",
       coding: "Coding Agent Tracking",
       gateway: "Gateway",
       governance: "Governance",
+      models: "LangWatch Models",
     });
   });
 });

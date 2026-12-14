@@ -99,9 +99,9 @@ Feature: Guided onboarding variant
   # ============================================================================
 
   @unit
-  Scenario: the guided path enum carries the four paths with their titles
-    Then the paths are llmops, coding, gateway and governance
-    And their titles are "Evals & LLM Ops", "Coding Agent Tracking", "Gateway" and "Governance"
+  Scenario: the guided path enum carries the five paths with their titles
+    Then the paths are llmops, coding, gateway, governance and models
+    And their titles are "Evals & LLM Ops", "Coding Agent Tracking", "Gateway", "Governance" and "LangWatch Models"
 
   @unit
   Scenario: the sign-up data schema accepts the onboarding variant and the guided state
@@ -181,6 +181,12 @@ Feature: Guided onboarding variant
     When the user begins the llmops path
     Then the current path is llmops
     And the recorded paths are still gateway then llmops
+
+  @integration
+  Scenario: the models path is recorded, begun and completed like any other, with no provider
+    Given an organization in the guided variant
+    When its paths are recorded as models then llmops, models is begun and then completed
+    Then the state keeps the paths in order, lists models as done and records no provider
 
   @integration
   Scenario: completing a path is idempotent

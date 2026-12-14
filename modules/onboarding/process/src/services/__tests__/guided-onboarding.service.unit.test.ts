@@ -266,6 +266,29 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     expect(state.paths).toEqual(["gateway", "llmops"]);
   });
 
+  /** @scenario "the models path is recorded, begun and completed like any other, with no provider" */
+  it("records, begins and completes the models path without touching the provider", async () => {
+    const { api } = createOrganizations({
+      org_1: { state: { paths: [], donePaths: [] }, variant: "guided" },
+    });
+    const service = GuidedOnboardingService.create({
+      organizations: api,
+      announce: async () => {},
+    });
+    const actor = { organizationId: "org_1", userId: "user_1" };
+
+    const picked = await service.recordPaths(actor, { paths: ["models", "llmops"] });
+    expect(picked.paths).toEqual(["models", "llmops"]);
+
+    const begun = await service.beginPath(actor, { path: "models" });
+    expect(begun.currentPath).toBe("models");
+
+    const done = await service.completePath(actor, { path: "models" });
+    expect(done.donePaths).toEqual(["models"]);
+    expect(done.paths).toEqual(["models", "llmops"]);
+    expect(done.provider).toBeUndefined();
+  });
+
   /** @scenario "completing a path is idempotent" */
   it("changes nothing on a second completion of the same path", async () => {
     const { api } = createOrganizations({

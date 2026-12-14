@@ -132,7 +132,10 @@ export function parseOnboardingVariant(signupData: unknown): OnboardingVariant |
 /** The `/api/v1/onboarding/guided` REST door's own parameters and credential. */
 
 const guidedPathRestParamsSchemaDefinition = z.object({
-  path: z.string().min(1).describe("The onboarding path: llmops, coding, gateway or governance."),
+  path: z
+    .string()
+    .min(1)
+    .describe("The onboarding path: llmops, coding, gateway, governance or models."),
 });
 export interface GuidedPathRestParamsSchema extends Named<
   typeof guidedPathRestParamsSchemaDefinition

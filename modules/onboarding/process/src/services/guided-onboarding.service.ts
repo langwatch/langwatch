@@ -2,7 +2,7 @@ import { createLogger } from "@langwatch/observability";
 /**
  * Guided onboarding state, owned by `modules/organization`
  * (`Organization.signupData.guidedOnboarding`) and reached only through
- * `OrganizationApi`. A path outside the four the product knows is refused.
+ * `OrganizationApi`. A path outside the five the product knows is refused.
  * @see specs/features/onboarding/guided-onboarding-variant.feature
  */
 import {
