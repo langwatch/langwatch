@@ -98,3 +98,15 @@ export const NoData: Story = {
     emptyDescription: "Send a request through your project and it appears here within a minute.",
   },
 };
+
+const percent = ({ value }: { value: number }) => `${Math.round(value * 100)}%`;
+
+/** A rate with a dashed marker where a new version started. */
+export const WithMarker: Story = {
+  args: {
+    label: "Pass rate per day",
+    series: [series({ name: "Pass rate", values: [0.94, 0.95, 0.93, 0.86, 0.84, 0.85, 0.83] })],
+    formatValue: percent,
+    markers: [{ label: "Thu 8 Oct", name: "v8" }],
+  },
+};

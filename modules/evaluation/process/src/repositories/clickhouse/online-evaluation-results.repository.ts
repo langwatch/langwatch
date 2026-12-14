@@ -1,0 +1,339 @@
+import {
+  type ClickHouseClientResolver,
+  ClickHouseColumns,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
+import { EventUtils } from "@langwatch/eventing";
+import { createLogger } from "@langwatch/observability";
+import { Temporal, toDate } from "@langwatch/time";
+
+import {
+  MATCHED_RESULT_LABEL,
+  OnlineEvaluationResultsRepository,
+  type OnlineEvaluationResultBucket,
+  type OnlineEvaluationResultBucketQuery,
+  type OnlineEvaluationResultGranularity,
+  type OnlineEvaluationScoreQuery,
+  type OnlineEvaluationScoreSpread,
+} from "../online-evaluation-results.repository.ts";
+import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+
+const logger = createLogger("langwatch:evaluation:clickhouse.online-evaluation-results");
+
+const TABLE_NAME = "evaluation_runs" as const;
+const RUNS = "runs" as const;
+
+const RESULTS_CLICKHOUSE_SETTINGS = {
+  max_bytes_before_external_group_by: "500000000",
+  max_execution_time: 15,
+} as const;
+
+/** Goose 00137 and 00141 columns, read as NULL while the tenant's target lacks them (NO-HOLDS). */
+const LATE_COLUMNS = {
+  EvaluatorVersion: "CAST(NULL AS Nullable(UInt32))",
+  Origin: "CAST(NULL AS Nullable(String))",
+  CostUsd: "CAST(NULL AS Nullable(Float64))",
+} as const;
+
+/**
+ * Only `online` and `backfill` count: `audit` and `evaluate` (a plain evaluate call) never do.
+ * A run without an origin predates the column. Under a monitor id it is the online runtime's,
+ * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
+ */
+const ONLINE_ORIGINS = "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
+
+/** The run's second, and its zone's offset then; an hour is the run's own wall-clock hour. */
+const RUN_SECOND = "toUnixTimestamp(toDateTime(ScheduledAt))";
+const RUN_OFFSET = "timeZoneOffset(toDateTime(ScheduledAt, {timeZone:String}))";
+
+/**
+ * Each matches `bucketStartOf` in the rules. The hour skips `toStartOfHour`, which floors to
+ * the UTC hour across a half-hour zone's clock change.
+ */
+const BUCKET_START: Record<OnlineEvaluationResultGranularity, string> = {
+  hour: `toDateTime(${RUN_SECOND} - ((${RUN_SECOND} + ${RUN_OFFSET}) % 3600))`,
+  day: "toStartOfDay(toDateTime(ScheduledAt), {timeZone:String})",
+  week: "toDateTime(toMonday(ScheduledAt, {timeZone:String}), {timeZone:String})",
+};
+
+const clickHouseMomentOf = (epochMilliseconds: number): ReturnType<typeof toDate> =>
+  toDate(Temporal.Instant.fromEpochMilliseconds(epochMilliseconds));
+
+/**
+ * Each run of the named monitors scheduled in the window at its latest revision. The tenant
+ * predicate and the removed-trace anti-join read the raw table; `late` names the late columns.
+ */
+const latestRunsSql = (late: string): string => `
+  SELECT
+    tupleElement(Latest, 1) AS EvaluatorId,
+    tupleElement(Latest, 2) AS Status,
+    tupleElement(Latest, 3) AS Score,
+    tupleElement(Latest, 4) AS Passed,
+    tupleElement(Latest, 5) AS Label,
+    tupleElement(Latest, 6) AS ScheduledAt,
+    tupleElement(Latest, 7) AS EvaluatorVersion,
+    tupleElement(Latest, 8) AS Origin,
+    tupleElement(Latest, 9) AS CostUsd,
+    tupleElement(Latest, 10) AS IsGuardrail
+  FROM (
+    SELECT
+      EvaluationId,
+      argMax(
+        tuple(
+          EvaluatorId, Status, Score, Passed, Label, ScheduledAt,
+          EvaluatorVersion, Origin, CostUsd, IsGuardrail
+        ),
+        UpdatedAt
+      ) AS Latest
+    FROM (
+      SELECT
+        ${RUNS}.EvaluationId AS EvaluationId, ${RUNS}.UpdatedAt AS UpdatedAt,
+        ${RUNS}.EvaluatorId AS EvaluatorId, ${RUNS}.Status AS Status,
+        ${RUNS}.Score AS Score, ${RUNS}.Passed AS Passed, ${RUNS}.Label AS Label,
+        ${RUNS}.ScheduledAt AS ScheduledAt, ${RUNS}.IsGuardrail AS IsGuardrail, ${late}
+      FROM ${TABLE_NAME} AS ${RUNS}
+      WHERE TenantId = {tenantId:String}
+        AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+        AND EvaluatorId IN {monitorIds:Array(String)}
+        AND ScheduledAt >= {start:DateTime64(3)}
+        AND ScheduledAt < {end:DateTime64(3)}
+    )
+    GROUP BY EvaluationId
+  )
+`;
+
+const bucketsSql = ({
+  late,
+  granularity,
+  byVersion,
+}: {
+  late: string;
+  granularity: OnlineEvaluationResultGranularity;
+  byVersion: boolean;
+}): string => `
+  SELECT
+    EvaluatorId,
+    toInt64(toUnixTimestamp(${BUCKET_START[granularity]})) * 1000 AS BucketStart,
+    ${byVersion ? "EvaluatorVersion" : "CAST(NULL AS Nullable(UInt32))"} AS Version,
+    countIf(Status = 'processed') AS Runs,
+    countIf(Status = 'error') AS Errors,
+    countIf(Status = 'skipped') AS Skipped,
+    countIf(Status = 'processed' AND Passed = 1) AS PassedRuns,
+    countIf(Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
+    countIf(Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
+    sumIf(ifNull(Score, 0), Status = 'processed') AS ScoreSum,
+    countIf(Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
+    sumMapIf([ifNull(Label, '')], [toUInt64(1)], Status = 'processed') AS LabelCounts,
+    sum(ifNull(CostUsd, 0)) AS CostSum,
+    count(CostUsd) AS CostCount,
+    toUnixTimestamp64Milli(min(ScheduledAt)) AS FirstRunAt,
+    toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
+  FROM (${latestRunsSql(late)})
+  WHERE ${ONLINE_ORIGINS}
+  GROUP BY EvaluatorId, BucketStart, Version
+  ORDER BY EvaluatorId, BucketStart, Version
+`;
+
+const scoreBoundsSql = (late: string): string => `
+  SELECT min(Score) AS Low, max(Score) AS High, count() AS Scored
+  FROM (${latestRunsSql(late)})
+  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+`;
+
+const scoreBinsSql = (late: string): string => `
+  SELECT
+    if(
+      {high:Float64} = {low:Float64},
+      0,
+      least(toUInt32(floor((Score - {low:Float64}) / ({high:Float64} - {low:Float64}) * {bins:UInt32})), {bins:UInt32} - 1)
+    ) AS Bin,
+    count() AS Count
+  FROM (${latestRunsSql(late)})
+  WHERE ${ONLINE_ORIGINS} AND Status = 'processed' AND Score IS NOT NULL
+    AND Score >= {low:Float64} AND Score <= {high:Float64}
+  GROUP BY Bin
+  ORDER BY Bin
+`;
+
+type ClickHouseBucketRow = {
+  EvaluatorId: string;
+  BucketStart: number | string;
+  Version: number | null;
+  Runs: number | string;
+  Errors: number | string;
+  Skipped: number | string;
+  PassedRuns: number | string;
+  PassCount: number | string;
+  MatchedRuns: number | string;
+  ScoreSum: number;
+  ScoreCount: number | string;
+  /** sumMap's answer: the labels seen and, in step, how often each was seen. */
+  LabelCounts: [string[], (number | string)[]];
+  CostSum: number;
+  CostCount: number | string;
+  FirstRunAt: number | string;
+  LastRunAt: number | string;
+};
+
+type ClickHouseScoreBoundsRow = {
+  Low: number | null;
+  High: number | null;
+  Scored: number | string;
+};
+type ClickHouseScoreBinRow = { Bin: number | string; Count: number | string };
+
+/** Unlabelled results land under the empty key; that key is not a label. */
+const toLabelCounts = (counts: ClickHouseBucketRow["LabelCounts"]): Record<string, number> => {
+  const [labels, occurrences] = counts;
+  return Object.fromEntries(
+    labels.flatMap((label, index) =>
+      label === "" ? [] : [[label, Number(occurrences[index] ?? 0)] as const],
+    ),
+  );
+};
+
+type OnlineEvaluationResultsClickHouseOptions = {
+  resolveClient: EvaluationClickHouseResolver;
+  /** The client whose column list says which late columns the tenant's target has. */
+  resolveQueryClient?: ClickHouseClientResolver;
+};
+
+/** The S1 list and S4 Results reads over `evaluation_runs` (ADR-245). */
+export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluationResultsRepository {
+  static create(
+    options: OnlineEvaluationResultsClickHouseOptions,
+  ): ClickHouseOnlineEvaluationResultsRepository {
+    return new ClickHouseOnlineEvaluationResultsRepository(options);
+  }
+
+  private constructor(private readonly options: OnlineEvaluationResultsClickHouseOptions) {
+    super();
+  }
+
+  async findBuckets(
+    input: OnlineEvaluationResultBucketQuery,
+  ): Promise<OnlineEvaluationResultBucket[]> {
+    if (input.monitorIds.length === 0 || input.endMs <= input.startMs) return [];
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findBuckets",
+    );
+    const rows = await this.read<ClickHouseBucketRow>({
+      tenantId: input.tenantId,
+      monitorCount: input.monitorIds.length,
+      query: bucketsSql({
+        late: await this.lateColumns(input.tenantId),
+        granularity: input.granularity,
+        byVersion: input.byVersion,
+      }),
+      params: {
+        monitorIds: [...input.monitorIds],
+        start: clickHouseMomentOf(input.startMs),
+        end: clickHouseMomentOf(input.endMs),
+        timeZone: input.timeZone,
+        matchedLabel: MATCHED_RESULT_LABEL,
+      },
+    });
+    return rows.map((row): OnlineEvaluationResultBucket => ({
+      monitorId: row.EvaluatorId,
+      start: Number(row.BucketStart),
+      version: row.Version === null ? null : Number(row.Version),
+      runs: Number(row.Runs),
+      errors: Number(row.Errors),
+      skipped: Number(row.Skipped),
+      passed: Number(row.PassedRuns),
+      passCount: Number(row.PassCount),
+      matched: Number(row.MatchedRuns),
+      scoreSum: Number(row.ScoreSum),
+      scoreCount: Number(row.ScoreCount),
+      labelCounts: toLabelCounts(row.LabelCounts),
+      costUsd: Number(row.CostSum),
+      costCount: Number(row.CostCount),
+      firstRunAt: Number(row.FirstRunAt),
+      lastRunAt: Number(row.LastRunAt),
+    }));
+  }
+
+  async findScoreSpread(
+    input: OnlineEvaluationScoreQuery,
+  ): Promise<OnlineEvaluationScoreSpread | null> {
+    if (input.endMs <= input.startMs || input.bins < 1) return null;
+    EventUtils.validateTenantId(
+      { tenantId: input.tenantId },
+      "ClickHouseOnlineEvaluationResultsRepository.findScoreSpread",
+    );
+    const late = await this.lateColumns(input.tenantId);
+    const window = {
+      monitorIds: [input.monitorId],
+      start: clickHouseMomentOf(input.startMs),
+      end: clickHouseMomentOf(input.endMs),
+    };
+    const [bounds] = await this.read<ClickHouseScoreBoundsRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: scoreBoundsSql(late),
+      params: window,
+    });
+    if (!bounds || Number(bounds.Scored) === 0 || bounds.Low === null || bounds.High === null) {
+      return null;
+    }
+    const low = Number(bounds.Low);
+    const high = Number(bounds.High);
+    const bins = await this.read<ClickHouseScoreBinRow>({
+      tenantId: input.tenantId,
+      monitorCount: 1,
+      query: scoreBinsSql(late),
+      params: { ...window, low, high, bins: input.bins },
+    });
+    const counts = Array.from({ length: input.bins }, () => 0);
+    for (const bin of bins) {
+      const index = Number(bin.Bin);
+      if (index >= 0 && index < counts.length) counts[index] = Number(bin.Count);
+    }
+    return { min: low, max: high, counts };
+  }
+
+  private async read<Row>({
+    tenantId,
+    monitorCount,
+    query,
+    params,
+  }: {
+    tenantId: string;
+    monitorCount: number;
+    query: string;
+    params: Record<string, unknown>;
+  }): Promise<Row[]> {
+    const client = await this.options.resolveClient(tenantId);
+    try {
+      const result = await client.query({
+        query,
+        query_params: { tenantId, ...params },
+        format: "JSONEachRow",
+        clickhouse_settings: RESULTS_CLICKHOUSE_SETTINGS,
+      });
+      return await result.json<Row>();
+    } catch (error) {
+      logger.warn(
+        {
+          tenantId,
+          monitorCount,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "Failed to load online evaluation results",
+      );
+      throw error;
+    }
+  }
+
+  /** The late columns the tenant's own target answers, the missing ones as NULL. */
+  private async lateColumns(tenantId: string): Promise<string> {
+    const input = { table: TABLE_NAME, alias: RUNS, columns: LATE_COLUMNS };
+    const { resolveQueryClient } = this.options;
+    if (!resolveQueryClient) return ClickHouseColumns.named(input);
+    // An unreachable client names every column; the read itself then fails as it would have.
+    const client = await resolveQueryClient(tenantId).catch(() => undefined);
+    if (!client) return ClickHouseColumns.named(input);
+    return client.columns({ tenantId }).select(input);
+  }
+}

@@ -32,6 +32,7 @@ import {
 import { LangyFeedbackPromptService } from "./langy-feedback-prompt.service.ts";
 import { LangyFinalPartsService } from "./langy-final-parts.service.ts";
 import { LangyMessageService } from "./langy-message.service.ts";
+import type { LangyTeamReadGateService } from "./langy-team-read-gate.service.ts";
 import {
   LangyService,
   type OpenLangyRelay,
@@ -52,6 +53,7 @@ abstract class LangyTrustedMessage {
 /** Application-owned technical credential adapters; the repository remains private. */
 type LangyCredentialComposition = {
   sessionKeys: LangySessionKeyMintingService;
+  teamKeys: Pick<ApiKeyApi, "mintRunKey">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;
@@ -94,6 +96,8 @@ export type LangyServiceCompositionOptions = {
   openRelay: OpenLangyRelay;
   feedbackPrompts: LangyFeedbackPromptRepository;
   blockMetrics: LangyBlockMetrics;
+  /** Release first, then live membership, for every read of a team row (ADR-232). */
+  teamGate?: Pick<LangyTeamReadGateService, "ask">;
 };
 
 interface LangyPostgresServiceOptions {
@@ -163,11 +167,9 @@ export class LangyPostgresService {
       turnStates: this.repositories.conversationTurnState,
       finalParts: LangyFinalPartsService.create(options.blockMetrics.blockCounter()),
       runtime: options.runtime,
+      teamGate: options.teamGate ?? null,
     });
-    const messages = LangyMessageService.create(
-      this.repositories.messages,
-      this.repositories.conversations,
-    );
+    const messages = LangyMessageService.create(this.repositories.messages, conversations);
     const credentials = LangyCredentialService.create({
       repository: this.repositories.credentials,
       ...options.credentials,
