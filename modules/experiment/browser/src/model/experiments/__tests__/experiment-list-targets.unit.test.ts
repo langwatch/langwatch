@@ -420,3 +420,23 @@ describe("given results that are skipped or named like inherited properties", ()
     }
   });
 });
+
+describe("given a thin target whose rate equals a runner-up tied with the leader", () => {
+  const specs = [
+    { id: "t1", n: 100, passed: 90 },
+    { id: "t2", n: 98, passed: 84 },
+    { id: "t3", n: 7, passed: 6 },
+  ];
+
+  /** @scenario Too few items are never crowned */
+  it("never crowns the thin target, whatever order the targets come in", () => {
+    for (const order of [specs, [specs[0]!, specs[2]!, specs[1]!], [...specs].reverse()]) {
+      const targets = targetResultsOf(runOf(order));
+      const ranked = rankTargets({ targets, metric });
+      const rankOfId = (id: string) => ranked.find((r) => r.target.id === id)?.rank;
+      expect([rankOfId("t1"), rankOfId("t2")]).toEqual([1, 1]);
+      expect(rankOfId("t3")).toBeGreaterThan(1);
+      expect(tieNoteOf({ ranked, metric })?.lead).toBe("No clear winner:");
+    }
+  });
+});

@@ -243,7 +243,10 @@ function rankOf({
     decidedItems({ target, metric }) < MIN_DECIDED_ITEMS_TO_CALL;
   const crownable = leader && (!thin(entry.target) || thin(leader.target));
   if (leader && crownable && isTied({ a: entry.target, b: leader.target, metric })) return 1;
-  if (previous && previous.value === entry.value) return previous.rank;
+  // A thin target does not inherit the leaders' rank from an equal value.
+  if (previous && previous.value === entry.value && (previous.rank !== 1 || crownable)) {
+    return previous.rank;
+  }
   return index + 1;
 }
 
