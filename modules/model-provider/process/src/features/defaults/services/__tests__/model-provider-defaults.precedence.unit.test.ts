@@ -1,12 +1,18 @@
 // A default can be set at three scopes and more than once at each: the nearest scope wins, and
 // within a scope the most recently created config does — both decide silently which model runs.
 
-import { borrowedInheritKey } from "@langwatch/model-provider-contract";
+import { borrowedInheritKey, type ModelDefaultFeature } from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import type { ModelDefaultRepository } from "../../../../repositories/model-default.repository.ts";
+import type { ModelProviderRepository } from "../../../../repositories/model-provider.repository.ts";
+import type { ModelProviderAuthorizationService } from "../../../../services/model-provider-authorization.service.ts";
+import type { ModelProviderScopeService } from "../../../../services/model-provider-scope.service.ts";
+import type { ModelProviderCatalog } from "../../../../services/registry-model-provider-catalog.service.ts";
 import { ModelProviderDefaultsService } from "../model-provider-defaults.service.ts";
 
-const FEATURES = [
+const FEATURES: ModelDefaultFeature[] = [
   { key: "prompt.create_default", role: "DEFAULT", displayName: "Prompts", description: "" },
   { key: "langy.chat", role: "LANGY", displayName: "Langy", description: "" },
   { key: "scenarios.judge", role: "JUDGE", displayName: "Scenario judge", description: "" },
@@ -37,33 +43,31 @@ function config(
   return { id, config: values, createdAt, authorId: null, scopes: [{ scopeType, scopeId }] };
 }
 
-function serviceOver(configs: Config[]) {
-  return ModelProviderDefaultsService.create(serviceOptions(configs) as never);
-}
-
-function serviceOptions(configs: Config[]) {
-  return {
-    scopes: {
+function serviceOver(configs: Config[], providers = createApiFixture<ModelProviderRepository>()) {
+  return ModelProviderDefaultsService.create({
+    scopes: createApiFixture<ModelProviderScopeService>({
       getProjectContext: async () => ({
+        projectId: "project-1",
+        projectName: "Web",
         teamId: "team-1",
         organizationId: "organization-1",
         organizationName: "Acme",
       }),
       listAvailableScopes: async () => SCOPES,
       getProjectScopes: async () => [],
-    },
-    defaults: {
+    }),
+    defaults: createApiFixture<ModelDefaultRepository>({
       findForOrganization: async () => configs,
       findForProject: async () => configs,
-    },
-    catalog: {
+    }),
+    catalog: createApiFixture<ModelProviderCatalog>({
       defaultFeatures: () => FEATURES,
       // Identity: normalisation is the catalogue's business, not this one's.
-      normalizeDefaultModel: ({ model }: { model: string }) => model,
-    },
-    providers: {},
-    authorization: {},
-  };
+      normalizeDefaultModel: ({ model }) => model,
+    }),
+    providers,
+    authorization: createApiFixture<ModelProviderAuthorizationService>(),
+  });
 }
 
 async function effectiveFor(configs: Config[]) {
@@ -181,13 +185,13 @@ describe("ModelProviderDefaultsService precedence", () => {
 
     /** @scenario "The drawer's Langy row inherits only a model Langy can run" */
     it("hands the drawer the wider Default Langy can run, past one it cannot", async () => {
-      const service = ModelProviderDefaultsService.create({
-        ...(serviceOptions([
+      const service = serviceOver(
+        [
           config("c1", "TEAM", "team-1", { DEFAULT: "openai/gpt-5-pro" }),
           config("c2", "ORGANIZATION", "organization-1", { DEFAULT: "openai/gpt-5.5" }),
-        ]) as object),
-        providers: { findForProject: async () => [] },
-      } as never);
+        ],
+        createApiFixture<ModelProviderRepository>({ findForProject: async () => [] }),
+      );
 
       const { inherited } = await service.getInheritedValues({
         projectId: "project-1",
