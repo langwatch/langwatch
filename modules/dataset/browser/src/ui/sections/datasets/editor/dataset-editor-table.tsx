@@ -63,6 +63,7 @@ import {
   type EditorRecord,
   rekeyEditorRecords,
 } from "../../../../behavior/use-dataset-editor-store.ts";
+import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-columns.ts";
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
 import { type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
@@ -93,6 +94,7 @@ import {
   ColumnFilterProvider,
   useColumnFilterReview,
 } from "./column-filter.tsx";
+import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
 /**
  * Imperative surface for external writers that stream changes into the
@@ -1007,6 +1009,16 @@ export function DatasetEditorTable({
 
   const allSelected = selectedRows.size === rowCount && rowCount > 0;
 
+  const visibility = useColumnVisibility({
+    enabled: hasReviewTools,
+    projectId: project?.id,
+    datasetId,
+    columns,
+    data: databaseDataset.data,
+    holdingPreviousData,
+    hasFailed: !!databaseDatasetError,
+    clearSelection: () => setSelectedCell(undefined),
+  });
   const filterReview = useColumnFilterReview({
     enabled: hasReviewTools,
     datasetId,
@@ -1016,7 +1028,7 @@ export function DatasetEditorTable({
     hasFailed: !!databaseDatasetError,
     data: databaseDataset.data,
     hasPendingWrites,
-    hiddenColumns: [],
+    hiddenColumns: visibility.hidden,
     setSelectedCell,
   });
 
@@ -1025,7 +1037,7 @@ export function DatasetEditorTable({
     () =>
       buildTableColumns({
         columnHelper,
-        columns,
+        columns: visibility.visibleColumns,
         allSelected,
         rowCount,
         selectedRows,
@@ -1036,7 +1048,7 @@ export function DatasetEditorTable({
       }),
     [
       columnHelper,
-      columns,
+      visibility.visibleColumns,
       allSelected,
       rowCount,
       selectedRows,
@@ -1064,7 +1076,7 @@ export function DatasetEditorTable({
   useClearSelectionOnOutsideClick({ store, tableRef, setSelectedCell });
 
   useTableKeyboardNavigation({
-    datasetColumns: columns,
+    datasetColumns: visibility.visibleColumns,
     targets: [],
     displayRowCount,
     editingCell,
@@ -1154,7 +1166,12 @@ export function DatasetEditorTable({
         onEditColumns={() => editColumnsDrawer.onOpen()}
         headerActions={headerActions}
         headerSlot={headerSlot}
-        reviewBar={filterReview.reviewBar}
+        reviewBar={reviewBarOf({
+          filterBar: filterReview.reviewBar,
+          picker: visibility.picker,
+          hiddenCount: visibility.hiddenCount,
+          onShowAll: visibility.showAll,
+        })}
       />
 
       <EditorSelectionBar
@@ -1191,11 +1208,14 @@ export function DatasetEditorTable({
               ref={tableRef}
               id={GRID_ID}
               data-testid="dataset-editor-grid"
-              style={{ minWidth: CHECKBOX_WIDTH_PX + columns.length * MIN_COLUMN_WIDTH_PX }}
+              style={{
+                minWidth:
+                  CHECKBOX_WIDTH_PX + visibility.visibleColumns.length * MIN_COLUMN_WIDTH_PX,
+              }}
             >
               <colgroup>
                 <col style={{ width: CHECKBOX_WIDTH_PX }} />
-                {columns.map((col) => (
+                {visibility.visibleColumns.map((col) => (
                   <col key={col.id} />
                 ))}
               </colgroup>
@@ -1360,6 +1380,26 @@ function reviewToolsApply({
   datasetId: string | undefined;
 }): boolean {
   return reviewTools && !!datasetId;
+}
+
+/** The filter bar plus the Columns menu and its hidden-count note. */
+function reviewBarOf({
+  filterBar,
+  picker,
+  hiddenCount,
+  onShowAll,
+}: {
+  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
+  picker: TableToolbarProps["columns"];
+  hiddenCount: number;
+  onShowAll: () => void;
+}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
+  if (!filterBar) return undefined;
+  return {
+    ...filterBar,
+    columns: picker,
+    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
+  };
 }
 
 /** A selection only reaches the page on screen; say so once the dataset spans pages. */

@@ -21,6 +21,11 @@ vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   }),
 }));
 
+const downloadCsvSpy = vi.fn();
+vi.mock("@langwatch/csv/download", () => ({
+  downloadCsv: (args: unknown) => downloadCsvSpy(args),
+}));
+
 const updateMutate = vi.fn();
 const listPaginatedQuery = vi.fn();
 const refetchSpy = vi.fn();
@@ -133,6 +138,7 @@ beforeEach(() => {
   listPaginatedQuery.mockReset();
   refetchSpy.mockReset();
   downloadAsync.mockReset();
+  downloadCsvSpy.mockReset();
   window.localStorage.clear();
   setUiStorageReader("user-1");
   listPaginatedQuery.mockReturnValue({ data: undefined, isLoading: false, refetch: vi.fn() });
@@ -310,6 +316,82 @@ describe("given the dataset page's reading tools", () => {
 
       await waitFor(() => expect(screen.queryByText("text contains message")).toBeNull());
     });
+  });
+});
+
+describe("given the Columns menu", () => {
+  const hideColumn = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(await screen.findByRole("button", { name: "Show or hide columns" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: name }));
+    await user.keyboard("{Escape}");
+  };
+
+  /** @scenario Hiding a column removes it from the grid and the choice is remembered */
+  it("hides a column, remembers it across a reload and brings it back with Show all", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    const first = renderEditor();
+    await screen.findByTestId("cell-0-label_0");
+
+    await hideColumn(user, "text");
+
+    await waitFor(() => expect(screen.queryByTestId("cell-0-text_1")).toBeNull());
+    expect(screen.getByTestId("dataset-hidden-columns")).toHaveTextContent("1 hidden");
+
+    first.unmount();
+    renderEditor();
+    await screen.findByTestId("cell-0-label_0");
+    expect(screen.queryByTestId("cell-0-text_1")).toBeNull();
+    expect(screen.getByTestId("dataset-hidden-columns")).toHaveTextContent("1 hidden");
+
+    await user.click(screen.getByRole("button", { name: "Show all" }));
+    expect(await screen.findByTestId("cell-0-text_1")).toBeInTheDocument();
+    expect(screen.queryByTestId("dataset-hidden-columns")).toBeNull();
+  });
+
+  /** @scenario The last visible column cannot be hidden */
+  it("locks the last visible column", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await screen.findByTestId("cell-0-label_0");
+
+    await hideColumn(user, "text");
+    await hideColumn(user, "meta");
+    await user.click(await screen.findByRole("button", { name: "Show or hide columns" }));
+
+    const last = await screen.findByRole("menuitemcheckbox", { name: "label" });
+    expect(last).toHaveAttribute("aria-disabled", "true");
+  });
+
+  /** @scenario The CSV download still has every column */
+  it("downloads every column while some are hidden", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    downloadAsync.mockResolvedValue({
+      columnTypes: defaultColumns,
+      datasetRecords: smallRows,
+    });
+    renderEditor();
+    await screen.findByTestId("cell-0-label_0");
+    await hideColumn(user, "text");
+
+    await user.click(screen.getByTestId("download-csv"));
+
+    await waitFor(() => expect(downloadCsvSpy).toHaveBeenCalled());
+    expect(downloadCsvSpy.mock.calls[0]?.[0]).toMatchObject({ fields: ["label", "text", "meta"] });
+  });
+
+  it("keeps a filter on a hidden column and says so on its chip", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await applyContains(user, "text", "message");
+    await screen.findByText("text contains message");
+
+    await hideColumn(user, "text");
+
+    expect(await screen.findByText("text contains message (hidden column)")).toBeInTheDocument();
   });
 });
 
