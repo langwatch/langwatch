@@ -111,6 +111,17 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then both count as a fail and resolved does not
 
   @integration
+  Scenario: The answers read as coloured chips next to a Skip chip
+    Given an LLM judge with the result type "Pass or fail"
+    Then the answer that counts as a fail is a red chip and the other a green one
+    And a Skip chip says a skipped trace counts as neither
+
+  @integration
+  Scenario: The model shows what it costs per 1,000 judged traces
+    Given the cost strip has priced the picked model
+    Then the model reads its price per 1,000 judged traces next to it
+
+  @integration
   Scenario: Every answer counting as a fail is refused
     Given a category judge whose answers are resolved and escalated
     When both are marked as a fail and the member presses Save
@@ -256,11 +267,42 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the panel says it couldn't run the test and offers Retry
 
   @integration
+  Scenario: Test it lists the matching traces before anything runs
+    Given a new evaluation whose query parses
+    When the editor opens Test it
+    Then Test it lists the traces of the last 7 days the query matches, the first variable as the title and the second under it
+    And no judge runs until the member presses Run on a trace or Run all
+
+  @integration
+  Scenario: Test it says when it cannot list the matching traces and offers Retry
+    When reading the traces the query matches fails before any was listed
+    Then Test it says it couldn't list them and Retry reads them again without running the judge
+
+  @integration
+  Scenario: Test it runs one listed trace on its own
+    Given Test it lists the matching traces
+    When the member presses Run on one trace
+    Then only that trace is judged and its verdict shows on its row
+    And the other traces keep their Run
+
+  @integration
+  Scenario: Test it says when a listed trace no longer matches the query
+    Given Test it lists a trace the query has since stopped matching
+    When the member presses Run on that trace
+    Then its row says it no longer matches the query instead of offering Run again
+
+  @integration
   Scenario: Test it off for the project says so
     When Test it answers that it is unavailable
     Then the panel says Test it is not on for this project
 
   # Save
+
+  @integration
+  Scenario: The Sample slider sets the share of matches judged
+    Given an LLM judge on Every match, where the slider is off
+    When the member picks Sample and moves the slider two steps up from 50%
+    Then the share field reads 52 and Save writes a sample of 0.52
 
   @integration
   Scenario: Saving a new evaluation writes its evaluator and the online evaluation
@@ -441,3 +483,16 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a saved evaluation with versions 1 and 2, where version 2 changed the prompt
     When the member opens History and compares v2
     Then the dialog shows the prompt's words before and after
+
+  @unit
+  Scenario: A judge's price per 1,000 reads in dollars, or under a cent
+    Given a judge's estimated cost per call
+    Then its price reads as dollars per 1,000 judged traces
+    And a price below one cent per 1,000 reads "under $0.01 per 1,000"
+
+  @unit
+  Scenario: A Test it row with no text in its variables is named by its trace
+    Given a matched trace whose variables are only numbers, booleans or empty, such as matched 0
+    Then its row reads "trace" and the trace id's last 8 characters, past any "trace_" prefix
+    And the line under it reads each variable by name, such as "matched 0 · tokens 48,210"
+    And a trace with text variables reads its first two texts, or one text over the short trace id and the other values
