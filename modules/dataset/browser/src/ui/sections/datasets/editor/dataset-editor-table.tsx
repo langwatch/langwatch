@@ -63,6 +63,7 @@ import {
   CHECKBOX_WIDTH_PX,
   CHECKBOX_WITH_OPEN_WIDTH_PX,
   useRowPanel,
+  useShownRead,
 } from "../../../../behavior/datasets/editor/use-open-row.ts";
 import {
   createDatasetEditorStore,
@@ -1059,6 +1060,10 @@ export function DatasetEditorTable({
   });
 
   const getRecords = useCallback(() => store.getState().records, [store]);
+  const shownRead = useShownRead({
+    read: { page: currentPage, total: totalRecordCount, isNarrowed: isSearching },
+    isHeld: holdingPreviousData || !!databaseDatasetError,
+  });
   const rowPanel = useRowPanel({
     enabled: hasReviewTools,
     // A refused filter withdraws the rows, so the panel must not keep showing one of them.
@@ -1067,6 +1072,7 @@ export function DatasetEditorTable({
     isSettled: isReadSettled({ holdingPreviousData, isLoading: databaseDataset.isLoading }),
     hasFailed: !!databaseDatasetError,
     currentPage,
+    shownPage: shownRead.page,
     pageCount: Math.max(1, Math.ceil(totalRecordCount / pageSize)),
     pageSize,
     hasPendingWrites,
@@ -1343,8 +1349,13 @@ export function DatasetEditorTable({
 
       <RowPanelView
         rowPanel={rowPanel}
-        total={rowPanelTotal({ totalRecordCount, currentPage, pageSize, rowCount })}
-        isNarrowed={isSearching}
+        total={rowPanelTotal({
+          totalRecordCount: shownRead.total,
+          currentPage: shownRead.page,
+          pageSize,
+          rowCount,
+        })}
+        isNarrowed={shownRead.isNarrowed}
         columns={columns}
         isEditing={!!editingCell}
       />

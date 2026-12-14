@@ -157,6 +157,12 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then the first row of page two is shown
 
     @integration
+    Scenario: The panel's title keeps to the row on screen while a read loads
+      Given the panel is open
+      When another page or a filter is still loading
+      Then the title still gives the open row's own place and total
+
+    @integration
     Scenario: The panel shows an unsaved edit
       Given a cell was just edited
       When I open its row

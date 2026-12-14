@@ -14,6 +14,7 @@ describe("useOpenRow()", () => {
       records,
       isSettled: true,
       currentPage: 1,
+      shownPage: 1,
       pageCount: 2,
       pageSize: 2,
       hasPendingWrites: false,
@@ -47,7 +48,8 @@ describe("useOpenRow()", () => {
       clearRowSelection: vi.fn(),
     };
     const view = renderHook(
-      (props: { currentPage: number }) => useOpenRow({ ...base, ...props, setPage: vi.fn() }),
+      (props: { currentPage: number }) =>
+        useOpenRow({ ...base, ...props, shownPage: props.currentPage, setPage: vi.fn() }),
       { initialProps: { currentPage: 1 } },
     );
     act(() => view.result.current.open("b"));
@@ -62,6 +64,7 @@ describe("useOpenRow()", () => {
     const base = {
       isSettled: true,
       currentPage: 1,
+      shownPage: 1,
       pageCount: 2,
       pageSize: 2,
       hasPendingWrites: false,
@@ -87,6 +90,7 @@ describe("useOpenRow()", () => {
     const base = {
       isSettled: true,
       currentPage: 1,
+      shownPage: 1,
       pageCount: 2,
       pageSize: 2,
       hasPendingWrites: false,

@@ -121,6 +121,31 @@ const smallRows = makeRows(3);
 /** 120 rows: 40 spam; with a page size of 50 the dataset spans three pages. */
 const manyRows = makeRows(120);
 
+/** Answers a held read with the previous one, as keepPreviousData does, until it is landed. */
+const holdReads = (isHeld: (input: Request) => boolean) => {
+  const served = listPaginatedQuery.getMockImplementation()!;
+  const listeners = new Set<() => void>();
+  let isLanded = false;
+  let previous: unknown;
+  listPaginatedQuery.mockImplementation((input: Request) => {
+    const [, rerender] = useReducer((n: number) => n + 1, 0);
+    useEffect(() => {
+      listeners.add(rerender);
+      return () => void listeners.delete(rerender);
+    }, []);
+    const result: unknown = served(input);
+    if (isLanded || !isHeld(input)) {
+      previous = result;
+      return result;
+    }
+    return { ...(previous as object), isPlaceholderData: true };
+  });
+  return () => {
+    isLanded = true;
+    act(() => listeners.forEach((notify) => notify()));
+  };
+};
+
 const renderEditor = () =>
   renderWithDesignSystem(<DatasetEditorTable datasetId="ds" reviewTools />);
 
@@ -252,23 +277,7 @@ describe("given the dataset page's reading tools", () => {
     it("keeps a second filter form open when the first filter's read lands", async () => {
       const user = userEvent.setup();
       const plain = serve(manyRows);
-      const served = listPaginatedQuery.getMockImplementation()!;
-      let isLanded = false;
-      const listeners = new Set<() => void>();
-      let previous: unknown;
-      listPaginatedQuery.mockImplementation((input: Request) => {
-        const [, rerender] = useReducer((n: number) => n + 1, 0);
-        useEffect(() => {
-          listeners.add(rerender);
-          return () => void listeners.delete(rerender);
-        }, []);
-        const result = served(input) as Record<string, unknown>;
-        if (!input?.columnFilters || isLanded) {
-          previous = result;
-          return result;
-        }
-        return { ...(previous as object), isPlaceholderData: true };
-      });
+      const land = holdReads((input) => !!input?.columnFilters);
       renderEditor();
 
       await applyContains(user, "label", "spam");
@@ -276,8 +285,7 @@ describe("given the dataset page's reading tools", () => {
       const box = await screen.findByRole("textbox", { name: "text contains" });
       await user.type(box, "half typed");
 
-      isLanded = true;
-      act(() => listeners.forEach((notify) => notify()));
+      land();
 
       await waitFor(() => expect(plain.at(-1)?.columnFilters).toHaveLength(1));
       expect(screen.getByRole("textbox", { name: "text contains" })).toHaveValue("half typed");
@@ -670,6 +678,42 @@ describe("given the row panel", () => {
     await user.click(screen.getByRole("button", { name: "Next row" }));
     await waitFor(() => expect(requests.at(-1)?.page).toBe(1));
     expect(requests.some((request) => request.page === 3)).toBe(false);
+  });
+
+  /** @scenario The panel's title keeps to the row on screen while a read loads */
+  it("keeps the title of the last row of page two while page three loads", async () => {
+    const user = userEvent.setup();
+    serve(manyRows);
+    const land = holdReads((input) => input?.page === 3);
+    renderEditor();
+    await user.click(await screen.findByTestId("pagination-next"));
+    await waitFor(() => expect(screen.getByText("message 99")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Open row 50" }));
+    expect(await screen.findByText("Row 100 of 120")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Next row" }));
+    expect(screen.getByText("Row 100 of 120")).toBeInTheDocument();
+
+    land();
+    expect(await screen.findByText("Row 101 of 120")).toBeInTheDocument();
+  });
+
+  /** @scenario The panel's title keeps to the row on screen while a read loads */
+  it("keeps the title while the pager or a filter loads other rows", async () => {
+    const user = userEvent.setup();
+    serve(manyRows);
+    const land = holdReads((input) => input?.page === 2 || !!input?.columnFilters?.length);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 5" }));
+    expect(await screen.findByText("Row 5 of 120")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("pagination-next"));
+    expect(screen.getByText("Row 5 of 120")).toBeInTheDocument();
+    await applyContains(user, "label", "ham");
+    expect(screen.getByText("Row 5 of 120")).toBeInTheDocument();
+
+    land();
+    expect(await screen.findByText("Match 3 of 80")).toBeInTheDocument();
   });
 
   it("never reports a position past the total for a row just added", async () => {

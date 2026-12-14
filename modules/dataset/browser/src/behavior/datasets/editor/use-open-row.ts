@@ -71,6 +71,23 @@ function returnToCrossingPage({
   if (from !== undefined) setPage(from);
 }
 
+/** What the panel's title says about a read: its page, its total and whether it is narrowed. */
+type ShownRead = { page: number; total: number; isNarrowed: boolean };
+
+/** The read the rows on screen came from: the last settled one while the next loads or fails. */
+export function useShownRead({
+  read,
+  isHeld,
+}: {
+  read: ShownRead;
+  /** The rows on screen are still the previous read's. */
+  isHeld: boolean;
+}): ShownRead {
+  const shown = useRef(read);
+  if (!isHeld) shown.current = read;
+  return shown.current;
+}
+
 /** A failed read leaves the old page's records in the store; stop waiting for the new ones. */
 function useEndCrossingOnFailure({
   hasFailed,
@@ -149,6 +166,7 @@ export function useOpenRow({
   isSettled,
   hasFailed,
   currentPage,
+  shownPage,
   pageCount,
   pageSize,
   hasPendingWrites,
@@ -161,6 +179,8 @@ export function useOpenRow({
   /** The read for the page on screen failed, so the crossing will never land. */
   hasFailed: boolean;
   currentPage: number;
+  /** The page the records on screen came from: the old one while the next loads. */
+  shownPage: number;
   pageCount: number;
   pageSize: number;
   hasPendingWrites: boolean;
@@ -224,7 +244,7 @@ export function useOpenRow({
       index,
       pageSize,
       // While crossing, the records are still the page being left.
-      page: crossing.current?.fromPage ?? currentPage,
+      page: crossing.current?.fromPage ?? shownPage,
     }),
     record: records[index],
     isCrossing,
