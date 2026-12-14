@@ -77,6 +77,12 @@ export const KEEP_ARCHIVED_TRACES_OUTPUT_ATTRIBUTE_KEYS: ReadonlySet<string> = n
   "langwatch.labels",
 ]);
 
+/** coding-agent's copy of the session events that declare attributes, which LangWatchQL joins. */
+export const CODING_AGENT_SESSION_DECLARATIONS_TABLE = "coding_agent_session_declarations";
+
+/** The SessionId of the tenantless row coding-agent writes once a target's older rows are in. */
+export const SESSION_DECLARATIONS_FILLED_MARKER = "__fill_complete__";
+
 /** The table holding each trace's archive, restore and erasure markers (ADR-217). */
 export const TRACE_REMOVALS_TABLE = "trace_removals";
 
