@@ -1,7 +1,216 @@
 {
-  "updatedAt": "2026-12-04T11:46:59.000Z",
-  "modelCount": 602,
+  "updatedAt": "2026-12-14T02:13:38.877Z",
+  "modelCount": 624,
   "models": {
+    "openai/gpt-6.3-astra": {
+      "id": "openai/gpt-6.3-astra",
+      "name": "OpenAI: GPT-6.3 Astra",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000008,
+        "outputCostPerToken": 0.00004,
+        "inputCacheReadPerToken": 4e-7,
+        "inputCacheWritePerToken": 0.00001,
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000016,
+            "outputCostPerToken": 0.00006,
+            "inputCacheReadPerToken": 8e-7,
+            "inputCacheWritePerToken": 0.00002
+          }
+        ]
+      },
+      "contextLength": 1050000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file+audio->text",
+      "mode": "chat",
+      "description": "GPT-6.3 Astra is the flagship model in the GPT-6.3 series from OpenAI, built for the hardest work. It is suited for agentic coding, frontend and physical engineering, and professional work,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/gpt-6.3-astra:batch": {
+      "id": "openai/gpt-6.3-astra:batch",
+      "name": "OpenAI: GPT-6.3 Astra (batch)",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000004,
+        "outputCostPerToken": 0.00002,
+        "inputCacheReadPerToken": 2e-7,
+        "inputCacheWritePerToken": 0.000005,
+        "webSearchCostPerQuery": 0.01,
+        "tiers": [
+          {
+            "promptTokensAbove": 272000,
+            "inputCostPerToken": 0.000008,
+            "outputCostPerToken": 0.00003,
+            "inputCacheReadPerToken": 4e-7,
+            "inputCacheWritePerToken": 0.00001
+          }
+        ]
+      },
+      "contextLength": 1050000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file+audio->text",
+      "mode": "chat",
+      "description": "GPT-6.3 Astra is the flagship model in the GPT-6.3 series from OpenAI, built for the hardest work. It is suited for agentic coding, frontend and physical engineering, and professional work,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "gemini/gemini-nano-banana-3": {
+      "id": "gemini/gemini-nano-banana-3",
+      "name": "Google: Nano Banana 3",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0.0000015,
+        "outputCostPerToken": 0.0000075,
+        "imageOutputCostPerToken": 0.00003,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 131072,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "seed",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image->text+image",
+      "mode": "chat",
+      "description": "Nano Banana 3 (Gemini Nano Banana 3) is Google's image generation and editing model, succeeding Nano Banana 2.1. It accepts text and image inputs and returns images with optional text....",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": true,
+      "supportsAudioOutput": false
+    },
+    "qwen/qwen4-35b-a3b": {
+      "id": "qwen/qwen4-35b-a3b",
+      "name": "Qwen: Qwen4 35B A3B",
+      "provider": "qwen",
+      "pricing": {
+        "inputCostPerToken": 2.4e-8,
+        "outputCostPerToken": 1.44e-7,
+        "inputCacheReadPerToken": 1.2e-9
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "qwen/qwen4-35b-a3b:tee": {
+      "id": "qwen/qwen4-35b-a3b:tee",
+      "name": "Qwen: Qwen4 35B A3B (TEE)",
+      "provider": "qwen",
+      "pricing": {
+        "inputCostPerToken": 2.9e-8,
+        "outputCostPerToken": 1.75e-7,
+        "inputCacheReadPerToken": 1.45e-9
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Qwen4-35B-A3B is an open-weight multimodal model from Alibaba's Qwen team, built on the same architecture as Qwen4 Max. It is suited for coding, tool-driven agents, and long-running knowledge work, and...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "minimax/minimax-m4": {
       "id": "minimax/minimax-m4",
       "name": "MiniMax: MiniMax M4",
@@ -58,6 +267,7 @@
         "response_format",
         "seed",
         "stop",
+        "strict_tool_schemas",
         "structured_outputs",
         "temperature",
         "tool_choice",
@@ -85,7 +295,8 @@
       "pricing": {
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000003,
-        "inputCacheReadPerToken": 3e-8
+        "inputCacheReadPerToken": 3e-8,
+        "webSearchCostPerQuery": 0.012
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 131072,
@@ -97,6 +308,45 @@
         "max_tokens",
         "min_p",
         "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "Amazon Ergo is an open-weight agentic reasoning model built for enterprise agent and software development work. It is a mixture-of-experts transformer with 1.1T total and 55B active parameters. The weights...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "amazon/ergo-1.0:tee": {
+      "id": "amazon/ergo-1.0:tee",
+      "name": "Amazon Ergo (TEE)",
+      "provider": "amazon",
+      "pricing": {
+        "inputCostPerToken": 6.375e-7,
+        "outputCostPerToken": 0.0000019875,
+        "inputCacheReadPerToken": 2.135625e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 131072,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -250,12 +500,12 @@
       "name": "MoonshotAI: Kimi Pro Latest",
       "provider": "~moonshotai",
       "pricing": {
-        "inputCostPerToken": 2.403e-7,
-        "outputCostPerToken": 0.0000081523,
-        "inputCacheReadPerToken": 2e-7
+        "inputCostPerToken": 2.3e-7,
+        "outputCostPerToken": 0.0000081,
+        "inputCacheReadPerToken": 1.8e-7
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 693000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -300,7 +550,7 @@
         "inputCacheReadPerToken": 1e-7
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 64000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -336,9 +586,9 @@
       "name": "inclusionAI: LingSante 3.1 Air VL",
       "provider": "inclusionai",
       "pricing": {
-        "inputCostPerToken": 6e-8,
-        "outputCostPerToken": 1.8e-7,
-        "inputCacheReadPerToken": 1.2e-8
+        "inputCostPerToken": 1.2e-7,
+        "outputCostPerToken": 3.6e-7,
+        "inputCacheReadPerToken": 2.4e-8
       },
       "contextLength": 131072,
       "maxCompletionTokens": 32768,
@@ -481,9 +731,9 @@
       "name": "Xiaomi: MiMo-V2.6-Flash-MOPD",
       "provider": "xiaomi",
       "pricing": {
-        "inputCostPerToken": 2.5e-7,
-        "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 2.5e-8
+        "inputCostPerToken": 5e-7,
+        "outputCostPerToken": 0.000001,
+        "inputCacheReadPerToken": 5e-8
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 32768,
@@ -495,10 +745,8 @@
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
-        "response_format",
         "seed",
         "stop",
-        "structured_outputs",
         "temperature",
         "tool_choice",
         "tools",
@@ -523,12 +771,12 @@
       "name": "Thinking Machines: Inkling 2 Mini",
       "provider": "thinkingmachines",
       "pricing": {
-        "inputCostPerToken": 6e-8,
-        "outputCostPerToken": 2.4e-7,
-        "inputCacheReadPerToken": 1.2e-8
+        "inputCostPerToken": 7.5e-8,
+        "outputCostPerToken": 3e-7,
+        "inputCacheReadPerToken": 1.5e-8
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 65536,
+      "maxCompletionTokens": 943718,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -537,6 +785,47 @@
         "max_completion_tokens",
         "max_tokens",
         "min_p",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Inkling 2 Mini is an open-weight multimodal looped transformer from Thinking Machines Lab, with 3.4B active parameters out of 26.4B total (MoE). Its middle layers run three times with shared...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "thinkingmachines/inkling-2-mini:tee": {
+      "id": "thinkingmachines/inkling-2-mini:tee",
+      "name": "Thinking Machines: Inkling 2 Mini (TEE)",
+      "provider": "thinkingmachines",
+      "pricing": {
+        "inputCostPerToken": 2.41e-8,
+        "outputCostPerToken": 9.65e-8,
+        "inputCacheReadPerToken": 1.13993e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
         "presence_penalty",
         "reasoning",
         "reasoning_effort",
@@ -1140,6 +1429,45 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "inclusionai/ling-3.2-flash": {
+      "id": "inclusionai/ling-3.2-flash",
+      "name": "inclusionAI: Ling 3.2 Flash",
+      "provider": "inclusionai",
+      "pricing": {
+        "inputCostPerToken": 3e-7,
+        "outputCostPerToken": 9e-7,
+        "inputCacheReadPerToken": 6e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 235929,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logit_bias",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Ling 3.2 Flash is a hybrid reasoning model from inclusionAI that accepts text and image input, with a 1M-token context window and up to 200 images per request. Thinking can...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "gemini/gemini-4-hydrogen": {
       "id": "gemini/gemini-4-hydrogen",
       "name": "Google: Gemini 4 Hydrogen",
@@ -1223,6 +1551,38 @@
       "description": "Gemini 4 Hydrogen is the high-efficiency workhorse model of the Gemini 4 family from Google, built for high-throughput agentic workflows, coding and multi-model routing at lower cost and latency than...",
       "supportsImageInput": true,
       "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "baidu/ernie-5.5-flash-preview": {
+      "id": "baidu/ernie-5.5-flash-preview",
+      "name": "Baidu: ERNIE-5.5-Flash-Preview",
+      "provider": "baidu",
+      "pricing": {
+        "inputCostPerToken": 2.8e-7,
+        "outputCostPerToken": 0.00000113,
+        "inputCacheReadPerToken": 2.8e-8
+      },
+      "contextLength": 1024000,
+      "maxCompletionTokens": 921600,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "ERNIE 5.5 Flash Preview is the latest foundation model in the ERNIE family, with comprehensive improvements in coding, agentic capabilities, knowledge work, and deep research. It has 280 billion total...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
@@ -1349,8 +1709,8 @@
       "name": "Thinking Machines: Inkling 2 Small",
       "provider": "thinkingmachines",
       "pricing": {
-        "inputCostPerToken": 1.5e-7,
-        "outputCostPerToken": 5e-7,
+        "inputCostPerToken": 3e-7,
+        "outputCostPerToken": 0.000001,
         "inputCacheReadPerToken": 3e-8
       },
       "contextLength": 1048576,
@@ -1468,10 +1828,12 @@
       "pricing": {
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 4e-9
+        "inputCacheReadPerToken": 4e-9,
+        "inputCacheWritePerToken": 1.25e-7,
+        "webSearchCostPerQuery": 0.0025
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 524288,
+      "maxCompletionTokens": 943718,
       "supportedParameters": [
         "include_reasoning",
         "max_tokens",
@@ -1802,6 +2164,7 @@
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
+        "logit_bias",
         "logprobs",
         "max_tokens",
         "min_p",
@@ -2034,12 +2397,12 @@
       "name": "MoonshotAI: Kimi K3.1 Pro",
       "provider": "moonshotai",
       "pricing": {
-        "inputCostPerToken": 2.53e-7,
-        "outputCostPerToken": 0.0000088,
+        "inputCostPerToken": 2.3e-7,
+        "outputCostPerToken": 0.0000081,
         "inputCacheReadPerToken": 1.8e-7
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 693000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -2134,6 +2497,7 @@
         "logprobs",
         "max_tokens",
         "min_p",
+        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "reasoning_effort",
@@ -2163,9 +2527,9 @@
       "name": "DeepSeek: DeepSeek V4.1 Flash 1017",
       "provider": "deepseek",
       "pricing": {
-        "inputCostPerToken": 2e-8,
-        "outputCostPerToken": 2e-7,
-        "inputCacheReadPerToken": 1e-9
+        "inputCostPerToken": 2.6e-8,
+        "outputCostPerToken": 2.6e-7,
+        "inputCacheReadPerToken": 1.3e-9
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 384000,
@@ -2323,12 +2687,12 @@
       "name": "Reflection: Beam 1.0 501B A23B",
       "provider": "reflection",
       "pricing": {
-        "inputCostPerToken": 3e-7,
+        "inputCostPerToken": 2.5e-7,
         "outputCostPerToken": 0.000001,
-        "inputCacheReadPerToken": 4e-8
+        "inputCacheReadPerToken": 5e-8
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 131072,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -2586,7 +2950,7 @@
         "webSearchCostPerQuery": 0.014
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 32768,
       "supportedParameters": [
         "include_reasoning",
         "max_tokens",
@@ -2788,6 +3152,41 @@
         "inputCostPerToken": 0.0000015,
         "outputCostPerToken": 0.0000075,
         "imageOutputCostPerToken": 0.00003,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 65536,
+      "maxCompletionTokens": 58982,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image->text+image",
+      "mode": "chat",
+      "description": "Nano Banana 2.1 (Gemini Nano Banana 2.1) is Google's image generation and editing model on the Flash tier, succeeding Nano Banana 2 and Nano Banana Pro. It improves product recontextualization,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": true,
+      "supportsAudioOutput": false
+    },
+    "gemini/gemini-nano-banana-2.1:batch": {
+      "id": "gemini/gemini-nano-banana-2.1:batch",
+      "name": "Google: Nano Banana 2.1 (batch)",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 7.5e-7,
+        "outputCostPerToken": 0.00000375,
+        "inputCacheReadPerToken": 7.5e-8,
+        "imageOutputCostPerToken": 0.000015,
         "webSearchCostPerQuery": 0.014
       },
       "contextLength": 65536,
@@ -3955,7 +4354,6 @@
         "logprobs",
         "max_tokens",
         "min_p",
-        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -4038,7 +4436,6 @@
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 5e-7,
         "webSearchCostPerQuery": 0.005,
-        "imageCostPerToken": 0.000002,
         "tiers": [
           {
             "promptTokensAbove": 200000,
@@ -4046,7 +4443,8 @@
             "inputCostPerToken": 0.000004,
             "outputCostPerToken": 0.000012
           }
-        ]
+        ],
+        "imageCostPerToken": 0.000002
       },
       "contextLength": 500000,
       "maxCompletionTokens": 450000,
@@ -4248,9 +4646,9 @@
       "name": "DeepSeek: DeepSeek Pro Latest",
       "provider": "~deepseek",
       "pricing": {
-        "inputCostPerToken": 2.918e-7,
-        "outputCostPerToken": 0.0000044,
-        "inputCacheReadPerToken": 2.9e-7
+        "inputCostPerToken": 5.4912e-7,
+        "outputCostPerToken": 0.00000164736,
+        "inputCacheReadPerToken": 1.7472e-8
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 393216,
@@ -4293,9 +4691,9 @@
       "name": "DeepSeek: DeepSeek Flash Latest",
       "provider": "~deepseek",
       "pricing": {
-        "inputCostPerToken": 2e-8,
-        "outputCostPerToken": 2e-7,
-        "inputCacheReadPerToken": 1e-9
+        "inputCostPerToken": 2.6e-8,
+        "outputCostPerToken": 2.6e-7,
+        "inputCacheReadPerToken": 1.3e-9
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 384000,
@@ -4444,6 +4842,7 @@
         "outputCostPerToken": 0.00004,
         "inputCacheReadPerToken": 4e-7,
         "inputCacheWritePerToken": 0.00001,
+        "webSearchCostPerQuery": 0.01,
         "tiers": [
           {
             "promptTokensAbove": 272000,
@@ -4458,7 +4857,6 @@
       "maxCompletionTokens": 128000,
       "supportedParameters": [
         "include_reasoning",
-        "max_completion_tokens",
         "max_tokens",
         "reasoning",
         "reasoning_effort",
@@ -4470,11 +4868,11 @@
         "verbosity"
       ],
       "defaultParameters": {},
-      "modality": "text+image+file->text",
+      "modality": "text+image+file+audio->text",
       "mode": "chat",
       "description": "This model always redirects to the latest model in the GPT Astra family.",
       "supportsImageInput": true,
-      "supportsAudioInput": false,
+      "supportsAudioInput": true,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
@@ -4731,12 +5129,12 @@
       "name": "DeepSeek: DeepSeek V4.1 Flash",
       "provider": "deepseek",
       "pricing": {
-        "inputCostPerToken": 5.05e-8,
-        "outputCostPerToken": 4.8e-7,
-        "inputCacheReadPerToken": 1.8e-8
+        "inputCostPerToken": 4.98e-8,
+        "outputCostPerToken": 1.992e-7,
+        "inputCacheReadPerToken": 9.96e-10
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 393216,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -4756,7 +5154,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p"
@@ -5011,7 +5408,8 @@
       "pricing": {
         "inputCostPerToken": 0.000002,
         "outputCostPerToken": 0.000006,
-        "inputCacheReadPerToken": 2.5e-7
+        "inputCacheReadPerToken": 2.5e-7,
+        "inputCacheWritePerToken": 0.0000025
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 131072,
@@ -5320,42 +5718,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "tencent/hy4-preview": {
-      "id": "tencent/hy4-preview",
-      "name": "Tencent: Hy4 preview",
-      "provider": "tencent",
-      "pricing": {
-        "inputCostPerToken": 8.34e-7,
-        "outputCostPerToken": 0.000002501,
-        "inputCacheReadPerToken": 4.2e-8
-      },
-      "contextLength": 1048576,
-      "maxCompletionTokens": 64000,
-      "supportedParameters": [
-        "frequency_penalty",
-        "include_reasoning",
-        "max_completion_tokens",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "response_format",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_k",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "Tencent: Hy4 preview is a mixture-of-experts model from Tencent, with 49B active parameters out of 770B total. It is designed for coding agents, complex tool-use workflows, and productivity tasks that...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "~z-ai/glm-flash-latest": {
       "id": "~z-ai/glm-flash-latest",
       "name": "Z.ai: GLM Flash Latest",
@@ -5454,7 +5816,8 @@
       "pricing": {
         "inputCostPerToken": 1.5e-7,
         "outputCostPerToken": 4.7e-7,
-        "inputCacheReadPerToken": 1.6e-8
+        "inputCacheReadPerToken": 1.6e-8,
+        "inputCacheWritePerToken": 2e-7
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 131072,
@@ -5492,12 +5855,12 @@
       "name": "Z.ai: GLM 5.3 Flash",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 1.5e-7,
-        "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 3e-8
+        "inputCostPerToken": 7.4e-8,
+        "outputCostPerToken": 2.4e-7,
+        "inputCacheReadPerToken": 2e-8
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 943718,
+      "maxCompletionTokens": 131072,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -5720,7 +6083,7 @@
         "inputCacheReadPerToken": 2.2e-7
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 131072,
+      "maxCompletionTokens": 943718,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -5735,6 +6098,7 @@
         "response_format",
         "seed",
         "stop",
+        "strict_tool_schemas",
         "structured_outputs",
         "temperature",
         "tool_choice",
@@ -5880,12 +6244,12 @@
       "name": "Qwen: Qwen3.8 27B",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 6e-8,
-        "outputCostPerToken": 0.00000196,
-        "inputCacheReadPerToken": 5.9e-8
+        "inputCostPerToken": 4.5e-7,
+        "outputCostPerToken": 0.000003,
+        "inputCacheReadPerToken": 1e-7
       },
       "contextLength": 1024000,
-      "maxCompletionTokens": 235929,
+      "maxCompletionTokens": 900000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -5953,6 +6317,50 @@
         "tool_choice",
         "tools",
         "top_k",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Qwen3.8 27B is an open-weight dense vision-language model from Qwen. It is suited for coding, professional workflows, research, multimodal interaction, and long-running agent tasks, with flexible thinking that can be...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "qwen/qwen3.8-27b:tee": {
+      "id": "qwen/qwen3.8-27b:tee",
+      "name": "Qwen: Qwen3.8 27B (TEE)",
+      "provider": "qwen",
+      "pricing": {
+        "inputCostPerToken": 6e-8,
+        "outputCostPerToken": 0.00000125,
+        "inputCacheReadPerToken": 1.632e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "strict_tool_schemas",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
         "top_p"
       ],
       "defaultParameters": {
@@ -6138,9 +6546,9 @@
       "name": "DeepSeek: DeepSeek V4 Pro 0813",
       "provider": "deepseek",
       "pricing": {
-        "inputCostPerToken": 2.918e-7,
-        "outputCostPerToken": 0.0000044,
-        "inputCacheReadPerToken": 2.9e-7
+        "inputCostPerToken": 5.5e-7,
+        "outputCostPerToken": 0.000002,
+        "inputCacheReadPerToken": 3e-7
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 393216,
@@ -6271,12 +6679,12 @@
       "name": "NVIDIA: Nemotron 3.5 Lightning",
       "provider": "nvidia",
       "pricing": {
-        "inputCostPerToken": 6e-8,
-        "outputCostPerToken": 1.6e-7,
-        "inputCacheReadPerToken": 3e-8
+        "inputCostPerToken": 2e-8,
+        "outputCostPerToken": 9e-8,
+        "inputCacheReadPerToken": 5e-9
       },
-      "contextLength": 262144,
-      "maxCompletionTokens": 32768,
+      "contextLength": 1048576,
+      "maxCompletionTokens": 943718,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -6351,12 +6759,12 @@
       "name": "Meta: Muse Glimmer 30B",
       "provider": "meta",
       "pricing": {
-        "inputCostPerToken": 3e-7,
-        "outputCostPerToken": 0.0000012,
-        "inputCacheReadPerToken": 4e-8
+        "inputCostPerToken": 1.3e-7,
+        "outputCostPerToken": 9e-7,
+        "inputCacheReadPerToken": 2e-8
       },
       "contextLength": 131072,
-      "maxCompletionTokens": 16384,
+      "maxCompletionTokens": 117964,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -6474,50 +6882,6 @@
       "name": "DeepSeek: DeepSeek V4 Flash Latest",
       "provider": "~deepseek",
       "pricing": {
-        "inputCostPerToken": 4.56e-8,
-        "outputCostPerToken": 2.7e-7,
-        "inputCacheReadPerToken": 3.5e-8
-      },
-      "contextLength": 1048576,
-      "maxCompletionTokens": 384000,
-      "supportedParameters": [
-        "frequency_penalty",
-        "include_reasoning",
-        "logit_bias",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "parallel_tool_calls",
-        "presence_penalty",
-        "reasoning",
-        "reasoning_effort",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_a",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "This model always redirects to the latest model in the DeepSeek V4 Flash family.",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "deepseek/deepseek-v4-flash-0731": {
-      "id": "deepseek/deepseek-v4-flash-0731",
-      "name": "DeepSeek: DeepSeek V4 Flash 0731",
-      "provider": "deepseek",
-      "pricing": {
         "inputCostPerToken": 4.58e-8,
         "outputCostPerToken": 2.7e-7,
         "inputCacheReadPerToken": 3.5e-8
@@ -6543,7 +6907,49 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "This model always redirects to the latest model in the DeepSeek V4 Flash family.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+      "id": "deepseek/deepseek-v4-flash-0731",
+      "name": "DeepSeek: DeepSeek V4 Flash 0731",
+      "provider": "deepseek",
+      "pricing": {
+        "inputCostPerToken": 6e-8,
+        "outputCostPerToken": 1.8e-7,
+        "inputCacheReadPerToken": 1.5e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 384000,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logit_bias",
+        "logprobs",
+        "max_tokens",
+        "min_p",
+        "parallel_tool_calls",
+        "presence_penalty",
+        "reasoning",
+        "reasoning_effort",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
         "top_k",
         "top_logprobs",
         "top_p"
@@ -7048,12 +7454,12 @@
       "name": "Thinking Machines: Inkling",
       "provider": "thinkingmachines",
       "pricing": {
-        "inputCostPerToken": 0.000001,
-        "outputCostPerToken": 0.00000405,
-        "inputCacheReadPerToken": 1.7e-7
+        "inputCostPerToken": 0.0000012,
+        "outputCostPerToken": 0.000005,
+        "inputCacheReadPerToken": 2.7e-7
       },
       "contextLength": 1048576,
-      "maxCompletionTokens": 471859,
+      "maxCompletionTokens": 262144,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -7091,9 +7497,9 @@
       "name": "MoonshotAI: Kimi K3",
       "provider": "moonshotai",
       "pricing": {
-        "inputCostPerToken": 1.92e-7,
-        "outputCostPerToken": 0.000016,
-        "inputCacheReadPerToken": 1.82e-7
+        "inputCostPerToken": 0.0000015,
+        "outputCostPerToken": 0.0000075,
+        "inputCacheReadPerToken": 1.5e-7
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 943718,
@@ -7104,6 +7510,7 @@
         "logprobs",
         "max_tokens",
         "min_p",
+        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "reasoning_effort",
@@ -7268,13 +7675,15 @@
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 6e-7,
         "inputCacheReadPerToken": 1e-8,
+        "inputCacheWritePerToken": 1.25e-7,
         "webSearchCostPerQuery": 0.01,
         "tiers": [
           {
             "promptTokensAbove": 272000,
             "inputCostPerToken": 2e-7,
             "outputCostPerToken": 9e-7,
-            "inputCacheReadPerToken": 2e-8
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 2.5e-7
           }
         ]
       },
@@ -7370,13 +7779,15 @@
         "inputCostPerToken": 1e-7,
         "outputCostPerToken": 6e-7,
         "inputCacheReadPerToken": 1e-8,
+        "inputCacheWritePerToken": 1.25e-7,
         "webSearchCostPerQuery": 0.01,
         "tiers": [
           {
             "promptTokensAbove": 272000,
             "inputCostPerToken": 2e-7,
             "outputCostPerToken": 9e-7,
-            "inputCacheReadPerToken": 2e-8
+            "inputCacheReadPerToken": 2e-8,
+            "inputCacheWritePerToken": 2.5e-7
           }
         ]
       },
@@ -7472,13 +7883,15 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 1e-7,
+        "inputCacheWritePerToken": 0.00000125,
         "webSearchCostPerQuery": 0.01,
         "tiers": [
           {
             "promptTokensAbove": 272000,
             "inputCostPerToken": 0.000002,
             "outputCostPerToken": 0.000009,
-            "inputCacheReadPerToken": 2e-7
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.0000025
           }
         ]
       },
@@ -7574,13 +7987,15 @@
         "inputCostPerToken": 0.000001,
         "outputCostPerToken": 0.000006,
         "inputCacheReadPerToken": 1e-7,
+        "inputCacheWritePerToken": 0.00000125,
         "webSearchCostPerQuery": 0.01,
         "tiers": [
           {
             "promptTokensAbove": 272000,
             "inputCostPerToken": 0.000002,
             "outputCostPerToken": 0.000009,
-            "inputCacheReadPerToken": 2e-7
+            "inputCacheReadPerToken": 2e-7,
+            "inputCacheWritePerToken": 0.0000025
           }
         ]
       },
@@ -7979,43 +8394,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "tencent/hy3": {
-      "id": "tencent/hy3",
-      "name": "Tencent: Hy3",
-      "provider": "tencent",
-      "pricing": {
-        "inputCostPerToken": 1.32e-7,
-        "outputCostPerToken": 5.28e-7,
-        "inputCacheReadPerToken": 3.3e-8
-      },
-      "contextLength": 262144,
-      "maxCompletionTokens": 128000,
-      "supportedParameters": [
-        "include_reasoning",
-        "max_completion_tokens",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "response_format",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools"
-      ],
-      "defaultParameters": {
-        "temperature": 0.9,
-        "topP": 1,
-        "frequencyPenalty": null
-      },
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "Hy3 is a 295B-parameter Mixture-of-Experts model from Tencent (21B active, 192 experts with top-8 routing) built for reasoning, agentic workflows, and real-world production use. It supports a configurable reasoning effort:...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "anthropic/claude-sonnet-5": {
       "id": "anthropic/claude-sonnet-5",
       "name": "Anthropic: Claude Sonnet 5",
@@ -8060,6 +8438,45 @@
         "inputCostPerToken": 2.5e-7,
         "outputCostPerToken": 0.0000015,
         "imageOutputCostPerToken": 0.00003,
+        "webSearchCostPerQuery": 0.014
+      },
+      "contextLength": 65536,
+      "maxCompletionTokens": 58982,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "temperature",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image->text+image",
+      "mode": "chat",
+      "description": "Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) is Google's fastest, most cost-efficient Gemini image model, built for high-velocity developer pipelines and rapid-fire visual exploration. It delivers text-to-image generation...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": true,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "thinkingLevel",
+        "allowedValues": ["low", "high"],
+        "defaultValue": "low",
+        "canDisable": false
+      }
+    },
+    "gemini/gemini-3.1-flash-lite-image:batch": {
+      "id": "gemini/gemini-3.1-flash-lite-image:batch",
+      "name": "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) (batch)",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 1.25e-7,
+        "outputCostPerToken": 7.5e-7,
+        "inputCacheReadPerToken": 1.25e-8,
+        "imageOutputCostPerToken": 0.000015,
         "webSearchCostPerQuery": 0.014
       },
       "contextLength": 65536,
@@ -8222,9 +8639,9 @@
       "name": "Z.ai: GLM 5.2",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 7e-9,
-        "outputCostPerToken": 0.0000058,
-        "inputCacheReadPerToken": 6e-9
+        "inputCostPerToken": 6.2e-7,
+        "outputCostPerToken": 0.00000242,
+        "inputCacheReadPerToken": 1.4e-7
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 943718,
@@ -8389,9 +8806,9 @@
       "name": "NVIDIA: Nemotron 3 Ultra",
       "provider": "nvidia",
       "pricing": {
-        "inputCostPerToken": 5e-7,
-        "outputCostPerToken": 0.00000215,
-        "inputCacheReadPerToken": 1e-7
+        "inputCostPerToken": 3e-7,
+        "outputCostPerToken": 0.0000012,
+        "inputCacheReadPerToken": 6e-8
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -8435,17 +8852,17 @@
       "name": "Qwen: Qwen3.7 Plus",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 3.2e-7,
-        "outputCostPerToken": 0.00000128,
-        "inputCacheReadPerToken": 6.4e-8,
-        "inputCacheWritePerToken": 4e-7,
+        "inputCostPerToken": 2.208e-7,
+        "outputCostPerToken": 8.808e-7,
+        "inputCacheReadPerToken": 4.48e-8,
+        "inputCacheWritePerToken": 2.752e-7,
         "tiers": [
           {
             "promptTokensAbove": 256000,
-            "inputCostPerToken": 9.6e-7,
-            "outputCostPerToken": 0.00000384,
-            "inputCacheReadPerToken": 1.92e-7,
-            "inputCacheWritePerToken": 0.0000012
+            "inputCostPerToken": 6.608e-7,
+            "outputCostPerToken": 0.0000026408,
+            "inputCacheReadPerToken": 1.328e-7,
+            "inputCacheWritePerToken": 8.256e-7
           }
         ]
       },
@@ -9298,9 +9715,9 @@
       "name": "MoonshotAI: Kimi Latest",
       "provider": "~moonshotai",
       "pricing": {
-        "inputCostPerToken": 1.453e-7,
-        "outputCostPerToken": 0.0000122894,
-        "inputCacheReadPerToken": 1.4e-7
+        "inputCostPerToken": 1.92e-7,
+        "outputCostPerToken": 0.0000159,
+        "inputCacheReadPerToken": 1.82e-7
       },
       "contextLength": 1048576,
       "maxCompletionTokens": 943718,
@@ -9311,6 +9728,7 @@
         "logprobs",
         "max_tokens",
         "min_p",
+        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "reasoning_effort",
@@ -9515,9 +9933,9 @@
       "name": "Qwen: Qwen3.6 35B A3B",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 1.16e-7,
-        "outputCostPerToken": 8.67e-7,
-        "inputCacheReadPerToken": 1.04e-7
+        "inputCostPerToken": 1.2e-7,
+        "outputCostPerToken": 9e-7,
+        "inputCacheReadPerToken": 1.08e-7
       },
       "contextLength": 262144,
       "maxCompletionTokens": 65536,
@@ -9560,12 +9978,11 @@
       "name": "Qwen: Qwen3.6 27B",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 2.5e-7,
-        "outputCostPerToken": 0.000002,
-        "inputCacheReadPerToken": 2.5e-8
+        "inputCostPerToken": 3.2e-7,
+        "outputCostPerToken": 0.0000032
       },
       "contextLength": 262144,
-      "maxCompletionTokens": 65536,
+      "maxCompletionTokens": 81920,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -9573,6 +9990,49 @@
         "logprobs",
         "max_tokens",
         "min_p",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Qwen3.6 27B is a dense 27-billion-parameter language model from the Qwen Team at Alibaba, released in April 2026. It features hybrid multimodal capabilities — accepting text, image, and video inputs...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "qwen/qwen3.6-27b:tee": {
+      "id": "qwen/qwen3.6-27b:tee",
+      "name": "Qwen: Qwen3.6 27B (TEE)",
+      "provider": "qwen",
+      "pricing": {
+        "inputCostPerToken": 2.49e-7,
+        "outputCostPerToken": 0.00000243,
+        "inputCacheReadPerToken": 9.462e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -9720,6 +10180,7 @@
         "frequency_penalty",
         "include_reasoning",
         "logit_bias",
+        "logprobs",
         "max_completion_tokens",
         "max_tokens",
         "min_p",
@@ -9735,6 +10196,7 @@
         "tool_choice",
         "tools",
         "top_k",
+        "top_logprobs",
         "top_p"
       ],
       "defaultParameters": {
@@ -9780,7 +10242,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p"
@@ -9963,12 +10424,55 @@
       "name": "Z.ai: GLM 5.1",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 0.0000014,
-        "outputCostPerToken": 0.0000044,
-        "inputCacheReadPerToken": 2.6e-7
+        "inputCostPerToken": 9.394e-7,
+        "outputCostPerToken": 0.0000029524,
+        "inputCacheReadPerToken": 1.7446e-7
       },
       "contextLength": 204800,
       "maxCompletionTokens": 131072,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95,
+        "frequencyPenalty": null
+      },
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "GLM-5.1 delivers a major leap in coding capability, with particularly significant gains in handling long-horizon tasks. Unlike previous models built around minute-level interactions, GLM-5.1 can work independently and continuously on...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "z-ai/glm-5.1:tee": {
+      "id": "z-ai/glm-5.1:tee",
+      "name": "Z.ai: GLM 5.1 (TEE)",
+      "provider": "z-ai",
+      "pricing": {
+        "inputCostPerToken": 9.4e-7,
+        "outputCostPerToken": 0.00000295,
+        "inputCacheReadPerToken": 1.7014e-7
+      },
+      "contextLength": 202752,
+      "maxCompletionTokens": 65535,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -10006,9 +10510,9 @@
       "name": "Google: Gemma 4 26B A4B ",
       "provider": "gemini",
       "pricing": {
-        "inputCostPerToken": 9e-8,
-        "outputCostPerToken": 3e-7,
-        "inputCacheReadPerToken": 5e-8
+        "inputCostPerToken": 6.75e-8,
+        "outputCostPerToken": 2.025e-7,
+        "inputCacheReadPerToken": 3.375e-8
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -10020,6 +10524,48 @@
         "max_completion_tokens",
         "max_tokens",
         "min_p",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Gemma 4 26B A4B IT is an instruction-tuned Mixture-of-Experts (MoE) model from Google DeepMind. Despite 25.2B total parameters, only 3.8B activate per token during inference — delivering near-31B quality at...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "gemini/gemma-4-26b-a4b-it:tee": {
+      "id": "gemini/gemma-4-26b-a4b-it:tee",
+      "name": "Google: Gemma 4 26B A4B  (TEE)",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 3.2e-8,
+        "outputCostPerToken": 1.17e-7,
+        "inputCacheReadPerToken": 8.64e-9
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -10064,6 +10610,49 @@
         "max_completion_tokens",
         "max_tokens",
         "min_p",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 1,
+        "topP": 0.95,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "Gemma 4 31B Instruct is Google DeepMind's 30.7B dense multimodal model supporting text and image input with text output. Features a 256K token context window, configurable thinking/reasoning mode, native function...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "gemini/gemma-4-31b-it:tee": {
+      "id": "gemini/gemma-4-31b-it:tee",
+      "name": "Google: Gemma 4 31B (TEE)",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 9.6e-8,
+        "outputCostPerToken": 2.96e-7,
+        "inputCacheReadPerToken": 5.664e-8
+      },
+      "contextLength": 131072,
+      "maxCompletionTokens": 65536,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
         "presence_penalty",
         "reasoning",
         "repetition_penalty",
@@ -11060,6 +11649,49 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "qwen/qwen3.5-27b:tee": {
+      "id": "qwen/qwen3.5-27b:tee",
+      "name": "Qwen: Qwen3.5-27B (TEE)",
+      "provider": "qwen",
+      "pricing": {
+        "inputCostPerToken": 1.8e-7,
+        "outputCostPerToken": 0.0000015,
+        "inputCacheReadPerToken": 4.5e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 235929,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 0.6,
+        "topP": 0.95,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+video->text",
+      "mode": "chat",
+      "description": "The Qwen3.5 27B native vision-language Dense model incorporates a linear attention mechanism, delivering fast response times while balancing inference speed and performance. Its overall capabilities are comparable to those of...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "qwen/qwen3.5-122b-a10b": {
       "id": "qwen/qwen3.5-122b-a10b",
       "name": "Qwen: Qwen3.5-122B-A10B",
@@ -11485,12 +12117,12 @@
       "name": "Qwen: Qwen3.5 397B A17B",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 5e-7,
+        "inputCostPerToken": 6e-7,
         "outputCostPerToken": 0.0000036,
-        "inputCacheReadPerToken": 3e-7
+        "inputCacheReadPerToken": 1.2e-7
       },
       "contextLength": 262144,
-      "maxCompletionTokens": 235929,
+      "maxCompletionTokens": 64000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -11929,9 +12561,9 @@
       "name": "Z.ai: GLM 4.7",
       "provider": "z-ai",
       "pricing": {
-        "inputCostPerToken": 4e-7,
-        "outputCostPerToken": 0.00000175,
-        "inputCacheReadPerToken": 8e-8
+        "inputCostPerToken": 6e-7,
+        "outputCostPerToken": 0.0000022,
+        "inputCacheReadPerToken": 1.1e-7
       },
       "contextLength": 202752,
       "maxCompletionTokens": 131072,
@@ -11951,7 +12583,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_p"
       ],
@@ -12198,43 +12829,6 @@
       },
       "outputTokensParameter": "max_completion_tokens"
     },
-    "mistralai/devstral-2512": {
-      "id": "mistralai/devstral-2512",
-      "name": "Mistral: Devstral 2 2512",
-      "provider": "mistralai",
-      "pricing": {
-        "inputCostPerToken": 4e-7,
-        "outputCostPerToken": 0.000002,
-        "inputCacheReadPerToken": 4e-8
-      },
-      "contextLength": 262144,
-      "maxCompletionTokens": 209715,
-      "supportedParameters": [
-        "frequency_penalty",
-        "max_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
-      ],
-      "defaultParameters": {
-        "temperature": 0.3,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+file->text",
-      "mode": "chat",
-      "description": "Devstral 2 is a state-of-the-art open-source model by Mistral AI specializing in agentic coding. It is a 123B-parameter dense transformer model supporting a 256K context window. Devstral 2 supports exploring...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "relace/relace-search": {
       "id": "relace/relace-search",
       "name": "Relace: Relace Search",
@@ -12351,8 +12945,8 @@
       "name": "Amazon: Nova 2 Lite",
       "provider": "amazon",
       "pricing": {
-        "inputCostPerToken": 3e-7,
-        "outputCostPerToken": 0.0000025
+        "inputCostPerToken": 3.3e-7,
+        "outputCostPerToken": 0.00000275
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 65535,
@@ -12550,6 +13144,7 @@
         "temperature",
         "tool_choice",
         "tools",
+        "top_k",
         "top_p"
       ],
       "defaultParameters": {
@@ -12612,7 +13207,7 @@
         "inputCacheReadPerToken": 2.8e-8
       },
       "contextLength": 163840,
-      "maxCompletionTokens": 147456,
+      "maxCompletionTokens": 65536,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -12871,31 +13466,6 @@
       },
       "outputTokensParameter": "max_completion_tokens"
     },
-    "amazon/nova-premier-v1": {
-      "id": "amazon/nova-premier-v1",
-      "name": "Amazon: Nova Premier 1.0",
-      "provider": "amazon",
-      "pricing": {
-        "inputCostPerToken": 0.0000025,
-        "outputCostPerToken": 0.0000125,
-        "inputCacheReadPerToken": 6.25e-7
-      },
-      "contextLength": 1000000,
-      "maxCompletionTokens": 32000,
-      "supportedParameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
-      "defaultParameters": {
-        "temperature": null,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+image->text",
-      "mode": "chat",
-      "description": "Amazon Nova Premier is the most capable of Amazon’s multimodal models for complex reasoning tasks and for use as the best teacher for distilling custom models.",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "perplexity/sonar-pro-search": {
       "id": "perplexity/sonar-pro-search",
       "name": "Perplexity: Sonar Pro Search",
@@ -13087,53 +13657,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "openai/gpt-5-image": {
-      "id": "openai/gpt-5-image",
-      "name": "OpenAI: GPT-5 Image",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.00001,
-        "outputCostPerToken": 0.00001,
-        "inputCacheReadPerToken": 0.00000125,
-        "imageOutputCostPerToken": 0.00004,
-        "webSearchCostPerQuery": 0.01
-      },
-      "contextLength": 400000,
-      "maxCompletionTokens": 128000,
-      "supportedParameters": [
-        "include_reasoning",
-        "logprobs",
-        "max_tokens",
-        "reasoning",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "temperature",
-        "top_logprobs",
-        "top_p",
-        "verbosity"
-      ],
-      "defaultParameters": {
-        "temperature": null,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+image+file->text+image",
-      "mode": "chat",
-      "description": "Image combines OpenAI's GPT-5 model with state-of-the-art image generation capabilities. It offers major improvements in reasoning, code quality, and user experience while incorporating GPT Image 1's superior instruction following,...",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": true,
-      "supportsAudioOutput": false,
-      "reasoningConfig": {
-        "supported": true,
-        "parameterName": "reasoning_effort",
-        "allowedValues": ["low", "medium", "high"],
-        "defaultValue": "medium",
-        "canDisable": false
-      },
-      "outputTokensParameter": "max_completion_tokens"
-    },
     "gemini/gemini-2.5-flash-image": {
       "id": "gemini/gemini-2.5-flash-image",
       "name": "Google: Nano Banana (Gemini 2.5 Flash Image)",
@@ -13220,50 +13743,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "openai/gpt-5-pro": {
-      "id": "openai/gpt-5-pro",
-      "name": "OpenAI: GPT-5 Pro",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.000015,
-        "outputCostPerToken": 0.00012,
-        "webSearchCostPerQuery": 0.01
-      },
-      "contextLength": 400000,
-      "maxCompletionTokens": 128000,
-      "supportedParameters": [
-        "include_reasoning",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "tool_choice",
-        "tools",
-        "verbosity"
-      ],
-      "defaultParameters": {
-        "temperature": null,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+image+file->text",
-      "mode": "chat",
-      "description": "GPT-5 Pro is OpenAI’s most advanced model, offering major improvements in reasoning, code quality, and user experience. It is optimized for complex tasks that require step-by-step reasoning, instruction following, and...",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false,
-      "reasoningConfig": {
-        "supported": true,
-        "parameterName": "reasoning_effort",
-        "allowedValues": ["high"],
-        "defaultValue": "high",
-        "canDisable": false
-      },
-      "outputTokensParameter": "max_completion_tokens"
-    },
     "z-ai/glm-4.6": {
       "id": "z-ai/glm-4.6",
       "name": "Z.ai: GLM 4.6",
@@ -13317,17 +13796,7 @@
         "inputCacheReadPerToken": 3e-7,
         "inputCacheWritePerToken": 0.00000375,
         "inputCacheWrite1hPerToken": 0.000006,
-        "webSearchCostPerQuery": 0.01,
-        "tiers": [
-          {
-            "promptTokensAbove": 200000,
-            "inputCostPerToken": 0.000006,
-            "outputCostPerToken": 0.0000225,
-            "inputCacheReadPerToken": 6e-7,
-            "inputCacheWritePerToken": 0.0000075,
-            "inputCacheWrite1hPerToken": 0.000012
-          }
-        ]
+        "webSearchCostPerQuery": 0.01
       },
       "contextLength": 1000000,
       "maxCompletionTokens": 64000,
@@ -13462,12 +13931,12 @@
       "name": "Qwen: Qwen3 VL 235B A22B Instruct",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 2.1e-7,
-        "outputCostPerToken": 0.0000019,
-        "inputCacheReadPerToken": 1e-7
+        "inputCostPerToken": 2e-7,
+        "outputCostPerToken": 8.8e-7,
+        "inputCacheReadPerToken": 1.1e-7
       },
       "contextLength": 262144,
-      "maxCompletionTokens": 32768,
+      "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
@@ -13597,12 +14066,11 @@
       "name": "Qwen: Qwen3 Next 80B A3B Instruct",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 1e-7,
-        "outputCostPerToken": 0.0000011,
-        "inputCacheReadPerToken": 7e-8
+        "inputCostPerToken": 9e-8,
+        "outputCostPerToken": 0.0000011
       },
       "contextLength": 262144,
-      "maxCompletionTokens": 235929,
+      "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
@@ -13684,7 +14152,6 @@
         "frequency_penalty",
         "include_reasoning",
         "logit_bias",
-        "logprobs",
         "max_tokens",
         "min_p",
         "presence_penalty",
@@ -13698,7 +14165,6 @@
         "tool_choice",
         "tools",
         "top_k",
-        "top_logprobs",
         "top_p"
       ],
       "defaultParameters": {},
@@ -13752,15 +14218,13 @@
       "pricing": {
         "inputCostPerToken": 0.00000125,
         "outputCostPerToken": 0.00001,
-        "inputCacheReadPerToken": 1.25e-7,
-        "webSearchCostPerQuery": 0.01
+        "inputCacheReadPerToken": 1.25e-7
       },
       "contextLength": 400000,
       "maxCompletionTokens": 128000,
       "supportedParameters": [
         "include_reasoning",
         "max_completion_tokens",
-        "max_tokens",
         "reasoning",
         "reasoning_effort",
         "response_format",
@@ -13798,15 +14262,13 @@
       "pricing": {
         "inputCostPerToken": 2.5e-7,
         "outputCostPerToken": 0.000002,
-        "inputCacheReadPerToken": 2.5e-8,
-        "webSearchCostPerQuery": 0.01
+        "inputCacheReadPerToken": 3e-8
       },
       "contextLength": 400000,
-      "maxCompletionTokens": 128000,
+      "maxCompletionTokens": 360000,
       "supportedParameters": [
         "include_reasoning",
         "max_completion_tokens",
-        "max_tokens",
         "reasoning",
         "reasoning_effort",
         "response_format",
@@ -13844,60 +14306,13 @@
       "pricing": {
         "inputCostPerToken": 5e-8,
         "outputCostPerToken": 4e-7,
-        "inputCacheReadPerToken": 5e-9,
-        "webSearchCostPerQuery": 0.01
+        "inputCacheReadPerToken": 1e-8
       },
       "contextLength": 400000,
-      "maxCompletionTokens": 128000,
+      "maxCompletionTokens": 360000,
       "supportedParameters": [
         "include_reasoning",
         "max_completion_tokens",
-        "max_tokens",
-        "reasoning",
-        "reasoning_effort",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "tool_choice",
-        "tools",
-        "verbosity"
-      ],
-      "defaultParameters": {
-        "temperature": null,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+image+file->text",
-      "mode": "chat",
-      "description": "GPT-5-Nano is the smallest and fastest variant in the GPT-5 system, optimized for developer tools, rapid interactions, and ultra-low latency environments. While limited in reasoning depth compared to its larger...",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false,
-      "reasoningConfig": {
-        "supported": true,
-        "parameterName": "reasoning_effort",
-        "allowedValues": ["low", "medium", "high"],
-        "defaultValue": "medium",
-        "canDisable": false
-      },
-      "outputTokensParameter": "max_completion_tokens"
-    },
-    "openai/gpt-5-nano:batch": {
-      "id": "openai/gpt-5-nano:batch",
-      "name": "OpenAI: GPT-5 Nano (batch)",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 2.5e-8,
-        "outputCostPerToken": 2e-7,
-        "inputCacheReadPerToken": 2.5e-9,
-        "webSearchCostPerQuery": 0.01
-      },
-      "contextLength": 400000,
-      "maxCompletionTokens": 128000,
-      "supportedParameters": [
-        "include_reasoning",
-        "max_tokens",
         "reasoning",
         "reasoning_effort",
         "response_format",
@@ -13933,9 +14348,8 @@
       "name": "OpenAI: gpt-oss-120b",
       "provider": "openai",
       "pricing": {
-        "inputCostPerToken": 3e-8,
-        "outputCostPerToken": 1.87e-7,
-        "inputCacheReadPerToken": 3e-8
+        "inputCostPerToken": 9e-8,
+        "outputCostPerToken": 3.6e-7
       },
       "contextLength": 131072,
       "maxCompletionTokens": 117964,
@@ -14023,12 +14437,12 @@
       "name": "OpenAI: gpt-oss-20b",
       "provider": "openai",
       "pricing": {
-        "inputCostPerToken": 1.7e-7,
-        "outputCostPerToken": 3.6e-7,
-        "inputCacheReadPerToken": 9e-8
+        "inputCostPerToken": 3e-8,
+        "outputCostPerToken": 1.3e-7,
+        "inputCacheReadPerToken": 3e-8
       },
       "contextLength": 131072,
-      "maxCompletionTokens": 65536,
+      "maxCompletionTokens": 117964,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
@@ -14229,8 +14643,8 @@
       "name": "Qwen: Qwen3 Coder 30B A3B Instruct",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 7e-8,
-        "outputCostPerToken": 2.8e-7
+        "inputCostPerToken": 1.5e-7,
+        "outputCostPerToken": 6e-7
       },
       "contextLength": 262144,
       "maxCompletionTokens": 235929,
@@ -14487,12 +14901,11 @@
       "name": "Qwen: Qwen3 235B A22B Instruct 2507",
       "provider": "qwen",
       "pricing": {
-        "inputCostPerToken": 1.4e-7,
-        "outputCostPerToken": 8e-7,
-        "inputCacheReadPerToken": 5e-8
+        "inputCostPerToken": 9e-8,
+        "outputCostPerToken": 5.5e-7
       },
       "contextLength": 262144,
-      "maxCompletionTokens": 117964,
+      "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
@@ -14545,6 +14958,40 @@
       "modality": "text->text",
       "mode": "chat",
       "description": "Venice Uncensored Dolphin Mistral 24B Venice Edition is a fine-tuned variant of Mistral-Small-24B-Instruct-2501, developed by dphn.ai in collaboration with Venice.ai. This model is designed as an “uncensored” instruct-tuned LLM, preserving...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "tngtech/deepseek-r1t2-chimera": {
+      "id": "tngtech/deepseek-r1t2-chimera",
+      "name": "TNG: DeepSeek R1T2 Chimera",
+      "provider": "tngtech",
+      "pricing": {
+        "inputCostPerToken": 0.000001,
+        "outputCostPerToken": 0.000002625,
+        "inputCacheReadPerToken": 2e-8
+      },
+      "contextLength": 131072,
+      "maxCompletionTokens": 32768,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "reasoning",
+        "repetition_penalty",
+        "seed",
+        "stop",
+        "temperature",
+        "top_k",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "DeepSeek-TNG-R1T2-Chimera is the second-generation Chimera model from TNG Tech. It is a 671 B-parameter mixture-of-experts text-generation model assembled from DeepSeek-AI’s R1-0528, R1, and V3-0324 checkpoints with an Assembly-of-Experts merge. The...",
       "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -14678,7 +15125,7 @@
         "inputCostPerToken": 7.5e-8,
         "outputCostPerToken": 2e-7
       },
-      "contextLength": 256000,
+      "contextLength": 131072,
       "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
@@ -14709,48 +15156,6 @@
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
-    },
-    "openai/o3-pro": {
-      "id": "openai/o3-pro",
-      "name": "OpenAI: o3 Pro",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.00002,
-        "outputCostPerToken": 0.00008,
-        "webSearchCostPerQuery": 0.01
-      },
-      "contextLength": 200000,
-      "maxCompletionTokens": 100000,
-      "supportedParameters": [
-        "include_reasoning",
-        "max_tokens",
-        "reasoning",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "tool_choice",
-        "tools"
-      ],
-      "defaultParameters": {
-        "temperature": null,
-        "topP": null,
-        "frequencyPenalty": null
-      },
-      "modality": "text+image+file->text",
-      "mode": "chat",
-      "description": "The o-series of models are trained with reinforcement learning to think before they answer and perform complex reasoning. The o3-pro model uses more compute to think harder and provide consistently...",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false,
-      "reasoningConfig": {
-        "supported": true,
-        "parameterName": "reasoning_effort",
-        "allowedValues": ["low", "medium", "high"],
-        "defaultValue": "medium",
-        "canDisable": false
-      },
-      "outputTokensParameter": "max_completion_tokens"
     },
     "gemini/gemini-2.5-pro-preview": {
       "id": "gemini/gemini-2.5-pro-preview",
@@ -15014,45 +15419,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "openai/o3": {
-      "id": "openai/o3",
-      "name": "OpenAI: o3",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.000002,
-        "outputCostPerToken": 0.000008,
-        "inputCacheReadPerToken": 5e-7,
-        "webSearchCostPerQuery": 0.01
-      },
-      "contextLength": 200000,
-      "maxCompletionTokens": 100000,
-      "supportedParameters": [
-        "include_reasoning",
-        "max_tokens",
-        "reasoning",
-        "response_format",
-        "seed",
-        "structured_outputs",
-        "tool_choice",
-        "tools"
-      ],
-      "defaultParameters": {},
-      "modality": "text+image+file->text",
-      "mode": "chat",
-      "description": "o3 is a well-rounded and powerful model across domains. It sets a new standard for math, science, coding, and visual reasoning tasks. It also excels at technical writing and instruction-following....",
-      "supportsImageInput": true,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false,
-      "reasoningConfig": {
-        "supported": true,
-        "parameterName": "reasoning_effort",
-        "allowedValues": ["low", "medium", "high"],
-        "defaultValue": "medium",
-        "canDisable": false
-      },
-      "outputTokensParameter": "max_completion_tokens"
-    },
     "openai/gpt-4.1": {
       "id": "openai/gpt-4.1",
       "name": "OpenAI: GPT-4.1",
@@ -15233,7 +15599,12 @@
       "supportedParameters": [
         "frequency_penalty",
         "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
         "response_format",
+        "seed",
+        "stop",
         "structured_outputs",
         "temperature",
         "tool_choice",
@@ -15438,11 +15809,10 @@
       "provider": "gemini",
       "pricing": {
         "inputCostPerToken": 8e-8,
-        "outputCostPerToken": 4.5e-7,
-        "inputCacheReadPerToken": 4e-8
+        "outputCostPerToken": 1.6e-7
       },
       "contextLength": 131072,
-      "maxCompletionTokens": 117964,
+      "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
@@ -15598,41 +15968,6 @@
       "modality": "text->text",
       "mode": "chat",
       "description": "Sonar Deep Research is a research-focused model designed for multi-step retrieval, synthesis, and reasoning across complex topics. It autonomously searches, reads, and evaluates sources, refining its approach as it gathers...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "mistralai/mistral-saba": {
-      "id": "mistralai/mistral-saba",
-      "name": "Mistral: Saba",
-      "provider": "mistralai",
-      "pricing": {
-        "inputCostPerToken": 2e-7,
-        "outputCostPerToken": 6e-7,
-        "inputCacheReadPerToken": 2e-8
-      },
-      "contextLength": 32768,
-      "maxCompletionTokens": 26214,
-      "supportedParameters": [
-        "frequency_penalty",
-        "max_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
-      ],
-      "defaultParameters": {
-        "temperature": 0.3
-      },
-      "modality": "text+file->text",
-      "mode": "chat",
-      "description": "Mistral Saba is a 24B-parameter language model specifically designed for the Middle East and South Asia, delivering accurate and contextually relevant responses while maintaining efficient performance. Trained on curated regional...",
       "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -15851,7 +16186,7 @@
         "inputCacheReadPerToken": 2.8e-8
       },
       "contextLength": 163840,
-      "maxCompletionTokens": 16000,
+      "maxCompletionTokens": 16384,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
@@ -16048,41 +16383,6 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "mistralai/mistral-large-2407": {
-      "id": "mistralai/mistral-large-2407",
-      "name": "Mistral Large 2407",
-      "provider": "mistralai",
-      "pricing": {
-        "inputCostPerToken": 0.000002,
-        "outputCostPerToken": 0.000006,
-        "inputCacheReadPerToken": 2e-7
-      },
-      "contextLength": 131072,
-      "maxCompletionTokens": 104857,
-      "supportedParameters": [
-        "frequency_penalty",
-        "max_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
-      ],
-      "defaultParameters": {
-        "temperature": 0.3
-      },
-      "modality": "text+file->text",
-      "mode": "chat",
-      "description": "This is Mistral AI's flagship model, Mistral Large 2 (version mistral-large-2407). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "qwen/qwen-2.5-coder-32b-instruct": {
       "id": "qwen/qwen-2.5-coder-32b-instruct",
       "name": "Qwen2.5 Coder 32B Instruct",
@@ -16145,44 +16445,6 @@
       "modality": "text->text",
       "mode": "chat",
       "description": "UnslopNemo v4.1 is the latest addition from the creator of Rocinante, designed for adventure writing and role-play scenarios.",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "anthracite-org/magnum-v4-72b": {
-      "id": "anthracite-org/magnum-v4-72b",
-      "name": "Magnum v4 72B",
-      "provider": "anthracite-org",
-      "pricing": {
-        "inputCostPerToken": 0.0000025,
-        "outputCostPerToken": 0.000005,
-        "inputCacheReadPerToken": 0.0000025
-      },
-      "contextLength": 32768,
-      "maxCompletionTokens": 4096,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "top_a",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "This is a series of models designed to replicate the prose quality of the Claude 3 models, specifically Sonnet() and Opus(). The model is fine-tuned on top of .",
       "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -16688,246 +16950,27 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
-    "mistralai/mixtral-8x22b-instruct": {
-      "id": "mistralai/mixtral-8x22b-instruct",
-      "name": "Mistral: Mixtral 8x22B Instruct",
-      "provider": "mistralai",
-      "pricing": {
-        "inputCostPerToken": 0.000002,
-        "outputCostPerToken": 0.000006,
-        "inputCacheReadPerToken": 2e-7
-      },
-      "contextLength": 65536,
-      "maxCompletionTokens": 52428,
-      "supportedParameters": [
-        "frequency_penalty",
-        "max_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
-      ],
-      "defaultParameters": {
-        "temperature": 0.3
-      },
-      "modality": "text+file->text",
-      "mode": "chat",
-      "description": "Mistral's official instruct fine-tuned version of [Mixtral 8x22B](/models/mistralai/mixtral-8x22b). It uses 39B active parameters out of 141B, offering unparalleled cost efficiency for its size. Its strengths include: - strong math, coding,...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "mistralai/mistral-large": {
-      "id": "mistralai/mistral-large",
-      "name": "Mistral Large",
-      "provider": "mistralai",
-      "pricing": {
-        "inputCostPerToken": 0.000002,
-        "outputCostPerToken": 0.000006,
-        "inputCacheReadPerToken": 2e-7
-      },
-      "contextLength": 128000,
-      "maxCompletionTokens": 102400,
-      "supportedParameters": [
-        "frequency_penalty",
-        "max_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_p"
-      ],
-      "defaultParameters": {
-        "temperature": 0.3
-      },
-      "modality": "text+file->text",
-      "mode": "chat",
-      "description": "This is Mistral AI's flagship model, Mistral Large 2 (version `mistral-large-2407`). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "openai/gpt-3.5-turbo-0613": {
-      "id": "openai/gpt-3.5-turbo-0613",
-      "name": "OpenAI: GPT-3.5 Turbo (older v0613)",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.000001,
-        "outputCostPerToken": 0.000002
-      },
-      "contextLength": 4095,
-      "maxCompletionTokens": 3685,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_completion_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "GPT-3.5 Turbo is OpenAI's fastest model. It can understand and generate natural language or code, and is optimized for chat and traditional completion tasks. Training data up to Sep 2021.",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "openai/gpt-3.5-turbo-16k": {
-      "id": "openai/gpt-3.5-turbo-16k",
-      "name": "OpenAI: GPT-3.5 Turbo 16k",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.000003,
-        "outputCostPerToken": 0.000004
-      },
-      "contextLength": 16385,
-      "maxCompletionTokens": 4096,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_completion_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "This model offers four times the context length of gpt-3.5-turbo, allowing it to support approximately 20 pages of text in a single request at a higher cost. Training data: up...",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "mancer/weaver": {
-      "id": "mancer/weaver",
-      "name": "Mancer: Weaver (alpha)",
-      "provider": "mancer",
-      "pricing": {
-        "inputCostPerToken": 3e-7,
-        "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 3e-7
-      },
-      "contextLength": 8000,
-      "maxCompletionTokens": 6000,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "temperature",
-        "top_a",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "An attempt to recreate Claude-style verbosity, but don't expect the same level of coherence or memory. Meant for use in roleplay/narrative situations.",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "undi95/remm-slerp-l2-13b": {
-      "id": "undi95/remm-slerp-l2-13b",
-      "name": "ReMM SLERP 13B",
-      "provider": "undi95",
-      "pricing": {
-        "inputCostPerToken": 3e-7,
-        "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 2e-7
-      },
-      "contextLength": 6144,
-      "maxCompletionTokens": 5529,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_tokens",
-        "min_p",
-        "presence_penalty",
-        "repetition_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "structured_outputs",
-        "temperature",
-        "top_a",
-        "top_k",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "A recreation trial of the original MythoMax-L2-B13 but with updated models. #merge",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
     "gryphe/mythomax-l2-13b": {
       "id": "gryphe/mythomax-l2-13b",
       "name": "MythoMax 13B",
       "provider": "gryphe",
       "pricing": {
-        "inputCostPerToken": 3e-7,
-        "outputCostPerToken": 5e-7,
-        "inputCacheReadPerToken": 2e-7
+        "inputCostPerToken": 8e-8,
+        "outputCostPerToken": 1.1e-7
       },
-      "contextLength": 8192,
-      "maxCompletionTokens": 7372,
+      "contextLength": 4096,
+      "maxCompletionTokens": 3686,
       "supportedParameters": [
         "frequency_penalty",
         "logit_bias",
         "logprobs",
         "max_tokens",
-        "min_p",
         "presence_penalty",
         "repetition_penalty",
-        "response_format",
         "seed",
         "stop",
         "structured_outputs",
         "temperature",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p"
@@ -16936,40 +16979,6 @@
       "modality": "text->text",
       "mode": "chat",
       "description": "One of the highest performing and most popular fine-tunes of Llama 2 13B, with rich descriptions and roleplay. #merge",
-      "supportsImageInput": false,
-      "supportsAudioInput": false,
-      "supportsImageOutput": false,
-      "supportsAudioOutput": false
-    },
-    "openai/gpt-4": {
-      "id": "openai/gpt-4",
-      "name": "OpenAI: GPT-4",
-      "provider": "openai",
-      "pricing": {
-        "inputCostPerToken": 0.00003,
-        "outputCostPerToken": 0.00006
-      },
-      "contextLength": 8191,
-      "maxCompletionTokens": 4096,
-      "supportedParameters": [
-        "frequency_penalty",
-        "logit_bias",
-        "logprobs",
-        "max_completion_tokens",
-        "presence_penalty",
-        "response_format",
-        "seed",
-        "stop",
-        "temperature",
-        "tool_choice",
-        "tools",
-        "top_logprobs",
-        "top_p"
-      ],
-      "defaultParameters": {},
-      "modality": "text->text",
-      "mode": "chat",
-      "description": "OpenAI's flagship model, GPT-4 is a large-scale multimodal language model capable of solving difficult problems with greater accuracy than previous models due to its broader general knowledge and advanced reasoning...",
       "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -16984,15 +16993,16 @@
         "outputCostPerToken": -1
       },
       "contextLength": 2000000,
-      "maxCompletionTokens": null,
+      "maxCompletionTokens": 128000,
       "supportedParameters": [
         "frequency_penalty",
         "include_reasoning",
         "logit_bias",
         "logprobs",
+        "max_completion_tokens",
         "max_tokens",
         "min_p",
-        "prediction",
+        "parallel_tool_calls",
         "presence_penalty",
         "reasoning",
         "reasoning_effort",
@@ -17000,15 +17010,15 @@
         "response_format",
         "seed",
         "stop",
+        "strict_tool_schemas",
         "structured_outputs",
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p",
-        "web_search_options"
+        "verbosity"
       ],
       "defaultParameters": {},
       "modality": "text+image+file+audio+video->text+image",
@@ -17050,7 +17060,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p",
@@ -17096,7 +17105,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p",
@@ -17162,7 +17170,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p",
@@ -17231,7 +17238,6 @@
         "temperature",
         "tool_choice",
         "tools",
-        "top_a",
         "top_k",
         "top_logprobs",
         "top_p",
@@ -17471,6 +17477,26 @@
       "modality": "text->embeddings",
       "mode": "embedding",
       "description": "Amazon Titan Text Embeddings V2 is a text embedding model for retrieval, search, and clustering. It accepts up to 8,192 tokens per input and returns normalized vectors of 1,024 dimensions...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "nvidia/nemotron-3.5-embed-1b": {
+      "id": "nvidia/nemotron-3.5-embed-1b",
+      "name": "NVIDIA: Nemotron 3.5 Embed 1B",
+      "provider": "nvidia",
+      "pricing": {
+        "inputCostPerToken": 1.5e-8,
+        "outputCostPerToken": 0
+      },
+      "contextLength": 0,
+      "maxCompletionTokens": null,
+      "supportedParameters": [],
+      "defaultParameters": null,
+      "modality": "text+image->embeddings",
+      "mode": "embedding",
+      "description": "Nemotron 3.5 Embed 1B is a multimodal embedding model from NVIDIA for multilingual retrieval over text and document page images (tables, charts, infographics). Queries are text and documents can be...",
       "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -18646,6 +18672,146 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "doubleword/MiniMaxAI/MiniMax-M3.1-Flash": {
+      "id": "doubleword/MiniMaxAI/MiniMax-M3.1-Flash",
+      "name": "Doubleword: MiniMax M3.1 Flash",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 1.5e-7,
+        "outputCostPerToken": 6e-7,
+        "inputCacheReadPerToken": 1.5e-8,
+        "inputCacheWritePerToken": 1.5e-7,
+        "inputCacheWrite1hPerToken": 1.5e-7
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "MiniMax's 427B (23B active) multimodal VL MoE with a 1M-token context window, image/video inputs, and fast DSpark speculative decoding. Built with MiniMax M3.1-Flash.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/Qwen/Qwen4-35B-A3B-FP8": {
+      "id": "doubleword/Qwen/Qwen4-35B-A3B-FP8",
+      "name": "Doubleword: Qwen4 35B A3B",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 6e-8,
+        "outputCostPerToken": 3.6e-7,
+        "inputCacheReadPerToken": 3e-9,
+        "inputCacheWritePerToken": 7.5e-8,
+        "inputCacheWrite1hPerToken": 1.2e-7
+      },
+      "contextLength": 32768,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "A sparse multimodal Qwen model with 3B active parameters and adjustable reasoning effort.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/Amazon-FMR/Ergo": {
+      "id": "doubleword/Amazon-FMR/Ergo",
+      "name": "Doubleword: Amazon Ergo",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 0.000001,
+        "outputCostPerToken": 0.000003,
+        "inputCacheReadPerToken": 3e-8,
+        "inputCacheWritePerToken": 0.00000125,
+        "inputCacheWrite1hPerToken": 0.000002
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "Amazon's 1.1T (55B active) MXFP4 MoE with a 1M-token context window for software engineering and agentic workflows.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "doubleword/moonshotai/Kimi-K3.1-Pro": {
+      "id": "doubleword/moonshotai/Kimi-K3.1-Pro",
+      "name": "Doubleword: Kimi K3.1 Pro",
+      "provider": "doubleword",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.00001,
+        "inputCacheReadPerToken": 2e-7,
+        "inputCacheWritePerToken": 0.000002,
+        "inputCacheWrite1hPerToken": 0.000002
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": null,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p",
+        "reasoning"
+      ],
+      "defaultParameters": null,
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "A 2.8T-parameter multimodal reasoning model built for agentic coding, research and long-horizon tool use.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017": {
       "id": "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "name": "Doubleword: DeepSeek V4.1 Flash 1017",
@@ -18920,7 +19086,7 @@
       "defaultParameters": null,
       "modality": "text+image->text",
       "mode": "chat",
-      "description": "Muse Glimmer is a 30-billion-parameter language model with a dedicated image encoder, distilled from Muse Spark and purpose-built for autonomous agentic tasks on consumer hardware. The model integrates multi-step reasoning, reliable tool use, multimodal understanding, and failure recovery into a small model.\n\n----\n**Reasoning:** This model controls reasoning via prompting, not request parameters. Reasoning strength can be defined as part of the system prompt as Reasoning strength: <value>. Muse Glimmer supports the following levels: low / medium / high / xhigh. Use high or xhigh for complex problem solving, coding, and agentic tasks.",
+      "description": "Muse Glimmer is a 30-billion-parameter language model with a dedicated image encoder, distilled from Muse Spark and purpose-built for autonomous agentic tasks on consumer hardware. The model integrates multi-step reasoning, reliable tool use, multimodal understanding, and failure recovery into a small model.\n\n----\n**Reasoning:** Set reasoning depth per request with `reasoning_effort` (`low`, `medium`, `high`, or `xhigh`), or via `Reasoning strength: <value>` in the system prompt. Use `high` or `xhigh` for complex problem solving, coding, and agentic tasks, and `low` for latency-sensitive work.",
       "supportsImageInput": true,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
@@ -19221,6 +19387,678 @@
       "mode": "chat",
       "description": "Qwen's flagship vision-language model, delivering performance comparable to GPT-5 Chat and Claude 4 Opus Thinking on advanced reasoning, mathematics, and code generation with multimodal input.",
       "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "tencent/hy4-preview": {
+      "id": "tencent/hy4-preview",
+      "name": "Tencent: Hy4 preview",
+      "provider": "tencent",
+      "pricing": {
+        "inputCostPerToken": 8.34e-7,
+        "outputCostPerToken": 0.000002501,
+        "inputCacheReadPerToken": 4.2e-8
+      },
+      "contextLength": 1048576,
+      "maxCompletionTokens": 64000,
+      "supportedParameters": [
+        "frequency_penalty",
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_k",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "Tencent: Hy4 preview is a mixture-of-experts model from Tencent, with 49B active parameters out of 770B total. It is designed for coding agents, complex tool-use workflows, and productivity tasks that...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "tencent/hy3": {
+      "id": "tencent/hy3",
+      "name": "Tencent: Hy3",
+      "provider": "tencent",
+      "pricing": {
+        "inputCostPerToken": 1.32e-7,
+        "outputCostPerToken": 5.28e-7,
+        "inputCacheReadPerToken": 3.3e-8
+      },
+      "contextLength": 262144,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools"
+      ],
+      "defaultParameters": {
+        "temperature": 0.9,
+        "topP": 1,
+        "frequencyPenalty": null
+      },
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "Hy3 is a 295B-parameter Mixture-of-Experts model from Tencent (21B active, 192 experts with top-8 routing) built for reasoning, agentic workflows, and real-world production use. It supports a configurable reasoning effort:...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "amazon/nova-premier-v1": {
+      "id": "amazon/nova-premier-v1",
+      "name": "Amazon: Nova Premier 1.0",
+      "provider": "amazon",
+      "pricing": {
+        "inputCostPerToken": 0.0000025,
+        "outputCostPerToken": 0.0000125,
+        "inputCacheReadPerToken": 6.25e-7
+      },
+      "contextLength": 1000000,
+      "maxCompletionTokens": 32000,
+      "supportedParameters": ["max_tokens", "stop", "temperature", "tools", "top_k", "top_p"],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image->text",
+      "mode": "chat",
+      "description": "Amazon Nova Premier is the most capable of Amazon’s multimodal models for complex reasoning tasks and for use as the best teacher for distilling custom models.",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "openai/gpt-5-image": {
+      "id": "openai/gpt-5-image",
+      "name": "OpenAI: GPT-5 Image",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.00001,
+        "outputCostPerToken": 0.00001,
+        "inputCacheReadPerToken": 0.00000125,
+        "imageOutputCostPerToken": 0.00004,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 400000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "logprobs",
+        "max_tokens",
+        "reasoning",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "temperature",
+        "top_logprobs",
+        "top_p",
+        "verbosity"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text+image",
+      "mode": "chat",
+      "description": "Image combines OpenAI's GPT-5 model with state-of-the-art image generation capabilities. It offers major improvements in reasoning, code quality, and user experience while incorporating GPT Image 1's superior instruction following,...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": true,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/gpt-5-pro": {
+      "id": "openai/gpt-5-pro",
+      "name": "OpenAI: GPT-5 Pro",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000015,
+        "outputCostPerToken": 0.00012,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 400000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "GPT-5 Pro is OpenAI’s most advanced model, offering major improvements in reasoning, code quality, and user experience. It is optimized for complex tasks that require step-by-step reasoning, instruction following, and...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["high"],
+        "defaultValue": "high",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/gpt-5-nano:batch": {
+      "id": "openai/gpt-5-nano:batch",
+      "name": "OpenAI: GPT-5 Nano (batch)",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 2.5e-8,
+        "outputCostPerToken": 2e-7,
+        "inputCacheReadPerToken": 2.5e-9,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 400000,
+      "maxCompletionTokens": 128000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools",
+        "verbosity"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "GPT-5-Nano is the smallest and fastest variant in the GPT-5 system, optimized for developer tools, rapid interactions, and ultra-low latency environments. While limited in reasoning depth compared to its larger...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/o3-pro": {
+      "id": "openai/o3-pro",
+      "name": "OpenAI: o3 Pro",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.00002,
+        "outputCostPerToken": 0.00008,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 200000,
+      "maxCompletionTokens": 100000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools"
+      ],
+      "defaultParameters": {
+        "temperature": null,
+        "topP": null,
+        "frequencyPenalty": null
+      },
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "The o-series of models are trained with reinforcement learning to think before they answer and perform complex reasoning. The o3-pro model uses more compute to think harder and provide consistently...",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "openai/o3": {
+      "id": "openai/o3",
+      "name": "OpenAI: o3",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.000008,
+        "inputCacheReadPerToken": 5e-7,
+        "webSearchCostPerQuery": 0.01
+      },
+      "contextLength": 200000,
+      "maxCompletionTokens": 100000,
+      "supportedParameters": [
+        "include_reasoning",
+        "max_tokens",
+        "reasoning",
+        "response_format",
+        "seed",
+        "structured_outputs",
+        "tool_choice",
+        "tools"
+      ],
+      "defaultParameters": {},
+      "modality": "text+image+file->text",
+      "mode": "chat",
+      "description": "o3 is a well-rounded and powerful model across domains. It sets a new standard for math, science, coding, and visual reasoning tasks. It also excels at technical writing and instruction-following....",
+      "supportsImageInput": true,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false,
+      "reasoningConfig": {
+        "supported": true,
+        "parameterName": "reasoning_effort",
+        "allowedValues": ["low", "medium", "high"],
+        "defaultValue": "medium",
+        "canDisable": false
+      },
+      "outputTokensParameter": "max_completion_tokens"
+    },
+    "mistralai/mistral-saba": {
+      "id": "mistralai/mistral-saba",
+      "name": "Mistral: Saba",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 2e-7,
+        "outputCostPerToken": 6e-7,
+        "inputCacheReadPerToken": 2e-8
+      },
+      "contextLength": 32768,
+      "maxCompletionTokens": 26214,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 0.3
+      },
+      "modality": "text+file->text",
+      "mode": "chat",
+      "description": "Mistral Saba is a 24B-parameter language model specifically designed for the Middle East and South Asia, delivering accurate and contextually relevant responses while maintaining efficient performance. Trained on curated regional...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mistral-large-2407": {
+      "id": "mistralai/mistral-large-2407",
+      "name": "Mistral Large 2407",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.000006,
+        "inputCacheReadPerToken": 2e-7
+      },
+      "contextLength": 131072,
+      "maxCompletionTokens": 104857,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 0.3
+      },
+      "modality": "text+file->text",
+      "mode": "chat",
+      "description": "This is Mistral AI's flagship model, Mistral Large 2 (version mistral-large-2407). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "anthracite-org/magnum-v4-72b": {
+      "id": "anthracite-org/magnum-v4-72b",
+      "name": "Magnum v4 72B",
+      "provider": "anthracite-org",
+      "pricing": {
+        "inputCostPerToken": 0.0000025,
+        "outputCostPerToken": 0.000005,
+        "inputCacheReadPerToken": 0.0000025
+      },
+      "contextLength": 32768,
+      "maxCompletionTokens": 4096,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "top_a",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "This is a series of models designed to replicate the prose quality of the Claude 3 models, specifically Sonnet() and Opus(). The model is fine-tuned on top of .",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mixtral-8x22b-instruct": {
+      "id": "mistralai/mixtral-8x22b-instruct",
+      "name": "Mistral: Mixtral 8x22B Instruct",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.000006,
+        "inputCacheReadPerToken": 2e-7
+      },
+      "contextLength": 65536,
+      "maxCompletionTokens": 52428,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 0.3
+      },
+      "modality": "text+file->text",
+      "mode": "chat",
+      "description": "Mistral's official instruct fine-tuned version of [Mixtral 8x22B](/models/mistralai/mixtral-8x22b). It uses 39B active parameters out of 141B, offering unparalleled cost efficiency for its size. Its strengths include: - strong math, coding,...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mistralai/mistral-large": {
+      "id": "mistralai/mistral-large",
+      "name": "Mistral Large",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 0.000002,
+        "outputCostPerToken": 0.000006,
+        "inputCacheReadPerToken": 2e-7
+      },
+      "contextLength": 128000,
+      "maxCompletionTokens": 102400,
+      "supportedParameters": [
+        "frequency_penalty",
+        "max_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "defaultParameters": {
+        "temperature": 0.3
+      },
+      "modality": "text+file->text",
+      "mode": "chat",
+      "description": "This is Mistral AI's flagship model, Mistral Large 2 (version `mistral-large-2407`). It's a proprietary weights-available model and excels at reasoning, code, JSON, chat, and more. Read the launch announcement [here](https://mistral.ai/news/mistral-large-2407/)....",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "openai/gpt-3.5-turbo-0613": {
+      "id": "openai/gpt-3.5-turbo-0613",
+      "name": "OpenAI: GPT-3.5 Turbo (older v0613)",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000001,
+        "outputCostPerToken": 0.000002
+      },
+      "contextLength": 4095,
+      "maxCompletionTokens": 3685,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "GPT-3.5 Turbo is OpenAI's fastest model. It can understand and generate natural language or code, and is optimized for chat and traditional completion tasks. Training data up to Sep 2021.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "openai/gpt-3.5-turbo-16k": {
+      "id": "openai/gpt-3.5-turbo-16k",
+      "name": "OpenAI: GPT-3.5 Turbo 16k",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.000003,
+        "outputCostPerToken": 0.000004
+      },
+      "contextLength": 16385,
+      "maxCompletionTokens": 4096,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "This model offers four times the context length of gpt-3.5-turbo, allowing it to support approximately 20 pages of text in a single request at a higher cost. Training data: up...",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "mancer/weaver": {
+      "id": "mancer/weaver",
+      "name": "Mancer: Weaver (alpha)",
+      "provider": "mancer",
+      "pricing": {
+        "inputCostPerToken": 3e-7,
+        "outputCostPerToken": 5e-7,
+        "inputCacheReadPerToken": 3e-7
+      },
+      "contextLength": 8000,
+      "maxCompletionTokens": 6000,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "top_a",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "An attempt to recreate Claude-style verbosity, but don't expect the same level of coherence or memory. Meant for use in roleplay/narrative situations.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "undi95/remm-slerp-l2-13b": {
+      "id": "undi95/remm-slerp-l2-13b",
+      "name": "ReMM SLERP 13B",
+      "provider": "undi95",
+      "pricing": {
+        "inputCostPerToken": 3e-7,
+        "outputCostPerToken": 5e-7,
+        "inputCacheReadPerToken": 2e-7
+      },
+      "contextLength": 6144,
+      "maxCompletionTokens": 5529,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_tokens",
+        "min_p",
+        "presence_penalty",
+        "repetition_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "structured_outputs",
+        "temperature",
+        "top_a",
+        "top_k",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "A recreation trial of the original MythoMax-L2-B13 but with updated models. #merge",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
+    "openai/gpt-4": {
+      "id": "openai/gpt-4",
+      "name": "OpenAI: GPT-4",
+      "provider": "openai",
+      "pricing": {
+        "inputCostPerToken": 0.00003,
+        "outputCostPerToken": 0.00006
+      },
+      "contextLength": 8191,
+      "maxCompletionTokens": 4096,
+      "supportedParameters": [
+        "frequency_penalty",
+        "logit_bias",
+        "logprobs",
+        "max_completion_tokens",
+        "presence_penalty",
+        "response_format",
+        "seed",
+        "stop",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_logprobs",
+        "top_p"
+      ],
+      "defaultParameters": {},
+      "modality": "text->text",
+      "mode": "chat",
+      "description": "OpenAI's flagship model, GPT-4 is a large-scale multimodal language model capable of solving difficult problems with greater accuracy than previous models due to its broader general knowledge and advanced reasoning...",
+      "supportsImageInput": false,
       "supportsAudioInput": false,
       "supportsImageOutput": false,
       "supportsAudioOutput": false
