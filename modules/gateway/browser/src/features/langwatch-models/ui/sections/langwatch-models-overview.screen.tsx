@@ -1,5 +1,5 @@
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { SimpleGrid, Spacer, VStack } from "@langwatch/design-system/primitives";
+import { Box, Grid, Spacer, VStack } from "@langwatch/design-system/primitives";
 import { LANGWATCH_MODELS_DOCS_URL } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 import { nowEpochMs } from "@langwatch/time";
@@ -70,11 +70,22 @@ export default function LangWatchModelsOverviewScreen() {
               spent={spentFigureOf({ query: usage })}
               allowance={allowanceFigureOf({ query: allowance })}
             />
-            <SimpleGrid columns={{ base: 1, md: 2, xl: 4 }} gap={3} data-testid="hosted-models">
-              {LANGWATCH_HOSTED_MODELS.map((model) => (
-                <HostedModelCard key={model.id} model={model} />
-              ))}
-            </SimpleGrid>
+            {/* By the width the cards have, not the window's: an open Langy panel takes some. */}
+            <Box containerType="inline-size">
+              <Grid
+                gridTemplateColumns="1fr"
+                gap={3}
+                css={{
+                  "@container (width >= 520px)": { gridTemplateColumns: "repeat(2, 1fr)" },
+                  "@container (width >= 1000px)": { gridTemplateColumns: "repeat(4, 1fr)" },
+                }}
+                data-testid="hosted-models"
+              >
+                {LANGWATCH_HOSTED_MODELS.map((model) => (
+                  <HostedModelCard key={model.id} model={model} />
+                ))}
+              </Grid>
+            </Box>
             <ModelsQuickstart availability={availability} />
           </VStack>
         </PageLayout.Container>
