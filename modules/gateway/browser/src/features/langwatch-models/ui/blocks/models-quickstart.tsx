@@ -1,6 +1,7 @@
 import { Card } from "@langwatch/design-system/card";
 import { CodeTabs } from "@langwatch/design-system/code-tabs";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { LANGWATCH_MODELS_API_KEYS_PATH } from "@langwatch/gateway-contract";
 import { useState } from "react";
 
 import { Link } from "../../../../ui/elements/gateway-link.tsx";
@@ -10,8 +11,6 @@ import {
   quickstartSnippetsOf,
   type QuickstartLanguage,
 } from "../../model/quickstart-snippets.ts";
-
-const API_KEYS_PATH = "/settings/api-keys";
 
 function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
   const [language, setLanguage] = useState<QuickstartLanguage>("curl");
@@ -27,7 +26,7 @@ function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
       />
       <Text fontSize="sm" color="fg.muted">
         Use a LangWatch API key made for one project, with permission to call models.{" "}
-        <Link href={API_KEYS_PATH}>API keys</Link>
+        <Link href={LANGWATCH_MODELS_API_KEYS_PATH}>API keys</Link>
       </Text>
     </VStack>
   );

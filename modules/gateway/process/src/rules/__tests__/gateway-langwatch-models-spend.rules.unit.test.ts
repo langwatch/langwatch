@@ -49,7 +49,7 @@ const fold = (groups: LangWatchModelsSpendGroup[]) => {
 
 describe("publicModelOfLedgerName", () => {
   /** @scenario Every ledger name, before and after the rename, is one public model */
-  it.each([
+  it.each<readonly [string, string]>([
     [INSTANT_EVAL_SPEND_MODEL, LANGWATCH_DECISION_MODEL_ID],
     ["langwatch-evals-preview", LANGWATCH_DECISION_MODEL_ID],
     ["jev", LANGWATCH_DECISION_MODEL_ID],

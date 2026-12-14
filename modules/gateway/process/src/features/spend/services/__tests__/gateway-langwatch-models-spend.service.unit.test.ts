@@ -11,6 +11,12 @@ import { MemoryGatewayLangWatchModelsSpendRepository } from "../../../../reposit
 import { MemoryGatewaySpendEventsRepository } from "../../../../repositories/memory/memory.gateway-spend-events.repository.ts";
 import { GatewayLangWatchModelsSpendService } from "../gateway-langwatch-models-spend.service.ts";
 
+class NotAMemberError extends HandledError {
+  constructor() {
+    super("member_not_found", "not a member", { httpStatus: 404 });
+  }
+}
+
 const ORG = "org-1";
 const ids = { projectA: "project-a", projectB: "project-b", foreignProject: "project-foreign" };
 const window = { fromDay: "2026-09-14", toDay: "2026-09-17" };
@@ -52,7 +58,7 @@ async function service({
       organizations: {
         getMember: async () => {
           if (role === "NONE") {
-            throw new HandledError("member_not_found", "not a member", { httpStatus: 404 });
+            throw new NotAMemberError();
           }
           return { role, disabledAt: null };
         },

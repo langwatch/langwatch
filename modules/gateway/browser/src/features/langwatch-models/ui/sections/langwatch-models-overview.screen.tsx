@@ -1,5 +1,6 @@
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { SimpleGrid, Spacer, VStack } from "@langwatch/design-system/primitives";
+import { LANGWATCH_MODELS_DOCS_URL } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 import { BookOpen } from "lucide-react";
 
@@ -15,8 +16,6 @@ import {
   type StripFigure,
 } from "../blocks/models-summary-strip.tsx";
 import { HostedModelCard } from "../elements/hosted-model-card.tsx";
-
-const DOCS_URL = "https://docs.langwatch.ai/ai-gateway/api/decisions";
 
 function spentFigureOf({
   query,
@@ -55,7 +54,7 @@ export default function LangWatchModelsOverviewScreen() {
           <PageLayout.Heading>Models</PageLayout.Heading>
           <Spacer />
           <PageLayout.HeaderButton asChild>
-            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
+            <a href={LANGWATCH_MODELS_DOCS_URL} target="_blank" rel="noopener noreferrer">
               <BookOpen size={14} /> Docs
             </a>
           </PageLayout.HeaderButton>

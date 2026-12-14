@@ -105,7 +105,7 @@ export async function seedModelsSpend({
       occurredAtMs: day0,
     }),
   );
-  // The same request, first admitted and then confirmed: it counts once, at its latest version.
+  // The same request confirmed twice, the second time re-priced: only FINAL keeps the latest.
   await write(
     ids.projectA,
     "single",
@@ -113,8 +113,7 @@ export async function seedModelsSpend({
       ...own,
       model: "jev",
       requestType: "instant_eval",
-      status: "admitted",
-      costNanoUsd: 0,
+      costNanoUsd: 500,
       occurredAtMs: day0,
     }),
   );

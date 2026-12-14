@@ -21,9 +21,9 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
             <ListTable.Header>
               <ListTable.Row>
                 <ListTable.ColumnHeader>Model</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader>Calls</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader>Volume</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader>USD</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader align="end">Calls</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader align="end">Volume</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader align="end">USD</ListTable.ColumnHeader>
               </ListTable.Row>
             </ListTable.Header>
             <ListTable.Body>
@@ -40,9 +40,11 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
                         </VStack>
                       </HStack>
                     </ListTable.Cell>
-                    <ListTable.Cell>{callsText({ calls: row.calls })}</ListTable.Cell>
-                    <ListTable.Cell>{volumeText({ volume: row.volume })}</ListTable.Cell>
-                    <ListTable.Cell>
+                    <ListTable.Cell align="end">{callsText({ calls: row.calls })}</ListTable.Cell>
+                    <ListTable.Cell align="end">
+                      {volumeText({ volume: row.volume })}
+                    </ListTable.Cell>
+                    <ListTable.Cell align="end">
                       <Money amount={Number(row.usd)} currency="USD" plain />
                     </ListTable.Cell>
                   </ListTable.Row>
@@ -59,16 +61,16 @@ export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsag
             <ListTable.Header>
               <ListTable.Row>
                 <ListTable.ColumnHeader>Project</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader>Calls</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader>USD</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader align="end">Calls</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader align="end">USD</ListTable.ColumnHeader>
               </ListTable.Row>
             </ListTable.Header>
             <ListTable.Body>
               {usage.byProject.map((row) => (
                 <ListTable.Row key={row.projectId}>
                   <ListTable.Cell>{row.name}</ListTable.Cell>
-                  <ListTable.Cell>{callsText({ calls: row.calls })}</ListTable.Cell>
-                  <ListTable.Cell>
+                  <ListTable.Cell align="end">{callsText({ calls: row.calls })}</ListTable.Cell>
+                  <ListTable.Cell align="end">
                     <Money amount={Number(row.usd)} currency="USD" plain />
                   </ListTable.Cell>
                 </ListTable.Row>

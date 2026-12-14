@@ -40,6 +40,7 @@ import {
   isOrganizationDashboardsPath,
   isOrganizationLibraryPath,
   isPathUnder,
+  LANGWATCH_MODELS_PATH,
   OPERATIONS_CONSOLE,
   ORGANIZATION_DASHBOARDS_PATH,
   type ProductId,
@@ -485,7 +486,7 @@ function ProductSidebarBody({
     return (
       <SectionItemsNav
         items={modelsNavItems}
-        sectionPath="/gateway/models"
+        sectionPath={LANGWATCH_MODELS_PATH}
         showExpanded={showExpanded}
       />
     );

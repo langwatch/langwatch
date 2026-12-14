@@ -34,7 +34,8 @@ export default function LangWatchModelsUsageScreen() {
   const range = usageRangeOf({ value: router.query.range });
   const query = useLangWatchModelsUsage({ range });
   const days = usageDaysOf({ window: usageWindowOf({ range, nowMs: nowEpochMs() }) });
-  const usage = query.data;
+  // A failed refetch replaces the figures, so old numbers never sit beside the error.
+  const usage = query.isError ? void 0 : query.data;
 
   const setRange = (next: string) => {
     router.push(`?range=${usageRangeOf({ value: next })}`);

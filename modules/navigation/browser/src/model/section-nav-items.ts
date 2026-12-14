@@ -21,6 +21,12 @@ import {
   Zap,
 } from "lucide-react";
 
+import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+  LANGWATCH_MODELS_PATH,
+} from "./products.ts";
+
 /**
  * The Gateway and Governance section navigations as data: both the legacy
  * rails and navigation-v2 sidebars render from these lists, so the two
@@ -122,27 +128,27 @@ export const modelsNavItems: readonly SectionNavItemData[] = [
   {
     label: "Overview",
     keywords: ["models", "langwatch models", "quickstart"],
-    href: "/gateway/models",
+    href: LANGWATCH_MODELS_PATH,
     icon: Sparkles,
   },
   {
     label: "Usage",
     keywords: ["models usage", "calls", "spend"],
-    href: "/gateway/models/usage",
-    includePath: "/gateway/models/usage",
+    href: `${LANGWATCH_MODELS_PATH}/usage`,
+    includePath: `${LANGWATCH_MODELS_PATH}/usage`,
     icon: LineChart,
   },
   {
     label: "API keys",
     keywords: ["keys", "api key", "models:call"],
-    href: "/settings/api-keys",
-    includePath: "/settings/api-keys",
+    href: LANGWATCH_MODELS_API_KEYS_PATH,
+    includePath: LANGWATCH_MODELS_API_KEYS_PATH,
     icon: KeyRound,
   },
   {
     label: "Docs",
     keywords: ["documentation", "decisions"],
-    href: "https://docs.langwatch.ai/ai-gateway/api/decisions",
+    href: LANGWATCH_MODELS_DOCS_URL,
     icon: BookOpen,
     isExternal: true,
   },
