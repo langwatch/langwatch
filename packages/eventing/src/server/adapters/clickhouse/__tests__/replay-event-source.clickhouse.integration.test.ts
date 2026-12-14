@@ -287,7 +287,8 @@ afterAll(async () => {
   }
 });
 
-describe("a replay batch's event read", () => {
+// Each read leaves the rows as they are and is capped per statement, so the reads run at once.
+describe.concurrent("a replay batch's event read", () => {
   describe("given a batch whose payloads outgrow the server's memory for one read", () => {
     it("fails as a single read of the whole batch, sorted by aggregate", async () => {
       const whole = capped.query({
@@ -330,7 +331,7 @@ describe("a replay batch's event read", () => {
   });
 });
 
-describe("a lone aggregate's event read", () => {
+describe.concurrent("a lone aggregate's event read", () => {
   describe("given one aggregate whose payloads outgrow the server's memory for one read", () => {
     /** @scenario "A lone aggregate over the server's memory fails its bulk read and completes in pages" */
     it("fails its bulk read as one statement over the per-query memory limit", async () => {
