@@ -588,7 +588,10 @@ describe("given team is on offer in the project", () => {
     listRef.items = [];
   });
 
-  /** Asks the question as `askedFrom` would, then returns what its new conversation was created as. */
+  /**
+   * Asks the question as `askedFrom` would, then returns what its new conversation was
+   * created as.
+   */
   async function askAndCreate({ askedFrom }: { askedFrom: string | undefined }) {
     // The engine hands the question to the panel's real transport, as it does on a send.
     chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
