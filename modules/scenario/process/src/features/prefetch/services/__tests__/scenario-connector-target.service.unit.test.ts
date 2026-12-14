@@ -197,7 +197,7 @@ describe("ScenarioConnectorTargetService", () => {
   });
 
   describe("given a connector saved with a fixtures dataset", () => {
-    it("ignores the deprecated dataset and carries no fixture rows", async () => {
+    it("ignores the deprecated dataset and reads no rows from it", async () => {
       const { read } = serviceWith({ agent: connectorAgent({ fixturesDatasetId: "dataset_1" }) });
 
       const data = await read();

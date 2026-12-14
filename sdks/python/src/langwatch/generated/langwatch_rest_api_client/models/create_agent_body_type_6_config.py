@@ -10,7 +10,6 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.create_agent_body_type_6_config_call import CreateAgentBodyType6ConfigCall
-    from ..models.create_agent_body_type_6_config_fixture_types_item import CreateAgentBodyType6ConfigFixtureTypesItem
     from ..models.create_agent_body_type_6_config_inputs_item import CreateAgentBodyType6ConfigInputsItem
     from ..models.create_agent_body_type_6_config_outputs_item import CreateAgentBodyType6ConfigOutputsItem
     from ..models.create_agent_body_type_6_config_parameters_item import CreateAgentBodyType6ConfigParametersItem
@@ -44,9 +43,7 @@ class CreateAgentBodyType6Config:
         teardown (CreateAgentBodyType6ConfigTeardown | Unset):
         secret_names (list[str] | Unset):
         fixtures_dataset_id (str | Unset): Deprecated and ignored. Kept so stored configs read and save unchanged.
-        fixture_types (list[CreateAgentBodyType6ConfigFixtureTypesItem] | Unset): The fixture entity types this
-            connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a
-            scenario leaves out.
+        fixture_types (list[Any] | Unset): Deprecated and ignored. Kept so stored configs read and save unchanged.
         timeout_ms (int | Unset):
     """
 
@@ -65,7 +62,7 @@ class CreateAgentBodyType6Config:
     teardown: CreateAgentBodyType6ConfigTeardown | Unset = UNSET
     secret_names: list[str] | Unset = UNSET
     fixtures_dataset_id: str | Unset = UNSET
-    fixture_types: list[CreateAgentBodyType6ConfigFixtureTypesItem] | Unset = UNSET
+    fixture_types: list[Any] | Unset = UNSET
     timeout_ms: int | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -126,12 +123,9 @@ class CreateAgentBodyType6Config:
 
         fixtures_dataset_id = self.fixtures_dataset_id
 
-        fixture_types: list[dict[str, Any]] | Unset = UNSET
+        fixture_types: list[Any] | Unset = UNSET
         if not isinstance(self.fixture_types, Unset):
-            fixture_types = []
-            for fixture_types_item_data in self.fixture_types:
-                fixture_types_item = fixture_types_item_data.to_dict()
-                fixture_types.append(fixture_types_item)
+            fixture_types = self.fixture_types
 
         timeout_ms = self.timeout_ms
 
@@ -180,9 +174,6 @@ class CreateAgentBodyType6Config:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.create_agent_body_type_6_config_call import CreateAgentBodyType6ConfigCall
-        from ..models.create_agent_body_type_6_config_fixture_types_item import (
-            CreateAgentBodyType6ConfigFixtureTypesItem,
-        )
         from ..models.create_agent_body_type_6_config_inputs_item import CreateAgentBodyType6ConfigInputsItem
         from ..models.create_agent_body_type_6_config_outputs_item import CreateAgentBodyType6ConfigOutputsItem
         from ..models.create_agent_body_type_6_config_parameters_item import CreateAgentBodyType6ConfigParametersItem
@@ -263,14 +254,7 @@ class CreateAgentBodyType6Config:
 
         fixtures_dataset_id = d.pop("fixturesDatasetId", UNSET)
 
-        _fixture_types = d.pop("fixtureTypes", UNSET)
-        fixture_types: list[CreateAgentBodyType6ConfigFixtureTypesItem] | Unset = UNSET
-        if _fixture_types is not UNSET:
-            fixture_types = []
-            for fixture_types_item_data in _fixture_types:
-                fixture_types_item = CreateAgentBodyType6ConfigFixtureTypesItem.from_dict(fixture_types_item_data)
-
-                fixture_types.append(fixture_types_item)
+        fixture_types = cast(list[Any], d.pop("fixtureTypes", UNSET))
 
         timeout_ms = d.pop("timeoutMs", UNSET)
 

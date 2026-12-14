@@ -18,6 +18,7 @@ import {
   type ScenarioRunHooks,
   DEFAULT_CALLER_VOICE,
 } from "@langwatch/scenario-contract";
+import { readsRunTraceThroughWorker } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { nowInstant } from "@langwatch/time";
 import { type TracerProvider, trace } from "@opentelemetry/api";
 import { wrapLanguageModel } from "ai";
@@ -28,6 +29,7 @@ import {
 } from "../channels/http/http.serialized-connected-agent.channel.ts";
 import { HttpSerializedConnectorAgentChannel } from "../channels/http/http.serialized-connector-agent.channel.ts";
 import type { ScenarioHttp } from "../channels/http/http.serialized-http-agent.channel.ts";
+import { JudgeTraceHandoffChannel } from "../channels/judge-trace-handoff.channels.ts";
 import { litellmModelChannels } from "../channels/litellm-model-channels.registry.ts";
 import type { NlpFetchTimeouts } from "../channels/nlp-fetch.channel.ts";
 import {
@@ -42,6 +44,7 @@ import {
 } from "../rules/agent-first-script.rules.ts";
 import { buildCallerVoiceSimulatorConfig } from "../rules/caller-voice-simulator.rules.ts";
 import { connectorRunThreadId } from "../rules/connector-block.rules.ts";
+import { JUDGE_TRACE_ORIGIN } from "../rules/judge-trace-fetch.rules.ts";
 import {
   addOpeningUserTurn,
   ATTACKER_EMPTY_REPLY_RETRIES,
@@ -59,6 +62,7 @@ import {
 import { buildRemoteTraceRunConfig } from "../rules/remote-trace-run.rules.ts";
 import { selectRoleModelParams } from "../rules/scenario-role-model.rules.ts";
 import { AgentTestScriptService } from "./agent-test-script.service.ts";
+import { JudgeTraceRelayService } from "./judge-trace-relay.service.ts";
 import { RunStateRolesService } from "./run-state-roles.service.ts";
 import {
   type ScenarioHookCaller,
@@ -443,15 +447,14 @@ function runScenarioTurns({
       agents: cast.agents,
       ...(cast.script ? { script: cast.script } : {}),
       verbose: runtime.verbose,
-      // An http target's own spans land in the trace each turn propagates,
-      // so the judge fetches them back from the platform's trace API before
-      // any verdict. The wait budget comes from the prefetcher's per-project
-      // ingest-lag measurement unless the plan or scenario set one.
+      // An http target's own spans land in the run's trace, which the judge reads back
+      // through the worker (ADR-229) before any verdict. The wait budget comes from the
+      // prefetcher's per-project ingest-lag measurement unless the plan or scenario set one.
       ...buildRemoteTraceRunConfig({
         targetType: target.type,
         traceWaitTimeoutMs: jobData.traceWaitTimeoutMs,
         traceQuietPeriodMs: jobData.traceQuietPeriodMs,
-        langwatchEndpoint,
+        langwatchEndpoint: JUDGE_TRACE_ORIGIN,
         langwatchApiKey,
       }),
       // A red team script plays its whole budget, plus the judge's closing turn.
@@ -519,6 +522,15 @@ async function executeScenarioChildValue({
     nlpInternalSecret: runtime.nlpInternalSecret,
     ...(readState ? { readState } : {}),
   });
+  if (readsRunTraceThroughWorker(jobData.target.type)) {
+    const relay = JudgeTraceRelayService.create({
+      channel: JudgeTraceHandoffChannel.create(),
+      langwatchEndpoint: runtime.langwatchEndpoint,
+      logger,
+    });
+    relay.install();
+    relay.pinBeforeFirstCall(cast.agents);
+  }
   const { voiceMetadata, callLimitTimer } = buildVoiceRunSetup({ jobData, adapter, runtime });
   const runTurns = () => runScenarioTurns({ jobData, runtime, cast, voiceMetadata, threadId });
 

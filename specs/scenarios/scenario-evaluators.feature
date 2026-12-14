@@ -34,6 +34,13 @@ Feature: Evaluators run on scenario runs
     And the evaluation is reported on the run's last trace
 
   @unit
+  Scenario: A judge's failing answers decide its result on a scenario run
+    Given an LLM judge evaluator whose failOn is "true" attached to a test suite
+    When a run of a scenario in the suite is graded
+    Then the runner is handed the judge engine with its failing answers
+    And a true answer fails the evaluator, as it does on a monitor, the evaluate API and a guardrail
+
+  @unit
   Scenario: Conversation mappings read the messages of the run
     Given a run whose messages are a user turn, an agent turn, a user turn and an agent turn
     Then first_user_message reads the first user turn

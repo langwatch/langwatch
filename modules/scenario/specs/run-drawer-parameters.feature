@@ -7,8 +7,8 @@ Feature: Parameters in the run drawers
   Background: what a run records.
     A run records each parameter value it resolved, and the names of the
     secrets it used but never their values. A value is either a plain value
-    (a string, number or boolean) or a fixture (one entity object or a list of
-    them, for a connector's setup). Two drawers show a run: the run detail
+    (a string, number or boolean) or JSON (any object or list). Two drawers
+    show a run: the run detail
     drawer and the run drawer opened from agent testing. Both list the
     parameters the same way.
 
@@ -43,10 +43,10 @@ Feature: Parameters in the run drawers
       Then the "seats" row shows 12 marked "Value"
 
     @integration
-    Scenario: A fixture reads as one line of JSON that opens into the whole value
-      Given a run whose "users" fixture is one user with an email and the role "ADMIN"
+    Scenario: An object or list reads as one line of JSON that opens into the whole value
+      Given a run whose "users" value is one user with an email and the role "ADMIN"
       When its run drawer opens
-      Then the "users" row is marked "Fixture" and shows its JSON on one line, closed
+      Then the "users" row is marked "JSON" and shows its JSON on one line, closed
       When the reader opens the "users" row
       Then the whole value shows as foldable JSON, every string in full, with a button to copy it
 

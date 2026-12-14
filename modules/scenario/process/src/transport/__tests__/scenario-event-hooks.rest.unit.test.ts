@@ -4,7 +4,11 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import { canonicalErrorResponse, MANAGEMENT_API_VERSION } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  MANAGEMENT_API_VERSION,
+} from "@langwatch/api/rest";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
 import { type CommandHandlerClass, createTenantId, type Event } from "@langwatch/eventing";
@@ -25,7 +29,7 @@ import {
   SimulationRunStateFoldProjection,
 } from "../../eventing/simulation-run-state.projection.ts";
 import { MAX_HOOK_ERROR_LENGTH } from "../../rules/scenario-run-hooks.rules.ts";
-import { scenarioEventsRest } from "../scenario-event.rest.ts";
+import { scenarioEventReporter, scenarioEventsRest } from "../scenario-event.rest.ts";
 import {
   createScenarioRestTestApp,
   createScenarioRestTestRuntime,
@@ -49,7 +53,13 @@ async function buildEventFamily(
   const mounted = runtime.mount(scenarioEventsRest.router(), {
     app: () => world.app,
     onError: canonicalErrorResponse,
-    middlewareContext: [projectContext],
+    middlewareContext: [
+      projectContext,
+      bindMiddlewareContext(scenarioEventReporter, () => ({
+        type: "apiKey" as const,
+        id: "key_scenario_rest",
+      })),
+    ],
   });
   return {
     post: (body: Record<string, unknown>, path = "/api/scenario-events") =>

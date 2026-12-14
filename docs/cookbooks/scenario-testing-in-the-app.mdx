@@ -1,7 +1,7 @@
 ---
 title: "Test an Agent in the App with a Scenario Connector"
 sidebarTitle: In the app
-keywords: langwatch, scenario, cookbook, no code, scenario connector, fixtures, fixture types, $ref, run parameters, test suite, not scored, product managers, refund
+keywords: langwatch, scenario, cookbook, no code, scenario connector, test data, json, run parameters, test suite, not scored, product managers, refund
 description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
 ---
 
@@ -9,7 +9,7 @@ This cookbook tests a refund-support agent from the LangWatch platform. No proce
 
 Here, the connector creates Anna and her order through your support app's API before the conversation, sends each turn to the agent, and deletes both afterwards. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the app path.
 
-A fixture is the test data one scenario needs, written as plain data: here, Anna and her order, with only the fields that matter to the test.
+The test data one scenario needs is written as plain JSON in the scenario's parameters: here, Anna and her order, with only the fields that matter to the test.
 
 Most of it happens in the platform. One step needs a developer: step 2, where they paste the connector's Python blocks, adapted to your API. You need:
 
@@ -19,7 +19,7 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the fixture types, the `PATHS` tables and the call block to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -41,45 +41,15 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**.
 2. **Name**: `Refund support`.
 3. **Secrets**: pick `SUPPORT_API_URL` and `SUPPORT_API_KEY`.
-4. **Fixture types**: open the section and press **Fixture type** twice. Name the first `customers` and the second `orders`, in that order, and set both to **List**. Their order is the order setup creates them in. Replace each one's schema with the one below.
-5. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
-6. Create the agent.
+4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
+5. Create the agent.
 
-The `customers` schema. Its defaults are the factory: the values a customer gets for the fields a scenario leaves out. `email` has no default, so setup generates it:
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
 
-```json
-{
-  "type": "object",
-  "properties": {
-    "name": { "type": "string", "default": "Test Customer" },
-    "email": { "type": "string", "description": "Made unique by setup" },
-    "plan": { "type": "string", "default": "pro" },
-    "loyaltyTier": { "type": "string", "enum": ["standard", "silver", "gold"], "default": "standard" }
-  }
-}
-```
-
-The `orders` schema. `customerId` is required, because setup cannot make up which customer an order belongs to:
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "customerId": { "type": "string", "description": "A $ref to the order's customer" },
-    "status": { "type": "string", "enum": ["pending", "shipped", "delivered"], "default": "pending" },
-    "total": { "type": "number", "default": 20 }
-  },
-  "required": ["customerId"]
-}
-```
-
-When the run starts, LangWatch fills these defaults into each fixture before setup reads it. [Fixed, default or generated](/agent-testing/scenario-connector#fixed-default-or-generated) explains which field gets its value where.
-
-**Setup** creates each entity in order, generates a unique email for each customer that has none, replaces every `$ref` (a pointer, explained in step 4) with the real id, and returns the same shape as the run's state. If a create fails partway, it deletes what it already made and raises the original error. Each customer gets an `externalRef` holding the run id, a field the fixtures never set, so the app owner can find a run's leftovers.
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
 ```python
 import json
-import re
 import urllib.request
 
 
@@ -99,63 +69,30 @@ def api(method, path, body=None, key=""):
         return json.loads(raw) if raw else {}
 
 
-# One create endpoint per entity type. The fixture types hold the defaults, filled in before setup.
-PATHS = {"customers": "/customers", "orders": "/orders"}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
-
-
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
+# The values a record gets for the fields the scenario leaves out.
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "pending", "total": 20}
 
 
 class Code:
     def __call__(self, input: dict):
         key = input["idempotencyKey"]
         run_id = input["run"].get("scenarioRunId", "")
-        created = {}  # the fixtures with generated fields and real ids filled in
-        made = []  # paths to delete if a later create fails
+        params = input["params"]
 
-        def create(entity, item, suffix):
-            path = PATHS[entity]
-            body = resolve(item, created)
-            if entity == "customers":
-                # A field the fixtures never set, so a run's leftovers can be found
-                body["externalRef"] = run_id
-                # No schema default: generate a unique one
-                body.setdefault("email", f"test-{run_id}-{suffix.replace(':', '-')}@example.com")
-            record = api("POST", path, body, key + ":" + suffix)
-            made.append(path + "/" + record["id"])
-            return {**body, "id": record["id"]}
-
+        customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
+        customer.setdefault("email", f"test-{run_id}-customer@example.com")
+        customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            for entity, fixture in input["params"].items():
-                if not isinstance(fixture, (dict, list)):
-                    continue  # a plain parameter, not an entity
-                if entity not in PATHS:
-                    raise ValueError("No create path for the entity type " + entity)
-                if isinstance(fixture, list):
-                    created[entity] = []
-                    for index, item in enumerate(fixture):
-                        created[entity].append(create(entity, item, f"{entity}:{index}"))
-                else:
-                    created[entity] = create(entity, fixture, entity)
+            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
+            order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
-            for path in reversed(made):
-                try:
-                    api("DELETE", path)
-                except Exception:
-                    pass  # keep the original error, not the cleanup's
+            try:
+                api("DELETE", "/customers/" + customer["id"])
+            except Exception:
+                pass  # keep the original error, not the cleanup's
             raise
-        return {"state": created}
+        return {"state": {"customer": customer, "order": order}}
 ```
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
@@ -167,7 +104,7 @@ import urllib.request
 
 class Code:
     def __call__(self, input: dict):
-        body = {"customerId": input["state"]["customers"][0]["id"], "messages": input["history"]}
+        body = {"customerId": input["state"]["customer"]["id"], "messages": input["history"]}
         request = urllib.request.Request(
             secrets.SUPPORT_API_URL + "/chat",
             data=json.dumps(body).encode(),
@@ -182,7 +119,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the orders before the customers, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
 
 ```python
 import urllib.error
@@ -202,21 +139,15 @@ def delete(path):
             raise
 
 
-PATHS = {"customers": "/customers", "orders": "/orders"}
-
-
 class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
         deleted = {}
-        for entity in reversed(list(input["params"])):
-            fixture = state.get(entity)
-            if entity not in PATHS or not fixture:
-                continue
-            for item in reversed(fixture if isinstance(fixture, list) else [fixture]):
-                if item.get("id"):
-                    delete(PATHS[entity] + "/" + item["id"])
-                    deleted[entity] = deleted.get(entity, 0) + 1
+        for name, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(name) or {}).get("id")
+            if record_id:
+                delete(path + "/" + record_id)
+                deleted[name + "s"] = 1
         return {"deleted": deleted}
 ```
 
@@ -235,32 +166,32 @@ class Code:
 
 [Writing scenarios](/agent-testing/best-practices/writing-scenarios) explains why these criteria name facts the judge can check.
 
-## 4. Give the scenario its fixtures
+## 4. Give the scenario its test data
 
-The fixtures are Anna's world: one gold customer and one delivered order linked to her with `{"$ref": "customers[0].id"}`, a pointer to another record, filled in with its real id when the run starts.
+The test data is Anna's world: one gold customer and one delivered order. Setup links the order to Anna with the id it gets back when it creates her.
 
 1. Open the scenario from the `Refunds` suite and choose **Add parameters**, under **Customize scenario**.
-2. Press **+ Fixture** and choose `customers`. Replace its JSON with:
+2. Press **+ Parameter**, name it `customer`, and type its value:
 
    ```json
-   [{ "name": "Anna", "loyaltyTier": "gold" }]
+   { "name": "Anna", "loyaltyTier": "gold" }
    ```
 
-3. Press **+ Fixture** again and choose `orders`. Replace its JSON with:
+3. Press **+ Parameter** again, name it `order`, and type its value:
 
    ```json
-   [{ "customerId": { "$ref": "customers[0].id" }, "status": "delivered", "total": 49.9 }]
+   { "status": "delivered", "total": 49.9 }
    ```
 
 4. Press **Save**.
 
-Below each fixture, the fields it leaves out show greyed: `plan: "pro" (default)` and `email (made by setup)` for Anna. The order sets its `status` and `total` even though the schema has defaults for both, because the criteria depend on them. Keep `customers` before `orders`: a `$ref` must point at an entity declared before it. One that does not is refused with `scenario_parameter_fixture_invalid` when the run starts, and no run is scheduled.
+A value that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line. A value that is not valid JSON shows "Not valid JSON" on its row, and the scenario cannot be saved until it is fixed. The order sets its `status` and `total` even though setup has defaults for both, because the criteria depend on them.
 
-To set the same fixtures from a script, see [how fixtures are set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+To set the same test data from a script, see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
 
 ## 5. Run the suite
 
-On the **Scenarios** tab, open the `Refunds` suite and press **Run suite**. In the run dialog, choose `Refund support` as the agent. Leave the `customers` and `orders` fields empty: the run then uses the scenario's fixtures. Start the run.
+On the **Scenarios** tab, open the `Refunds` suite and press **Run suite**. In the run dialog, choose `Refund support` as the agent. Leave the `customer` and `order` fields, marked **JSON**, as they are: the run then uses the scenario's test data. Start the run.
 
 Each row is one conversation. Setup runs first and creates Anna and her order, then the simulated user asks for the refund, then teardown deletes both.
 
@@ -283,7 +214,7 @@ To inspect the data a run made, open **Simulations > Runs** in the sidebar (the 
 A row marked **Not scored** has no verdict: setup failed or timed out, so no turn ran, and the run does not count towards the pass rate. The agent was not tested, so this is a problem with the test data, not with the agent.
 
 1. Open the row and read the error on the **Setup** band.
-2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a fixture field the app's API refuses.
+2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a test data field the app's API refuses.
 3. Run the suite again.
 
 When a create fails partway, the setup block above deletes what it already made before it raises. Teardown still runs, with `{}` when setup raised or timed out, so it has no records to delete.

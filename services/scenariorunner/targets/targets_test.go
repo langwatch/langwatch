@@ -184,8 +184,8 @@ func TestConnectedAgentRetriesABusyAgentThenRecordsTheInstance(t *testing.T) {
 	assert.Equal(t, &Instance{Hostname: "box"}, agent.ServedInstance())
 }
 
-// @scenario "The Go runner sends a connected agent's fixtures in run.fixtures"
-func TestConnectedAgentSendsFixturesInRunAndScalarsInParams(t *testing.T) {
+// @scenario "The Go runner sends object values in params"
+func TestConnectedAgentSendsObjectValuesInParams(t *testing.T) {
 	var body string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
@@ -202,8 +202,8 @@ func TestConnectedAgentSendsFixturesInRunAndScalarsInParams(t *testing.T) {
 
 	_, err = agent.Call(context.Background(), userTurn("t", "go"))
 	require.NoError(t, err)
-	assert.Contains(t, body, `"params":{"loyalty_tier":"gold"}`)
-	assert.Contains(t, body, `"run":{"fixtures":{"customers":[{"name":"Anna"}],"project":{}}}`)
+	assert.Contains(t, body, `"params":{"loyalty_tier":"gold","customers":[{"name":"Anna"}],"project":{}}`)
+	assert.NotContains(t, body, `"run"`)
 }
 
 func TestConnectedAgentNamesTheRelaysCode(t *testing.T) {
@@ -229,6 +229,19 @@ func TestPromptTemplateReadsTheConversationOnlyInAnExpression(t *testing.T) {
 	assert.True(t, referencesConversation("{% for m in messagesJson %}{% endfor %}"))
 	assert.False(t, referencesConversation("Read the messages carefully"))
 	assert.False(t, referencesConversation(`{{ "messages" }}`))
+}
+
+func TestWorkflowEntryInputsCarryObjectAndListParametersAsJSON(t *testing.T) {
+	parameters := jsjson.NewObject().Set("ids", []any{1.0, 2.0}).
+		Set("account", jsjson.NewObject().Set("id", "a1")).Set("tier", "gold").Set("seats", 3.0)
+	agent := NewWorkflowAgent(WorkflowAgentData{}, EngineAgentOptions{Parameters: parameters})
+
+	inputs := agent.inputValues(userTurn("t", "hi"))
+
+	for name, want := range map[string]string{"ids": "[1,2]", "account": `{"id":"a1"}`, "tier": "gold", "seats": "3"} {
+		got, _ := inputs.Get(name)
+		assert.Equal(t, want, got, name)
+	}
 }
 
 // bindingsServer answers every call a target makes and records the private

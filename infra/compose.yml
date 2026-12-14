@@ -105,6 +105,7 @@ services:
     pull_policy: always
     environment:
       - DISABLE_EVALUATORS_PRELOAD=true
+      - LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561
 
   postgres:
     image: postgres:16

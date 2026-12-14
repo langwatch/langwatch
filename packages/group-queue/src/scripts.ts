@@ -2413,6 +2413,8 @@ local baselineKey = KEYS[5]
 local registrationsKey = KEYS[6]
 local liveKey = KEYS[7]
 local openListsKey = KEYS[8]
+-- Wakes a dispatchListed consumer at once when an open list gets work; its poll stays the fallback.
+local listedSignalKey = KEYS[9]
 local keyPrefix = ARGV[1]
 local ttlSec = tonumber(ARGV[2])
 local scoreBase = tonumber(ARGV[3])
@@ -2442,6 +2444,10 @@ redis.call("EXPIRE", liveKey, ttlSec)
 redis.call("ZADD", openListsKey, "XX", "GT", openUntilMs, targetKey)
 redis.call("LPUSH", signalKey, "1")
 redis.call("LTRIM", signalKey, 0, 999)
+if redis.call("ZSCORE", openListsKey, targetKey) then
+  redis.call("LPUSH", listedSignalKey, "1")
+  redis.call("LTRIM", listedSignalKey, 0, 999)
+end
 return #ARGV - 4
 `;
 const registerPreflightTargetsScript = new CachedLuaScript(REGISTER_PREFLIGHT_TARGETS_LUA);
@@ -3549,6 +3555,11 @@ export class GroupStagingScripts {
     return `${this.keyPrefix}signal`;
   }
 
+  /** The list a `dispatchListed` consumer blocks on: pushed when an open list gets work. */
+  getListedSignalKey(): string {
+    return `${this.keyPrefix}signal:listed`;
+  }
+
   /**
    * Get the number of groups in the ready set. O(1) via ZCARD.
    */
@@ -3623,7 +3634,7 @@ export class GroupStagingScripts {
     for (let start = 0; start < groupIds.length; start += PREFLIGHT_GROUPS_PER_CALL) {
       await registerPreflightTargetsScript.run(
         this.redis,
-        8,
+        9,
         targetKey,
         `${targetKey}:candidates`,
         this.getSignalKey(),
@@ -3632,6 +3643,7 @@ export class GroupStagingScripts {
         `${targetKey}:registrations`,
         `${targetKey}:live`,
         this.openGroupListsKey(),
+        this.getListedSignalKey(),
         this.keyPrefix,
         String(LISTED_GROUPS_TTL_SEC),
         String(start),

@@ -10,9 +10,6 @@ if TYPE_CHECKING:
     from ..models.run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_0 import (
         RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0,
     )
-    from ..models.run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-        RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item,
-    )
 
 
 T = TypeVar("T", bound="RunRunPlanBodyConfigTargetsItemRunParameters")
@@ -23,12 +20,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
     """ """
 
     additional_properties: dict[
-        str,
-        bool
-        | float
-        | list[RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item]
-        | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0
-        | str,
+        str, bool | float | list[Any] | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0 | str
     ] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -41,10 +33,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
             if isinstance(prop, RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0):
                 field_dict[prop_name] = prop.to_dict()
             elif isinstance(prop, list):
-                field_dict[prop_name] = []
-                for additional_property_type_1_type_1_item_data in prop:
-                    additional_property_type_1_type_1_item = additional_property_type_1_type_1_item_data.to_dict()
-                    field_dict[prop_name].append(additional_property_type_1_type_1_item)
+                field_dict[prop_name] = prop
 
             else:
                 field_dict[prop_name] = prop
@@ -55,9 +44,6 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_0 import (
             RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0,
-        )
-        from ..models.run_run_plan_body_config_targets_item_run_parameters_additional_property_type_1_type_1_item import (
-            RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item,
         )
 
         d = dict(src_dict)
@@ -71,7 +57,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
             ) -> (
                 bool
                 | float
-                | list[RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item]
+                | list[Any]
                 | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0
                 | str
             ):
@@ -88,16 +74,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
                 try:
                     if not isinstance(data, list):
                         raise TypeError()
-                    additional_property_type_1_type_1 = []
-                    _additional_property_type_1_type_1 = data
-                    for additional_property_type_1_type_1_item_data in _additional_property_type_1_type_1:
-                        additional_property_type_1_type_1_item = (
-                            RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item.from_dict(
-                                additional_property_type_1_type_1_item_data
-                            )
-                        )
-
-                        additional_property_type_1_type_1.append(additional_property_type_1_type_1_item)
+                    additional_property_type_1_type_1 = cast(list[Any], data)
 
                     return additional_property_type_1_type_1
                 except (TypeError, ValueError, AttributeError, KeyError):
@@ -105,7 +82,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
                 return cast(
                     bool
                     | float
-                    | list[RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item]
+                    | list[Any]
                     | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0
                     | str,
                     data,
@@ -124,13 +101,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
 
     def __getitem__(
         self, key: str
-    ) -> (
-        bool
-        | float
-        | list[RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item]
-        | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0
-        | str
-    ):
+    ) -> bool | float | list[Any] | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0 | str:
         return self.additional_properties[key]
 
     def __setitem__(
@@ -138,7 +109,7 @@ class RunRunPlanBodyConfigTargetsItemRunParameters:
         key: str,
         value: bool
         | float
-        | list[RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type1Item]
+        | list[Any]
         | RunRunPlanBodyConfigTargetsItemRunParametersAdditionalPropertyType1Type0
         | str,
     ) -> None:

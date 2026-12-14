@@ -1,7 +1,7 @@
 ---
 title: "Test an Agent Fully in Code"
 sidebarTitle: Fully in code
-keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, $ref, refund, not scored
+keywords: langwatch, scenario, cookbook, pytest, vitest, fixture, beforeEach, afterEach, withScenario, state, setup, teardown, test data, json, refund, not scored
 description: Create Anna's customer and order in a pytest fixture or vitest hooks, run the scenario with that state, delete the data in reverse, and see setup and teardown in LangWatch.
 ---
 
@@ -237,172 +237,93 @@ it(
 
 The set and id come from the marker (`meta.scenario` in vitest, `@pytest.mark.scenario` in pytest), so `scenario.run` needs only the name and the description. Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set: `npx vitest run`.
 
-## Optional: write the fixtures as data with $ref
+## Optional: write the test data as JSON
 
-The fixtures above are code: each create call holds its own values. When many scenarios share the same entity types, write each scenario's world as data instead, keyed by entity type, and let one setup create any of them. An order links to its customer with `{"$ref": "customers[0].id"}`, and setup replaces that with the id it got back.
+The fixtures above are code: each create call holds its own values. When many scenarios share the same record types, write each scenario's world as plain data instead, and let one setup create it: the customer first, then the order for that customer, with the id it got back.
 
-[Test data](/agent-testing/best-practices/test-data) explains why this keeps fixtures readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
+[Test data](/agent-testing/best-practices/test-data) explains why this keeps test data readable and repeatable. It is the same shape a Scenario Connector or a setup hook reads from the scenario's parameters.
 
-In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same.
+In Python, this replaces the `refund_case` fixture in `test_refund_agent.py`, below its imports. The test function stays the same, except that it reads the customer id as `refund_case["customer"]["id"]`.
 
 ```python test_refund_agent.py
-import re
 from contextlib import contextmanager
 
 # Anna's world: only the fields this scenario cares about.
 REFUND_CASE = {
-    "customers": [{"name": "Anna", "loyalty_tier": "gold"}],
-    "orders": [{"customer_id": {"$ref": "customers[0].id"}, "status": "delivered", "total": 49.90}],
+    "customer": {"name": "Anna", "loyalty_tier": "gold"},
+    "order": {"status": "delivered", "total": 49.90},
 }
 
-# One factory per entity type, in dependency order: its create call and the defaults.
-FACTORIES = {
-    "customers": (support_app.create_customer, {"name": "Test Customer", "plan": "pro", "loyalty_tier": "standard"}),
-    "orders": (support_app.create_order, {"status": "delivered", "total": 10.0}),
-}
-DELETERS = {"customers": support_app.delete_customer, "orders": support_app.delete_order}
-REF_PATH = re.compile(r"^(\w+)(?:\[(\d+)\])?\.(\w+)$")
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyalty_tier": "standard"}
+ORDER_DEFAULTS = {"status": "delivered", "total": 10.0}
 
 
-def resolve(value, created):
-    """Replace every {"$ref": "entity[index].field"} with that field of an entity created earlier."""
-    if isinstance(value, dict):
-        if set(value) == {"$ref"}:
-            entity, index, field = REF_PATH.match(value["$ref"]).groups()
-            target = created[entity]
-            return (target[int(index)] if index is not None else target)[field]
-        return {key: resolve(item, created) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve(item, created) for item in value]
-    return value
-
-
-def setup_fixtures(fixtures):
-    """Create every entity in order and return the fixtures with defaults and real ids filled in."""
-    created = {}
-    made = []  # (entity, id) in creation order, to undo a partial setup
-
-    def create(entity, item):
-        factory, defaults = FACTORIES[entity]
-        body = {**defaults, **resolve(item, created)}
-        record = factory(**body)
-        made.append((entity, record["id"]))
-        return {**body, "id": record["id"]}
-
+def setup_test_data(case):
+    """Create the customer, then its order, and return both with defaults and real ids filled in."""
+    customer = support_app.create_customer(**{**CUSTOMER_DEFAULTS, **case["customer"]})
     try:
-        for entity, fixture in fixtures.items():
-            if entity not in FACTORIES:
-                raise ValueError(f"No factory for the entity type {entity!r}")
-            if isinstance(fixture, list):
-                created[entity] = []
-                for item in fixture:
-                    created[entity].append(create(entity, item))
-            else:
-                created[entity] = create(entity, fixture)
+        order = support_app.create_order(
+            **{**ORDER_DEFAULTS, **case["order"], "customer_id": customer["id"]}
+        )
     except Exception:
-        for entity, record_id in reversed(made):
-            DELETERS[entity](record_id)
+        support_app.delete_customer(customer["id"])
         raise
-    return created
+    return {"customer": customer, "order": order}
 
 
-def teardown_fixtures(state):
-    """Delete what setup created, in reverse order, and return how many of each it deleted."""
-    deleted = {}
-    for entity in reversed(list(FACTORIES)):
-        fixture = state.get(entity)
-        if not fixture:
-            continue
-        for item in reversed(fixture if isinstance(fixture, list) else [fixture]):
-            DELETERS[entity](item["id"])
-            deleted[entity] = deleted.get(entity, 0) + 1
-    return {"deleted": deleted}
+def teardown_test_data(state):
+    """Delete what setup created, the order first, and return how many of each it deleted."""
+    support_app.delete_order(state["order"]["id"])
+    support_app.delete_customer(state["customer"]["id"])
+    return {"deleted": {"orders": 1, "customers": 1}}
 
 
 @contextmanager
-def fixtures(spec):
-    state = setup_fixtures(spec)
+def created_test_data(case):
+    state = setup_test_data(case)
     try:
         yield state
     finally:
-        teardown_fixtures(state)
+        teardown_test_data(state)
 
 
 @pytest.fixture
 def refund_case():
-    with fixtures(REFUND_CASE) as state:
+    with created_test_data(REFUND_CASE) as state:
         yield state
 ```
 
-A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and ids, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
+A runnable copy is in [`sdks/python/examples/scenario-test-data`](https://github.com/langwatch/langwatch/tree/main/sdks/python/examples/scenario-test-data), with three more tests: setup fills in defaults and links the order, teardown deletes in reverse and counts, and a failed setup leaves no records behind.
 
-In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customers![0]!.id as string`.
+In TypeScript, this replaces `let refundCase`, `beforeEach` and `afterEach` in `refund.test.ts`, below its imports. The `it` test stays the same, except that it reads the customer id as `refundCase.customer!.id`.
 
 ```typescript refund.test.ts
-type Entity = Record<string, unknown>;
-type Factory = {
-  create: (body: any) => Promise<{ id: string }>;
-  remove: (id: string) => Promise<void>;
-  defaults: Entity;
+type NewCustomer = Omit<supportApp.Customer, "id">;
+type NewOrder = Omit<supportApp.Order, "id" | "customerId">;
+
+// Anna's world: only the fields this scenario cares about.
+const REFUND_CASE: { customer: Partial<NewCustomer>; order: Partial<NewOrder> } = {
+  customer: { name: "Anna", loyaltyTier: "gold" },
+  order: { status: "delivered", total: 49.9 },
 };
 
-// Anna's world: only the fields this scenario cares about. Each entity type holds a list.
-const REFUND_CASE: Record<string, Entity[]> = {
-  customers: [{ name: "Anna", loyaltyTier: "gold" }],
-  orders: [{ customerId: { $ref: "customers[0].id" }, status: "delivered", total: 49.9 }],
-};
+const CUSTOMER_DEFAULTS: NewCustomer = { name: "Test Customer", plan: "pro", loyaltyTier: "standard" };
+const ORDER_DEFAULTS: NewOrder = { status: "delivered", total: 10 };
 
-// One factory per entity type, in dependency order: its create and delete calls and the defaults.
-const FACTORIES: Record<string, Factory> = {
-  customers: {
-    create: supportApp.createCustomer,
-    remove: supportApp.deleteCustomer,
-    defaults: { name: "Test Customer", plan: "pro", loyaltyTier: "standard" },
-  },
-  orders: {
-    create: supportApp.createOrder,
-    remove: supportApp.deleteOrder,
-    defaults: { status: "delivered", total: 10 },
-  },
-};
-const REF_PATH = /^(\w+)(?:\[(\d+)\])?\.(\w+)$/;
-
-/** Replaces every {"$ref": "entity[index].field"} with that field of an entity created earlier. */
-function resolve(value: unknown, created: Record<string, Entity[]>): unknown {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const ref = (value as { $ref?: unknown }).$ref;
-    if (typeof ref === "string" && Object.keys(value).length === 1) {
-      const [, entity, index, field] = REF_PATH.exec(ref) ?? [];
-      return created[entity!]![Number(index ?? 0)]![field!];
-    }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, resolve(item, created)]));
-  }
-  return Array.isArray(value) ? value.map((item) => resolve(item, created)) : value;
-}
-
-// The fixtures with defaults and real ids filled in: the run's state.
-let refundCase: Record<string, Entity[]> = {};
+// The records with defaults and real ids filled in: the run's state.
+let refundCase: { customer?: supportApp.Customer; order?: supportApp.Order } = {};
 
 beforeEach(async () => {
   refundCase = {};
-  for (const [entity, items] of Object.entries(REFUND_CASE)) {
-    const factory = FACTORIES[entity];
-    if (!factory) throw new Error(`No factory for the entity type ${entity}`);
-    refundCase[entity] = [];
-    for (const item of items) {
-      const body = { ...factory.defaults, ...(resolve(item, refundCase) as Entity) };
-      const record = await factory.create(body);
-      refundCase[entity]!.push({ ...body, id: record.id });
-    }
-  }
+  const customer = { ...CUSTOMER_DEFAULTS, ...REFUND_CASE.customer };
+  refundCase.customer = await supportApp.createCustomer(customer);
+  const order = { ...ORDER_DEFAULTS, ...REFUND_CASE.order, customerId: refundCase.customer.id };
+  refundCase.order = await supportApp.createOrder(order);
 });
 
 afterEach(async () => {
-  for (const entity of Object.keys(FACTORIES).reverse()) {
-    for (const item of [...(refundCase[entity] ?? [])].reverse()) {
-      await FACTORIES[entity]!.remove(item.id as string);
-    }
-  }
+  if (refundCase.order) await supportApp.deleteOrder(refundCase.order.id);
+  if (refundCase.customer) await supportApp.deleteCustomer(refundCase.customer.id);
 });
 ```
 

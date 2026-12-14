@@ -29,10 +29,14 @@ class RunRunPlanBody:
             of running everything again. Send the same request with it: the same key over a different configuration starts
             its own batch. Defaults to a new key per call.
         parameters (RunRunPlanBodyParameters | Unset): Constant values applied to every scenario in the run, e.g. a
-            fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target
+            customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target
             that names the same parameter in its runParameters overrides it for that target.
         note (str | Unset): One short line describing why this batch was run, e.g. a commit hash or what you changed. It
             is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.
+        max_parallel (int | Unset): The most runs of this batch in flight at once, from 1 to 100, overriding the run
+            plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included,
+            whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a
+            time; use it when scenarios share test data. Left out keeps the run plan's setting.
     """
 
     config: RunRunPlanBodyConfig
@@ -40,6 +44,7 @@ class RunRunPlanBody:
     idempotency_key: str | Unset = UNSET
     parameters: RunRunPlanBodyParameters | Unset = UNSET
     note: str | Unset = UNSET
+    max_parallel: int | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -54,6 +59,8 @@ class RunRunPlanBody:
             parameters = self.parameters.to_dict()
 
         note = self.note
+
+        max_parallel = self.max_parallel
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -70,6 +77,8 @@ class RunRunPlanBody:
             field_dict["parameters"] = parameters
         if note is not UNSET:
             field_dict["note"] = note
+        if max_parallel is not UNSET:
+            field_dict["maxParallel"] = max_parallel
 
         return field_dict
 
@@ -94,12 +103,15 @@ class RunRunPlanBody:
 
         note = d.pop("note", UNSET)
 
+        max_parallel = d.pop("maxParallel", UNSET)
+
         run_run_plan_body = cls(
             config=config,
             name=name,
             idempotency_key=idempotency_key,
             parameters=parameters,
             note=note,
+            max_parallel=max_parallel,
         )
 
         run_run_plan_body.additional_properties = d

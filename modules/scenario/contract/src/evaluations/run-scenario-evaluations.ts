@@ -2,6 +2,7 @@
 
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
+  type EvaluatorEngine,
   type EvaluatorWithFields,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -99,6 +100,8 @@ export interface RunScenarioEvaluationsDeps {
     settings?: Record<string, unknown>;
     trace?: Trace;
     workflowId?: string | null;
+    /** The judge engine whose failing answers decide `passed` (ADR-238). */
+    verdictEngine?: EvaluatorEngine | null;
   }) => Promise<SingleEvaluationResult>;
   /** Writes one evaluation on a trace, so it shows in the trace drawer. */
   reportEvaluation: (report: TraceEvaluationReport) => Promise<void>;
@@ -389,6 +392,7 @@ async function runOne({
       settings: evaluator.settings,
       trace: context.trace,
       workflowId: evaluator.workflowId,
+      verdictEngine: evaluator.verdictEngine ?? null,
     });
   } catch (error) {
     logger.error(

@@ -254,6 +254,7 @@ export class EvaluationProcessingPipelineAdapter {
                   event: {
                     type: SPAN_RECEIVED_EVENT_TYPE,
                     occurredAt: context.occurredAt,
+                    createdAt: context.createdAt,
                     spanAttributes: data.span.attributes,
                   },
                   ...(context.deliveryAttempt !== undefined && {
@@ -265,11 +266,16 @@ export class EvaluationProcessingPipelineAdapter {
               eventType: ORIGIN_RESOLVED_EVENT_TYPE,
               data: traceEvaluationTriggerOriginSchema,
               options: settlePerTrace("traceOriginEvaluationTrigger"),
-              handle: (_data, context) =>
+              handle: (data, context) =>
                 peerReactions.evaluationTrigger({
                   tenantId: String(context.tenantId),
                   traceId: String(context.aggregateId),
-                  event: { type: ORIGIN_RESOLVED_EVENT_TYPE, occurredAt: context.occurredAt },
+                  event: {
+                    type: ORIGIN_RESOLVED_EVENT_TYPE,
+                    occurredAt: context.occurredAt,
+                    createdAt: context.createdAt,
+                    origin: data.origin,
+                  },
                   ...(context.deliveryAttempt !== undefined && {
                     deliveryAttempt: context.deliveryAttempt,
                   }),

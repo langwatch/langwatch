@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 
 	"github.com/tidwall/gjson"
@@ -27,8 +29,8 @@ func LangWatchModelsReachMiddleware(logger *zap.Logger) func(http.Handler) http.
 // answeredLangWatchModelsRefusal answers a LangWatch key's call off its own
 // routes and reports whether it did; any other key passes. On a chat or decisions call the model is
 // read first, decoded as the routes decode it, so the refusal can name it; a
-// body that cannot be read is answered as the routes answer it. The call is
-// refused whatever it names, so the body is not restored.
+// body that cannot be read is answered as the routes answer it. The read body
+// is put back, decoded, for a route that answers the key (/v1/decisions).
 func answeredLangWatchModelsRefusal(logger *zap.Logger, w http.ResponseWriter, r *http.Request) bool {
 	bundle := BundleFromContext(r.Context())
 	if bundle == nil || !bundle.LangWatchModelsOnly {
@@ -40,6 +42,8 @@ func answeredLangWatchModelsRefusal(logger *zap.Logger, w http.ResponseWriter, r
 		if !ok {
 			return true
 		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		r.ContentLength = int64(len(body))
 		route.Model = gjson.GetBytes(body, "model").String()
 	}
 	if err := app.RefuseLangWatchModelsRoute(r.Context(), bundle, route); err != nil {
