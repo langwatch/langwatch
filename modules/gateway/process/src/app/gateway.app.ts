@@ -560,7 +560,7 @@ interface GatewayAppDependencies extends GatewayRestInfrastructure {
   spendEvents: GatewaySpendEventsService | undefined;
   /** The staff read of every server's PII redaction ledger rows. Absent likewise. */
   piiRedactionLedger?: GatewayPiiRedactionLedgerService | undefined;
-  /** The Models Usage read. Absent where this deployment holds no ledger. */
+  /** The Models Usage read. */
   langwatchModelsSpend: GatewayLangWatchModelsSpendService;
   /** Project reads: organization resolution and trace-destination facts. */
   projects: ProjectApi;
