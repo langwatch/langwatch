@@ -55,6 +55,8 @@ const TENANTS = [...GROWTH, SPARSE];
 const CROWD_SESSIONS = 600;
 const CROWD_ROWS_PER_SESSION = 100;
 const CROWD_ROWS = CROWD_SESSIONS * CROWD_ROWS_PER_SESSION;
+/** Its prompts and both model calls every turn, a declaration every tenth. */
+const SPARSE_SESSION_ROWS = SPARSE.turns * 3 + SPARSE.turns / SPARSE.declareEvery;
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
 
@@ -236,9 +238,11 @@ describe("given tenants whose one long session declares attributes on its prompt
 
     expect(run.exceptionCode).toBe(0);
     expect(run.rows).toHaveLength(7);
+    // The session's rows once for the events and once for the declarations, and less than one
+    // other session holds besides: no other session's declarations are read.
     expect(
       run.rowsRead,
-      `read ${run.rowsRead} rows; the other sessions hold ${CROWD_ROWS}`,
-    ).toBeLessThan(CROWD_ROWS);
+      `read ${run.rowsRead} rows; the session holds ${SPARSE_SESSION_ROWS}, another ${CROWD_ROWS_PER_SESSION}`,
+    ).toBeLessThan(2 * SPARSE_SESSION_ROWS + CROWD_ROWS_PER_SESSION);
   }, 300_000);
 });

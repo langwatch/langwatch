@@ -154,6 +154,16 @@ const windowQuery = (database: string) => `
   ORDER BY TimeUnixMs, RecordId
 `;
 
+/** Every row of every kind at or after a bound, as a floored read sees it. */
+const everyRowFrom = (database: string, bound: number) => `
+  SELECT SessionId, trimRight(RecordId, '0') AS RecordId, EventKind, Attributes
+  FROM ${database}.coding_session_events AS events
+  WHERE events.TimeUnixMs >= toDateTime64('${at(bound)}', 3)
+  ORDER BY SessionId, TimeUnixMs, RecordId
+`;
+/** The window's bound, and one before every session but the history's. */
+const FLOOR_BOUNDS = [WINDOW_START, T0 - 200_000];
+
 describe("given one session that talks in a Kanban conversation and a Laze channel", () => {
   let harness: LangWatchQLClickHouseHarness;
   let postgres: LangWatchQLPostgresHarness;
@@ -331,8 +341,12 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         ),
         selectScalar<string>(tenantA, `SELECT count() AS value FROM ${from}.coding_session_events`),
       ]);
-    const windowed = (from: string) =>
-      floorLangWatchQLDedup({ sql: windowQuery(from), database: from, views: LWQL_VIEW_CATALOG });
+    const floored = (from: string, bound: number) =>
+      floorLangWatchQLDedup({
+        sql: everyRowFrom(from, bound),
+        database: from,
+        views: LWQL_VIEW_CATALOG,
+      });
     const [[rows, history, count], [mainRows, mainHistory, mainCount]] = await Promise.all([
       read(database),
       read(mainDatabase),
@@ -343,15 +357,20 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         `WHERE TenantId = '${harness.tenantA.tenantId}'`,
     );
 
-    expect(windowed(mainDatabase)).toContain(`${flooredViewName("coding_session_events")}(`);
+    expect(floored(mainDatabase, WINDOW_START)).toContain(
+      `${flooredViewName("coding_session_events")}(`,
+    );
     expect(rows).toEqual(mainRows);
     expect(history).toHaveLength(HISTORY_SESSIONS);
     expect(history).toEqual(mainHistory);
     expect(count).toBe(mainCount);
     expect(count).toBe(sourceCount);
-    expect(await selectRows(tenantA, windowed(database))).toEqual(
-      await selectRows(tenantA, windowed(mainDatabase)),
-    );
+    for (const bound of FLOOR_BOUNDS) {
+      const twin = await selectRows(tenantA, floored(database, bound));
+      expect(twin.length).toBeGreaterThan(0);
+      expect(twin).toEqual(await selectRows(tenantA, floored(mainDatabase, bound)));
+      expect(twin).toEqual(await selectRows(tenantA, everyRowFrom(database, bound)));
+    }
   });
 
   /** @scenario A declaration written twice governs once */
