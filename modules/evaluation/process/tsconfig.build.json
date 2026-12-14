@@ -146,7 +146,8 @@
         "@langwatch/evaluator-process",
         "@langwatch/module",
         "@langwatch/monitor-process",
-        "@langwatch/project-contract"
+        "@langwatch/project-contract",
+        "@langwatch/user-contract"
       ]
     }
   }

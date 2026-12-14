@@ -30,7 +30,11 @@ describe("evaluation tRPC gating marks", () => {
     it("marks each one spends", () => {
       const procedures = declared();
 
-      expect(["runEvaluation"].filter((name) => procedures.get(name)?.spends !== true)).toEqual([]);
+      expect(
+        ["runEvaluation", "testOnlineEvaluation"].filter(
+          (name) => procedures.get(name)?.spends !== true,
+        ),
+      ).toEqual([]);
     });
   });
 });

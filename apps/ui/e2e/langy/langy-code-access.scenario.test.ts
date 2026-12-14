@@ -27,7 +27,7 @@ import {
 } from "./local-control-fixture";
 import { runScenarioAndLog } from "./scenario-logger";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 /** The budget of a run that installs an SDK, edits code and runs a test suite. */
 const LONG_RUN_TIMEOUT_MS = 2_400_000;

@@ -47,6 +47,8 @@ export interface LangWatchQLAppFunctionParameter {
    * thread when it is empty.
    */
   readonly minLength?: number;
+  /** A grammar a text option must follow: `json-path` is `span_output`'s path (ADR-248). */
+  readonly format?: "json-path";
   /**
    * Bounds for a list option. `name-and-description` is `name: what it means`,
    * the spelling the category options use, so a missing colon is refused where
