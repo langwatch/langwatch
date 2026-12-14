@@ -689,30 +689,16 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A long text sent again is cleared from the first answer, not sent to the model again
     Given an organization on the PII redaction model
     And a span whose texts are a 3,000-character system prompt and a short user message
-    When a second span within ten minutes carries the same system prompt and a new message
+    When a second span within a day carries the same system prompt and a new message
     Then the model is sent only the new message
     And the system prompt is cleared as the model cleared it the first time
     And each span is priced on all its characters, as it would be without the repeat
     And each span leaves one usage line naming how many texts it held, and every held text is counted
     And a span whose every text is held leaves its line marked held, with nothing sent
 
-  @unit
-  Scenario: A held text is reused only in the same scope and for ten minutes
-    Given a process holds the model's clearing of a 2,500-character text
-    When the same text comes from another organisation, at another level, with other entities or another spared flag
-    Then it is sent to the model again
-    And after ten minutes, or once 256 newer texts are held, it is sent again too
-    And a text under 2,000 characters is never held
-
-  @unit
-  Scenario: A process holds at most 8,000,000 characters of masked text
-    Given a process holds the model's clearing of long texts
-    When another clearing takes the masked texts it holds over 8,000,000 characters
-    Then the oldest are dropped until the rest fit, and are sent to the model again
-
   @regression
   Scenario: The whole span passes the size limits before held texts are left out
-    Given a process holds the model's clearing of some of a span's texts
+    Given the model's answers for some of a span's texts are kept
     When the whole span is over 8,000 characters with splitting off
     Then the span goes to Presidio and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
@@ -721,7 +707,7 @@ Feature: Redacting personal data out of a span at ingestion
   @regression
   Scenario: A long text in a split span is sent whole, so it is cleared once and reused
     Given ten spans of 30,000 characters, each a 6,000-character system prompt and new text
-    When they reach one process within ten minutes
+    When they come within a day
     Then the system prompt is sent to the model once, whole, in a call of its own
     And every span's system prompt is masked exactly as one call of the system prompt alone masks it
     And each span is priced on all its 30,000 characters

@@ -7,6 +7,7 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -59,8 +60,10 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>(),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
+          findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async ({ organizationId }) => [organizationId],
         }),
+        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({
             planSource: "free",

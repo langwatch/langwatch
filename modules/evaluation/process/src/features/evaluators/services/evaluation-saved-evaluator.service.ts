@@ -27,6 +27,7 @@ export class EvaluationSavedEvaluatorService {
       evaluatorId: resolved.evaluatorId,
       requiredFields: resolved.requiredFields,
       evaluatorVersion: resolved.version ?? null,
+      verdictEngine: resolved.verdictEngine ?? null,
     };
   }
 }
