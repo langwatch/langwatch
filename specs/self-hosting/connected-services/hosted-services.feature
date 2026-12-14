@@ -91,6 +91,15 @@ Feature: Hosted services on the gateway host
     When the install sends another key id and organization id inside its request body
     Then the spend is still recorded under its own managed key
 
+  # ADR-220 decision 11: the gateway's call names no person, so the door judges the customer
+  # organization the gateway signed into the envelope, never anything inside the payload.
+  @unit
+  Scenario: A classify call is judged by the customer organization the gateway resolved
+    Given the hosted installation sends email
+    When the gateway forwards a classify call for a resolved customer organization
+    Then the door asks whether that organization holds a confirmed member before it is judged
+    And an organization holding none is refused with code "email_confirmation_required"
+
   # ============================================================================
   # GET /v1/usage
   # ============================================================================

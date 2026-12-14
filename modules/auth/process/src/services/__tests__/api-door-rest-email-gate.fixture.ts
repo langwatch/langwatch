@@ -82,7 +82,7 @@ function thingsRoutes({ credential }: { credential: DoorCredential }) {
 /**
  * The real modules behind the door. `person` seats someone as an organization admin, their address
  * confirmed or not, and answers their id; `confirm` confirms it through the user module; `mount`
- * serves the routes to one caller.
+ * serves the routes to one caller; `authz` is the door's own, for a suite mounting its own routes.
  */
 export async function gatedDoor() {
   const { users } = usersOverMemory();
@@ -118,7 +118,7 @@ export async function gatedDoor() {
   const confirm = async (userId: string) =>
     users.markEmailConfirmed({ userId, email: addresses.get(userId) ?? "" });
 
-  return { person, confirm, mount: mounting({ authz }) };
+  return { person, confirm, authz, mount: mounting({ authz }) };
 }
 
 /** Serves the four routes to one caller, through the door's own authorization. */
