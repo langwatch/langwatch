@@ -2,7 +2,7 @@
   "name": "@langwatch/enterprise-billing-client",
   "version": "0.1.0",
   "private": true,
-  "description": "The tokens billing lends other modules' screens (ARCHITECTURE.md §10.1).",
+  "description": "The tokens billing lends other modules' screens (ARCHITECTURE.md §10.1), and the hooks derived from its credits contract.",
   "files": [
     "src"
   ],
@@ -19,6 +19,8 @@
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b"
   },
   "dependencies": {
+    "@langwatch/api": "workspace:*",
+    "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/module": "workspace:*"
   },
   "devDependencies": {

@@ -33,6 +33,9 @@
       "path": "../../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../../../modules/feature-flag/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../../modules/entitlement/contract/tsconfig.build.json"
     },
     {

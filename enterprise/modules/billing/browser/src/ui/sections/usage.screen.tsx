@@ -49,6 +49,7 @@ import {
   RESOURCE_LABELS,
   ResourceLimitsDisplay,
 } from "./resource-limits/resource-limits-display.tsx";
+import { UsageCreditsSection } from "./credits-section.tsx";
 import { SaasPageOpened } from "./saas-page-opened.tsx";
 import { useSubscriptionCurrency } from "./use-subscription-currency.ts";
 
@@ -208,6 +209,7 @@ function HostedUsage({
         state={eventsCardState({ usage, breakdown: breakdown.data, plan, pricingModel, currency })}
         resetsOn={breakdown.data ? `Resets on ${shortDate(breakdown.data.resetsOn)}` : undefined}
       />
+      <UsageCreditsSection organizationId={organizationId} />
       {breakdownGap && (
         <Banner status="warning" data-testid="usage-breakdown-unavailable">
           {breakdownGap}

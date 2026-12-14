@@ -9,6 +9,7 @@ import type {
   OrganizationStorageEstimate,
 } from "@langwatch/data-retention-contract";
 import type {
+  creditsTrpc,
   Currency,
   currencyTrpc,
   SubscriptionBillingInterval,
@@ -158,6 +159,7 @@ type BorrowedProcedures = {
 /** Everything this family calls: its namespaces, entitlement's `limits` and the borrowed four. */
 export type BillingApiMap = ContractApiMap<typeof subscriptionTrpc> &
   ContractApiMap<typeof currencyTrpc> &
+  ContractApiMap<typeof creditsTrpc> &
   ContractApiMap<typeof usageLimitsTrpc> &
   BorrowedProcedures;
 

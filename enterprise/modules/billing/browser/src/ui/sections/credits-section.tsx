@@ -1,0 +1,110 @@
+/**
+ * The Credits box with its Add credits dialog and checkout's answer, on Plan & billing for every
+ * Cloud organisation while release_strict_credits is on (ADR-250). Spec:
+ * enterprise/modules/billing/specs/credits-screens.feature
+ */
+
+import { Banner } from "@langwatch/design-system/banner";
+import { PLAN_AND_BILLING_PATH } from "@langwatch/enterprise-billing-client";
+import type { Currency } from "@langwatch/enterprise-billing-contract";
+import { useState } from "react";
+
+import {
+  useBuyCredits,
+  useCreditsReleased,
+  useCreditsSummary,
+} from "../../behavior/use-credits.ts";
+import { useBillingHost } from "../../model/billing-host.ts";
+import {
+  CREDITS_CANCELLED,
+  creditPlanText,
+  creditPurchaseRows,
+  creditsAddressStateOf,
+  formatCreditUsd,
+} from "../../model/credits-box.ts";
+import { AddCreditsDialog } from "../blocks/add-credits-dialog.tsx";
+import { CreditsBox } from "../blocks/credits-box.tsx";
+import { UsageCreditsCard } from "../blocks/usage-credits-card.tsx";
+
+type CreditsSectionProps = {
+  organizationId: string;
+  /** The plan card's name, for an organisation neither free nor billed for usage. */
+  planName: string;
+  /** The page's currency: a purchase is charged in it. */
+  currency: Currency;
+  /** Holds subscription:manage. */
+  canBuy: boolean;
+};
+
+/** Nothing, and no read, unless credits are released for this organisation on Cloud. */
+export function CreditsSection(props: CreditsSectionProps) {
+  return useCreditsReleased() ? <ReleasedCreditsSection {...props} /> : null;
+}
+
+function ReleasedCreditsSection({
+  organizationId,
+  planName,
+  currency,
+  canBuy,
+}: CreditsSectionProps) {
+  const host = useBillingHost();
+  const address = creditsAddressStateOf(host.routeQuery());
+  const [isDialogOpen, setIsDialogOpen] = useState(address.openDialog);
+  const summary = useCreditsSummary({ organizationId });
+  const buy = useBuyCredits({ organizationId });
+  if (!summary) return null;
+
+  const closeDialog = () => {
+    setIsDialogOpen(false);
+    if (address.openDialog) host.replace(PLAN_AND_BILLING_PATH);
+  };
+
+  return (
+    <>
+      {address.outcome === "paid" && (
+        <Banner status="success" title="Credits added" data-testid="credits-paid">
+          Your balance is {formatCreditUsd(summary.balanceUsd)}.
+        </Banner>
+      )}
+      {address.outcome === "cancelled" && (
+        <Banner status="info" data-testid="credits-cancelled">
+          {CREDITS_CANCELLED}
+        </Banner>
+      )}
+      <CreditsBox
+        balanceUsd={summary.balanceUsd}
+        runningLow={summary.runningLow}
+        planText={creditPlanText({ planLabel: summary.planLabel, planName })}
+        spentThisMonthUsd={summary.spentFromCreditsThisMonthUsd}
+        expiringIn30DaysUsd={summary.expiringIn30DaysUsd}
+        purchases={creditPurchaseRows(summary.purchases)}
+        canBuy={canBuy}
+        onAddCredits={() => setIsDialogOpen(true)}
+      />
+      <AddCreditsDialog
+        open={isDialogOpen && canBuy}
+        onClose={closeDialog}
+        currency={currency}
+        strictAfterPayment={address.returnTo === "data_privacy"}
+        onContinue={(amountUsd) => buy.buy({ amountUsd, currency, returnTo: address.returnTo })}
+        isLoading={buy.isPending}
+      />
+    </>
+  );
+}
+
+/** The Usage page's Paid from credits card, under the same release as the Credits box. */
+export function UsageCreditsSection({ organizationId }: { organizationId: string }) {
+  return useCreditsReleased() ? <ReleasedUsageCredits organizationId={organizationId} /> : null;
+}
+
+function ReleasedUsageCredits({ organizationId }: { organizationId: string }) {
+  const summary = useCreditsSummary({ organizationId });
+  if (!summary) return null;
+  return (
+    <UsageCreditsCard
+      spentThisMonthUsd={summary.spentFromCreditsThisMonthUsd}
+      balanceUsd={summary.balanceUsd}
+    />
+  );
+}

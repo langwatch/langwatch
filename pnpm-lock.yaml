@@ -2683,6 +2683,9 @@ importers:
       '@langwatch/entitlement-contract':
         specifier: workspace:*
         version: link:../../../../modules/entitlement/contract
+      '@langwatch/feature-flag-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/feature-flag/contract
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../../packages/handled-error
@@ -2720,6 +2723,9 @@ importers:
       '@testing-library/react':
         specifier: 'catalog:'
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.4(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@testing-library/user-event':
+        specifier: 'catalog:'
+        version: 14.6.8(@testing-library/dom@10.4.1)
       '@types/numeral':
         specifier: 'catalog:'
         version: 2.0.5
@@ -2756,6 +2762,12 @@ importers:
 
   enterprise/modules/billing/client:
     dependencies:
+      '@langwatch/api':
+        specifier: workspace:*
+        version: link:../../../../packages/api
+      '@langwatch/enterprise-billing-contract':
+        specifier: workspace:*
+        version: link:../contract
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../../packages/module
@@ -7769,6 +7781,9 @@ importers:
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
+      '@langwatch/enterprise-billing-client':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/billing/client
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../../enterprise/modules/billing/contract

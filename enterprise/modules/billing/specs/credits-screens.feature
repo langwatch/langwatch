@@ -1,0 +1,115 @@
+Feature: The Credits box, the Add credits dialog and the Usage page's credits card
+
+  What an organisation sees of its prepaid credits on LangWatch Cloud (ADR-250,
+  dev/docs/adr/250-prepaid-credits-are-spent-first.md; money rules in credits.feature).
+  Everything here shows only when release_strict_credits is on and the install is Cloud.
+
+  Rule: Plan & billing has one Credits box for every organisation
+
+    @integration
+    Scenario: A free organisation sees a zero balance with Add credits
+      Given a free organisation with no credits
+      When an admin opens Plan & billing
+      Then the Credits box shows a current balance of $0.00 with an Add credits button
+      And it says balance updates may lag recent usage
+      And the current plan reads Free
+
+    @integration
+    Scenario: A usage-billed organisation reads Pay as you go
+      Given a Growth organisation billed for its usage
+      When an admin opens Plan & billing
+      Then the Credits box names the current plan Pay as you go
+
+    @integration
+    Scenario: The box shows this month's spend and what expires within 30 days
+      Given an organisation that spent $0.84 from credits this month and has $5.00 expiring in 20 days
+      When an admin opens Plan & billing
+      Then usage this month reads $0.84
+      And credits expiring in the next 30 days reads $5.00
+
+    @integration
+    Scenario: A balance under $2 is running low
+      Given an organisation with $1.50 of credits
+      When an admin opens Plan & billing
+      Then the balance carries a Running low chip
+
+    @integration
+    Scenario: A member who cannot manage the subscription sees the balance but cannot buy
+      Given a member without subscription:manage
+      When they open Plan & billing
+      Then they see the balance
+      And Add credits is unavailable, saying only organisation admins can add credits
+
+    @integration
+    Scenario: With the release flag off there is no Credits box
+      Given release_strict_credits is off for the organisation
+      When an admin opens Plan & billing
+      Then no Credits box is shown
+
+  Rule: The Add credits dialog charges in the page's currency
+
+    @integration
+    Scenario: A dollar buyer picks a preset and goes to checkout
+      Given an admin of a dollar organisation opens Add credits
+      When they pick $25 and continue
+      Then credits.buy is called for $25 in USD
+      And the browser goes to the checkout address it answered
+
+    @integration
+    Scenario: A euro buyer sees euro prices for dollar credits
+      Given an admin of a euro organisation opens Add credits
+      Then the $10 preset reads €8.50
+      And the dialog says €8.50 buys $10 of usage
+
+    @integration
+    Scenario: The dialog says credits expire after 12 months
+      When an admin opens Add credits
+      Then the dialog says credits expire 12 months after purchase
+
+    @integration
+    Scenario Outline: A custom amount outside the limits is refused inline
+      Given an admin opens Add credits and picks Custom
+      When they enter <amount> and continue
+      Then an inline error names the limit
+      And no checkout is started
+      And the continue button stayed enabled
+
+      Examples:
+        | amount |
+        | 5      |
+        | 5001   |
+
+  Rule: Coming back from checkout says what happened
+
+    @integration
+    Scenario: A paid checkout shows a success banner with the new balance
+      Given an admin returns from a paid credits checkout
+      Then a success banner shows the new balance
+
+    @integration
+    Scenario: A cancelled checkout says nothing was charged
+      Given an admin returns from a cancelled credits checkout
+      Then a quiet banner says checkout was cancelled and nothing was charged
+
+    @integration
+    Scenario: Add credits opened from Data privacy notes that Strict turns on after payment
+      Given an admin pressed Add credits in the Turn on Strict dialog
+      When Plan & billing opens with the Add credits dialog
+      Then the dialog notes that Strict turns on after payment
+      And checkout returns to Data privacy
+
+  Rule: The purchase history shows every purchase with its expiry
+
+    @integration
+    Scenario: An expired purchase is struck through with what was left unused
+      Given a purchase of $10.00 that expired with $3.40 unused
+      When an admin opens Plan & billing
+      Then the purchase row is struck through and says $3.40 unused
+
+  Rule: The Usage page shows what credits paid
+
+    @integration
+    Scenario: The Usage page shows a Paid from credits card
+      Given an organisation that spent $0.84 from credits this month with $24.16 left
+      When a member opens Usage
+      Then a Paid from credits card shows $0.84 spent this month and a $24.16 balance
