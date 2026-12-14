@@ -37,7 +37,7 @@ export type FixtureExpectation =
 export interface SchemaFixture {
   readonly id: string;
   readonly family: string;
-  /** The caller's `strict` flag, which is outside the schema and must change nothing. */
+  /** The caller's `strict` flag, kept as the source has it. Nothing reads it. */
   readonly strict: boolean;
   readonly schema: unknown;
   readonly source: FixtureSource;

@@ -554,7 +554,7 @@ function fillWith({
   hasScore: boolean;
 }): InstantEvalJsonSchemaFilling {
   const problem = findAnswerProblem({ verdict, question, answer });
-  if (!problem && hasScore && answeredBy === "llm") {
+  if (!problem && hasScore && answeredBy !== "decision") {
     return { outcome: "not_filled", reason: "score_not_a_probability" };
   }
   if (problem) return { outcome: "not_filled", reason: problem };
