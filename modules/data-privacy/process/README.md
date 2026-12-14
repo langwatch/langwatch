@@ -120,7 +120,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 
 #### `detectPii`
 
-A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, then priced per character once per `requestKey`.
+A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin accepted the price, and with `pii_credits_required` (402) when nobody pays (ADR-250); then priced per character once per `requestKey`.
 
 ```typescript
 detectPii(input: PiiCallInput): Promise<PiiDetection>;

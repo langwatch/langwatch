@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:47`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:48`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -284,6 +284,37 @@ interface Input {
 type Output = z.infer<typeof connectedInvoiceTargetSchema>; // ../contract/src/connected-billing.schemas.ts:78
 ```
 
+### `credits`
+
+Contract `../contract/src/credits.trpc.ts:16`, router `src/transport/credits.trpc.ts:48`.
+
+| Procedure         | Kind     | Gate                             | Input                       | Output                  |
+| ----------------- | -------- | -------------------------------- | --------------------------- | ----------------------- |
+| `credits.summary` | query    | Permission `organization:view`   | `creditsSummaryInputSchema` | `creditsSummarySchema`  |
+| `credits.buy`     | mutation | Permission `subscription:manage` | `creditsBuyInputSchema`     | `creditsCheckoutSchema` |
+
+```typescript
+// credits.summary
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:100
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:92
+
+// credits.buy
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:111
+interface Input {
+  organizationId: string;
+  amountUsd: number;
+  currency?: "USD" | "EUR";
+  returnTo?: "billing" | "data_privacy";
+}
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:117
+interface Output {
+  url: string;
+}
+```
+
 ### `currency`
 
 Contract `../contract/src/currency.trpc.ts:22`, router `src/transport/currency.trpc.ts:47`.
@@ -485,24 +516,25 @@ Declared at `src/eventing/billing-fixed-notice.pipeline.ts:45`.
 
 ### Pipeline `billing_lifecycle` (aggregate `billing_lifecycle`)
 
-Declared at `src/eventing/billing-lifecycle.pipeline.ts:93`. Events: `subscriptionChangedEventSchema`, `subscriptionStartedEventSchema`, `checkoutCompletedEventSchema`, `usageBillingChangedEventSchema`, `billingAuditRecordedEventSchema`, `planLimitAlertSentEventSchema`, `checkoutCurrencySelectedEventSchema`, `pricingModelChangedEventSchema`, `seatCheckoutPaidEventSchema`, `seatCheckoutsAbandonedEventSchema`, `seatInvoicePaidEventSchema`, `overPlanChangedEventSchema`.
+Declared at `src/eventing/billing-lifecycle.pipeline.ts:97`. Events: `subscriptionChangedEventSchema`, `subscriptionStartedEventSchema`, `checkoutCompletedEventSchema`, `usageBillingChangedEventSchema`, `billingAuditRecordedEventSchema`, `planLimitAlertSentEventSchema`, `checkoutCurrencySelectedEventSchema`, `pricingModelChangedEventSchema`, `seatCheckoutPaidEventSchema`, `seatCheckoutsAbandonedEventSchema`, `seatInvoicePaidEventSchema`, `overPlanChangedEventSchema`, `creditsPurchasedEventSchema`.
 
 | Kind            | Name                             | Handles               | Declared at                                      |
 | --------------- | -------------------------------- | --------------------- | ------------------------------------------------ |
-| command         | `recordSubscriptionChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:111` |
-| command         | `recordSubscriptionStarted`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:112` |
-| command         | `recordCheckoutCompleted`        | –                     | `src/eventing/billing-lifecycle.pipeline.ts:113` |
-| command         | `recordUsageBillingChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:114` |
-| command         | `recordAudit`                    | –                     | `src/eventing/billing-lifecycle.pipeline.ts:115` |
-| command         | `recordPlanLimitAlertSent`       | –                     | `src/eventing/billing-lifecycle.pipeline.ts:116` |
-| command         | `recordCheckoutCurrencySelected` | –                     | `src/eventing/billing-lifecycle.pipeline.ts:117` |
-| command         | `recordPricingModelChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:118` |
-| command         | `recordSeatCheckoutPaid`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:119` |
-| command         | `recordSeatCheckoutsAbandoned`   | –                     | `src/eventing/billing-lifecycle.pipeline.ts:120` |
-| command         | `recordSeatInvoicePaid`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:121` |
-| command         | `recordOverPlanChanged`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:122` |
-| peer subscriber | `organizationSeatLimitReached`   | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:123` |
-| peer subscriber | `usageLimitReached`              | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:127` |
+| command         | `recordSubscriptionChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:116` |
+| command         | `recordSubscriptionStarted`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:117` |
+| command         | `recordCheckoutCompleted`        | –                     | `src/eventing/billing-lifecycle.pipeline.ts:118` |
+| command         | `recordUsageBillingChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:119` |
+| command         | `recordAudit`                    | –                     | `src/eventing/billing-lifecycle.pipeline.ts:120` |
+| command         | `recordPlanLimitAlertSent`       | –                     | `src/eventing/billing-lifecycle.pipeline.ts:121` |
+| command         | `recordCheckoutCurrencySelected` | –                     | `src/eventing/billing-lifecycle.pipeline.ts:122` |
+| command         | `recordPricingModelChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:123` |
+| command         | `recordSeatCheckoutPaid`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:124` |
+| command         | `recordSeatCheckoutsAbandoned`   | –                     | `src/eventing/billing-lifecycle.pipeline.ts:125` |
+| command         | `recordSeatInvoicePaid`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:126` |
+| command         | `recordOverPlanChanged`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:127` |
+| command         | `recordCreditsPurchased`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:128` |
+| peer subscriber | `organizationSeatLimitReached`   | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:129` |
+| peer subscriber | `usageLimitReached`              | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:133` |
 
 ### Pipeline `billing_reporting` (aggregate `billing_report`)
 
@@ -556,12 +588,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:285`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:286`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:287`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:288`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:289`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:290`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:311`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:312`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:313`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:314`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:315`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:316`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |
