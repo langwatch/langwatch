@@ -254,12 +254,12 @@ export class InstantEvalEstimateService {
     const call = await this.routing.routedSearchCall({ text, questions });
     if (call.outcome !== "routed") return undefined;
 
-    const averageBytes = instantEvalAverageTextBytes({ rows: sample, questionIds: ids });
+    const averageText = "x".repeat(instantEvalAverageTextBytes({ rows: sample, questionIds: ids }));
     const perRowTokens = questions.reduce(
       (sum, question) =>
         sum +
         estimateInstantEvalRequestTokens({
-          text: "x".repeat(averageBytes),
+          text: averageText,
           questions: [question],
           limits: this.judge.limits,
         }),

@@ -331,31 +331,42 @@ export class EvaluationJudgingService {
   }): Promise<InstantEvalJudgeRouteRequest | undefined> {
     // Never an own decision model: only LangWatch's hosted model is routed.
     if (resolved.kind !== "langwatch") return undefined;
-    const target = { projectId: call.projectId, organizationId: await call.organizationOf() };
-    if (isRoutable && (await this.deps.judgeRouting.isRouted(target))) return LLM_JUDGE_ROUTE;
+    if (
+      isRoutable &&
+      (await this.deps.judgeRouting.isRouted({
+        projectId: call.projectId,
+        organizationId: await call.organizationOf(),
+      }))
+    ) {
+      return LLM_JUDGE_ROUTE;
+    }
     // A guardrail has 0.8 s or 5 s to answer: it keeps the single call (ADR-190 decision 14).
     if (isGuardrail) return undefined;
-    return this.instantRouteOf({ target, text, questions });
+    return this.instantRouteOf({ ...call, text, questions });
   }
 
   /** A flag or leaf read that throws leaves the call unrouted, as runs and the door do. */
   private async instantRouteOf({
-    target,
+    projectId,
+    organizationOf,
     text,
     questions,
   }: {
-    target: EvaluationFlagTarget;
+    projectId: string;
+    organizationOf: () => Promise<string | undefined>;
     text: string;
     questions: readonly InstantEvalQuestion[];
   }): Promise<InstantEvalJudgeRouteRequest | undefined> {
     const { judgeRouting, judges } = this.deps;
     if (!judgeRouting.isInstantRouted) return undefined;
     try {
-      if (!(await judgeRouting.isInstantRouted(target))) return undefined;
+      // The lookup is inside the try: with the flag off a failing one must not fail the judge.
+      const organizationId = await organizationOf();
+      if (!(await judgeRouting.isInstantRouted({ projectId, organizationId }))) return undefined;
       const routed = await judges.routedSearchCall({ text, questions });
       return routed.outcome === "routed" ? SEARCH_ROUTE : undefined;
     } catch (error) {
-      logger.warn({ error, projectId: target.projectId }, "routed Instant read failed; unrouted");
+      logger.warn({ error, projectId }, "routed Instant read failed; unrouted");
       return undefined;
     }
   }

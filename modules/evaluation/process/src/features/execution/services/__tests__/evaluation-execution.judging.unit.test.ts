@@ -64,6 +64,7 @@ function buildService({
   isInstantRouted = false,
   searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
   monitorJudgments = notKeptMonitorJudgments(),
+  findOrganizationId = async () => "organization-1",
 }: {
   judge?: Judge;
   decisionModel?: DecisionModelResolution;
@@ -72,6 +73,7 @@ function buildService({
   isInstantRouted?: boolean | Error;
   searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
   monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
+  findOrganizationId?: () => Promise<string | undefined>;
 } = {}) {
   const calls: InstantEvalJudgeCall[] = [];
   const judgeSpy = vi.fn<Judge>(async (input) => {
@@ -129,7 +131,7 @@ function buildService({
       isInstantRouted: isInstantRoutedSpy,
     },
     monitorJudgments,
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId }),
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
@@ -660,6 +662,19 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
       expect(result.status).toBe("processed");
       expect(calls[0]).not.toHaveProperty("route");
     });
+
+    /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
+    it.each([false, true])(
+      "makes one organization lookup for the call, the hosted-off check's, whatever the flag says (on: %s)",
+      async (isInstantRouted) => {
+        const findOrganizationId = vi.fn(async () => "organization-1");
+        const { service } = buildService({ isInstantRouted, findOrganizationId });
+
+        await run(service);
+
+        expect(findOrganizationId).toHaveBeenCalledTimes(1);
+      },
+    );
 
     /** @scenario "With the routed Instant flag off a judge on LangWatch Instant sends no route" */
     it("judges unrouted when the table read throws", async () => {
