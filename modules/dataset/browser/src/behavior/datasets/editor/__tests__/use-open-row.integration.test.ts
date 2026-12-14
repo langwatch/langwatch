@@ -35,4 +35,25 @@ describe("useOpenRow()", () => {
     expect(view.result.current.isCrossing).toBe(false);
     expect(view.result.current.canNext).toBe(true);
   });
+
+  it("keeps the row number of the page being left while crossing", () => {
+    const base = {
+      records,
+      isSettled: true,
+      hasFailed: false,
+      pageCount: 2,
+      pageSize: 2,
+      hasPendingWrites: false,
+      clearRowSelection: vi.fn(),
+    };
+    const view = renderHook(
+      (props: { currentPage: number }) => useOpenRow({ ...base, ...props, setPage: vi.fn() }),
+      { initialProps: { currentPage: 1 } },
+    );
+    act(() => view.result.current.open("b"));
+    act(() => view.result.current.next());
+    view.rerender({ currentPage: 2 });
+
+    expect(view.result.current.position).toBe(2);
+  });
 });

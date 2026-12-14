@@ -124,6 +124,16 @@ describe("column filters", () => {
     expect(matchesDatasetSearch({ entry, search: filter("meta", "contains", '"a":1') })).toBe(true);
   });
 
+  it("also matches the indented JSON the grid shows", () => {
+    const nested = { meta: { tier: "pro" } };
+    expect(
+      matchesDatasetSearch({ entry: nested, search: filter("meta", "contains", '"tier": "pro"') }),
+    ).toBe(true);
+    expect(
+      matchesDatasetSearch({ entry: nested, search: filter("meta", "is", '"tier": "pro"') }),
+    ).toBe(false);
+  });
+
   /** @scenario Column filters and search text narrow together */
   it("needs every filter and the text to hold", () => {
     const both = {

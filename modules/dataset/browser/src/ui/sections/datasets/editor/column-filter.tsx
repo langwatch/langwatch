@@ -79,6 +79,7 @@ function ColumnFilterForm({
           maxLength={DATASET_COLUMN_FILTER_VALUE_MAX}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          onFocus={(event) => event.currentTarget.select()}
         />
         <Button type="submit" size="sm" disabled={disabled}>
           Apply
@@ -245,6 +246,7 @@ function FilterChip({
             aria-label={`Edit filter ${label}`}
             title={label}
             minWidth={0}
+            flexShrink={1}
           >
             <Text truncate>{label}</Text>
           </Button>

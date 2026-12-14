@@ -76,9 +76,23 @@ const matchesColumnFilter = (
   entry: Record<string, unknown>,
   filter: DatasetColumnFilter,
 ): boolean => {
-  const text = cellText(Object.hasOwn(entry, filter.column) ? entry[filter.column] : undefined);
+  const cell = Object.hasOwn(entry, filter.column) ? entry[filter.column] : undefined;
+  const text = cellText(cell);
   if (filter.operator === "is") return text === filter.value;
-  return text.toLowerCase().includes(filter.value.toLowerCase());
+  const needle = filter.value.toLowerCase();
+  if (text.toLowerCase().includes(needle)) return true;
+  // The grid and the panel show objects indented, so text copied from there must match too.
+  return (
+    typeof cell === "object" && cell !== null && indentedText(cell).toLowerCase().includes(needle)
+  );
+};
+
+const indentedText = (value: object): string => {
+  try {
+    return JSON.stringify(value, null, 2) ?? "";
+  } catch {
+    return "";
+  }
 };
 
 /** Search matches cell values only (not columns), case-insensitive. Non-string

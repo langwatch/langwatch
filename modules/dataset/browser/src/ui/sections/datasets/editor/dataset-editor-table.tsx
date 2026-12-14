@@ -1199,6 +1199,8 @@ export function DatasetEditorTable({
       gap={3}
       width="full"
       height={layout.height}
+      // Room for the open row panel: toolbar, selection bar, grid and pager all stay clear of it.
+      paddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
       data-testid="dataset-editor-table"
     >
       <EditorToolbar
@@ -1245,10 +1247,6 @@ export function DatasetEditorTable({
         width="full"
         overflowX="auto"
         overflowY="auto"
-        // Room for the open row panel, so the last column can be scrolled clear of it.
-        paddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
-        // Keeps scrollIntoView from parking the last columns under the panel.
-        scrollPaddingInlineEnd={{ base: 0, md: `${rowPanel.reservedWidth}px` }}
         flex={layout.gridFlex}
         maxHeight={layout.gridMaxHeight}
         borderWidth="1px"

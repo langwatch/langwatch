@@ -50,6 +50,16 @@ const settleOpenRow = ({
   return { action: "set", id: target?.id };
 };
 
+const positionOf = ({
+  index,
+  page,
+  pageSize,
+}: {
+  index: number;
+  page: number;
+  pageSize: number;
+}) => (index === -1 ? undefined : (page - 1) * pageSize + index + 1);
+
 function returnToCrossingPage({
   crossing,
   setPage,
@@ -157,7 +167,12 @@ export function useOpenRow({
     openId,
     openRowIndex: index === -1 ? undefined : index,
     /** 1-based place among everything the read covers. */
-    position: index === -1 ? undefined : (currentPage - 1) * pageSize + index + 1,
+    position: positionOf({
+      index,
+      pageSize,
+      // While crossing, the records are still the page being left.
+      page: crossing.current?.fromPage ?? currentPage,
+    }),
     record: records[index],
     isCrossing,
     canPrevious: stepOf("previous") !== undefined,
