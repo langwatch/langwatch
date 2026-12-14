@@ -115,6 +115,14 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       Then it goes to Presidio with the fallback reason free_allowance_used
 
     @unit
+    Scenario: The batch that crosses $1.00 runs the model and the next one in the same minute does not
+      Given the free allowance flag is on for a free organisation that accepted the price
+      And its priced spend is just under $1.00
+      When a Strict batch takes its spend past $1.00
+      Then that batch ran on the model, priced, as Instant Evals lets its crossing call through
+      And the next Strict batch, within the same minute, goes to Presidio with free_allowance_used
+
+    @unit
     Scenario: A usage-billed organisation runs the model past $1.00
       Given the free allowance flag is on for a usage-billed organisation that accepted the price
       And its priced spend is $25.00
@@ -173,6 +181,14 @@ Feature: A free organisation on LangWatch Cloud gets its first $1.00 of Strict f
       When it calls /v1/pii/redact with 8,000 characters, priced at $0.004
       Then the call is refused with pii_free_allowance_used, HTTP 402, and the model is not called
       And a call priced within what is left is answered
+
+    @unit
+    Scenario: Gateway calls in flight together each pass, and the next call is refused
+      Given the free allowance flag is on for a free organisation that accepted the price
+      And its priced spend is $0.995, so $0.005 is left
+      When two redact calls of 8,000 characters, each priced at $0.004, arrive together
+      Then both are answered and priced, so its spend is $1.003, as Instant Evals allows
+      And its next call is refused with pii_free_allowance_used, HTTP 402
 
     @unit
     Scenario Outline: A gateway call past $1.00 is answered when the allowance does not apply

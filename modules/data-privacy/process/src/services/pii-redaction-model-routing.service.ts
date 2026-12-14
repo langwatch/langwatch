@@ -92,7 +92,12 @@ export class PiiRedactionModelRoutingService {
     this.#free = cache<boolean>();
     this.#acceptances = cache<boolean>();
     this.#paid = cache<boolean>();
-    this.#caps = cache<PiiStrictFreeAllowanceCap>();
+    // Allowance left is read per batch, so the batch after the crossing one is capped (ADR 002).
+    this.#caps = ProjectLookupCacheService.create<PiiStrictFreeAllowanceCap>({
+      ttlMs: ORGANIZATION_TTL_MS,
+      now: deps.now,
+      keeps: (cap) => cap !== "allowance_left",
+    });
   }
 
   /**

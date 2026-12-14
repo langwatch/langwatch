@@ -255,6 +255,24 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
     });
   });
 
+  describe("when a batch takes its spend past $1.00", () => {
+    /** @scenario "The batch that crosses $1.00 runs the model and the next one in the same minute does not" */
+    it("sends the next batch to Presidio without waiting for the routing cache", async () => {
+      const now = vi.spyOn(Temporal.Now, "instant");
+      now.mockReturnValue(Temporal.Instant.fromEpochMilliseconds(T0));
+      const org = await cloudOrganisation({
+        usageBilled: false,
+        spentNanoUsd: 100 * CENT - 10_000,
+      });
+
+      expect(await org.send()).toBe("<redacted by the model>");
+      expect(await org.spent()).toBeGreaterThan(100 * CENT);
+
+      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.fallbacks()).toContain("free_allowance_used");
+    });
+  });
+
   describe("when billing never told data-privacy about it and it spent $1.00", () => {
     it("is capped as a free organisation", async () => {
       const org = await cloudOrganisation({ spentNanoUsd: 100 * CENT });
@@ -354,6 +372,36 @@ describe("given a gateway PII call", () => {
 
       await org.app.redactPii({ ...org.caller, requestKey: "redact-fits", text: SPAN_TEXT });
       expect(org.model.batches()).toHaveLength(1);
+    });
+  });
+
+  describe("when two calls that each fit what is left are in flight together", () => {
+    /** @scenario "Gateway calls in flight together each pass, and the next call is refused" */
+    it("answers both, as Instant Evals lets its crossing call through, then refuses", async () => {
+      const spendTotals = MemoryPiiRedactionSpendTotalRepository.create();
+      const org = await cloudOrganisation({
+        usageBilled: false,
+        spentNanoUsd: 99.5 * CENT,
+        spendTotals,
+      });
+      // In flight together: each reads the total before the other one is folded.
+      const folded = { spentNanoUsd: 99.5 * CENT };
+      vi.spyOn(spendTotals, "findTotal")
+        .mockResolvedValueOnce(folded)
+        .mockResolvedValueOnce(folded);
+
+      for (const [key, letter] of [
+        ["together-1", "a"],
+        ["together-2", "b"],
+      ] as const) {
+        await org.app.redactPii({ ...org.caller, requestKey: key, text: letter.repeat(8_000) });
+      }
+      expect(org.model.batches()).toHaveLength(2);
+      expect(await org.spent()).toBe(100.3 * CENT);
+
+      await expect(
+        org.app.redactPii({ ...org.caller, requestKey: "redact-after", text: SPAN_TEXT }),
+      ).rejects.toMatchObject({ code: "pii_free_allowance_used", httpStatus: 402 });
     });
   });
 

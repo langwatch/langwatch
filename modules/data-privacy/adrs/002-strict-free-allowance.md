@@ -12,8 +12,10 @@ but billing's monthly report charges only usage-billed organisations, so a free 
 runs the model for nothing. We want a free organisation to try Strict, then stop.
 
 This revises [ADR-201](../../../dev/docs/adr/201-pii-redaction-model-call-is-metered.md)
-decision 12 (no free amount) for free organisations on Cloud only, as the owner decided
-(2026-12-14): a paying organisation is still priced from its first character.
+decision 12 (no free amount) for free organisations on Cloud only, as the owner decided on
+2026-12-14 (ADR-201 decision 12 carries the revision line): a paying organisation is still priced
+from its first character. It copies Instant Evals (ADR-174 decisions 8 and 12): $1.00 per
+organisation for its whole life, no limit per person, and the call that crosses it goes through.
 
 ## Decision
 
@@ -45,7 +47,9 @@ decision 12 (no free amount) for free organisations on Cloud only, as the owner 
 5. **Routing.** With the flag on, a free organisation that accepted runs the model until its
    spend reaches $1.00, then Presidio with the fallback reason `free_allowance_used`. A failed
    read is `routing_error`, so the batch stays off the model. Paying, tiered, free-listed and
-   self-hosted organisations are unchanged.
+   self-hosted organisations are unchanged. Only `uncapped` and `allowance_used` answers are cached
+   for 60 seconds; allowance left is read again for every batch, so the batch after the one that
+   crosses $1.00 is capped.
 6. **Gateway door.** `/v1/pii/detect` and `/v1/pii/redact` refuse a free organisation past its
    allowance with `pii_free_allowance_used`, HTTP 402, before the model runs. A failed read
    fails the call, unpriced.
@@ -65,22 +69,26 @@ reads as free:
 
 ## Trade-offs
 
-- **Overshoot.** The gateway refuses a call whose own price does not fit in what is left, but the
-  total grows only once a call is recorded and folded, so calls in flight together each pass. One
-  call is at most 8,000 characters ($0.004), so the overshoot is about $0.004 per call in flight:
-  cents for normal use, about $1.00 for a burst of 250 parallel calls. Routing also caches its
-  answer for 60 seconds. We accept it and never bill it: billing does not charge free
-  organisations. An atomic reservation per organisation is the fix if bursts show up.
-- **Gateway reads.** The gateway door reads the allowance on every call (a flag and two primary
-  key reads), uncached, so it never answers a call past $1.00 from a stale minute. A cache is the
-  fix if those reads ever show up in latency.
+- **Overshoot (accepted by the owner, 2026-12-14, as Instant Evals does).** The total grows only
+  once a call is recorded and folded, so calls in flight together each pass, and the one that
+  crosses $1.00 runs in full. Gateway: one call is at most 8,000 characters ($0.004) and must fit
+  in what is left, so the overshoot is $0.004 per call in flight. Traces: a batch is not priced
+  before it runs and a split span has no upper length, so the crossing batch can run up to the span
+  limit (8 MiB, about $4.19), plus every batch in flight with it. Never billed: billing does not
+  charge free organisations. An atomic reservation per organisation is the fix if it is abused.
+- **Allowance reads.** The gateway door reads the allowance on every call, and routing on every
+  batch of a free organisation with allowance left (a flag and two primary key reads), uncached,
+  so neither answers past $1.00 from a stale minute. A cache is the fix if those reads ever show
+  up in latency.
 - **Tiered organisations.** Open question for the owner: uncapped and unbilled (today's
   behaviour, the default here) or capped. Flipping it is one line in the rule.
-- **New organisations.** Open question for the owner: the allowance is per organisation, so one
-  person can create organisations to get another $1.00 each. Accepted for now; a per-user or
-  per-domain limit is the fix if it is farmed.
+- **New organisations (accepted by the owner, 2026-12-14, as Instant Evals does).** The allowance
+  is per organisation, so one person can create organisations to get another $1.00 each. Sign-up
+  already has its human check and throwaway-domain list; a per-user or per-domain limit is the fix
+  if it is farmed.
 - **Credits (ADR-250, #10585, open).** Billing's `payerOf` there and this cap gate the same two
-  places. Before both land, say which wins: as written, a free organisation that buys credits
-  after its $1.00 would still be capped here. Open for the owner.
+  places. When ADR-250 lands, this allowance becomes one step of `payerOf` (free $1.00 first, then
+  credits, then the bill), so a free organisation that buys credits after its $1.00 runs on them.
+  Until then, a free organisation past $1.00 is capped here.
 - **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
   billing's contract is a follow-up.
