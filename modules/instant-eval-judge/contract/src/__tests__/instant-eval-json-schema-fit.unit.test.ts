@@ -279,7 +279,7 @@ describe("fitInstantEvalJsonSchema", () => {
       object({ a: { type: "boolean" } }, ["b"]),
       "required_field_undeclared",
     ],
-    ["a boolean field schema", object({ a: true }), "invalid_schema"],
+    ["a field schema of null", object({ a: null }), "invalid_schema"],
     ["an unknown type", object({ a: { type: "bool" } }), "invalid_schema"],
     ["a duplicate enum", object({ a: { enum: ["x", "x"] } }), "invalid_schema"],
     ["a const against its type", object({ a: { type: "string", const: 1 } }), "invalid_schema"],
@@ -481,6 +481,29 @@ describe("fitInstantEvalJsonSchema", () => {
 });
 
 describe("fitInstantEvalJsonSchema words on other properties", () => {
+  /** @scenario "A number whose meaning is not certain is sent to an LLM" */
+  it("lets an optional constant block the score as a required one does", () => {
+    const properties = {
+      metric: { const: "toxicity", default: "toxicity" },
+      passed: { type: "boolean" },
+      score: { type: "number", minimum: 0, maximum: 1 },
+    };
+    expect(reasonOf(object(properties, ["passed", "score"]))).toBe("number_meaning_unknown");
+    const optional = fit(object(properties, ["passed"]));
+    expect(optional).not.toHaveProperty("scoreField");
+    expect(filled(optional, { probability: 0.9 })).toEqual({ passed: true });
+  });
+
+  /** @scenario "An optional field nothing can fill is left out" */
+  it("leaves out an optional boolean sub-schema and refuses a required one", () => {
+    const result = fit(object({ ok: { type: "boolean" }, a: true, b: false }, ["ok"]));
+    expect(filled(result, { probability: 0.9 })).toEqual({ ok: true });
+    expect(reasonOf(object({ ok: { type: "boolean" }, a: true }, ["ok", "a"]))).toBe("free_text");
+    expect(reasonOf(object({ ok: { type: "boolean" }, b: false }, ["ok", "b"]))).toBe(
+      "unsupported_keyword",
+    );
+  });
+
   /** @scenario "A number whose meaning is not certain is sent to an LLM" */
   it("leaves an optional score out when another property speaks about it", () => {
     const result = fit(

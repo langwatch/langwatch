@@ -24,7 +24,7 @@ Streaming is not covered: no judge backend streams. `format` is an annotation he
 | File                                                                  | What it holds                                                                                                            |
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `fixture-types.ts`                                                    | The fixture type: schema, source, expected decision, hand-written examples                                               |
-| `hand-made-*.fixtures.ts`                                             | 73 hand-made schemas: 20 that fit, 53 that are refused, 12 no tool call can take                                         |
+| `hand-made-*.fixtures.ts`                                             | 75 hand-made schemas: 20 that fit, 55 that are refused, 12 no tool call can take                                         |
 | `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | 23 real schemas, pinned                                                                                                  |
 | `corpus.ts`                                                           | The joined list. Tests pin its size and the ids of each source                                                           |
 | `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one   |
@@ -111,13 +111,13 @@ answer differently twice.
 
 At the list prices in the repo's catalogue (USD per million tokens in and out: hosted classifier
 0.042 and 0, Decisions 0.10 and 0, two LLM kinds 0.10 and 0.50, the long-context LLM kind 0.75 and
-3.75), for the 88 fixtures here: 352 calls (23 on each decision kind, 102 on each LLM kind, which
+3.75), for the 98 fixtures here: 373 calls (23 on each decision kind, 109 on each LLM kind, which
 takes every sendable schema and asks the fitting ones twice).
 
 |            | Input per call   | Output per call  | USD        |
 | ---------- | ---------------- | ---------------- | ---------- |
-| Expected   | about 700 tokens | about 400 tokens | about 0.22 |
-| Worst case | a token per byte | 4,000 tokens     | about 2.04 |
+| Expected   | about 700 tokens | about 400 tokens | about 0.23 |
+| Worst case | a token per byte | 4,000 tokens     | about 2.18 |
 
 The figure printed by the run is the authority. A cap of **2.5 USD** clears the worst case; at 2 USD
 the run refuses to start, which is the guard working.

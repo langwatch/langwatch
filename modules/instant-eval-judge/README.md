@@ -81,7 +81,7 @@ refuses nullable fields, reasoning text, nested values, references and unions. I
 anything that parses as JSON and does no IO. It does not fully validate the schema: it reads
 only what it needs, though a title or description that is not text, or a `$defs` that is not an
 object, is `invalid_schema`. A `score` is written only when no property carries a description, no
-other required constant sits beside it and the verdict's title is its own name.
+other constant sits beside it and the verdict's title is its own name.
 
 What the endpoint's author must do:
 

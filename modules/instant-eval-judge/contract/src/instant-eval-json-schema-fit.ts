@@ -185,11 +185,16 @@ function readFields({
 }: Root): readonly Field[] | InstantEvalJsonSchemaRefusal {
   const fields: Field[] = [];
   for (const [name, schema] of Object.entries(properties)) {
-    if (!isRecord(schema)) return "invalid_schema";
+    if (typeof schema !== "boolean" && !isRecord(schema)) return "invalid_schema";
     if (name === UNSAFE_NAME) return "unsafe_name";
-    const shape = shapeOf(schema);
+    const shape = typeof schema === "boolean" ? booleanSchemaShape(schema) : shapeOf(schema);
     if (shape.kind === "unfillable" && isGlobalRefusal(shape.reason)) return shape.reason;
-    fields.push({ name, schema, shape, isRequired: required.has(name) });
+    fields.push({
+      name,
+      schema: isRecord(schema) ? schema : {},
+      shape,
+      isRequired: required.has(name),
+    });
   }
   return fields;
 }
@@ -215,6 +220,10 @@ const unfillable = (reason: InstantEvalJsonSchemaRefusal): Shape => ({
   kind: "unfillable",
   reason,
 });
+
+/** A `true` or `false` property schema is legal, but nothing can be written for it. */
+const booleanSchemaShape = (schema: boolean): Shape =>
+  unfillable(schema ? "free_text" : "unsupported_keyword");
 
 /** The shape of one property's schema, checked in the refusal order. */
 function shapeOf(schema: Json): Shape {
@@ -416,9 +425,7 @@ function findScoreField({
   const isDescribed = [root.schema, ...fields.map((f) => f.schema)].some((schema) =>
     ["description", "$comment"].some((key) => has({ record: schema, key })),
   );
-  const isAlone = fields.every(
-    (f) => f === verdict || f === score || !f.isRequired || f.shape.kind !== "constant",
-  );
+  const isAlone = fields.every((f) => f === verdict || f === score || f.shape.kind !== "constant");
   if (isDescribed || !isAlone || !isOwnTitle({ field: verdict })) return undefined;
   if (!isPlainUnitScore(score.schema)) return undefined;
   return score.name;
