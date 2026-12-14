@@ -4,6 +4,7 @@
  * @see specs/trace-processing/blank-trace-id-consumers.feature
  */
 import { createTenantId } from "@langwatch/eventing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -13,6 +14,7 @@ import {
   isNewlyFailedTrace,
   TRACE_FAILED_DEDUP,
   TRACE_FAILED_WINDOW_MS,
+  type TraceFailedSubscriberDeps,
 } from "../trace-failed.subscriber.ts";
 import { RecordTraceFailedCommand } from "../trace-project-milestones.commands.ts";
 import {
@@ -154,13 +156,13 @@ describe("createTraceFailedHandler() on a trace whose id addresses no trace", ()
   ])("records nothing and completes for %s", async (_, traceId) => {
     const recorded: RecordTraceFailedCommandData[] = [];
     const handler = createTraceFailedHandler({
-      milestones: {
+      milestones: createApiFixture<TraceFailedSubscriberDeps["milestones"]>({
         // Parses as the recordTraceFailed command does, so a refused id throws here too.
         recordTraceFailed: (data) => {
           recorded.push(recordTraceFailedCommandDataSchema.parse(data));
           return Promise.resolve();
         },
-      },
+      }),
     });
     const state = { ...createInitState(), containsErrorStatus: true, attributes: {} };
 

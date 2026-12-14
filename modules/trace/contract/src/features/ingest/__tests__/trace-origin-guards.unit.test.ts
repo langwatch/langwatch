@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { addressesATrace, traceAddressingOf } from "../trace-addressing.ts";
+import { addressesATrace, traceAddressingOf } from "../trace-origin-guards.ts";
 
 /** Every way a stored trace id can name no trace: empty, NUL bytes, whitespace, or both. */
 const BLANK_TRACE_IDS = [

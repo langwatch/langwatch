@@ -1,4 +1,4 @@
-import { addressesATrace } from "../../../features/ingest/trace-addressing.ts";
+import { addressesATrace } from "../../../features/ingest/trace-origin-guards.ts";
 import {
   type ExpandRowPayload,
   expandRowPayloadSchema,
