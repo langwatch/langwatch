@@ -97,10 +97,9 @@ export type LangWatchQLHistoryBoundExcuse = {
 };
 
 /**
- * `bounded`: a read stops at the window without a floor (FINAL keeps the caller's bound on the
- * read, or a rollup groups on its time column). `debt`: a read grows with history until `issue`
- * lands; `waives` names what it may grow in, rows read alone or everything, and `excuses` the
- * clauses of the rule it is let off, each with its own reason.
+ * `bounded`: a read stops at the window without a floor (FINAL keeps the caller's bound, or a
+ * rollup groups on its time column). `debt`: a read grows with history until `issue` lands, in
+ * what `waives` names; `excuses` are the rule's clauses it is let off, each with its reason.
  */
 export type LangWatchQLHistoryExemption =
   | { readonly kind: "bounded"; readonly reason: string }

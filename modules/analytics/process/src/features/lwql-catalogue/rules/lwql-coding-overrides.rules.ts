@@ -40,11 +40,9 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
 };
 
 /**
- * The request bodies `coding_tool_results` joins; a floored twin reads those from a week before its
- * bound. The body holding a tool's result is the agent's next request, sent after the tool ran, so
- * it falls before the span's StartTime only by skew between two clocks: the span's and the log's
- * (clickhouse.canonical-log-record-append.repository.ts, toLogRecordRow). A week covers that skew
- * and costs at most two more weekly log_records partitions, however long the history grows.
+ * The request bodies `coding_tool_results` joins; a twin reads them from a week before its floor.
+ * A tool's result rides the agent's next request, sent after the tool ran, so only clock skew
+ * puts it before the span's StartTime: a week covers that, for two more weekly partitions at most.
  */
 function requestBodiesSql(table: string, floor?: string): string {
   const window = floor === undefined ? "" : `\n    AND TimeUnixMs >= ${floor} - INTERVAL 7 DAY`;
