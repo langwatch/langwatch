@@ -1051,6 +1051,7 @@
     "RetentionLengthAbovePlanMaximumError",
     "RetentionNotBilledError",
     "RetentionNotOnPlanError",
+    "RetentionRewriteStillRunningError",
     "RetroactiveMutationInProgressError",
     "RoleBindingNotFoundError",
     "RoleBindingPrincipalInvalidError",
