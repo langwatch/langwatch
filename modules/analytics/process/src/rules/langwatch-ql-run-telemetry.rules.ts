@@ -98,7 +98,9 @@ export const LWQL_CUSTOM_WIDGET_TEMPLATE = "custom";
  * The catalogue's widgets with code, copied here because this package cannot import the
  * catalogue; the catalogue's `stock-widget-ids-copy` test keeps the copy equal to it.
  */
-const STOCK_WIDGETS: ReadonlySet<string> = new Set(STOCK_WIDGET_IDS);
+export const LWQL_STOCK_WIDGET_IDS: readonly string[] = STOCK_WIDGET_IDS;
+
+const STOCK_WIDGETS: ReadonlySet<string> = new Set(LWQL_STOCK_WIDGET_IDS);
 
 /**
  * Whether a failed run is a widget failure, and if so its labels. A run that is not a dashboard

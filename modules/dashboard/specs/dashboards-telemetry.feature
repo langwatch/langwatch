@@ -265,6 +265,13 @@ Feature: Dashboards telemetry: product events and query telemetry
     And lwql_queries_total still counts it under its caller and outcome
 
   @unit
+  Scenario: Telemetry: each stock widget's memory-limit failure series starts at 0
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_dashboard_widget_failures_total has a query_memory_exceeded series at 0 for every stock widget and for custom
+    And it writes no other widget-failure series
+
+  @unit
   Scenario: Telemetry: the server's stock widget ids match the catalogue
     Given the copy of the stock widget ids the analytics server labels widget failures by
     Then it equals the catalogue's widgets that have code, in catalogue order

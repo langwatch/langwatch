@@ -26,6 +26,8 @@ import {
   langWatchQLTelemetryCaller,
   langWatchQLTelemetryFields,
   langWatchQLWidgetFailureLabels,
+  LWQL_CUSTOM_WIDGET_TEMPLATE,
+  LWQL_STOCK_WIDGET_IDS,
   LWQL_UNNAMED_CALLER,
   type LangWatchQLRunOutcome,
 } from "../rules/langwatch-ql-run-telemetry.rules.ts";
@@ -37,7 +39,7 @@ const MEMORY_LIMIT_OUTCOME: QueryMemoryExceededError["code"] = "query_memory_exc
 
 /** The LangWatchQL run counter, histograms and failure log line; one instance per app. */
 export class LangWatchQLRunTelemetryService {
-  /** Declares the four instruments; each caller's memory-limit series starts at 0. */
+  /** Declares the four instruments; each caller's and stock widget's memory-limit series is 0. */
   static create({ queryHashKey }: { queryHashKey: Uint8Array }): LangWatchQLRunTelemetryService {
     return new LangWatchQLRunTelemetryService({
       queryHashKey,
@@ -60,6 +62,10 @@ export class LangWatchQLRunTelemetryService {
       widgetFailures: counter({
         name: "lwql_dashboard_widget_failures_total",
         description: "Failed dashboard widget runs by stock widget (or custom) and outcome",
+        zeroSeries: [...LWQL_STOCK_WIDGET_IDS, LWQL_CUSTOM_WIDGET_TEMPLATE].map((template) => ({
+          template,
+          outcome: MEMORY_LIMIT_OUTCOME,
+        })),
       }),
     });
   }

@@ -136,8 +136,10 @@ link does not send it again.
   the board lays out. If it looks high, require 500 ms on screen.
 - No sampling. Metrics add a fixed set of series per process (about 6 callers
   times their outcomes and buckets, plus at most one widget-failure series per
-  stock widget and `custom`, times the outcomes). Log and PostHog volume grow with runs and
-  board views; measure after the first production week.
+  stock widget and `custom`, times the outcomes). Of those, 79 widget-failure
+  series (78 stock widgets and `custom`, at `query_memory_exceeded`) are written
+  at 0 when the process starts. Log and PostHog volume grow with runs and board
+  views; measure after the first production week.
 
 ## Memory limit hits
 
@@ -163,8 +165,12 @@ A run over the profile's memory cap fails with code 241, counted as
   sum by (template, outcome) (increase(lwql_dashboard_widget_failures_total[1d]))
   ```
 
-  A series first written at 1 shows no `increase()` for that first failure, so
-  a widget's first failure in a process can be missed. The server's list of
+  Each process writes every stock widget's and `custom`'s
+  `query_memory_exceeded` series at 0 when its query telemetry starts, so the
+  first memory-limit failure shows as an increase. A first failure landing
+  before the first scrape shows no `increase()`, because the scraper never saw
+  the 0. Other outcomes have no 0 series, so their first failure in a process
+  can be missed. The server's list of
   stock ids is a copy of the catalogue's
   (`modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json`),
   kept equal by the catalogue's `stock-widget-ids-copy` test. The Grafana panel

@@ -65,6 +65,8 @@ import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.an
 import {
   langWatchQLQueryHash,
   langWatchQLQueryHashKey,
+  LWQL_CUSTOM_WIDGET_TEMPLATE,
+  LWQL_STOCK_WIDGET_IDS,
   LWQL_UNNAMED_CALLER,
 } from "../../rules/langwatch-ql-run-telemetry.rules.ts";
 import { LangWatchQLRunTelemetryService } from "../langwatch-ql-run-telemetry.service.ts";
@@ -271,7 +273,8 @@ describe("LangWatchQL run telemetry", () => {
       await run({ telemetry: WIDGET_RUN });
 
       const labels = new Set(metrics.recorded.flatMap(({ attributes }) => Object.keys(attributes)));
-      expect([...labels].toSorted()).toEqual(["caller", "outcome"]);
+      // `template` is the widget-failure counter's 0 series: a stock widget's id or `custom`.
+      expect([...labels].toSorted()).toEqual(["caller", "outcome", "template"]);
     });
   });
 
@@ -458,9 +461,11 @@ describe("LangWatchQL run telemetry", () => {
 
   describe("given a dashboard widget's run that fails", () => {
     const telemetry = LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+    // Each test's provider replays the counter's 0 series; a 0 write counts no failure.
     const widgetFailures = () =>
       metrics.recorded
         .filter(({ instrument }) => instrument === "lwql_dashboard_widget_failures_total")
+        .filter(({ value }) => value !== 0)
         .map(({ attributes, value }) => ({ attributes, value }));
     const failWidget = ({ templateId }: { templateId?: string }) =>
       telemetry.recordFailed({
@@ -575,6 +580,25 @@ describe("LangWatchQL run telemetry", () => {
       telemetry.recordFailed({ telemetry: WIDGET_RUN, sql: SQL, error });
 
       expect(memoryHits("dashboard_widget").map(({ value }) => value)).toEqual([0, 1]);
+    });
+
+    /** @scenario "Telemetry: each stock widget's memory-limit failure series starts at 0" */
+    it("writes each stock widget's and custom's memory-limit series at 0, and no other", () => {
+      LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+
+      const written = metrics.recorded
+        .filter(({ instrument }) => instrument === "lwql_dashboard_widget_failures_total")
+        .map(({ attributes, value }) => ({ attributes, value }));
+      expect(written).toEqual(
+        [...LWQL_STOCK_WIDGET_IDS, LWQL_CUSTOM_WIDGET_TEMPLATE].map((template) => ({
+          attributes: { template, outcome: "query_memory_exceeded" },
+          value: 0,
+        })),
+      );
+      expect(written).toContainEqual({
+        attributes: { template: "spend", outcome: "query_memory_exceeded" },
+        value: 0,
+      });
     });
   });
 
