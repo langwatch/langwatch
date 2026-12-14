@@ -512,7 +512,7 @@ Feature: Guided welcome flow and takeover screens
   @integration
   Scenario: A resumed landing on models waits for the flag, and no other path waits
     Given an organization resumed with its provider connected
-    When its landing path is models the redirect waits for the flags
+    When its landing path is models the redirect waits for the Models area flag, for at most three seconds, then lands on the traces
     Then every other landing path redirects at once
 
   # ============================================================================

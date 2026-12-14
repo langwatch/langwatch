@@ -5,11 +5,11 @@
  * @see specs/features/onboarding/guided-welcome-takeover.feature
  */
 import { Card } from "@langwatch/design-system/card";
-import { LogoIcon } from "@langwatch/design-system/logo-icon";
 import { Box, Button, Flex, Text } from "@langwatch/design-system/primitives";
 
 import { useFreeEvalsAllowance } from "../../behavior/use-free-evals-allowance.ts";
 import { allowanceLine } from "../../model/langwatch-allowance-text.ts";
+import { LangWatchLogoTile } from "./langwatch-logo-tile.tsx";
 
 export function LangwatchModelsPanel({
   organizationId,
@@ -25,17 +25,7 @@ export function LangwatchModelsPanel({
   return (
     <Card variant="emphasized" padding="lg" data-testid="langwatch-models-panel">
       <Flex align="center" gap={3}>
-        <Flex
-          w="40px"
-          h="40px"
-          flexShrink={0}
-          align="center"
-          justify="center"
-          borderRadius="12px"
-          bg="orange.subtle"
-        >
-          <LogoIcon height={26} />
-        </Flex>
+        <LangWatchLogoTile />
         <Box minW={0}>
           <Text textStyle="takeoverCardTitle" color="fg">
             LangWatch

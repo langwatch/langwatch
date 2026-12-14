@@ -2,7 +2,6 @@
  * "What are the most valuable things we can set up for you today?": a
  * multi-pick card grid whose order carries meaning — the first pick is next.
  */
-import { LogoIcon } from "@langwatch/design-system/logo-icon";
 import { Box, chakra, Flex, Grid, Text } from "@langwatch/design-system/primitives";
 import {
   GUIDED_PATH_DESCRIPTIONS,
@@ -15,6 +14,7 @@ import { useAnalytics } from "react-contextual-analytics";
 import { useFrozenOnceTyped } from "../../behavior/use-frozen-once-typed.ts";
 import { valueSegments } from "../../model/copy.ts";
 import { guidedPathsOffered } from "../../model/offered-guided-paths.ts";
+import { LangWatchLogoTile } from "./langwatch-logo-tile.tsx";
 import { NextButton } from "./next-button.tsx";
 import { TakeoverRow } from "./takeover-row.tsx";
 import { Typewriter } from "./typewriter.tsx";
@@ -28,6 +28,7 @@ const PATH_ICONS: Record<Exclude<GuidedPath, "models">, string> = {
 };
 
 function PathTile({ id }: { id: GuidedPath }) {
+  if (id === "models") return <LangWatchLogoTile />;
   return (
     <Flex
       w="40px"
@@ -37,13 +38,9 @@ function PathTile({ id }: { id: GuidedPath }) {
       justify="center"
       overflow="hidden"
       borderRadius="12px"
-      bg={id === "models" ? "orange.subtle" : "bg.muted"}
+      bg="bg.muted"
     >
-      {id === "models" ? (
-        <LogoIcon height={28} />
-      ) : (
-        <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
-      )}
+      <chakra.img src={PATH_ICONS[id]} alt="" w="28px" h="28px" objectFit="contain" />
     </Flex>
   );
 }
