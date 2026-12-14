@@ -4,6 +4,7 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
+import { checkChangesLimits } from "@langwatch/agent-contract";
 import type { RunParameterValues } from "@langwatch/scenario-contract";
 
 /** What a run's note is built from, read afresh each turn. */
@@ -26,7 +27,9 @@ export function runNoteText({ params, state, setupChanges }: RunNote): string | 
     lines.push(`Parameters: ${pairs.join(", ")}`);
   }
   if (setupChanges) {
-    if (setupChanges.length > 0) lines.push(`Setup changed: ${setupChanges.join("; ")}`);
+    // Over a limit the run keeps none of them; the state stays out, as setup reported changes.
+    const kept = checkChangesLimits({ subject: "setup hook", changes: setupChanges }).ok;
+    if (kept && setupChanges.length > 0) lines.push(`Setup changed: ${setupChanges.join("; ")}`);
   } else if (state) {
     lines.push(`Current test state: ${JSON.stringify(state)}`);
   }

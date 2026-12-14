@@ -234,28 +234,55 @@ describe("ScenarioRunHooksService over the connected channel", () => {
   });
 
   describe("when setup answers a state and changes over their limit", () => {
-    /** @scenario "A setup whose changes break a limit fails, and teardown still gets its state" */
-    it("fails setup naming the limit, runs no turn and hands teardown the state", async () => {
+    /** @scenario "A hook whose changes break a limit still succeeds, with its changes dropped and marked" */
+    it("records setup ok with the changes marked, plays the turns and shows the judge neither", async () => {
       const changes = Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`);
       const relay = fakeRelay({ setup: ok({ state: { accountId: "acct_42" }, changes }) });
       const channel = channelOver(relay);
+      const readNote = runNoteReaderOf({
+        adapter: channel,
+        hookTarget: { caller: channel },
+        params: {},
+      });
 
-      const error = await hooksFor(channel)
-        .around(twoTurns(channel))
-        .catch((caught: unknown) => caught);
+      const { hooks } = await hooksFor(channel).around(twoTurns(channel));
 
-      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
-      expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
-      const line = scenarioChildFailureLine(error);
-      expect(line.error).toContain("At most 50 changes");
-      expect(line.hooks?.setup).toMatchObject({ status: "failed" });
-      expect(line.hooks?.teardown).toMatchObject({ state: { accountId: "acct_42" } });
+      expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "turn", "turn", "teardown"]);
+      expect(relay.sent.at(-1)?.state).toEqual({ accountId: "acct_42" });
+      expect(hooks.setup).toMatchObject({
+        status: "ok",
+        state: { accountId: "acct_42" },
+        changesTooLarge: true,
+      });
+      expect(hooks.setup).not.toHaveProperty("changes");
+      expect(readNote && runNoteText(readNote())).toBeNull();
+    });
+  });
+
+  describe("when teardown answers changes over their limit", () => {
+    /** @scenario "A hook whose changes break a limit still succeeds, with its changes dropped and marked" */
+    it("records teardown ok with the changes marked, so no data reads as left behind", async () => {
+      const changes = Array.from({ length: 51 }, (_, line) => `Deleted order ord_${line}`);
+      const relay = fakeRelay({
+        setup: ok({ state: { accountId: "acct_42" } }),
+        teardown: ok({ changes }),
+      });
+      const channel = channelOver(relay);
+
+      const { hooks } = await hooksFor(channel).around(twoTurns(channel));
+
+      expect(hooks.teardown).toMatchObject({ status: "ok", changesTooLarge: true });
+      expect(hooks.teardown).not.toHaveProperty("changes");
+      expect(hooks.teardown).not.toHaveProperty("error");
     });
   });
 
   describe("when setup fails with its state beside the error", () => {
-    /** @scenario "A change that is not a string fails the hook and keeps its state" */
-    it("fails setup and hands teardown the state", async () => {
+    /**
+     * @scenario "A change that is not a string fails the hook and keeps its state"
+     * @scenario "A failed setup's record keeps the state it returned"
+     */
+    it("fails setup, records its state and hands teardown the state", async () => {
       const relay = fakeRelay({
         setup: {
           status: 502,
@@ -273,7 +300,12 @@ describe("ScenarioRunHooksService over the connected channel", () => {
 
       expect(relay.sent.map((body) => body.kind)).toEqual(["setup", "teardown"]);
       expect(relay.sent[1]?.state).toEqual({ accountId: "acct_42" });
-      expect(scenarioChildFailureLine(error).error).toContain("changes[1] must be a string");
+      const line = scenarioChildFailureLine(error);
+      expect(line.error).toContain("changes[1] must be a string");
+      expect(line.hooks?.setup).toMatchObject({
+        status: "failed",
+        state: { accountId: "acct_42" },
+      });
     });
   });
 

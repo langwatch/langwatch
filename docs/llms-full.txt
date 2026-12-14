@@ -4853,11 +4853,11 @@ A hook answers with an object of two optional keys:
 | `changes` | A list of strings, one plain sentence per thing the hook did, such as `"Refunded order ord_7"`. |
 | `state` | A JSON object handed to your agent's turns and to teardown. Teardown's `state` is shown on the run. |
 
-LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed.
+LangWatch reads an answer this way only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object. So `{ state: { customerId } }` hands on the customer id. Any other object, such as one with a third key, a `changes` that is not a list or a `state` that is not an object, counts as the state itself, as hooks returned it before `changes` existed. A hook written before then that returns only a `state` key now hands on what that key holds, not the whole object.
 
 Write each change as a sentence a reviewer would understand, with the ids in it, such as `"Created customer cus_42 with order ord_7"`. The judge reads setup's changes to tell a right answer from a wrong one, so keep secrets out of them.
 
-The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit, or hold an item that is not a string, fails and names the problem. A setup that fails this way still hands its state to teardown, so teardown can clean up.
+The changes are capped: at most 50 of them, each at most 500 characters, and 16 KiB in all. A hook whose changes break a limit still succeeds: the run keeps none of them and says they were over a limit, and the judge and the simulated user see neither them nor the state. A change that is not a string fails the hook and names it. A setup that fails this way still hands its state to teardown, so teardown can clean up.
 
 In a Scenario Connector, only a `changes` that is a list of strings counts. A teardown or call block written before `changes` existed keeps working: its own `changes` field is shown as part of what teardown returned, or ignored in a call block.
 
@@ -4896,7 +4896,7 @@ They can then check the agent's answers against the real test data. The note is 
 | Teardown fails, times out, or does not run | The score does not change. The run shows the error and "Test data may be left behind." A teardown that failed or timed out also shows the state it was given. |
 | Live instances of the agent exist, but none declared the hook | The call fails with `hook_not_declared`, and the agent function does not run. |
 | A state, or teardown's returned object, is over 64 KiB | The call fails with `agent_payload_too_large`. The cap applies to a turn's state update too. |
-| A hook's `changes` break a limit | The hook fails, naming the limit. After setup, teardown still gets the state setup returned. |
+| A hook's `changes` break a limit | The hook still succeeds. The run keeps none of its changes and says they were over a limit. |
 
 Each hook has a 60 second timeout. The agent's per-turn timeout does not apply to hooks, and you cannot change the hook timeout per scenario.
 
@@ -54720,7 +54720,7 @@ A hook's keyword arguments join the agent's run parameters. A name declared with
 
 A hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
+The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state. A setup that returns `None` sends an empty state. A sync hook runs in a worker thread, like a sync agent function.
 
 ### `langwatch.agent.serve()`
 
@@ -63948,7 +63948,7 @@ agent.scenario.teardown(async (run, state, params) => {
 
 Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown.
+The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A change that is not a string fails the hook, with its state still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
 
 Declared before the process yields, the hooks are part of the first registration. Declared later, the SDK registers the agent again.
 

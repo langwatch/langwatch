@@ -173,11 +173,13 @@ Feature: Scenario setup and teardown hooks on connected agents (SDK and protocol
     And a line of 500 emoji counts as 500 characters, while each emoji's 4 bytes count towards 16 KiB
 
   @integration
-  Scenario: A setup whose changes break a limit fails, and teardown still gets its state
+  Scenario: A hook whose changes break a limit still succeeds, with its changes dropped and marked
     Given a connected agent whose setup answers the state {"accountId": "acct_42"} and 51 changes
     When the run calls setup
-    Then setup fails naming the limit, and no turn runs
+    Then setup records "ok" with the state, keeps none of the changes and marks them as too large
+    And the turns run, and the judge and the simulated user are shown neither the changes nor the state
     And teardown gets the state {"accountId": "acct_42"}
+    And a teardown whose changes break a limit records "ok" with its changes marked, not "Test data may be left behind"
 
   @unit
   Scenario: The relay answers a hook's changes to its caller

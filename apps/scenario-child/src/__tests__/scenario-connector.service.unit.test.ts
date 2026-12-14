@@ -14,6 +14,7 @@ import {
   ConnectorBlockError,
   connectorRunThreadId,
 } from "../rules/connector-block.rules.ts";
+import { runNoteText } from "../rules/run-note.rules.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
   ScenarioRunHooksError,
@@ -507,6 +508,18 @@ describe("ScenarioConnectorService", () => {
       expect(teardown?.input).toMatchObject({ state: { accountId: "acc_1" } });
     });
 
+    /** @scenario "A failed setup's record keeps the state it returned" */
+    it("records the state on setup when the state fits and setup failed for another reason", async () => {
+      const { hooks } = connectorWith(
+        {},
+        { setup: { state: { accountId: "acc_1" }, secrets: secretsOf(51) } },
+      );
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({ status: "failed", state: { accountId: "acc_1" } });
+    });
+
     /** @scenario "A connector setup that returns more than 50 secrets, or over 64 KiB of them, fails setup" */
     it("fails setup on secrets over 64 KiB together", async () => {
       const { hooks } = connectorWith(
@@ -690,59 +703,78 @@ describe("ScenarioConnectorService reporting what changed", () => {
     });
   });
 
-  describe("when a block's changes break their shape or a limit", () => {
-    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
+  describe("when setup's changes are not a list of strings", () => {
+    /** @scenario "A connector setup whose changes are not a list of strings fails, naming the shape" */
     it.each([
-      ["not a list", "Created account acc_1", "must be a list of strings"],
-      ["a list holding a number", ["Created account acc_1", 42], "must be a list of strings"],
-      ["51 lines", Array.from({ length: 51 }, (_, line) => `Change ${line}`), "At most 50 changes"],
-    ])("fails setup on changes that are %s", async (_, changes, named) => {
+      ["not a list", "Created account acc_1"],
+      ["a list holding a number", ["Created account acc_1", 42]],
+    ])("fails setup on changes that are %s", async (_, changes) => {
       const { connector, hooks } = connectorWith({}, { setup: { changes, state: {} } });
 
       const recorded = await recordedHooks(hooks.around(async () => "turns"));
 
       expect(recorded.setup).toMatchObject({
         status: "failed",
-        error: expect.stringContaining(named),
+        error: expect.stringContaining("must be a list of strings"),
       });
       expect(connector.setupChanges).toBeUndefined();
     });
+  });
 
-    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
-    it("fails the turn on a change over 500 characters", async () => {
-      const { connector } = connectorWith(
+  describe("when a block's changes break a limit", () => {
+    const fiftyOneLines = Array.from({ length: 51 }, (_, line) => `Change ${line}`);
+
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("records setup ok with its state, marks the changes and shows the judge neither", async () => {
+      const { connector, hooks } = connectorWith(
         {},
-        { call: { reply: "hi", changes: ["x".repeat(501)] } },
+        { setup: { changes: fiftyOneLines, state: { accountId: "acc_1" } } },
       );
 
-      await expect(connector.callTurn(turn)).rejects.toThrow("500 characters");
-      expect(connector.callChanges).toEqual([]);
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup).toMatchObject({
+        status: "ok",
+        state: { accountId: "acc_1" },
+        changesTooLarge: true,
+      });
+      expect(recorded.setup).not.toHaveProperty("changes");
+      expect(recorded.setup).not.toHaveProperty("error");
+      expect(
+        runNoteText({
+          params: {},
+          state: connector.runState,
+          setupChanges: connector.setupChanges,
+        }),
+      ).toBeNull();
     });
 
-    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
-    it("keeps the turn's state for teardown when its changes break a limit", async () => {
-      const { connector, hooks, posts } = connectorWith(
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("answers the turn's reply, keeps its state and marks that turn's changes", async () => {
+      const { connector } = connectorWith(
         {},
         { call: { reply: "hi", state: { accountId: "acc_2" }, changes: ["x".repeat(501)] } },
       );
 
-      await hooks.around(() => connector.callTurn(turn)).catch(() => undefined);
-
-      const teardown = posts.find(({ kind }) => kind === "teardown");
-      expect(teardown?.input.state).toEqual({ accountId: "acc_2" });
+      await expect(connector.callTurn(turn)).resolves.toBe("hi");
+      expect(connector.callChanges).toEqual([{ turn: 0, changes: [], changesTooLarge: true }]);
+      expect(connector.runState).toEqual({ accountId: "acc_2" });
     });
 
-    /** @scenario "A connector block whose changes break their limits fails, naming the limit" */
-    it("fails teardown on changes over 16 KiB in all", async () => {
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("records teardown ok with its changes marked, so no data reads as left behind", async () => {
       const changes = Array.from({ length: 40 }, () => "x".repeat(450));
-      const { hooks } = connectorWith({}, { teardown: { changes } });
+      const { hooks } = connectorWith({}, { teardown: { changes, deleted: 1 } });
 
       const { hooks: recorded } = await hooks.around(async () => "turns");
 
       expect(recorded.teardown).toMatchObject({
-        status: "failed",
-        error: expect.stringContaining("16 KiB"),
+        status: "ok",
+        returned: { deleted: 1 },
+        changesTooLarge: true,
       });
+      expect(recorded.teardown).not.toHaveProperty("changes");
+      expect(recorded.teardown).not.toHaveProperty("error");
     });
   });
 

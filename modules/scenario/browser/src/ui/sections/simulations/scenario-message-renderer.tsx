@@ -45,14 +45,15 @@ export function ScenarioMessageRenderer({
   callChanges = [],
   callsTooLarge = false,
 }: ScenarioMessageRendererProps) {
-  const parts = useMemo(
-    () => flattenMessages(overlayPreviews(messages, streamingMessages ?? [])),
-    [messages, streamingMessages],
-  );
+  const { thread, parts } = useMemo(() => {
+    const overlaid = overlayPreviews(messages, streamingMessages ?? []);
+    return { thread: overlaid.messages, parts: flattenMessages(overlaid) };
+  }, [messages, streamingMessages]);
 
   const audioPlaybackFor = useConversationAudio(parts);
+  // The messages the thread draws, so each call's anchor is a part the thread holds.
   const placed = placeCallChanges({
-    parts,
+    messages: thread,
     calls: callChanges.filter((call) => call.changes.length > 0),
   });
   const droppedTurns = callChanges.filter((call) => call.changesTooLarge === true);

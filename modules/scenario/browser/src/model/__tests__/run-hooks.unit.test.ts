@@ -1,8 +1,7 @@
 /**
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
-import { ScenarioRunStatus } from "@langwatch/scenario-contract";
-import type { DisplayPart } from "@langwatch/trace-contract/conversation";
+import { ScenarioRunStatus, type SimulationMessage } from "@langwatch/scenario-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -107,25 +106,22 @@ describe("runHooksViewOf()", () => {
 });
 
 describe("placeCallChanges()", () => {
-  const text = (id: string, role: string): DisplayPart => ({
-    kind: "text",
+  const message = (id: string, role: string, content = id): SimulationMessage => ({
     id,
     role,
-    content: id,
-    traceId: "trace_1",
+    content,
+    trace_id: "trace_1",
   });
 
   describe("given two turns that share one trace", () => {
     /** @scenario "A call block's changes show under their turn" */
-    it("places each turn's changes under that turn's last reply part, by its position", () => {
+    it("places each call's changes under the agent's reply to that call", () => {
       const placed = placeCallChanges({
-        parts: [
-          text("ask", "user"),
-          text("reply-1a", "assistant"),
-          { kind: "tool", id: "lookup", name: "lookup", arguments: {}, traceId: "trace_1" },
-          text("reply-1b", "assistant"),
-          text("answer", "user"),
-          text("reply-2", "assistant"),
+        messages: [
+          message("ask", "user"),
+          message("reply-1", "assistant"),
+          message("answer", "user"),
+          message("reply-2", "assistant"),
         ],
         calls: [
           { turn: 0, changes: ["Looked up order ord_3"] },
@@ -134,18 +130,44 @@ describe("placeCallChanges()", () => {
       });
 
       expect([...placed.underPart]).toEqual([
-        ["reply-1b", ["Looked up order ord_3"]],
+        ["reply-1", ["Looked up order ord_3"]],
         ["reply-2", ["Refunded order ord_3"]],
       ]);
       expect(placed.unplaced).toEqual([]);
     });
   });
 
+  describe("given two agent calls with no simulated user message between them", () => {
+    /** @scenario "A call block's changes show under their turn" */
+    it("places each call's changes under its own reply", () => {
+      const placed = placeCallChanges({
+        messages: [
+          message("ask", "user"),
+          message("reply-1", "assistant"),
+          message("reply-2", "assistant"),
+        ],
+        calls: [
+          { turn: 0, changes: ["Looked up order ord_3"] },
+          { turn: 1, changes: ["Refunded order ord_3"] },
+        ],
+      });
+
+      expect([...placed.underPart]).toEqual([
+        ["reply-1", ["Looked up order ord_3"]],
+        ["reply-2", ["Refunded order ord_3"]],
+      ]);
+    });
+  });
+
   describe("given an agent that speaks first", () => {
     /** @scenario "A call block's changes show under their turn" */
-    it("counts its greeting as the first turn", () => {
+    it("counts its greeting as the first call", () => {
       const placed = placeCallChanges({
-        parts: [text("greeting", "assistant"), text("ask", "user"), text("reply", "assistant")],
+        messages: [
+          message("greeting", "assistant"),
+          message("ask", "user"),
+          message("reply", "assistant"),
+        ],
         calls: [{ turn: 1, changes: ["Opened a ticket"] }],
       });
 
@@ -153,11 +175,11 @@ describe("placeCallChanges()", () => {
     });
   });
 
-  describe("given a turn with no reply to sit under", () => {
+  describe("given a call with no reply to sit under", () => {
     /** @scenario "A call block's changes show under their turn" */
     it("keeps it to show after the conversation", () => {
       const placed = placeCallChanges({
-        parts: [text("ask", "user"), text("reply", "assistant")],
+        messages: [message("ask", "user"), message("reply", "assistant")],
         calls: [{ turn: 3, changes: ["Sent the receipt"] }],
       });
 
@@ -166,15 +188,15 @@ describe("placeCallChanges()", () => {
     });
   });
 
-  describe("given a turn whose reply is only tool calls", () => {
+  describe("given a call whose reply has no text", () => {
     /** @scenario "A call block's changes show under their turn" */
-    it("keeps that turn's changes to show after the conversation", () => {
+    it("keeps that call's changes to show after the conversation, and places the next one", () => {
       const placed = placeCallChanges({
-        parts: [
-          text("ask", "user"),
-          { kind: "tool", id: "refund", name: "refund", arguments: {}, traceId: "trace_1" },
-          text("thanks", "user"),
-          text("reply", "assistant"),
+        messages: [
+          message("ask", "user"),
+          message("empty", "assistant", ""),
+          message("thanks", "user"),
+          message("reply", "assistant"),
         ],
         calls: [
           { turn: 0, changes: ["Refunded order ord_7"] },

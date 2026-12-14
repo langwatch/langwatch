@@ -45,4 +45,17 @@ describe("runNoteText", () => {
       expect(text).toBe("Parameters: loyaltyTier=gold");
     });
   });
+
+  describe("given setup changes that break a limit", () => {
+    /** @scenario "A hook whose changes break a limit still succeeds, with its changes dropped and marked" */
+    it("shows neither the changes nor the state", () => {
+      const text = runNoteText({
+        params: { loyaltyTier: "gold" },
+        state: { accountId: "acct_42" },
+        setupChanges: Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`),
+      });
+
+      expect(text).toBe("Parameters: loyaltyTier=gold");
+    });
+  });
 });

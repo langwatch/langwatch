@@ -87,8 +87,12 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   simulated user.
 - Limits on `changes`: 50 lines, 500 characters each, 16 KiB in all, counted in UTF-8 bytes. The
   run (the scenario child) checks them after the answer arrives, with the one check the Scenario
-  Connector uses too (`changesSchema`). Over a limit, the hook fails with a message that names the
-  limit. Setup's state is kept, so teardown can still clean up.
+  Connector uses too (`changesSchema`). Over a limit, the hook still succeeds: the run keeps none
+  of its changes and flags `changesTooLarge`, and the judge and the simulated user are shown
+  neither them nor setup's state. A call block's reply stands, and its turn is recorded as
+  `{ turn, changes: [], changesTooLarge: true }`. Only a wrong shape fails a hook: a change that is
+  not a string, or a connector setup's `changes` that is not a list of strings. A limit depends on
+  the run's data, so it must not fail a cleanup that worked; a wrong shape is the author's bug.
 - A hook's answer is read as `{ changes?, state? }` only when it is an object with at least one
   key, every key is `changes` or `state`, `changes` is absent, null or a list, and `state` is
   absent, null or a plain object. Anything else is old-style state: the whole answer is the state.
@@ -98,8 +102,8 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   is the returned object.
 - A change that is not a string makes the SDK send an error result that still carries the state.
   A failed hook's state is handed back in the relay's error only for a failed setup, so teardown
-  can still run. It is kept out of logs. The gap for other serialisers is tracked in
-  langwatch/tasks#1326.
+  can still run, and the run record keeps it on the failed setup. It is kept out of logs. The gap
+  for other serialisers is tracked in langwatch/tasks#1326.
 - The run record caps call-block changes at 64 KiB in all and flags `callsTooLarge` when it drops
   turns.
 - The run record also checks each hook's and each call block's `changes` against the same limits
@@ -153,12 +157,14 @@ A team whose scenarios live in pytest or vitest needs no hooks and no connector:
 
 ### Compatibility
 
-Existing agents keep working.
+Existing agents keep working, with the one exception in the second point.
 
 - The connector's setup check accepts `changes` beside `state` and `secrets`.
 - In the SDKs, the new shape is an answer with at least one key, every key `changes` or `state`,
   `changes` absent, null or a list, and `state` absent, null or an object, so `{ state: {...} }`
-  alone is the new shape too. Anything else is old-style state, as today
+  alone is the new shape too. An older hook whose answer has only a `state` key is therefore
+  unwrapped: its turns and teardown get what that key holds. This is the intended break the
+  Rationale accepts. Anything else is old-style state, as today
   (`sdks/python/src/langwatch/agent/`, `sdks/typescript/src/agent/state.ts`).
 - The result frame gains `changes` beside `state`
   (`modules/agent/contract/src/connected-agent.protocol.ts`), additively, so `protocol` stays 1.

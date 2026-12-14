@@ -11,7 +11,13 @@ import { type RunNote, runNoteText } from "../rules/run-note.rules.ts";
 type RunNoteReader = () => RunNote;
 
 /** The input with the run's note appended as a system message, when the note has any text. */
-function withRunNote(input: ScenarioRunner.AgentInput, note: RunNote): ScenarioRunner.AgentInput {
+function withRunNote({
+  input,
+  note,
+}: {
+  input: ScenarioRunner.AgentInput;
+  note: RunNote;
+}): ScenarioRunner.AgentInput {
   const content = runNoteText(note);
   if (!content) return input;
   const message: ScenarioRunner.AgentInput["messages"][number] = { role: "system", content };
@@ -32,7 +38,7 @@ export class StateAwareUserSimulatorAgent extends ScenarioRunner.UserSimulatorAg
   }
 
   call(input: ScenarioRunner.AgentInput): ReturnType<ScenarioRunner.AgentAdapter["call"]> {
-    return this.inner.call(withRunNote(input, this.readNote()));
+    return this.inner.call(withRunNote({ input, note: this.readNote() }));
   }
 }
 
@@ -52,7 +58,7 @@ export class StateAwareJudgeAgent extends ScenarioRunner.JudgeAgentAdapter {
   }
 
   call(input: ScenarioRunner.AgentInput): ReturnType<ScenarioRunner.AgentAdapter["call"]> {
-    return this.inner.call(withRunNote(input, this.readNote()));
+    return this.inner.call(withRunNote({ input, note: this.readNote() }));
   }
 }
 

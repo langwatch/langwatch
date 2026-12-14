@@ -405,6 +405,12 @@ Feature: Scenario run hooks: setup and teardown
       When the result is recorded
       Then the record keeps the first 1000 characters of the error
 
+    @integration
+    Scenario: A failed setup's record keeps the state it returned
+      Given a setup that failed with the state {"accountId": "acct_42"} beside its error
+      When the run is recorded
+      Then setup's record is "failed" with the state {"accountId": "acct_42"}
+
     @unit
     Scenario: A failed setup whose record cannot be written is logged as an error
       Given a run whose setup failed
@@ -486,10 +492,18 @@ Feature: Scenario run hooks: setup and teardown
       Then setup records "ok" with the changes "Created account acc_1" and the state
 
     @unit
-    Scenario: A connector block whose changes break their limits fails, naming the limit
-      Given a connector setup block whose changes are not a list of strings, or any connector block whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
+    Scenario: A connector setup whose changes are not a list of strings fails, naming the shape
+      Given a connector setup block whose changes are not a list of strings
+      When setup runs
+      Then it fails with a message naming the shape
+
+    @unit
+    Scenario: A connector block whose changes break a limit keeps its answer, with the changes dropped and marked
+      Given any connector block whose changes are over 50 lines, have a line over 500 characters or are over 16 KiB in all
       When that block runs
-      Then it fails with a message naming the shape or the limit it broke
+      Then the block succeeds: setup keeps its state, the call answers its reply and teardown records "ok"
+      And the run keeps none of that block's changes and marks them as too large
+      And the judge and the simulated user are shown neither setup's changes nor its state
 
     @unit
     Scenario: A connector block's changes are scrubbed of secrets

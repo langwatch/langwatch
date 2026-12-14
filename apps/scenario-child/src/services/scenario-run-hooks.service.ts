@@ -15,6 +15,8 @@ import {
 import { nowInstant } from "@langwatch/time";
 import { isSpanContextValid, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 
+import { isStateOverCap } from "../rules/connector-block.rules.ts";
+
 type HookKind = "setup" | "teardown";
 type RunState = Record<string, unknown>;
 
@@ -106,20 +108,33 @@ function answeredResult({
     : { ...withChanges, returned: answer.state };
 }
 
-/** A hook that threw: its span marked failed, its status read from the error's code. */
+/**
+ * A hook that threw: its span marked failed, its status read from the error's code. A failed
+ * setup also records the state its caller kept for teardown, when it is within the cap.
+ */
 function failedResult({
+  kind,
   error,
   span,
   base,
+  runState,
 }: {
+  kind: HookKind;
   error: unknown;
   span: Span;
   base: (status: ScenarioHookStatus) => ScenarioHookResult;
+  runState: RunState | null;
 }): ScenarioHookResult {
   const message = error instanceof Error ? error.message : String(error);
   span.setStatus({ code: SpanStatusCode.ERROR, message });
   const refused = codeOf(error) === "hook_refused";
-  return { ...base(statusOf(error)), error: message, ...(refused ? { refused } : {}) };
+  const kept = kind === "setup" && runState && !isStateOverCap(runState) ? runState : null;
+  return {
+    ...base(statusOf(error)),
+    ...(kept ? { state: kept } : {}),
+    error: message,
+    ...(refused ? { refused } : {}),
+  };
 }
 
 /** Calls a run's setup before its turns and its teardown after them, recording each (ADR-180). */
@@ -188,13 +203,16 @@ export class ScenarioRunHooksService {
       });
       try {
         const answer = await caller.callHook({ kind, timeoutMs });
-        // The caller kept setup's state already, so teardown still gets it.
-        const checked = checkChangesLimits({ subject: `${kind} hook`, changes: answer.changes });
-        if (!checked.ok) throw new Error(checked.problem);
-        recordChangeEvents({ span, changes: answer.changes });
+        const { changes, ...rest } = answer;
+        // Over a limit the hook still worked: its changes are dropped whole and marked (ADR-237).
+        if (!checkChangesLimits({ subject: `${kind} hook`, changes }).ok) {
+          const answered = answeredResult({ kind, base: base("ok"), answer: rest });
+          return { ...answered, changesTooLarge: true };
+        }
+        recordChangeEvents({ span, changes });
         return answeredResult({ kind, base: base("ok"), answer });
       } catch (error) {
-        return failedResult({ error, span, base });
+        return failedResult({ kind, error, span, base, runState: caller.runState });
       } finally {
         span.end();
       }

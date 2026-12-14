@@ -7,10 +7,11 @@ import {
   isRunNotScored,
   type ScenarioCallChanges,
   type ScenarioHookResult,
+  type SimulationMessage,
   type SimulationRunMetadata,
   type SimulationRunStatus as ScenarioRunStatus,
 } from "@langwatch/scenario-contract";
-import type { DisplayPart } from "@langwatch/trace-contract/conversation";
+import { flattenMessages } from "@langwatch/trace-contract/conversation";
 
 import { isFinishedRunStatus } from "./scenario-run-status.utils.ts";
 
@@ -101,43 +102,33 @@ export function runHooksViewOf({
 
 /** Where a call block's changes sit in the conversation. */
 export interface PlacedCallChanges {
-  /** The id of each reply's last text part, with what that turn's call block changed. */
+  /** The id of each reply's last text part, with what that call block changed. */
   underPart: ReadonlyMap<string, readonly string[]>;
-  /** Turns with no reply to sit under: a reply of tools only, or one not stored yet. */
+  /** Calls with no reply to sit under: a reply with no text, or one not stored yet. */
   unplaced: readonly ScenarioCallChanges[];
 }
 
 /**
- * Places each turn's changes under the agent's reply on that turn. A reply, what the agent said
- * between two simulated user messages, is one call, so the record's turn is its position. Trace
- * ids cannot tell turns apart: a run's turns may share one trace.
+ * Places each call's changes under the agent's reply to that call. A call answers with one agent
+ * message, so the record's turn, its call's position, is the position of that message among the
+ * agent's. Trace ids cannot tell calls apart: a run's turns may share one trace.
  */
 export function placeCallChanges({
-  parts,
+  messages,
   calls,
 }: {
-  parts: readonly DisplayPart[];
+  messages: readonly SimulationMessage[];
   calls: readonly ScenarioCallChanges[];
 }): PlacedCallChanges {
-  const replies: DisplayPart[][] = [];
-  let isReplyOpen = false;
-  for (const part of parts) {
-    const role = "role" in part ? part.role : undefined;
-    if (role === "user") {
-      isReplyOpen = false;
-      continue;
-    }
-    if (role === "system") continue;
-    if (!isReplyOpen) {
-      replies.push([]);
-      isReplyOpen = true;
-    }
-    replies.at(-1)?.push(part);
-  }
+  const replies = messages.filter((message) => message.role === "assistant");
   const underPart = new Map<string, readonly string[]>();
   const unplaced: ScenarioCallChanges[] = [];
   for (const call of calls) {
-    const anchor = replies[call.turn]?.findLast((part) => part.kind === "text");
+    const reply = replies[call.turn];
+    // Flattened alone, a message with an id keeps the part ids the whole thread gives it.
+    const anchor = reply?.id
+      ? flattenMessages({ messages: [reply] }).findLast((part) => part.kind === "text")
+      : undefined;
     if (anchor) underPart.set(anchor.id, call.changes);
     else unplaced.push(call);
   }

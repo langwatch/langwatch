@@ -4,7 +4,7 @@
  * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 
-import type { AgentHooks } from "@langwatch/agent-contract";
+import { type AgentHooks, checkChangesLimits } from "@langwatch/agent-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   ConnectorAgentData,
@@ -172,7 +172,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
   /**
    * Runs the call block for one turn and answers its reply, scrubbed. Its `state` replaces the
    * run's state; its `changes` are kept under the turn and recorded on the turn's span (ADR-237).
-   * @throws ConnectorBlockError on a failure, a timeout, no reply, or a bad state or changes.
+   * @throws ConnectorBlockError on a failure, a timeout, no reply, or a bad state.
    */
   async callTurn(turn: ConnectorTurn): Promise<string> {
     return this.scrubbingFailures(async () => {
@@ -190,17 +190,23 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
         scrubbed: (value) => this.activeScrubber.json(value),
       });
       const state = connectorCallState(outputs);
-      // Kept before the changes are checked, so teardown can remove what this turn made.
       if (state) this.state = this.scrubbed(state);
-      const changes = connectorChanges({ kind: "call", outputs });
-      if (changes?.length) {
-        const shown = this.activeScrubber.json(changes);
-        this.turnChanges.push({ turn: turnIndex, changes: shown });
-        // The scenario library runs each agent call inside that turn's span.
-        recordChangeEvents({ span: trace.getActiveSpan(), changes: shown });
-      }
+      const changes = connectorChanges(outputs);
+      if (changes?.length) this.keepTurnChanges({ turn: turnIndex, changes });
       return this.scrub(reply);
     });
+  }
+
+  /** A turn's changes, scrubbed; over a limit, none of them and the turn marked (ADR-237). */
+  private keepTurnChanges({ turn, changes }: { turn: number; changes: string[] }): void {
+    const shown = this.activeScrubber.json(changes);
+    if (!checkChangesLimits({ subject: "call block", changes: shown }).ok) {
+      this.turnChanges.push({ turn, changes: [], changesTooLarge: true });
+      return;
+    }
+    this.turnChanges.push({ turn, changes: shown });
+    // The scenario library runs each agent call inside that turn's span.
+    recordChangeEvents({ span: trace.getActiveSpan(), changes: shown });
   }
 
   /**
