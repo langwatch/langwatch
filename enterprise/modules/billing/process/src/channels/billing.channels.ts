@@ -6,6 +6,7 @@ import type { ConnectedStatementMailChannel } from "./connected-statement-mail.c
 import type { HubspotFormChannel } from "./hubspot-form.channel.ts";
 import type { LicenseEmailChannel } from "./license-email.channel.ts";
 import type { PaymentRecoveryEmailChannel } from "./payment-recovery-email.channel.ts";
+import type { ReleaseFlagsChannel } from "./release-flags.channel.ts";
 import type { UsageLimitEmailChannel } from "./usage-limit-email.channel.ts";
 
 /** Every channel billing holds; Stripe is absent where the deployment holds no secret key. */
@@ -18,4 +19,6 @@ export interface BillingChannels {
   readonly paymentRecoveryEmail: PaymentRecoveryEmailChannel;
   readonly statementMail: ConnectedStatementMailChannel;
   readonly usageLimitEmail: UsageLimitEmailChannel;
+  /** Release flags, read through a binding: feature-flag depends back on billing (§5). */
+  readonly flags: ReleaseFlagsChannel;
 }

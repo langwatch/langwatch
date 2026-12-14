@@ -115,6 +115,7 @@ import { BlockedSeatChangeService } from "../services/blocked-seat-change.servic
 import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
+import { CreditReleaseService } from "../services/credit-release.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
 import { CustomerService } from "../services/customer.service.ts";
 import {
@@ -236,14 +237,15 @@ type SubscriptionComposition = Readonly<{
 }>;
 
 /**
- * Prepaid credits (ADR-250). `released` reads the release flag for an organisation; billing
- * cannot ask feature flags itself (a peer cycle through organization), so absent, nothing is
- * released and every purchase is refused credits_unavailable.
+ * Prepaid credits (ADR-250). `released` is the one read of the release flag that buying and the
+ * Credits box share, bound through billing's channels; absent, nothing is released.
  */
+type CreditsReleased = (input: { organizationId: string }) => Promise<boolean>;
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
-  released?: (input: { organizationId: string }) => Promise<boolean>;
+  released?: CreditsReleased;
 }>;
+const NOT_RELEASED: CreditsReleased = async () => false;
 
 type SubscriptionDoor = Readonly<{
   customers: CustomerService;
@@ -342,6 +344,7 @@ export class BillingModule
     });
     const { nodeEnvironment } = setup.config;
     const stripe = channels.stripe ? { channels: channels.stripe } : void 0;
+    const creditRelease = CreditReleaseService.create({ flags: channels.flags });
     return BillingModule.assemble({
       repositories: setup.repositories,
       config: setup.config,
@@ -377,7 +380,10 @@ export class BillingModule
           publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         },
       },
-      credits: { publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL },
+      credits: {
+        publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
+        released: (input) => creditRelease.isReleased(input),
+      },
     });
   }
 
@@ -591,6 +597,7 @@ export class BillingModule
       resourceLimitAlerts,
       pricing,
       creditBalance,
+      creditsReleased: credits?.released ?? NOT_RELEASED,
       opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
       livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
       reporting: BillingModule.#composeReporting({
@@ -765,7 +772,7 @@ export class BillingModule
       customers: customerService,
       // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
       credits: CreditCheckoutService.create({
-        availability: { isSaas: true, isReleased: released ?? (async () => false) },
+        availability: { isSaas: true, isReleased: released ?? NOT_RELEASED },
         customers: customerService,
         customerCurrency: StripeCustomerCurrencyService.create({ customers, stripeErrors }),
         payments: stripe.channels.payments,
@@ -1151,10 +1158,12 @@ export class BillingModule
   readonly #overPlan: OverPlanService | undefined;
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
+  readonly #creditsReleased: CreditsReleased;
 
   private constructor({
     opsFacts,
     creditBalance,
+    creditsReleased,
     paymentRecovery,
     overPlan,
     stripeWebhook,
@@ -1174,6 +1183,8 @@ export class BillingModule
     opsFacts: BillingOpsFactsService;
     /** Prepaid credits' balance, payer and Credits box (ADR-250). */
     creditBalance: CreditBalanceService;
+    /** The release flag read buying shares; the box is available only where it answers true. */
+    creditsReleased: CreditsReleased;
     paymentRecovery: PaymentRecoveryService | undefined;
     /** The over-plan state; absent off LangWatch Cloud, where no plan carries it. */
     overPlan: OverPlanService | undefined;
@@ -1206,6 +1217,7 @@ export class BillingModule
     this.#overPlan = overPlan;
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
+    this.#creditsReleased = creditsReleased;
   }
 
   getOrganizationBillingFacts(input: {
@@ -1237,22 +1249,20 @@ export class BillingModule
   }
 
   /**
-   * The Credits box on Plan & billing (ADR-250). Billing cannot ask feature flags (a peer cycle
-   * through organization), so `released` is the caller's read of the release flag; absent, the
-   * box is unavailable. `request` decides the currency where no Growth plan names one.
+   * The Credits box on Plan & billing (ADR-250), available on LangWatch Cloud with the release
+   * flag on. `request` decides the currency where no Growth plan names one.
    */
-  creditsSummary({
+  async creditsSummary({
     organizationId,
-    released = false,
     request,
   }: {
     organizationId: string;
-    released?: boolean;
     request?: CurrencyRequest;
   }): Promise<CreditsSummary> {
+    const released = this.#isSaas && (await this.#creditsReleased({ organizationId }));
     return this.#creditBalance.summary({
       organizationId,
-      available: this.#isSaas && released,
+      available: released,
       ...(request === undefined ? {} : { request }),
     });
   }

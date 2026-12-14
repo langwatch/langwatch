@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { billingSecrets, type BillingServerConfig } from "@langwatch/enterprise-billing-contract";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MailSender } from "@langwatch/mail";
 import { NotificationService as NotificationApi } from "@langwatch/notification-contract";
 import type { BoundApis } from "@langwatch/process";
@@ -17,10 +18,10 @@ import { SlackBillingAlertChannel } from "../slack/slack.billing-alert.channel.t
 import { StripeWebhooksChannel } from "../stripe-webhooks.channel.ts";
 import { composeHttpBillingStripe } from "./http.billing-stripe.channels.ts";
 
-/** Stripe over its secret key, Slack and HubSpot over HTTP, mail through notification (§5 binding). */
+/** Stripe over its secret key, Slack and HubSpot over HTTP; mail and flags bound to peers (§5). */
 export class HttpBillingChannels {
   static readonly requires = [] as const;
-  static readonly binds = { notifications: NotificationApi } as const;
+  static readonly binds = { notifications: NotificationApi, flags: FeatureFlagApi } as const;
 
   static async create({
     config,
@@ -50,6 +51,7 @@ export class HttpBillingChannels {
       paymentRecoveryEmail: SesPaymentRecoveryEmailChannel.create(mailer),
       statementMail: SesConnectedStatementMailChannel.create(mailer),
       usageLimitEmail: SesUsageLimitEmailChannel.create(mailer),
+      flags: bound.flags,
     };
   }
 }

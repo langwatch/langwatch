@@ -47,6 +47,24 @@ Feature: Prepaid credits are bought once and spent first
       Then it is refused with credits_unavailable
 
     @unit
+    Scenario: The Credits box reads the release flag billing reads before a purchase
+      Given the release flag is on for one organisation and off for another
+      When each reads its Credits box
+      Then the first sees credits available and the second does not
+
+    @unit
+    Scenario: A failed release flag read keeps credits unavailable
+      Given the release flag cannot be read
+      When billing asks whether credits are released for an organisation
+      Then the answer is not released, so no purchase opens and the box shows unavailable
+
+    @unit
+    Scenario: Billing reads the release flag through a binding, not a peer
+      When billing's live channels are built
+      Then the release flags are bound to feature-flag's API
+      And billing names no feature-flag peer
+
+    @unit
     Scenario: Buying needs subscription:manage
       Given a member who may view the organisation but not manage its subscription
       When they try to buy credits

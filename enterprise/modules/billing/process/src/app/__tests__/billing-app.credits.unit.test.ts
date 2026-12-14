@@ -15,7 +15,13 @@ import { type ConnectedBillingPeers, BillingModule } from "../billing.app.ts";
 
 const ORG = "org_1";
 
-function billingApp({ isSaas }: { isSaas: boolean }) {
+function billingApp({
+  isSaas,
+  released,
+}: {
+  isSaas: boolean;
+  released?: (input: { organizationId: string }) => Promise<boolean>;
+}) {
   const repositories = MemoryBillingRepositories.create();
   const app = BillingModule.assemble({
     usageWarnings: createApiFixture<UsageWarningService>({}),
@@ -32,6 +38,9 @@ function billingApp({ isSaas }: { isSaas: boolean }) {
       authorization: createApiFixture<ConnectedBillingPeers["authorization"]>({}),
     },
     usageReporting: () => createApiFixture<UsageReportingService>({}, "usage meter"),
+    ...(released === undefined
+      ? {}
+      : { credits: { publicBaseUrl: "https://app.langwatch.example", released } }),
   });
   const buy = async (usd: number) => {
     const purchasedAt = nowInstant().subtract({ hours: 1 });
@@ -54,16 +63,18 @@ function billingApp({ isSaas }: { isSaas: boolean }) {
 describe("BillingModule prepaid credits", () => {
   describe("given an organisation that bought $5 of credits", () => {
     it("answers credits as the payer from billing's own purchases", async () => {
-      const { app, buy } = billingApp({ isSaas: true });
+      const { app, buy } = billingApp({ isSaas: true, released: async () => true });
       await buy(5);
 
       await expect(app.getCreditPayer({ organizationId: ORG })).resolves.toEqual({
         payer: "credits",
         balanceNanoUsd: 5_000_000_000,
       });
-      await expect(
-        app.creditsSummary({ organizationId: ORG, released: true }),
-      ).resolves.toMatchObject({ available: true, balanceUsd: 5, payer: "credits" });
+      await expect(app.creditsSummary({ organizationId: ORG })).resolves.toMatchObject({
+        available: true,
+        balanceUsd: 5,
+        payer: "credits",
+      });
     });
   });
 
@@ -84,14 +95,36 @@ describe("BillingModule prepaid credits", () => {
       },
       { deployment: "self-hosted, released", isSaas: false, released: true, available: false },
     ])("is available $available on $deployment", async ({ isSaas, released, available }) => {
-      const { app } = billingApp({ isSaas });
-
-      const summary = await app.creditsSummary({
-        organizationId: ORG,
-        ...(released === undefined ? {} : { released }),
+      const { app } = billingApp({
+        isSaas,
+        ...(released === undefined ? {} : { released: async () => released }),
       });
 
+      const summary = await app.creditsSummary({ organizationId: ORG });
+
       expect(summary.available).toBe(available);
+    });
+  });
+
+  describe("when the release flag is read for an organisation", () => {
+    /** @scenario "The Credits box reads the release flag billing reads before a purchase" */
+    it("asks the composed release reader for that organisation", async () => {
+      const asked: string[] = [];
+      const { app } = billingApp({
+        isSaas: true,
+        released: async ({ organizationId }) => {
+          asked.push(organizationId);
+          return organizationId === ORG;
+        },
+      });
+
+      await expect(app.creditsSummary({ organizationId: ORG })).resolves.toMatchObject({
+        available: true,
+      });
+      await expect(app.creditsSummary({ organizationId: "org_other" })).resolves.toMatchObject({
+        available: false,
+      });
+      expect(asked).toEqual([ORG, "org_other"]);
     });
   });
 });
