@@ -3,6 +3,7 @@ import { MeterBar } from "@langwatch/design-system/meter-bar";
 import { formatLatency } from "@langwatch/design-system/metric-value-formatters";
 import { Badge, Box, HStack, Table, Text, VStack } from "@langwatch/design-system/primitives";
 import { ProviderIcon } from "@langwatch/design-system/provider-icons";
+import { Tooltip } from "@langwatch/design-system/tooltip";
 
 import {
   formatMetricValue,
@@ -22,6 +23,8 @@ import {
 } from "../../../model/experiments/experiment-list-targets.ts";
 import { PanelTable } from "./panel-table.tsx";
 
+const COST_UNKNOWN_NOTE = "This run reused earlier results, so cost per target is not known";
+
 /**
  * Every target of the latest run, best first: provider mark, the metric with a thin bar on its own
  * 0 to 100 scale, the gap to the top target in words, items, cost, p50 latency and failed answers.
@@ -31,10 +34,13 @@ export function ExperimentTargetsTable({
   targets,
   metric,
   runNumber,
+  costsUnknown = false,
 }: {
   targets: TargetResult[];
   metric: ListMetric;
   runNumber: number;
+  /** The run reused earlier results, so what each target cost is not known. */
+  costsUnknown?: boolean;
 }) {
   const ranked = rankTargets({ targets, metric });
   const isRate = metric.kind === "passRate";
@@ -130,6 +136,7 @@ export function ExperimentTargetsTable({
                 metric={metric}
                 best={best}
                 compared={compared}
+                costUnknown={costsUnknown}
                 crowned={
                   isRate &&
                   rank === 1 &&
@@ -155,6 +162,7 @@ function TargetRow({
   metric,
   best,
   compared,
+  costUnknown,
   crowned,
   allTop,
 }: {
@@ -165,6 +173,7 @@ function TargetRow({
   best: RankedTarget | undefined;
   /** More than one target, so there is a gap to the top one to show. */
   compared: boolean;
+  costUnknown: boolean;
   crowned: boolean;
   allTop: boolean;
 }) {
@@ -240,7 +249,15 @@ function TargetRow({
         {target.items.toLocaleString("en-US")}
       </Table.Cell>
       <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">
-        {formatUsd(target.costUsd ?? null)}
+        {costUnknown ? (
+          <Tooltip content={COST_UNKNOWN_NOTE}>
+            <span>
+              <EmptyValue label={COST_UNKNOWN_NOTE} />
+            </span>
+          </Tooltip>
+        ) : (
+          formatUsd(target.costUsd ?? null)
+        )}
       </Table.Cell>
       <Table.Cell textAlign="end" color="fg.muted" fontVariantNumeric="tabular-nums">
         {formatLatency(target.p50Ms ?? null)}

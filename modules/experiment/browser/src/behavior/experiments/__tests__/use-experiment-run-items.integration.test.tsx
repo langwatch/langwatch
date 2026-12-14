@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const server = vi.hoisted(() => ({
   reads: 0,
-  answer: { items: 20 } as { items: number; finished?: boolean; complete?: boolean },
+  answer: { items: 20 } as {
+    items: number;
+    finished?: boolean;
+    complete?: boolean;
+    finishedAgoMs?: number;
+  },
   /** When set, a read waits for it before it answers. */
   held: undefined as Promise<void> | undefined,
 }));
@@ -31,7 +36,9 @@ vi.mock("../../experiment-api.ts", () => ({
                 completeness: { complete: server.answer.complete ?? true },
                 timestamps: {
                   updatedAt: server.answer.items,
-                  finishedAt: server.answer.finished ? server.answer.items : undefined,
+                  finishedAt: server.answer.finished
+                    ? Date.now() - (server.answer.finishedAgoMs ?? 0)
+                    : undefined,
                 },
               };
             },
@@ -146,7 +153,7 @@ describe("given a run that has finished but whose results are still being stored
     const client = new QueryClient();
     const view = render(
       <QueryClientProvider client={client}>
-        <List updatedAt={20} finishedAt={20} />
+        <List updatedAt={20} finishedAt={Date.now()} />
       </QueryClientProvider>,
     );
     await flush();
@@ -159,7 +166,7 @@ describe("given a run that has finished but whose results are still being stored
     const client = new QueryClient();
     const view = render(
       <QueryClientProvider client={client}>
-        <List updatedAt={20} finishedAt={20} />
+        <List updatedAt={20} finishedAt={Date.now()} />
       </QueryClientProvider>,
     );
     await flush();
@@ -173,6 +180,21 @@ describe("given a run that has finished but whose results are still being stored
     const view = render(
       <QueryClientProvider client={client}>
         <List updatedAt={20} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(view.getByTestId("items").dataset.behind).toBe("false");
+  });
+});
+
+describe("given a finished run that stays incomplete past five minutes", () => {
+  /** @scenario A finished run that never reaches its counts is drawn after five minutes */
+  it("draws what is stored instead of waiting for ever", async () => {
+    server.answer = { items: 20, finished: true, complete: false, finishedAgoMs: 6 * 60_000 };
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <List updatedAt={20} finishedAt={Date.now() - 6 * 60_000} />
       </QueryClientProvider>,
     );
     await flush();

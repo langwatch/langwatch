@@ -7,12 +7,14 @@ import {
   type MutableRefObject,
 } from "react";
 
-import type { WorkbenchDatasets } from "../../model/experiments/experiment-list-row.ts";
+import type { RunStatus, WorkbenchDatasets } from "../../model/experiments/experiment-list-row.ts";
 import { LIVE_RUN_READ_META } from "../batch-evaluation-results/live-run-read.ts";
 import { experimentApi } from "../experiment-api.ts";
 import type { RunSlotQueue } from "./run-slot-queue.ts";
+import { useMinuteClock } from "./use-minute-clock.ts";
 
 const RUNS_CACHE_MS = 5 * 60 * 1000;
+const STORING_RESULTS_MS = 5 * 60 * 1000;
 
 /**
  * Waits for a slot while `wanted`, and gives it back only when the row stops wanting one or goes
@@ -202,9 +204,14 @@ export function useExperimentRunItems({
   const asked = useRef<string | undefined>(undefined);
   const { refetch } = query;
   // The finish marker can land before the last results are stored: the read says so, and the
-  // result hints read it again as they land. A stopped run is left as it is.
-  const finished = timestamps?.finishedAt != null || query.data?.timestamps?.finishedAt != null;
-  const storingResults = finished && query.data?.completeness.complete === false;
+  // result hints read it again as they land. A run that stays short for five minutes after it
+  // finished, or one that was stopped, is drawn as stored.
+  const nowMs = useMinuteClock();
+  const finishedAt = timestamps?.finishedAt ?? query.data?.timestamps?.finishedAt;
+  const storingResults =
+    typeof finishedAt === "number" &&
+    nowMs - finishedAt < STORING_RESULTS_MS &&
+    query.data?.completeness.complete === false;
   const behindList =
     !!stamp && itemsOlderThanRuns({ items: query.data?.timestamps, runs: timestamps });
   useEffect(() => {
@@ -277,32 +284,23 @@ export function useRefetchWhenStale({
 }
 
 /**
- * While a row reads Running, asks for its runs again each minute (through the slots for a closed
- * row), so a run that is still going keeps its status and one that finished shows it. The tick
- * that turns Running into Stopped asks once more, so a run touched since is not shown Stopped.
+ * When the clock turns a Running row into Stopped (five minutes without a touch), asks for its
+ * runs once through the slots: a run touched since stays Running, and the answer decides the rest.
+ * Nothing is asked while it stays Running, finishes, or already read Stopped.
  */
-export function useRefreshWhileRunning({
-  running,
-  minute,
+export function useRefreshWhenStopped({
+  status,
   requeue,
 }: {
-  running: boolean;
-  /** Changes once a minute. */
-  minute: number;
+  status: RunStatus;
   requeue: () => unknown;
 }) {
-  const seen = useRef(minute);
-  const wasRunning = useRef(running);
+  const before = useRef(status);
   const latest = useRef(requeue);
   latest.current = requeue;
   useEffect(() => {
-    if (seen.current === minute) {
-      wasRunning.current ||= running;
-      return;
-    }
-    seen.current = minute;
-    const ask = running || wasRunning.current;
-    wasRunning.current = running;
-    if (ask) void latest.current();
-  }, [running, minute]);
+    const was = before.current;
+    before.current = status;
+    if (was === "running" && status === "stopped") void latest.current();
+  }, [status]);
 }

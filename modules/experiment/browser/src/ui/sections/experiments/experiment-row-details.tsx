@@ -13,9 +13,11 @@ import {
 } from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import {
   noMetricNote,
+  runCost,
   type ListMetric,
 } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
+  costsExceedRun,
   targetResultsOf,
   type TargetResult,
 } from "../../../model/experiments/experiment-list-targets.ts";
@@ -111,6 +113,11 @@ export function ExperimentRowDetails({
   });
   const targets = run ? targetResultsOf(run) : NO_TARGETS;
   const testedOn = run ? testedOnOf(run) : undefined;
+  // Only an ended run has its whole cost in the list: a live one is read ahead of its items.
+  const latest = runs.at(-1);
+  const ended = latest?.timestamps.finishedAt != null || latest?.timestamps.stoppedAt != null;
+  const costsUnknown =
+    ended && !!latest && costsExceedRun({ targets, runCostUsd: runCost(latest) });
   // Half-done items of a run that has ended are not drawn while the newer ones are on their way.
   const itemsBehind = !!run && items.itemsBehind;
   const shown = itemsBehind ? undefined : run;
@@ -181,7 +188,12 @@ export function ExperimentRowDetails({
           <ExperimentTestedOn testedOn={testedOn} datasetName={datasetName} />
         )}
         {shown && metric && targets.length > 0 && (
-          <ExperimentTargetsTable targets={targets} metric={metric} runNumber={runs.length} />
+          <ExperimentTargetsTable
+            targets={targets}
+            metric={metric}
+            runNumber={runs.length}
+            costsUnknown={costsUnknown}
+          />
         )}
         {shown && metric && targets.length === 0 && (
           <Text textStyle="bodySm" color="fg.muted" paddingY={2}>

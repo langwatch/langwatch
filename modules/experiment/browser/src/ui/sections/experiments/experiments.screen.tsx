@@ -74,9 +74,6 @@ function RunsCutNote({ narrowed, rows }: { narrowed: boolean; rows: ExperimentLi
   );
 }
 
-/** A Status filter reads the list's own snapshot, so the list is reloaded to keep it current. */
-const STATUS_FILTER_REFRESH_MS = 60_000;
-
 export function ExperimentsPage() {
   const { project } = useOrganizationTeamProject();
   const workflowHost = useWorkflowHost();
@@ -120,7 +117,6 @@ export function ExperimentsPage() {
       enabled: !!project && router.isReady,
       placeholderData: keepPreviousData,
       refetchOnWindowFocus: false,
-      refetchInterval: controls.filters.statuses.length > 0 ? STATUS_FILTER_REFRESH_MS : false,
     },
   ) as ExperimentsListQuery;
 

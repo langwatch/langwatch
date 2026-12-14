@@ -306,6 +306,17 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And a run that is still going keeps showing what it has
 
   @integration
+  Scenario: A finished run that never reaches its counts is drawn after five minutes
+    Given a run that finished more than five minutes ago and whose read still says it is not whole
+    Then the panel draws what is stored
+
+  @integration
+  Scenario: A run that reused earlier results shows no cost per target
+    Given an ended run whose targets' costs add up to more than the run's own cost
+    Then each target's cost reads as unknown, with a short note that the run reused earlier results
+    And when the costs add up to the run's own, they are shown
+
+  @integration
   Scenario: An open panel keeps items that are newer than the run and reads them once
     Given an opened row whose cached items are newer than the list's latest run
     When the panel is drawn
@@ -364,16 +375,16 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then its status reads Stopped, not Finished
 
   @integration
-  Scenario: A running row asks for its runs again each minute
+  Scenario: A running row asks once when the clock turns it Stopped
     Given a row that reads Running
-    When a minute passes
-    Then its runs are asked for again, so a live run is not read as Stopped from an old list
+    When the minute clock makes it read Stopped
+    Then its runs are asked for once, and the answer decides whether it stays Stopped
+    And a row that stays Running, finishes or already read Stopped asks for nothing
 
-  @integration
-  Scenario: A running row asks once more as it turns Stopped
-    Given a row that read Running at the last minute tick
-    When the next tick makes it read Stopped
-    Then its runs are asked for once more, and not again on later ticks
+  @unit
+  Scenario: The list follows runs that start or finish through read hints
+    Given the list read has no timer
+    Then it goes stale when a run starts or completes, and not on every result
 
   @unit
   Scenario: A row counts the runs it has fetched once they are newer than the list
@@ -397,7 +408,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     When I pick Running and then Stopped in the Status menu
     Then only those experiments are shown, and Reset brings every row back
     And the state is the one the list reports, so a row whose run changed since may differ
-    And while a Status is picked the list is reloaded every minute, so a live run stays Running
+    And no timer reloads the list: a run that starts or completes makes it stale through its read hints
 
   @integration
   Scenario: Paging a search happens here and starts over with each new search

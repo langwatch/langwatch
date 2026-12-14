@@ -1309,7 +1309,7 @@ describe("given the Status filter", () => {
     for (const id of ["e1", "e3", "e4"])
       expect(screen.queryByTestId(`experiment-row-${id}`)).toBeNull();
     expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 10_000 });
-    expect(server.listIntervals.at(-1)).toBe(60_000);
+    expect(server.listIntervals.at(-1)).toBeUndefined();
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Status: Running" }));
     await user.click(await screen.findByRole("menuitemcheckbox", { name: "Stopped" }));
@@ -1319,7 +1319,7 @@ describe("given the Status filter", () => {
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(screen.getByTestId("experiment-row-e4")).toBeTruthy();
     expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 25 });
-    expect(server.listIntervals.at(-1)).toBe(false);
+    expect(server.listIntervals.at(-1)).toBeUndefined();
   });
 });
 

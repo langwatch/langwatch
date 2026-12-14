@@ -205,3 +205,42 @@ describe("given a picked evaluator that the latest run does not report", () => {
     expect(screen.queryByText(/no targets scored yet/i)).toBeNull();
   });
 });
+
+describe("given an ended run whose targets cost more than the run did", () => {
+  const items = (cost: number) => ({
+    ...(run(5, 5) as object),
+    targets: [
+      { id: "t1", name: "Target one", type: "prompt" },
+      { id: "t2", name: "Target two", type: "prompt" },
+    ],
+    dataset: ["t1", "t2"].map((targetId, index) => ({
+      index,
+      targetId,
+      entry: {},
+      cost,
+      duration: null,
+      error: null,
+    })),
+    evaluations: [],
+  });
+  const ranWith = (datasetCost: number) =>
+    ({ ...(run(5, 5) as object), summary: { evaluations: {}, datasetCost } }) as never;
+  const metric = { key: "c", evaluatorId: "c", label: "correct", kind: "passRate" } as const;
+
+  /** @scenario A run that reused earlier results shows no cost per target */
+  it("shows no cost per target and says why", () => {
+    server.items = items(0.55);
+    show({ runs: [ranWith(0.1)], metric });
+    expect(screen.queryAllByText("$0.55")).toHaveLength(0);
+    expect(
+      screen.getAllByText("This run reused earlier results, so cost per target is not known"),
+    ).toHaveLength(2);
+  });
+
+  /** @scenario A run that reused earlier results shows no cost per target */
+  it("keeps the costs when they add up to the run's own", () => {
+    server.items = items(0.55);
+    show({ runs: [ranWith(1.1)], metric });
+    expect(screen.getAllByText("$0.55")).toHaveLength(2);
+  });
+});

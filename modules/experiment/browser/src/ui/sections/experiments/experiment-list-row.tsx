@@ -11,7 +11,7 @@ import type { RunSlotQueue } from "../../../behavior/experiments/run-slot-queue.
 import {
   useExperimentListRuns,
   useRefetchWhenStale,
-  useRefreshWhileRunning,
+  useRefreshWhenStopped,
   useWorkbenchDatasets,
 } from "../../../behavior/experiments/use-experiment-list-runs.ts";
 import { useMinuteClock } from "../../../behavior/experiments/use-minute-clock.ts";
@@ -148,11 +148,7 @@ export function ExperimentListRowSection({
     loading: runsQuery.isFetching || waiting,
     nowMs: minute,
   });
-  useRefreshWhileRunning({
-    running: view.status === "running",
-    minute,
-    requeue: runsQuery.requeue,
-  });
+  useRefreshWhenStopped({ status: view.status, requeue: runsQuery.requeue });
   useRefetchWhenStale({
     active: hasRuns && !!fetchedRuns && !view.fresh,
     stamp: listStampOf(runsSummary),
