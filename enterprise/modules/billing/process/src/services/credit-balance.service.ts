@@ -64,6 +64,8 @@ interface CreditBalancePeers {
   getActivePlan(organizationId: string): Promise<{ type: string; free: boolean }>;
   /** The reader's currency where no Growth plan names one. */
   detectCurrency(request: CurrencyRequest | undefined): Currency;
+  /** Told when nobody pays for an organization with purchases; absent, nobody is told. */
+  ranOut?(input: { organizationId: string }): Promise<void>;
   now?: () => Instant;
 }
 
@@ -107,7 +109,18 @@ export class CreditBalanceService {
       return { payer: "credits", balanceNanoUsd };
     }
     const usageBilled = await this.#isUsageBilled({ organizationId });
-    return { payer: creditPayerOf({ balanceNanoUsd, usageBilled }), balanceNanoUsd };
+    const payer = creditPayerOf({ balanceNanoUsd, usageBilled });
+    if (payer === "none") await this.#tellRanOut({ organizationId });
+    return { payer, balanceNanoUsd };
+  }
+
+  /** The credits ran out notice never fails the payer read. */
+  async #tellRanOut({ organizationId }: { organizationId: string }): Promise<void> {
+    try {
+      await this.peers.ranOut?.({ organizationId });
+    } catch (error) {
+      logger.error({ organizationId, error }, "could not send the credits ran out notice");
+    }
   }
 
   /**
@@ -130,8 +143,8 @@ export class CreditBalanceService {
   }
 
   /**
-   * The Credits box. `available` is the caller's answer (release flag and Cloud): billing cannot
-   * ask feature flags without a peer cycle. Purchases are listed newest first.
+   * The Credits box. `available` is the caller's answer (release flag and Cloud), read through
+   * billing's flag binding. Purchases are listed newest first.
    */
   async summary({
     organizationId,

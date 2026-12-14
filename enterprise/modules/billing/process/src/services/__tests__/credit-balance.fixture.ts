@@ -39,12 +39,14 @@ export function creditsWorld({
   acceptedAtMs = 0,
   plan = { type: "FREE", free: true },
   detectedCurrency = "USD",
+  ranOut,
 }: {
   nowMs: number;
   lookup?: BillingReportOrganizationLookup;
   acceptedAtMs?: number | null;
   plan?: { type: string; free: boolean };
   detectedCurrency?: Currency;
+  ranOut?: (input: { organizationId: string }) => Promise<void>;
 }) {
   const store = MemoryBillingStore.create();
   const purchases = MemoryCreditPurchaseRepository.create(store);
@@ -68,6 +70,7 @@ export function creditsWorld({
     getActivePlan: async () => state.plan,
     detectCurrency: () => detectedCurrency,
     now: () => instantOf(state.nowMs),
+    ...(ranOut ? { ranOut } : {}),
   });
 
   return {

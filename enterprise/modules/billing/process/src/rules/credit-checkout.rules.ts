@@ -81,6 +81,17 @@ const RETURN_PATHS: Readonly<Record<CreditReturnTo, string>> = {
   data_privacy: "/settings/data-privacy",
 };
 
+/** The page credits are bought from or returned to: Plan & billing or Data privacy. */
+export function creditPageUrlOf({
+  publicBaseUrl,
+  returnTo,
+}: {
+  publicBaseUrl: string;
+  returnTo: CreditReturnTo;
+}): string {
+  return `${publicBaseUrl.replace(/\/+$/, "")}${RETURN_PATHS[returnTo]}`;
+}
+
 /** Where checkout sends the buyer back: the page they came from, paid or cancelled. */
 export function creditReturnUrlsOf({
   publicBaseUrl,
@@ -89,7 +100,7 @@ export function creditReturnUrlsOf({
   publicBaseUrl: string;
   returnTo: CreditReturnTo;
 }): { successUrl: string; cancelUrl: string } {
-  const page = `${publicBaseUrl.replace(/\/+$/, "")}${RETURN_PATHS[returnTo]}`;
+  const page = creditPageUrlOf({ publicBaseUrl, returnTo });
   return {
     successUrl: `${page}?${CREDIT_RETURN_QUERY}=paid`,
     cancelUrl: `${page}?${CREDIT_RETURN_QUERY}=cancelled`,

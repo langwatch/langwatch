@@ -4,6 +4,7 @@ import { billingFixedEmailTemplate } from "./billing-fixed-email.tsx";
 import { budgetIncreaseRequestEmailTemplate } from "./budget-increase-request-email.tsx";
 import { cliSignInNoticeEmailTemplate } from "./cli-sign-in-notice-email.tsx";
 import { connectedStatementEmailTemplate } from "./connected-statement-email.tsx";
+import { creditsRanOutEmailTemplate } from "./credits-ran-out-email.tsx";
 import { digestTracesWeekTemplate } from "./digest-traces-week.tsx";
 import { digestWeekTemplate } from "./digest-week.tsx";
 import { inviteEmailTemplate } from "./invite-email.tsx";
@@ -71,6 +72,7 @@ export const mailTemplates: readonly MailTemplate[] = [
   connectedStatementEmailTemplate,
   paymentRecoveryEmailTemplate,
   billingFixedEmailTemplate,
+  creditsRanOutEmailTemplate,
   budgetIncreaseRequestEmailTemplate,
   usageLimitEmailTemplate,
   automationLimitEmailTemplate,

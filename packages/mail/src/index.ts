@@ -89,3 +89,8 @@ export {
   sendBillingFixedEmail,
   type BillingFixedEmailProps,
 } from "./templates/billing-fixed-email.tsx";
+export {
+  creditsRanOutEmailProps,
+  sendCreditsRanOutEmail,
+  type CreditsRanOutEmailProps,
+} from "./templates/credits-ran-out-email.tsx";

@@ -3,6 +3,7 @@ import type { BillingAlertChannel } from "./billing-alert.channel.ts";
 import type { BillingFixedEmailChannel } from "./billing-fixed-email.channel.ts";
 import type { BillingStripeChannels } from "./billing-stripe.channels.ts";
 import type { ConnectedStatementMailChannel } from "./connected-statement-mail.channel.ts";
+import type { CreditsRanOutEmailChannel } from "./credits-ran-out-email.channel.ts";
 import type { HubspotFormChannel } from "./hubspot-form.channel.ts";
 import type { LicenseEmailChannel } from "./license-email.channel.ts";
 import type { PaymentRecoveryEmailChannel } from "./payment-recovery-email.channel.ts";
@@ -14,6 +15,7 @@ export interface BillingChannels {
   readonly stripe: BillingStripeChannels | undefined;
   readonly alerts: BillingAlertChannel;
   readonly billingFixedEmail: BillingFixedEmailChannel;
+  readonly creditsRanOutEmail: CreditsRanOutEmailChannel;
   readonly hubspotForms: HubspotFormChannel;
   readonly licenseEmail: LicenseEmailChannel;
   readonly paymentRecoveryEmail: PaymentRecoveryEmailChannel;

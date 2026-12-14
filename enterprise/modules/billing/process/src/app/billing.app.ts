@@ -73,6 +73,7 @@ import type { BillingSubscriptionNotifier } from "../channels/billing-subscripti
 import type { BillingWebhookHost } from "../channels/billing-webhook-host.channel.ts";
 import type { BillingChannels } from "../channels/billing.channels.ts";
 import type { ConnectedStatementMailChannel } from "../channels/connected-statement-mail.channel.ts";
+import type { CreditsRanOutEmailChannel } from "../channels/credits-ran-out-email.channel.ts";
 import type { PaymentRecoveryEmailChannel } from "../channels/payment-recovery-email.channel.ts";
 import { SlackBillingSubscriptionNotifierChannel } from "../channels/slack/slack.billing-subscription-notifier.channel.ts";
 import { SlackBillingWebhookHostChannel } from "../channels/slack/slack.billing-webhook-host.channel.ts";
@@ -116,6 +117,7 @@ import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
 import { CreditReleaseService } from "../services/credit-release.service.ts";
+import { CreditsRanOutNoticeService } from "../services/credits-ran-out-notice.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
 import { CustomerService } from "../services/customer.service.ts";
 import {
@@ -244,6 +246,11 @@ type CreditsReleased = (input: { organizationId: string }) => Promise<boolean>;
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
   released?: CreditsReleased;
+  /** The one email when credits run out; absent, nobody is told. */
+  ranOut?: Readonly<{
+    emails: CreditsRanOutEmailChannel;
+    billingMembers?: Pick<AuthzApi, "listBillingMembers">;
+  }>;
 }>;
 const NOT_RELEASED: CreditsReleased = async () => false;
 
@@ -383,6 +390,10 @@ export class BillingModule
       credits: {
         publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         released: (input) => creditRelease.isReleased(input),
+        ranOut: {
+          emails: channels.creditsRanOutEmail,
+          billingMembers: setup.dependencies.authorization,
+        },
       },
     });
   }
@@ -587,6 +598,7 @@ export class BillingModule
       repositories,
       facts,
       subscriptionPlans,
+      credits,
     });
     const gate = {
       authorization: peers.authorization,
@@ -1384,16 +1396,32 @@ export class BillingModule
     repositories,
     facts,
     subscriptionPlans,
+    credits,
   }: {
     repositories: Pick<
       BillingRepositories,
-      "creditPurchases" | "gatewaySpend" | "reportOrganizations"
+      "creditPurchases" | "gatewaySpend" | "reportOrganizations" | "organizations"
     >;
     facts: ConnectedCustomerFactsService;
     subscriptionPlans: SaaSPlanProviderService;
+    credits: CreditsComposition | undefined;
   }): CreditBalanceService {
     const { creditPurchases, gatewaySpend, reportOrganizations } = repositories;
+    const ranOut =
+      credits?.ranOut && credits.released
+        ? CreditsRanOutNoticeService.create({
+            purchases: creditPurchases,
+            organizations: repositories.organizations,
+            ...(credits.ranOut.billingMembers
+              ? { billingMembers: credits.ranOut.billingMembers }
+              : {}),
+            emails: credits.ranOut.emails,
+            released: credits.released,
+            publicBaseUrl: credits.publicBaseUrl,
+          })
+        : void 0;
     return CreditBalanceService.create({
+      ...(ranOut ? { ranOut: (input) => ranOut.noticeIfDue(input) } : {}),
       findPurchases: (input) => creditPurchases.findByOrganization(input),
       isSpendSourceAvailable: () => gatewaySpend.isSpendSourceAvailable(),
       listProjectIds: ({ organizationId }) => facts.findProjectIds(organizationId),

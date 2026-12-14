@@ -76,6 +76,34 @@ Feature: Prepaid credits are bought once and spent first
       When they read the credits summary
       Then they see the balance, the payer and the purchases
 
+  Rule: One email when credits run out
+
+    @unit
+    Scenario: The credits ran out email says Strict is back on the basic check and links to Add credits
+      When the credits ran out email is rendered for an organisation
+      Then it says Strict PII checks are back on the basic check and nothing is charged
+      And it links to Plan & billing to add credits
+
+    @unit
+    Scenario: An organisation whose credits ran out is emailed once
+      Given the release flag is on for an organisation with no monthly plan
+      And its purchases are used up, so nobody pays
+      When billing answers who pays, twice
+      Then its admins and Billing members get one credits ran out email
+      And the newest purchase is stamped as noticed
+
+    @unit
+    Scenario: A new purchase that runs out is emailed again
+      Given an organisation was emailed when its first purchase ran out
+      When it buys credits again and they run out too
+      Then it gets one more credits ran out email
+
+    @unit
+    Scenario: No credits ran out email goes where the bill pays or nothing was bought
+      Given an organisation on a monthly plan whose credits are used up, or one that never bought
+      When billing answers who pays
+      Then no credits ran out email is sent
+
   Rule: A paid checkout is recorded once, at our own clock
 
     @integration
