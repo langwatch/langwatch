@@ -1043,7 +1043,7 @@ interface Input {
   };
   query?: string;
 }
-type Output = z.infer<typeof langyConversationListPageDtoSchema>; // ../contract/src/langy.dtos.ts:131
+type Output = z.infer<typeof langyConversationListPageDtoSchema>; // ../contract/src/langy.dtos.ts:133
 
 // langy.conversationEventsAfter
 // Input: langyEventsAfterInputSchema, ../contract/src/langy-trpc.schemas.ts:94
@@ -1055,7 +1055,7 @@ interface Input {
     eventId: string;
   };
 }
-type Output = z.infer<typeof langyConversationEventPageDtoSchema>; // ../contract/src/langy.dtos.ts:144
+type Output = z.infer<typeof langyConversationEventPageDtoSchema>; // ../contract/src/langy.dtos.ts:146
 
 // langy.detail
 // Input: langyPanelConversationInputSchema, ../contract/src/langy-trpc.schemas.ts:74
@@ -1070,6 +1070,7 @@ type Output = {
   isShared: boolean;
   isOwn: boolean;
   origin: "interactive" | "run";
+  access: "open" | "closed";
   messageCount: number;
   lastActivityAtMs: number;
   status: "active" | "running" | "idle" | "failed" | "archived";
@@ -1077,11 +1078,11 @@ type Output = {
 
 // langy.messages
 type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-type Output = z.infer<typeof langyConversationMessagesDtoSchema>; // ../contract/src/langy.dtos.ts:189
+type Output = z.infer<typeof langyConversationMessagesDtoSchema>; // ../contract/src/langy.dtos.ts:191
 
 // langy.deleteConversation
 type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-// Output: langyConversationDeletedSchema, ../contract/src/langy.dtos.ts:198
+// Output: langyConversationDeletedSchema, ../contract/src/langy.dtos.ts:200
 interface Output {
   success: boolean;
 }
@@ -1124,13 +1125,14 @@ interface Input {
   conversationId: string;
   title: string;
 }
-// Output: langyConversationDetailSchema, ../contract/src/langy.dtos.ts:62
+// Output: langyConversationDetailSchema, ../contract/src/langy.dtos.ts:64
 interface Output {
   id: string;
   title: string | null;
   isShared: boolean;
   isOwn: boolean;
   origin: "interactive" | "run";
+  access: "open" | "closed";
   messageCount: number;
   lastActivityAtMs: number;
   status: "active" | "running" | "idle" | "failed" | "archived";
@@ -1142,11 +1144,11 @@ interface Input {
   projectId: string;
   conversationId: string;
 }
-type Output = z.infer<typeof langyConversationDetailSchema>; // ../contract/src/langy.dtos.ts:62
+type Output = z.infer<typeof langyConversationDetailSchema>; // ../contract/src/langy.dtos.ts:64
 
 // langy.createConversation
 type Input = z.infer<typeof langyPanelCreateConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:134
-// Output: langyTurnStartedSchema, ../contract/src/langy.dtos.ts:206
+// Output: langyTurnStartedSchema, ../contract/src/langy.dtos.ts:208
 interface Output {
   conversationId: string;
   turnId: string;
@@ -1154,7 +1156,7 @@ interface Output {
 
 // langy.continueConversation
 type Input = z.infer<typeof langyContinueConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:144
-type Output = z.infer<typeof langyTurnStartedSchema>; // ../contract/src/langy.dtos.ts:206
+type Output = z.infer<typeof langyTurnStartedSchema>; // ../contract/src/langy.dtos.ts:208
 
 // langy.stopTurn
 // Input: langyStopTurnPanelInputSchema, ../contract/src/langy-trpc.schemas.ts:155
@@ -1163,7 +1165,7 @@ interface Input {
   conversationId: string;
   turnId: string;
 }
-// Output: langyTurnStoppedSchema, ../contract/src/langy.dtos.ts:211
+// Output: langyTurnStoppedSchema, ../contract/src/langy.dtos.ts:213
 interface Output {
   stopped: boolean;
 }
@@ -1175,7 +1177,7 @@ interface Input {
   conversationId: string;
   actionId: string;
 }
-// Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:219
+// Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:221
 interface Output {
   isClaimed: boolean;
 }
@@ -1190,7 +1192,7 @@ interface Input {
   result?: unknown;
   errorCode?: string;
 }
-// Output: langyUiActionCompletedSchema, ../contract/src/langy.dtos.ts:227
+// Output: langyUiActionCompletedSchema, ../contract/src/langy.dtos.ts:229
 interface Output {
   isAccepted: boolean;
 }
@@ -1298,7 +1300,7 @@ interface Input {
   conversationId?: string;
   modelOverride?: string;
 }
-// Output: langyWarmedWorkerSchema, ../contract/src/langy.dtos.ts:235
+// Output: langyWarmedWorkerSchema, ../contract/src/langy.dtos.ts:237
 interface Output {
   conversationId: string | null;
   warmed: boolean;
@@ -1306,7 +1308,7 @@ interface Output {
 
 // langy.modelsAllowed
 type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:64
-// Output: langyModelsAllowedSchema, ../contract/src/langy.dtos.ts:245
+// Output: langyModelsAllowedSchema, ../contract/src/langy.dtos.ts:247
 interface Output {
   modelsAllowed: string[] | null;
 }
@@ -1333,7 +1335,7 @@ interface Input {
 
 // langy.onConversationUpdate
 type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:64
-// Output: langyConversationUpdateFrameSchema, ../contract/src/langy.dtos.ts:256
+// Output: langyConversationUpdateFrameSchema, ../contract/src/langy.dtos.ts:258
 interface Output {
   event: unknown;
   timestamp?: number;
@@ -1434,7 +1436,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:312`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:318`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |
