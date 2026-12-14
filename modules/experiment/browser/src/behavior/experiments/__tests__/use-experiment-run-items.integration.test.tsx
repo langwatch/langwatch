@@ -8,7 +8,12 @@ import { act, cleanup, render } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const server = vi.hoisted(() => ({ reads: 0, answer: { items: 20 } }));
+const server = vi.hoisted(() => ({
+  reads: 0,
+  answer: { items: 20 },
+  /** When set, a read waits for it before it answers. */
+  held: undefined as Promise<void> | undefined,
+}));
 
 vi.mock("../../experiment-api.ts", () => ({
   experimentApi: {
@@ -20,6 +25,7 @@ vi.mock("../../experiment-api.ts", () => ({
             queryKey: ["run-items"],
             queryFn: async () => {
               server.reads += 1;
+              await server.held;
               return {
                 ...server.answer,
                 timestamps: { updatedAt: server.answer.items, finishedAt: undefined },
@@ -75,6 +81,7 @@ async function openFresh() {
 beforeEach(() => {
   server.reads = 0;
   server.answer = { items: 20 };
+  server.held = undefined;
 });
 afterEach(cleanup);
 
@@ -103,7 +110,9 @@ describe("given a row opened while its run is going", () => {
       expect(view.getByTestId("items").dataset.behind).toBe("false");
       await act(async () => view.getByText("toggle").click());
       view.rerender(wrap(50, 50));
+      server.held = new Promise(() => {});
       await act(async () => view.getByText("toggle").click());
+      await flush();
       expect(view.getByTestId("items").dataset.behind).toBe("true");
     });
   });
