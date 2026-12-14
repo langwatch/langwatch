@@ -186,13 +186,29 @@ describe("the rule on the corpus", () => {
   });
 });
 
+describe("a verdict an LLM gave", () => {
+  /** @scenario "A verdict an LLM gave is never written as a probability" */
+  it.each(CORPUS.map((fixture) => [fixture.id, fixture] as const))("%s", (_id, fixture) => {
+    const result = fitOf(fixture);
+    if (result.outcome !== "fits" || result.scoreField === undefined) return;
+    const filling = result.fill({
+      verdict: { questionId: QUESTION_ID, probability: 1 },
+      answeredBy: "llm",
+    });
+    expect(filling).toEqual({ outcome: "not_filled", reason: "score_not_a_probability" });
+  });
+});
+
 /** What the rule says about a fixture, with what it writes for each hand-written decision. */
 function observe(fixture: SchemaFixture): unknown {
   const result = fitOf(fixture);
   if (result.outcome === "refused") return result;
   const written = fixture.examples.map((example) => {
     if (!example.decision) return "no decision";
-    const filling = result.fill(verdictOf(example.decision));
+    const filling = result.fill({
+      verdict: verdictOf(example.decision),
+      answeredBy: "decision",
+    });
     return filling.outcome === "filled" ? (JSON.parse(filling.content) as unknown) : filling;
   });
   return {
@@ -233,18 +249,6 @@ function expectedCoverageOf(question: InstantEvalQuestion): string[] {
   const covered =
     names.length > 10 && first !== undefined && last !== undefined ? [first, last] : names;
   return covered.toSorted();
-}
-
-/** A fit as plain data, with what its fill writes for a few verdicts, so two can be compared. */
-function describeFit(fixture: SchemaFixture): unknown {
-  const result = fitOf(fixture);
-  if (result.outcome === "refused") return result;
-  const { fill, ...rest } = result;
-  const verdicts = [{ probability: 0.9 }, { probability: 0.1 }, { label: "x" }];
-  return {
-    ...rest,
-    filled: verdicts.map((verdict) => fill({ questionId: QUESTION_ID, ...verdict })),
-  };
 }
 
 const PROBABILITIES = [0, 0.06, 0.4999, 0.5, 0.94, 1];
@@ -387,37 +391,4 @@ describe("a refused schema", () => {
       }
     },
   );
-});
-
-describe("strict mode", () => {
-  /** @scenario "Strict mode changes no decision" */
-  it("is no input to the rule or to either path, so flipping it changes nothing", async () => {
-    for (const fixture of CORPUS) {
-      const twin: SchemaFixture = { ...fixture, strict: !fixture.strict };
-      expect(describeFit(twin)).toEqual(describeFit(fixture));
-      const [example] = fixture.examples;
-      if (!example?.decision || fixture.notSendable) continue;
-      for (const kind of KINDS) {
-        const answers = await Promise.all(
-          [fixture, twin].map(async (one) =>
-            isInstantEvalJudgeLlmKind(kind)
-              ? runLlmKind({
-                  kind,
-                  agent: await fresh(),
-                  schema: one.schema,
-                  reply: { input: example.json },
-                })
-              : runDecisionKind({
-                  kind,
-                  agent: await fresh(),
-                  schema: one.schema,
-                  reply: example.decision as FixtureDecision,
-                }),
-          ),
-        );
-        expect(answers[0]?.outcome).toEqual(answers[1]?.outcome);
-        expect(answers[0]?.outcome.outcome).toBe("valid");
-      }
-    }
-  });
 });

@@ -64,7 +64,7 @@ if (fit.outcome === "refused") {
   if (!verdict) {
     // No verdict: send the caller's schema to an LLM backend.
   } else {
-    const filling = fit.fill(verdict);
+    const filling = fit.fill({ verdict, answeredBy: "decision" }); // "llm" for an escalated verdict
     if (filling.outcome === "not_filled") {
       // Nothing can be written from this verdict: send the caller's schema to an LLM backend.
     } else {
@@ -80,9 +80,12 @@ the probability of yes (`{"passed": true, "score": 0.94}`). It uses names for no
 refuses nullable fields, reasoning text, nested values, references and unions. It never throws on
 anything that parses as JSON and does no IO. It does not fully validate the schema: it reads
 only what it needs, though a title or description that is not text, or a `$defs` that is not an
-object, is `invalid_schema`. A `score` is written only when no property carries a description or examples, no
+object, or a `$schema` or `$id` that is not text, is `invalid_schema`. A `$schema` naming a draft other
+than draft-07, 2019-09 or 2020-12 (http or https, with or without a trailing `#`) is
+`unsupported_keyword`, since the answer check cannot read it. A `score` is written only when no property carries a description or examples, no
 other constant or list of choices sits beside it, no other property or the verdict has a title
-beyond its own name, and the root title is a single word (underscores and hyphens count as spaces).
+beyond its own name, and the root title is absent, the verdict's name, or one of `verdict`, `result`, `response`, `output`,
+`answer` (compared exactly after dropping case, spaces and underscores).
 A required constant or one-value enum holding an integer beyond 2^53 is refused as
 `unsupported_keyword`: `JSON.parse` has already rounded it, so writing it back would change it.
 

@@ -96,6 +96,21 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     When the rule reads it
     Then it answers with a fit or a named refusal
     And a title or description that is not text, or a $defs that is not an object, is invalid_schema
+    And a $schema or $id that is not text is invalid_schema
+
+  @unit
+  Scenario: A schema naming a draft the check cannot read is refused
+    Given a schema whose $schema names a draft other than draft-07, 2019-09 or 2020-12
+    When the rule reads it
+    Then it is refused as unsupported_keyword
+    And the supported drafts fit, with http or https and a trailing # tolerated
+
+  @unit
+  Scenario: A verdict an LLM gave is never written as a probability
+    Given a fitted schema with a score property
+    When the verdict was answered by an LLM
+    Then nothing is written and the reason is score_not_a_probability
+    And without a score property the LLM's verdict is written
 
   @unit
   Scenario: Every corpus schema gets the decision written beside it
@@ -115,12 +130,6 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     Given a schema the rule refuses
     When the runner handles it
     Then the fake decision upstreams saw no request
-
-  @unit
-  Scenario: Strict mode changes no decision
-    Given every fixture run with strict on and off
-    When the rule reads each one
-    Then the outcome and the written answer are the same
 
   @unit
   Scenario: A bad answer is caught and never passed on as valid

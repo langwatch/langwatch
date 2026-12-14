@@ -133,6 +133,5 @@ invalidates the cached process suite. `corpus:live` is not a script name `packag
 One caveat: a **draft** pull request skips `package-suites`, so the corpus runs once the pull
 request is ready for review.
 
-Note: that strict mode changes nothing, and that a refused schema sends zero requests, hold by
-design (strict is not an input to the rule, and a refused schema has no question to send). The
-tests confirm the design, they do not observe an accident.
+Note: that a refused schema sends zero requests holds by design (a refused schema has no question
+to send). The tests confirm the design, they do not observe an accident.

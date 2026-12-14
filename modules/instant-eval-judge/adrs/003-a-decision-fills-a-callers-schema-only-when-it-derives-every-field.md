@@ -28,7 +28,7 @@ catches, while a refusal costs one LLM call.
 "score": 0.94}` qualifies when the verdict is a boolean named `passed`, `pass` or `success`,
    the number is `score` between 0 and 1 with no other constraint, and the caller wrote no
    description or examples on the root or on any property, no other constant or list of choices sits beside the score,
-   no title says more than its property's name, and the root title is a single word. `is_toxic` with `score`, `confidence`,
+   no title says more than its property's name, and the root title is absent, the verdict's name or one of `verdict`, `result`, `response`, `output`, `answer` (compared exactly, so `Toxicity` and `OnTopic` refuse the score). `is_toxic` with `score`, `confidence`,
    `probability` or a described score can each mean something else, so they are refused.
 4. **Null is never filled.** A nullable verdict is a third answer the model cannot give, and null on
    another field says "there is none", which a decision does not know.
@@ -38,11 +38,16 @@ catches, while a refusal costs one LLM call.
    interpret them.
 6. **Probabilities are not rounded or clamped.** Yes is a probability of 0.5 or more, as everywhere
    else. An answer that is missing, inconclusive, not finite or outside 0 to 1 is not written.
-7. **A verdict an LLM gave is not a probability.** When the router escalates, the verdict reads 1 or 0. Writing that into `score` would invent a number, so the endpoint fills only from a decision
-   backend's verdict and sends the caller's schema to the LLM otherwise.
+7. **A verdict an LLM gave is not a probability.** When the router escalates, the verdict reads 1 or 0. Writing that into `score` would invent a number, so `fill({ verdict, answeredBy })` returns
+   `not_filled` with `score_not_a_probability` when a score would be written and `answeredBy` is
+   `"llm"`. Without a score field an LLM's verdict still fills.
 8. **Nothing calls it yet.** On merge no behaviour changes. A corpus of odd and real schemas runs
    on every backend kind with fake upstreams, which proves our mapping and our checking, not that
    a real model obeys a schema. An opt-in live mode exists, capped, and is not run in CI.
+
+9. **A schema that is not valid or not checkable is refused.** A `$schema` or `$id` that is not text
+   is `invalid_schema`; a `$schema` naming a draft other than draft-07, 2019-09 or 2020-12 is
+   `unsupported_keyword`, because the answer check reads only those.
 
 ## Consequences
 
