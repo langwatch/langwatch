@@ -230,7 +230,9 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given the two projects
     When every ClickHouse view is read over the hour as a caller sends it, to its twin where it has one, under the shipped limits
     Then its rows read and its bytes read each have a slope of at most 0.2
-    And only the metric its debt waives goes unchecked, and it is refused for neither project
+    And a debt that waives rows read waives both slopes, its bytes following the rows its twin keeps
+    And that twin reads no more bytes than its plain view, for either project, and still bounds memory
+    And a debt that waives all is unchecked; any other view is refused for neither project
 
   @integration
   Scenario: The plain view of every floored view reads the longer history

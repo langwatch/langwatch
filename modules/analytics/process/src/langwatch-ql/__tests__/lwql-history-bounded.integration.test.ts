@@ -296,17 +296,25 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
 
   /** @scenario "A bounded read of every ClickHouse view reads no more for a longer history, unless a debt waives it" */
   it(
-    "reads at most 0.2 of the extra history in rows and in bytes, but for what a debt waives",
+    "reads at most 0.2 of the extra history, and a rows-read debt's twin no more than its view",
     async () => {
       const failures = (await measured()).flatMap((entry) => {
         const waives = debtOf(entry.view)?.waives;
         const { rows, bytes } = slopes(entry);
         const refusal = entry.served.long.refusal ?? entry.served.short.refusal;
+        // A rows-read debt waives bytes too, which follow the rows its twin keeps; a twin
+        // reading more bytes than its plain view for either tenant is worse than no twin.
+        const aboveView = [SHORT_HISTORY, LONG_HISTORY].filter(
+          ({ name }) => entry.served[name].bytesRead > entry.reference[name].bytesRead,
+        );
         const broken = [
           entry.isFloored && !entry.isRewritten ? "not sent to its twin" : "",
           refusal !== undefined && waives !== "all" ? `refused (${refusal})` : "",
           waives === undefined && rows > MAX_SLOPE ? `rows ${rows.toFixed(3)}` : "",
-          waives !== "all" && bytes > MAX_SLOPE ? `bytes ${bytes.toFixed(3)}` : "",
+          waives === undefined && bytes > MAX_SLOPE ? `bytes ${bytes.toFixed(3)}` : "",
+          waives === "rowsRead" && aboveView.length > 0
+            ? `bytes above the plain view's for ${aboveView.map(({ name }) => name).join(", ")}`
+            : "",
         ].filter((reason) => reason !== "");
         return broken.length === 0 ? [] : [`${entry.view.name}: ${broken.join(", ")}`];
       });
