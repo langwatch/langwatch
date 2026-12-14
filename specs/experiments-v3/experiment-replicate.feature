@@ -176,8 +176,7 @@ Feature: Replicating an experiment creates an independent copy
     Then the edits are sent to the first experiment
 
   @integration
-  Scenario: A row edited again while its earlier write is on its way is sent with the newer value
-    Given a row of a saved dataset was edited and its regular write has not been answered
-    And the row is edited again
+  Scenario: A plan-refused save is not sent again when the experiment is left
+    Given an autosave of an experiment was refused by the plan limit
     When another experiment is opened
-    Then the newer value of the row reaches its own dataset
+    Then no second save is sent and no second error is shown

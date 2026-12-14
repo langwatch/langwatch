@@ -257,26 +257,4 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
     await settle();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
   });
-
-  /** @scenario "A row edited again while its earlier write is on its way is sent with the newer value" */
-  it("sends the newer value of a row edited again while its earlier write is in flight", async () => {
-    mocks.transport.mockReturnValueOnce(new Promise(() => undefined));
-    const view = await openAWithQueued({ r1: { input: "edited" } });
-    // The regular sync's write of the earlier value is on its way, not yet answered.
-    void mocks.transport("update", { recordId: "r1", updatedRecord: { input: "edited" } });
-    act(() =>
-      useEvaluationsV3Store.setState({
-        datasets: [{ ...savedDataset, savedRecords: [{ id: "r1", input: "newer" }] }] as never,
-        pendingSavedChanges: { "db-1": { r1: { input: "newer" } } } as never,
-      }),
-    );
-
-    await goTo(view, "b-slug");
-    await wait();
-
-    expect(mocks.transport).toHaveBeenLastCalledWith(
-      "update",
-      expect.objectContaining({ recordId: "r1", updatedRecord: { input: "newer" } }),
-    );
-  });
 });

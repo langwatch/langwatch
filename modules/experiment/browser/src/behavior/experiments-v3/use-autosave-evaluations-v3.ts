@@ -291,17 +291,24 @@ const stillOpen = (sentFor: string, pinned: PinnedStore | undefined) => (): bool
   useEvaluationsV3Store.getState().experimentId === sentFor &&
   (!pinned || pinned.loads === storeLoads);
 
-/** A refused or lost save is not on the server: what it carried is still to be sent. */
+/**
+ * A lost save (network, 5xx) is not on the server: what it carried is still to be sent. A
+ * refusal was already explained, and sending it again would only refuse and tell it twice.
+ */
 const forgetUnsent = ({
   lastSentRef,
   snapshot,
   previous,
+  error,
 }: {
   lastSentRef: { current: LastSent | null };
   snapshot: string;
   previous: LastSent | null;
+  error: unknown;
 }): void => {
-  if (lastSentRef.current?.snapshot === snapshot) lastSentRef.current = previous;
+  const refused =
+    isAccessRefusal(error) || isHandledByGlobalHandler(error) || readHandledError(error);
+  if (!refused && lastSentRef.current?.snapshot === snapshot) lastSentRef.current = previous;
 };
 
 /**
@@ -366,7 +373,7 @@ const attemptSave = async ({
     }
     return "saved";
   } catch (error) {
-    forgetUnsent({ lastSentRef, snapshot, previous });
+    forgetUnsent({ lastSentRef, snapshot, previous, error });
     return settleFailedSave({
       failure: { analytics, error, snapshot, projectId, visit },
       open: isOpen(),

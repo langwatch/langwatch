@@ -6,6 +6,7 @@
  * @vitest-environment jsdom
  */
 
+import { markHandledGlobally } from "@langwatch/browser-host/errors";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
   route: { slug: "" },
   replace: vi.fn(),
+  toast: vi.fn(),
 }));
 
 vi.mock("../../experiment-api.ts", () => ({
@@ -61,7 +63,7 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project-1", slug: "project" } }),
 }));
-vi.mock("@langwatch/browser-host/toaster", () => ({ toaster: { create: vi.fn() } }));
+vi.mock("@langwatch/browser-host/toaster", () => ({ toaster: { create: mocks.toast } }));
 vi.mock("../../../model/posthog-error-capture.ts", () => ({
   captureException: vi.fn(),
   toError: vi.fn((e) => (e instanceof Error ? e : new Error(String(e)))),
@@ -250,6 +252,25 @@ describe("leaving an experiment with a save in flight or edits pending", () => {
       expect(store().workbenchVersion).toBe(7);
       expect(store().ui.autosaveStatus.evaluation).not.toBe("error");
       expect(saves).toHaveLength(1);
+    });
+  });
+
+  describe("when the plan refused the save of the first experiment before the switch", () => {
+    /** @scenario "A plan-refused save is not sent again when the experiment is left" */
+    it("sends nothing again and shows no second error", async () => {
+      const view = await openAWithSaveInFlight();
+      const refusal = Object.assign(new Error("plan_limit"), {
+        data: { error: { code: "plan_limit_exceeded", httpStatus: 403, meta: {} } },
+      });
+      markHandledGlobally(refusal);
+      await answer(0, "reject", refusal);
+      mocks.toast.mockClear();
+
+      await goTo(view, "b-slug");
+      await settle();
+
+      expect(saves).toHaveLength(1);
+      expect(mocks.toast).not.toHaveBeenCalled();
     });
   });
 
