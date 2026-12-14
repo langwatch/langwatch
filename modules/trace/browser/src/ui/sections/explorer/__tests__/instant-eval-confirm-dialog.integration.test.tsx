@@ -49,6 +49,20 @@ describe("given an estimate over the auto-run line", () => {
     });
   });
 
+  describe("when it is a maximum the CLI also prints", () => {
+    /** @scenario "A routed run's confirm dialog says the cost is the most it can be" */
+    it.each([
+      [0.0013, "0.01 USD"],
+      [0.01346683, "0.02 USD"],
+      [0.62, "0.62 USD"],
+      [0.6249, "0.63 USD"],
+    ])("rounds %s up to the cent, as the CLI does", (priceUsd, shown) => {
+      open({ ...CONFIRMATION, priceUsd, isPriceMaximum: true });
+
+      expect(screen.getByTestId("instant-eval-price")).toHaveTextContent(shown);
+    });
+  });
+
   describe("when it is an ordinary estimate", () => {
     /** @scenario "A routed run's confirm dialog says the cost is the most it can be" */
     it("still reads Estimated cost", () => {

@@ -26,12 +26,11 @@ export function money(usd: number): string {
 }
 
 /**
- * Rounds up at the precision `money` prints, so a shown maximum never undercuts the charge.
- * The confirm dialog has its own copy (`roundUpToCent`), as the SDK cannot import app code.
+ * Rounds a maximum up to the cent, so it never undercuts the charge and reads the same as the
+ * confirm dialog, which has its own copy (`roundUpToCent`) as the SDK cannot import app code.
  */
 export function roundUpUsd({ usd }: { usd: number }): number {
-  const scale = usd < 0.01 ? 10_000 : 100;
-  return Math.ceil(usd * scale - 1e-9) / scale;
+  return Math.ceil(usd * 100 - 1e-9) / 100;
 }
 
 const STATUS_COLOR: Readonly<Record<InstantEvalRun["status"], (text: string) => string>> = {

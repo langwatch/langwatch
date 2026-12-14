@@ -36,7 +36,7 @@ Feature: Instant Evals inside the Trace Explorer
     Scenario: A routed run's confirm dialog says the cost is the most it can be
       Given an estimate for a routed run, whose price is its cost ceiling
       When the confirm dialog opens
-      Then it reads "Cost, at most" beside the price
+      Then it reads "Cost, at most" beside the price, rounded up to the cent as the CLI does
       And an estimate that is not a routed run's still reads "Estimated cost"
 
     @integration
