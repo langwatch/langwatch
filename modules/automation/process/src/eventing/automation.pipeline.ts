@@ -401,7 +401,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         .intent(
           TRIGGER_SENT_PRUNE_INTENT,
           triggerSentPruneSchema,
-          pruneTriggerSent({ triggerSent: deps.triggerSentRetention, retention: deps.retention }),
+          pruneTriggerSent({ triggerSent: deps.triggerSentRetention }),
         )
         .schedule({ everyMs: TRIGGER_SENT_PRUNE_INTERVAL_MS })
         .onWake(triggerSentRetentionWake)

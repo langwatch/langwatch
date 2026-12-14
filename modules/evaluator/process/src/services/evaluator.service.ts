@@ -33,6 +33,7 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import { EvaluatorCodeService } from "./evaluator-code.service.ts";
+import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorNativeService } from "./evaluator-native.service.ts";
@@ -48,6 +49,14 @@ type EvaluatorServiceOptions = {
   generateId: (kind: string) => string;
   /** Resolves `slug:label` addresses for execution. */
   versions: EvaluatorVersionService;
+  /** The engine a save records; absent, saves record none and readers derive it. */
+  engines?: Pick<EvaluatorEngineService, "forSave" | "forCopy">;
+};
+
+/** A create as the process writes it: a copy names the evaluator whose engine it carries. */
+export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
+  /** The source of a copy; its engine is carried as it is, failing answers and asks included. */
+  engineFrom?: Evaluator;
 };
 
 function evaluatorResultFieldType(identifier: string): string {
@@ -191,7 +200,7 @@ export class EvaluatorService {
     return Promise.all(evaluators.map((evaluator) => this.enrichWithFields(evaluator)));
   }
 
-  async create(input: EvaluatorCreateInput): Promise<Evaluator> {
+  async create(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
     const parsed = evaluatorTypeSchema.safeParse(input.type);
     if (!parsed.success) {
       throw new EvaluatorInvalidTypeError(input.type);
@@ -217,10 +226,21 @@ export class EvaluatorService {
       }
     }
 
+    const { failOn, decisionAsks, engineFrom, ...created } = input;
+    const engine = engineFrom
+      ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
+      : await this.options.engines?.forSave({
+          projectId: input.projectId,
+          type: parsed.data,
+          config,
+          ...(failOn === undefined ? {} : { failOn }),
+          ...(decisionAsks === undefined ? {} : { decisionAsks }),
+        });
     return this.options.repository.create({
-      ...input,
+      ...created,
       type: parsed.data,
       config,
+      ...engine,
       author: evaluatorWriteAuthorOf(input.caller),
     });
   }
@@ -265,12 +285,28 @@ export class EvaluatorService {
       });
     }
 
+    const { failOn, decisionAsks } = input;
+    const engine =
+      input.data.config !== undefined ||
+      input.data.type !== undefined ||
+      failOn !== undefined ||
+      decisionAsks !== undefined
+        ? await this.options.engines?.forSave({
+            projectId: input.projectId,
+            type: input.data.type ?? existing.type,
+            config: input.data.config ?? existing.config,
+            stored: existing.engine ?? null,
+            ...(failOn === undefined ? {} : { failOn }),
+            ...(decisionAsks === undefined ? {} : { decisionAsks }),
+          })
+        : undefined;
     return this.options.repository.update({
       id: input.id,
       projectId: input.projectId,
       data: input.data,
       commitMessage: input.commitMessage,
       author: evaluatorWriteAuthorOf(input.caller),
+      ...engine,
     });
   }
 
@@ -368,14 +404,11 @@ export class EvaluatorService {
 
     const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
     const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
-    const config = evaluatorConfigSchema.safeParse(source.config);
     await Promise.all(
       writable.map((copy) =>
-        this.options.repository.updateNameAndConfig({
-          id: copy.id,
-          projectId: copy.projectId,
-          name: source.name,
-          config: config.success ? config.data : {},
+        this.#writeFromSource({
+          copy,
+          source,
           commitMessage: "Pushed from the source evaluator",
         }),
       ),
@@ -393,16 +426,38 @@ export class EvaluatorService {
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
     });
-    const config = evaluatorConfigSchema.safeParse(source.config);
-    await this.options.repository.updateNameAndConfig({
-      id: copy.id,
-      projectId: input.projectId,
-      name: source.name,
-      config: config.success ? config.data : {},
+    await this.#writeFromSource({
+      copy,
+      source,
       commitMessage: "Synced from the source evaluator",
     });
 
     return { ok: true };
+  }
+
+  /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
+  async #writeFromSource({
+    copy,
+    source,
+    commitMessage,
+  }: {
+    copy: Pick<Evaluator, "id" | "projectId">;
+    source: Evaluator;
+    commitMessage: string;
+  }): Promise<void> {
+    const config = evaluatorConfigSchema.safeParse(source.config);
+    const engine = await this.options.engines?.forCopy({
+      projectId: copy.projectId,
+      source,
+    });
+    await this.options.repository.updateNameAndConfig({
+      id: copy.id,
+      projectId: copy.projectId,
+      name: source.name,
+      config: config.success ? config.data : {},
+      commitMessage,
+      ...engine,
+    });
   }
 
   async getCopySource(input: {
