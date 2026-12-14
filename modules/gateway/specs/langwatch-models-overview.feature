@@ -1,0 +1,92 @@
+Feature: LangWatch Models overview
+  As someone choosing LangWatch's own judge, eval and PII models
+  I want one page that names each model, prices it and shows the first call
+  So that I can start using them without reading anything else
+
+  The page lists the four hosted models from the catalogue, so a model added there appears
+  here with no page change. The quickstart is one Decisions call, shown only where the
+  organization has the models API and the deployment is LangWatch cloud.
+
+  Rule: The cards are the hosted catalogue
+
+    @unit
+    Scenario: The cards equal the hosted model list
+      Given an administrator opens the Models overview
+      Then there is one card for each hosted model, in catalogue order
+      And each card shows its name, its id and its description
+
+    @unit
+    Scenario: A price that is an average says it is an average
+      Given an administrator opens the Models overview
+      Then the Evals and Judge cards say "average" and give an input and an output price per million tokens
+      And the Instant card gives an exact input price and says output is free
+      And the PII card gives its price per million characters
+
+    @unit
+    Scenario: Judge has no API affordance
+      Given an administrator opens the Models overview
+      Then the Judge card has no Copy id button
+      And it says it is used inside LangWatch and is not available through the API
+
+  Rule: The quickstart is one real call
+
+    @unit
+    Scenario: The quickstart body is accepted by the Decisions wire
+      Given the quickstart request body
+      Then the Decisions wire accepts it
+      And it names a model that is offered on the gateway
+
+    @unit
+    Scenario: The quickstart is shown where the models API is enabled
+      Given the organization has the models API and the deployment is LangWatch cloud
+      When an administrator opens the Models overview
+      Then curl, Python and TypeScript snippets are shown
+      And each carries the same body and posts to "/v1/decisions"
+      And none calls chat completions
+      And the key is read from LANGWATCH_API_KEY
+      And a link to API keys is shown
+
+    @unit
+    Scenario: The quickstart says so when the models API is not enabled
+      Given the organization does not have the models API
+      When an administrator opens the Models overview
+      Then no snippet and no API keys link is shown
+      And the page says the models API is not enabled for this organization yet
+
+    @unit
+    Scenario: The quickstart is not shown off LangWatch cloud
+      Given the organization has the models API but the deployment is self-hosted
+      When an administrator opens the Models overview
+      Then no snippet is shown
+
+  Rule: The summary strip never invents a figure
+
+    @unit
+    Scenario: The free allowance is shown when the organization has one
+      Given the organization has 0.62 of its 1.00 USD free allowance left
+      When an administrator opens the Models overview
+      Then the page says "Free for evals" with 0.62 of 1.00 USD left
+
+    @unit
+    Scenario: No allowance shows nothing
+      Given the organization has no free allowance
+      When an administrator opens the Models overview
+      Then no free allowance figure is shown
+
+    @unit
+    Scenario: A failed allowance read is left out, not shown as zero
+      Given the allowance read fails
+      When an administrator opens the Models overview
+      Then the figure is left out with one short line
+      And the rest of the page is shown
+
+    @unit
+    Scenario: Month spend that cannot be read is not zero
+      Given the spend read fails
+      When an administrator opens the Models overview
+      Then "Spent this month" is left out with one short line, not shown as 0
+
+    @unit
+    Scenario: No credit balance is shown anywhere
+      Given an administrator opens the Models overview
+      Then no credit balance, top-up or zero balance is shown

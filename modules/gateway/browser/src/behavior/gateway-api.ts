@@ -14,6 +14,7 @@ import type {
   VirtualKeyApiScopeAssignment,
   virtualKeyTrpc,
 } from "@langwatch/gateway-contract";
+import type { instantEvalTrpc } from "@langwatch/instant-eval-contract";
 
 /**
  * A configured SQS destination as the endpoint list renders it. `region`, `accountId` and
@@ -171,6 +172,7 @@ export type GatewayOrganizationGraph = {
 };
 
 export type GatewayApiMap = ContractApiMap<typeof routingPolicyTrpc> &
+  ContractApiMap<typeof instantEvalTrpc> &
   ContractApiMap<typeof virtualKeyTrpc> &
   ContractApiMap<typeof gatewayBudgetTrpc> &
   ContractApiMap<typeof gatewayCacheRuleTrpc> &

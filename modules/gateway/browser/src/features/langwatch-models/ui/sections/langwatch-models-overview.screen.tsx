@@ -1,0 +1,76 @@
+import { PageLayout } from "@langwatch/design-system/page-layout";
+import { SimpleGrid, Spacer, VStack } from "@langwatch/design-system/primitives";
+import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
+import { BookOpen } from "lucide-react";
+
+import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
+import { useFreeAllowance } from "../../behavior/use-free-allowance.ts";
+import { useLangWatchModelsUsage } from "../../behavior/use-langwatch-models-usage.ts";
+import { useModelsApiAvailability } from "../../behavior/use-models-api-enabled.ts";
+import { ModelsQuickstart } from "../blocks/models-quickstart.tsx";
+import {
+  ModelsSummaryStrip,
+  type FreeAllowanceFigure,
+  type StripFigure,
+} from "../blocks/models-summary-strip.tsx";
+import { HostedModelCard } from "../elements/hosted-model-card.tsx";
+
+const DOCS_URL = "https://docs.langwatch.ai/ai-gateway/api/decisions";
+
+function spentFigureOf({
+  query,
+}: {
+  query: ReturnType<typeof useLangWatchModelsUsage>;
+}): StripFigure<string> {
+  if (query.isLoading) return { state: "loading" };
+  if (query.data?.outcome !== "read") return { state: "unavailable" };
+  return { state: "read", value: query.data.totalUsd };
+}
+
+function allowanceFigureOf({
+  query,
+}: {
+  query: ReturnType<typeof useFreeAllowance>;
+}): StripFigure<FreeAllowanceFigure> {
+  if (query.isLoading) return { state: "loading" };
+  if (query.isError || query.data === void 0) return { state: "unavailable" };
+  if (query.data.allowance === null) return { state: "none" };
+  return { state: "read", value: query.data.allowance };
+}
+
+/** The Models overview: what is spent, the four hosted models, and the first call. */
+export default function LangWatchModelsOverviewScreen() {
+  const usage = useLangWatchModelsUsage({ range: "mtd" });
+  const allowance = useFreeAllowance();
+  const availability = useModelsApiAvailability();
+
+  return (
+    <AiGatewayLayout pageTitle="Models">
+      <>
+        <PageLayout.Header>
+          <PageLayout.Heading>Models</PageLayout.Heading>
+          <Spacer />
+          <PageLayout.HeaderButton asChild>
+            <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
+              <BookOpen size={14} /> Docs
+            </a>
+          </PageLayout.HeaderButton>
+        </PageLayout.Header>
+        <PageLayout.Container>
+          <VStack align="stretch" gap={6}>
+            <ModelsSummaryStrip
+              spent={spentFigureOf({ query: usage })}
+              allowance={allowanceFigureOf({ query: allowance })}
+            />
+            <SimpleGrid columns={{ base: 1, md: 2 }} gap={3} data-testid="hosted-models">
+              {LANGWATCH_HOSTED_MODELS.map((model) => (
+                <HostedModelCard key={model.id} model={model} />
+              ))}
+            </SimpleGrid>
+            <ModelsQuickstart availability={availability} />
+          </VStack>
+        </PageLayout.Container>
+      </>
+    </AiGatewayLayout>
+  );
+}

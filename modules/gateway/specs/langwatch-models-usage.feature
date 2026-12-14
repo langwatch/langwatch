@@ -98,3 +98,99 @@ Feature: LangWatch Models usage
       When the input is checked
       Then it is refused
       And a window of exactly 400 days is accepted
+
+  Rule: The page shows every state of the read
+
+    @unit
+    Scenario: Usage is shown by model, by project and by day
+      Given the organization has usage in the last 30 days
+      When an administrator opens Models usage
+      Then the spend and the number of calls are shown
+      And the daily chart is stacked by model
+      And the By model table gives calls, volume and USD for each model
+      And the By project table gives calls and USD for each project
+
+    @unit
+    Scenario: A period with no usage says so
+      Given the organization has no usage in the period
+      When an administrator opens Models usage
+      Then the page says "No usage in this period"
+
+    @unit
+    Scenario: A failed read can be retried
+      Given the usage read fails
+      When an administrator opens Models usage
+      Then the page says the usage could not be loaded and offers a retry
+      And retrying reads it again
+
+    @unit
+    Scenario: The page says so when usage is not recorded
+      Given the deployment has no spend ledger
+      When an administrator opens Models usage
+      Then the page says usage is not recorded on this installation
+
+    @unit
+    Scenario: While the read is on its way the page shows skeletons
+      Given the usage read has not answered
+      When an administrator opens Models usage
+      Then skeletons are shown and no figure is
+
+  Rule: The range is whole UTC days kept in the address
+
+    @unit
+    Scenario: The default range is the last 30 days
+      When an administrator opens Models usage with no range in the address
+      Then the last 30 days are read, ending today
+
+    @unit
+    Scenario: A range is whole UTC days with today the last
+      Given it is the 14th of the month in UTC
+      Then "Last 7 days" runs from the 8th to the 14th
+      And "This month" runs from the 1st to the 14th
+
+    @unit
+    Scenario: Changing the range reads that window and keeps it in the address
+      When an administrator picks "Last 7 days"
+      Then the address names the range
+      And the usage for those 7 days is read
+
+    @unit
+    Scenario: A range the address does not know reads as the default
+      When an administrator opens Models usage with an unknown range in the address
+      Then the last 30 days are read
+
+  Rule: The chart tells the truth about days and models
+
+    @unit
+    Scenario: A day with no usage is a gap, not a zero
+      Given the organization had usage on two days of the last 7
+      Then the chart has a place for each of the 7 days
+      And the days without usage carry no figure
+
+    @unit
+    Scenario: A model keeps one colour on the cards, the chart and the legend
+      Given a hosted model
+      Then its card icon, its bars and its legend entry use one chart colour
+
+    @unit
+    Scenario: The chart has a text summary for assistive technology
+      Given the organization has usage in the period
+      Then the chart carries a text summary of spend by model
+
+  Rule: The page is honest about what it shows
+
+    @unit
+    Scenario: The footnote says days are UTC and what the invoice counts
+      Given the organization has usage in the period
+      Then the footnote says days are in UTC
+      And it says free usage and usage from before billing started are not invoiced
+
+    @unit
+    Scenario: A member is told they see their own projects
+      Given the read covers only the projects the member may view
+      Then the footnote says they see the projects they have access to
+
+    @unit
+    Scenario: No credit balance is shown on the usage page
+      Given the organization has usage in the period
+      Then no credit balance is shown
