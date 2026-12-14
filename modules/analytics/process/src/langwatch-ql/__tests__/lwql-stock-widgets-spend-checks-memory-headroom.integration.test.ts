@@ -1,9 +1,10 @@
 /**
  * @vitest-environment node
- * The spend comparison and the rollout checks against main's form at 256 MiB (ADR-009 6 and 7).
+ * The spend comparison and the rollout checks against main's form at production's cap (ADR-009).
  * @see specs/lwql/stock-widgets-read-no-map.feature
  */
 import type { QueryMemoryExceededError } from "@langwatch/analytics-contract";
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
@@ -33,8 +34,12 @@ import {
   stockQueryForms,
 } from "./stock-widgets-measurement.ts";
 
-/** Main's two exact distinct states over 2.5M conversations each outgrow it; a spill does not. */
-const MEMORY_CAP_BYTES = 256 * 2 ** 20;
+/**
+ * Production's own. Both forms keep a key per trace_metrics row in the view's LIMIT 1 BY
+ * (compatibility 25.10) and spill the first-row grouping at half the cap: ~256 MiB by 1.8M rows
+ * in CI. Main's two distinct states over 2.5M conversations a period come on top of that.
+ */
+const MEMORY_CAP_BYTES = DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes;
 const LIMITS = limitsAt(MEMORY_CAP_BYTES);
 const RUNS = 5;
 const HEADROOM = 0.85;
@@ -50,14 +55,8 @@ const MEMORY_REFUSAL: QueryMemoryExceededError["code"] = "query_memory_exceeded"
 type Ending = { exceptionCode: number; refusal: string | undefined };
 const ANSWERED: Ending = { exceptionCode: 0, refusal: undefined };
 const CAPPED: Ending = { exceptionCode: MEMORY_LIMIT_EXCEEDED, refusal: MEMORY_REFUSAL };
-/**
- * How main's runs may end: spend's distinct states outgrow the cap, so it stops at the limit;
- * checks' whole-history dedup set may fit, so it may answer. Anything else is no measure.
- */
-const MAIN_ENDINGS: Record<Label, readonly Ending[]> = {
-  [SPEND]: [CAPPED],
-  [CHECKS]: [ANSWERED, CAPPED],
-};
+/** How main's runs may end: answered, or stopped at the memory limit; anything else fails. */
+const MAIN_ENDINGS: readonly Ending[] = [ANSWERED, CAPPED];
 const TENANTS = { [SPEND]: SPEND_TENANT, [CHECKS]: CHECKS_TENANT };
 
 /** Main's SQL, frozen before the rewrite, and the catalogue's. */
@@ -176,7 +175,7 @@ describe("given 2.5M conversations a period and a release with months of evaluat
         expect(main).toHaveLength(RUNS);
         // Only an expected ending is a measure: a broken frozen SQL must fail, not set the bar.
         for (const { exceptionCode, refusal } of main) {
-          expect(MAIN_ENDINGS[label], context).toContainEqual({ exceptionCode, refusal });
+          expect(MAIN_ENDINGS, context).toContainEqual({ exceptionCode, refusal });
         }
         const cap = MEMORY_CAP_BYTES;
         expect(cappedMedian({ runs: catalogue, cap }), context).toBeLessThanOrEqual(

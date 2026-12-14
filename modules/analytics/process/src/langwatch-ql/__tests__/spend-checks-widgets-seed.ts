@@ -45,9 +45,9 @@ export const SPEND_CHECKS_PARAMETERS = {
 };
 
 /**
- * Traces in each period: 2.5M distinct conversations a period hold main's two exact distinct
- * states past the cap; each period's i-th trace shares conversation i, but every tenth trace,
- * which has none and counts as its own. Every fourth trace is unpriced; the rest cost 0.25.
+ * Traces in each period, 2.5M conversations each, just past a hash set's doubling at 2^21. A
+ * period's i-th trace shares conversation i with the other's, but every tenth, which has none and
+ * counts as its own. Every fourth trace is unpriced; the rest cost 0.25.
  */
 const PERIOD_TRACES = 2_500_000;
 /**

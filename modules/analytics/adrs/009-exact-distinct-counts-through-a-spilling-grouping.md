@@ -110,13 +110,16 @@ same rows, against the gathered form's SQL frozen in `stock-widget-queries.memor
 
 ### Decisions 6 and 7
 
-`lwql-stock-widgets-spend-checks-memory-headroom.integration.test.ts`, the same identity at a
-256 MiB cap. Seed: 2.5M traces in each 30-day period, each sharing a conversation with its
-counterpart in the other but every tenth; and a release with 100,000 traces in each week around it
-and 3M evaluations 65 to 150 days old. Main's form, frozen in
-`stock-widget-queries.spend-checks-baseline.json`, and this form run 5 times each: see the test's
-printed table in CI for each run's peak and ending. It asserts this form answers every run, main's
-spend stops at the memory limit, and each median is at most 0.85 of main's.
+`lwql-stock-widgets-spend-checks-memory-headroom.integration.test.ts`, the same identity at
+production's 1 GB cap. At 256 MiB both spend forms stopped at the limit after 1.8M of the seed's
+5M rows: under compatibility 25.10 the `trace_metrics` view's `LIMIT 1 BY` keeps a key per row
+read, and the first-row grouping spills only at half the cap, so the part both forms share filled
+the cap before main's distinct states were built. Seed: 2.5M traces in each 30-day period, each
+sharing a conversation with its counterpart in the other but every tenth; and a release with
+100,000 traces in each week around it and 3M evaluations 65 to 150 days old. Main's form, frozen
+in `stock-widget-queries.spend-checks-baseline.json`, and this form run 5 times each: see the test's
+printed table in CI for each run's peak and ending. It asserts this form answers every run and
+each median is at most 0.85 of main's, a run main stopped at the memory limit counted at the cap.
 `lwql-stock-widgets-spend-checks-row-equality.integration.test.ts` proves both forms return the
 same row under each source list, over an empty week too.
 

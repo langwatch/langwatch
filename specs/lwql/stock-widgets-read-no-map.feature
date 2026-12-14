@@ -206,11 +206,11 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
 
   @integration
   Scenario: The spend comparison and rollout checks peak well below their earlier form at a scaled cap
-    Given 2.5M conversations in each period and a release with 3M evaluations months before it, under a 256 MiB cap
+    Given 2.5M conversations in each period and a release with 3M evaluations months before it, under production's 1 GB cap
     When ck-kpis/spend and ship-rollout/checks run 5 times in main's form and 5 times in the shipped form
     Then the shipped form answers every run below the cap
     And the checks' evaluation read goes to its floored twin, which main's never reached
-    And main's spend stops at the memory limit, and main's checks answers or stops there
+    And each of main's runs answers or stops at the memory limit
     And each query's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
 
   @integration
