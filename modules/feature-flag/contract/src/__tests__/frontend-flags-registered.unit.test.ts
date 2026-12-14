@@ -49,3 +49,14 @@ describe("frontend feature flags", () => {
     });
   });
 });
+
+describe("the guided onboarding LangWatch Models card flag", () => {
+  it("is a frontend product flag, off by default, that names its dependency", () => {
+    const definition = FEATURE_FLAG_REGISTRY.getDefinition("release_onboarding_models_card");
+
+    expect(FRONTEND_FEATURE_FLAGS).toContain("release_onboarding_models_card");
+    expect(definition.scope).toBe("PRODUCT");
+    expect(definition.defaultValue).toBe(false);
+    expect(definition.description).toContain("release_ui_models_enabled");
+  });
+});
