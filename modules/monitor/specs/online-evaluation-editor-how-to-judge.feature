@@ -489,3 +489,10 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given a judge's estimated cost per call
     Then its price reads as dollars per 1,000 judged traces
     And a price below one cent per 1,000 reads "under $0.01 per 1,000"
+
+  @unit
+  Scenario: A Test it row with no text in its variables is named by its trace
+    Given a matched trace whose variables are only numbers, booleans or empty, such as matched 0
+    Then its row reads "trace" and the trace id's last 8 characters, past any "trace_" prefix
+    And the line under it reads each variable by name, such as "matched 0 · tokens 48,210"
+    And a trace with text variables reads its first two texts, or one text over the short trace id and the other values

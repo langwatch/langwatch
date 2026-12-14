@@ -24,6 +24,7 @@ import { Play } from "lucide-react";
 import { useState } from "react";
 
 import type { RowRun, TestRun } from "../../behavior/use-online-evaluation-test.ts";
+import { testRowLinesOf } from "../../model/online-evaluation-test-row.ts";
 
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -105,11 +106,6 @@ function isBooleanLabel(label: string | null): boolean {
 }
 
 const TONE_PALETTE = { good: "green", bad: "red", neutral: "gray" } as const;
-
-function oneLine(value: unknown): string {
-  const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  return text.replace(/\s+/g, " ").trim();
-}
 
 function variableText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
@@ -263,7 +259,7 @@ function TraceRows({
       data-testid="test-rows"
     >
       {traces.map((trace) => {
-        const [first, second] = Object.values(trace.variables);
+        const lines = testRowLinesOf(trace);
         const isOpen = openId === trace.traceId && !!trace.judged;
         const fails = !!trace.judged && verdictOf({ trace: trace.judged, reading }).tone === "bad";
         return (
@@ -290,11 +286,11 @@ function TraceRows({
                 data-testid={`test-row-${trace.traceId}`}
               >
                 <Text textStyle="sm" fontWeight="medium" truncate lineHeight="1.35">
-                  {oneLine(first) || trace.traceId}
+                  {lines.title}
                 </Text>
-                {second !== undefined && (
+                {lines.subtitle !== undefined && (
                   <Text textStyle="xs" color="fg.muted" truncate lineHeight="1.35">
-                    {oneLine(second)}
+                    {lines.subtitle}
                   </Text>
                 )}
               </Box>
