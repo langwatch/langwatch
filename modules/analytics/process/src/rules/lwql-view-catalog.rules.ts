@@ -2674,10 +2674,10 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       kind: "debt",
       reason:
         "the declarations copy is unpartitioned and ordered by hashed session, so the window's " +
-        "sessions sit in nearly every granule: its join reads the copy whole until the copy " +
-        "far outnumbers them",
+        "sessions sit in nearly every granule: its join reads and groups the copy whole until " +
+        "the copy far outnumbers them, so its reads and memory grow with history",
       issue: LWQL_HISTORY_DEBT_ISSUE,
-      waives: "rowsRead",
+      waives: "rowsReadAndMemory",
     },
   },
   join: {

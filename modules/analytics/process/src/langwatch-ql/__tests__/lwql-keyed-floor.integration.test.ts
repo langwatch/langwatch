@@ -35,7 +35,14 @@ const asTime = (n: number) => `toDateTime64('${at(n)}', 3)`;
 /** Every version's UpdatedAt sits after every anchor, ordered by the version. */
 const updatedAt = (version: number) => at(10 + version / 24);
 
-type Version = { trace: string; occurredAt: number; version: number; name: string; tie?: string };
+type Version = {
+  trace: string;
+  occurredAt: number;
+  version: number;
+  name: string;
+  tie?: string;
+  spans?: number;
+};
 
 /**
  * Tenant A's keys, by the version the latest-in-order dedup keeps: keyed-5 at day 1 (its older
@@ -56,9 +63,9 @@ const TENANT_A_VERSIONS: Version[] = [
   { trace: "keyed-9", occurredAt: 3, version: 1, name: "stale", tie: "1" },
   { trace: "keyed-9", occurredAt: 1, version: 1, name: "latest", tie: "2" },
   { trace: "keyed-10", occurredAt: 2, version: 1, name: "latest" },
-  // Tied on the version and its tie-break, differing only in name: neither row is the newer.
-  { trace: "tied", occurredAt: 1, version: 1, name: "tied-a" },
-  { trace: "tied", occurredAt: 1, version: 1, name: "tied-b" },
+  // Tied on the version and its tie-break, differing in name and spans: neither is the newer.
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-a", spans: 1 },
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-b", spans: 2 },
   // The trace tenant B also holds: every version before the windows below.
   { trace: "keyed-shared", occurredAt: 0.5, version: 1, name: "stale" },
   { trace: "keyed-shared", occurredAt: 0.6, version: 2, name: "latest" },
@@ -142,7 +149,7 @@ describe("given traces whose anchors move between versions, in two tenants shari
 
   async function seed(tenantId: string, versions: readonly Version[]): Promise<void> {
     // One insert per version, so each stays in its own part for the read to dedup.
-    for (const { trace, occurredAt, version, name, tie } of versions) {
+    for (const { trace, occurredAt, version, name, tie, spans = 0 } of versions) {
       await harness.admin.insert({
         table: `${harness.factDatabase}.trace_summaries`,
         format: "JSONEachRow",
@@ -156,6 +163,7 @@ describe("given traces whose anchors move between versions, in two tenants shari
             CreatedAt: at(occurredAt),
             UpdatedAt: updatedAt(version),
             TraceName: name,
+            SpanCount: spans,
             _retention_days: 0,
           },
         ],
@@ -238,17 +246,20 @@ describe("given traces whose anchors move between versions, in two tenants shari
     });
 
     /** @scenario "The keyed floored twin of traces returns the rows the view returns for every window" */
-    it("returns one row for a fully tied key, each value from one of its rows", async () => {
+    it("returns one of a fully tied key's rows whole, as the view does", async () => {
       const tied = (from: string) =>
-        selectRows<{ OccurredAt: string; TraceName: string }>(
+        selectRows<{ TraceName: string; SpanCount: number }>(
           asTenantA,
-          `SELECT OccurredAt, TraceName FROM ${from} WHERE TraceId = 'tied'`,
+          `SELECT TraceName, SpanCount FROM ${from} WHERE TraceId = 'tied'`,
         );
+      const seeded = [
+        { TraceName: "tied-a", SpanCount: 1 },
+        { TraceName: "tied-b", SpanCount: 2 },
+      ];
 
       for (const rows of [await tied(twin(1)), await tied(`${database}.traces`)]) {
         expect(rows).toHaveLength(1);
-        expect(rows[0]?.OccurredAt).toBe(at(1));
-        expect(["tied-a", "tied-b"]).toContain(rows[0]?.TraceName);
+        expect(seeded).toContainEqual(rows[0]);
       }
     });
 

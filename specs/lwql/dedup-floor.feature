@@ -298,7 +298,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given traces, whose dedup declares a keyed floor on OccurredAt
     When its floored twin is provisioned
     Then the twin keeps the keys whose sipHash128 of the tenant and the trace is among those with a version at or after the bound
-    And it takes, in one GROUP BY of the keys with no ORDER BY, each column at the key's newest version and tie-break, so its memory does not follow the parts history adds
+    And it keeps each such key's whole row at its newest version and tie-break by a set led by the sort key, one per key, with no ORDER BY, so its memory does not follow the parts history adds
     And the tenant column leads every hash
     And a keyed floor on a view whose tenant column is not a dedup key is refused at provisioning, naming the view
 
@@ -314,7 +314,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given evaluations, keyed floor on ScheduledAt, and simulations, keyed floor on StartedAt
     When their floored twins are provisioned
     Then each twin keeps the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
-    And it takes, in one GROUP BY of the keys with no ORDER BY, each column at the key's newest version and tie-break
+    And it keeps each such key's whole row at its newest version and tie-break by a set led by the sort key, one per key, with no ORDER BY
 
   @unit
   Scenario: Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag
@@ -373,7 +373,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the keyed twin and the view are read with the same bound, before, between, equal to and after those anchors, with >= and with >
     Then both return the expected number of rows and EXCEPT ALL is empty both ways
     And the twin returns each key's latest version, never the newer-looking version the floor let in
-    And for a key whose two rows tie on version and every tie-break, the twin and the view each return one row, each column holding a value of one of the tied rows
+    And for a key whose two rows tie on version and every tie-break, the twin and the view each return one of those rows whole
     And a self-join with a bound on each side returns the view's rows
     And FINAL, printed beside, is not the reference: its partition pruning drops a newer version an anchor moved back
 

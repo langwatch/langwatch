@@ -18,8 +18,6 @@ const sqlText = LangWatchQLSqlTextService.create();
 
 /** The alias of a floored twin's hashed grain inside its dedup subquery. */
 const FLOOR_GRAIN_KEY = "lwql_grain";
-/** The alias prefix of a keyed twin's newest value of one column, numbered per column. */
-const NEWEST_VALUE = "lwql_newest";
 
 /** One of the source table's columns, qualified so no projection alias wins. */
 function sourceColumn(name: string): string {
@@ -290,9 +288,9 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
-   * A keyed twin in one unsorted pass (readonly = 1 refuses SETTINGS): per kept key, each column
-   * at its newest version and tie-break, its own aggregate so an unread one is dropped; tuple()
-   * keeps a NULL. Memory follows the kept keys, not parts; fully tied rows may mix columns.
+   * A keyed twin by set, unsorted (readonly = 1 refuses SETTINGS): each kept key's newest version
+   * and tie-break, then its rows at them, one whole row per key. The tuple leads with the keys,
+   * the sort key, so the set prunes granules; memory follows the kept keys, not parts.
    */
   private newestOfKeyedRelation({
     relation,
@@ -303,25 +301,25 @@ export class LangWatchQLViewDedupService {
   }: {
     relation: string;
     columns: readonly string[];
-    /** The `LIMIT 1 BY` keys, quoted. */
+    /** The `LIMIT 1 BY` keys, quoted, in sort-key order. */
     keyColumns: readonly string[];
     /** The version, then each tie-break column, quoted. */
     newest: readonly string[];
     keyed: string;
   }): string {
+    const [version = "", ...ties] = newest;
     const order = `(${newest.join(", ")})`;
-    const values = columns.filter((column) => !keyColumns.includes(column));
-    const alias = (index: number) => `${NEWEST_VALUE}_${index + 1}`;
-    const picked = values.map((column, i) => `argMax(tuple(${column}), ${order}) AS ${alias(i)}`);
-    const projected = values.map((column, i) => `tupleElement(${alias(i)}, 1) AS ${column}`);
+    const picked = [`max(${version})`, ...ties.map((tie) => `argMax(${tie}, ${order})`)];
     return (
-      `(\n  SELECT ${[...keyColumns, ...projected].join(", ")}\n` +
-      `  FROM (\n` +
+      `(\n  SELECT ${columns.join(", ")}\n` +
+      `  FROM ${relation}\n` +
+      `  WHERE (${[...keyColumns, ...newest].join(", ")}) IN (\n` +
       `    SELECT ${[...keyColumns, ...picked].join(", ")}\n` +
       `    FROM ${relation}\n` +
       `    WHERE ${keyed}\n` +
       `    GROUP BY ${keyColumns.join(", ")}\n` +
       `  )\n` +
+      `  LIMIT 1 BY ${keyColumns.join(", ")}\n` +
       `) AS ${LWQL_SOURCE_ALIAS}`
     );
   }
