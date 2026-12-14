@@ -441,7 +441,8 @@ Feature: Team and private Langy conversations
       Then reading and writing in team conversations is refused for them
       And so is stopping an answer they did not ask for in one, which keeps running
 
-    @unit
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: Its starter can still stop their own turn when their membership check fails
       Given Langy is answering the starter of a team conversation
       When asking their membership fails
@@ -989,11 +990,11 @@ Feature: Team and private Langy conversations
       When team Langy is switched off for the organisation
       Then no team conversation is listed, and asking for one by id gets the answer a conversation that does not exist gets
       And a message sent to one is refused and no turn starts
-      And stopping Langy's answer in one is refused, except by the one who asked for it
+      And a member stopping Langy's answer to someone else in one is refused
       And private conversations are listed as before
 
-    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
-    @unit
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: Its starter can still stop their own turn while team Langy is switched off
       Given Langy is answering the starter of a team conversation
       When team Langy is switched off for the organisation
