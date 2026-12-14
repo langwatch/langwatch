@@ -137,6 +137,75 @@ describe("CreditBalanceService", () => {
     });
   });
 
+  describe("given a purchase disputed in January and won in February", () => {
+    /** @scenario "A dispute won in a later month never lowers a month already sent" */
+    it("keeps January's credit-paid part as it was sent, and pays only spend after the win", async () => {
+      const jan = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+      const feb = { fromMs: Date.UTC(2026, 1, 1), toMs: Date.UTC(2026, 2, 1) };
+      const world = creditsWorld({ nowMs: Date.UTC(2026, 0, 31) });
+      await world.buy({ usd: 10, atMs: Date.UTC(2026, 0, 2), intent: "pi_1" });
+      world.spend({ requestId: "jan-paid", atMs: Date.UTC(2026, 0, 5), usd: 2 });
+      await world.purchases.markDisputed({
+        stripePaymentIntentId: "pi_1",
+        at: instantOf(Date.UTC(2026, 0, 20)),
+      });
+      world.spend({ requestId: "jan-disputed", atMs: Date.UTC(2026, 0, 25), usd: 3 });
+      const janSent = await world.credits.findCreditSpendInWindow({ ...ORG, ...jan });
+
+      world.state.nowMs = Date.UTC(2026, 1, 20);
+      await world.purchases.markKept({
+        stripePaymentIntentId: "pi_1",
+        at: instantOf(Date.UTC(2026, 1, 5)),
+      });
+      world.spend({ requestId: "feb-before-win", atMs: Date.UTC(2026, 1, 3), usd: 1 });
+      world.spend({ requestId: "feb-after-win", atMs: Date.UTC(2026, 1, 10), usd: 1 });
+
+      expect(janSent).toEqual({
+        outcome: "allocated",
+        billableNanoUsd: 5 * DOLLAR_NANO_USD,
+        creditPaidNanoUsd: 2 * DOLLAR_NANO_USD,
+      });
+      await expect(world.credits.findCreditSpendInWindow({ ...ORG, ...jan })).resolves.toEqual(
+        janSent,
+      );
+      await expect(world.credits.findCreditSpendInWindow({ ...ORG, ...feb })).resolves.toEqual({
+        outcome: "allocated",
+        billableNanoUsd: 2 * DOLLAR_NANO_USD,
+        creditPaidNanoUsd: DOLLAR_NANO_USD,
+      });
+    });
+  });
+
+  describe("given a refund of part of a purchase with money left", () => {
+    /** @scenario "Any refund stops a purchase's remaining credit" */
+    it("stops all of the purchase's remaining credit from the refund on", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS });
+      await world.buy({ usd: 10, atMs: NOW_MS - 5 * DAY_MS, intent: "pi_1" });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 4 });
+      await world.purchases.markRefunded({
+        stripePaymentIntentId: "pi_1",
+        at: instantOf(NOW_MS - 2 * DAY_MS),
+      });
+      world.spend({ requestId: "r2", atMs: NOW_MS - DAY_MS, usd: 1 });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "none",
+        balanceNanoUsd: 0,
+      });
+      await expect(
+        world.credits.findCreditSpendInWindow({
+          ...ORG,
+          fromMs: NOW_MS - 5 * DAY_MS,
+          toMs: NOW_MS,
+        }),
+      ).resolves.toEqual({
+        outcome: "allocated",
+        billableNanoUsd: 5 * DOLLAR_NANO_USD,
+        creditPaidNanoUsd: 4 * DOLLAR_NANO_USD,
+      });
+    });
+  });
+
   describe("when the Credits box is read", () => {
     describe("given a purchase expiring in 20 days and one expiring in 90 days", () => {
       /** @scenario "The summary shows this month's credit spend and what expires within 30 days" */

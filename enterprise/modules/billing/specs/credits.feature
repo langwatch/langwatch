@@ -150,6 +150,21 @@ Feature: Prepaid credits are bought once and spent first
       Then spend from the 9th may be paid from it again
       And spend between the 5th and the 9th is not paid from it
 
+    @unit
+    Scenario: A dispute won in a later month never lowers a month already sent
+      Given a purchase that paid $2 in January and was disputed on January 20th
+      And $3 of spend after the dispute that January's bill charged
+      When the dispute is closed as won on February 5th
+      Then January's credit-paid part is still $2
+      And only February's spend after the 5th is paid from it
+
+    @unit
+    Scenario: Any refund stops a purchase's remaining credit
+      Given a $10 purchase with $6 left
+      When part of its payment is refunded
+      Then the purchase pays for nothing from the refund on
+      And the spend it paid before the refund stays paid
+
   Rule: Credits pay billable rows, oldest purchase first
 
     @unit
