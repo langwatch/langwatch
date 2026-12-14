@@ -132,6 +132,7 @@ describe("langyConversationUpdateBroadcast redelivery", () => {
           cursor: cursorAt("evt_1"),
           ownerUserId: "user_1",
           isShared: false,
+          visibility: "private",
         })),
       },
       broadcast: { broadcastToTenant },
