@@ -9,6 +9,7 @@ import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
+import { PLATFORM_HEALTH_DEFAULT_PROBE_MODEL } from "@langwatch/platform-health-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -57,7 +58,7 @@ async function probes({ enabled }: { enabled: readonly string[] }) {
         isEnabled: async (flag) => enabled.includes(flag),
       }),
     },
-    config: { publicBaseUrl: undefined, probeModel: "openai/gpt-6-luna" },
+    config: { publicBaseUrl: undefined, probeModel: PLATFORM_HEALTH_DEFAULT_PROBE_MODEL },
     resources: { own: () => void 0, ownService: () => void 0 },
     channels: { canaries },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),

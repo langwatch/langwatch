@@ -264,7 +264,10 @@ export interface ScenarioUsageCount {
  */
 export type ScenarioLaunchModels = Readonly<ResolvedRunModels>;
 
-/** One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody). */
+/**
+ * One run of one scenario, as the tRPC `run` input names it, started by `actor` (none: nobody);
+ * `models` is set only by in-process callers, never on the wire.
+ */
 export type ScenarioLaunchRunInput = z.infer<typeof scenarioTrpcRunSchema> &
   Readonly<{ actor: RunActor | undefined; models?: ScenarioLaunchModels | undefined }>;
 

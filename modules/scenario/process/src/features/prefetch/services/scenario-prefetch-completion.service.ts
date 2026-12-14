@@ -369,8 +369,9 @@ export class ScenarioPrefetchCompletionService {
             projectId: context.projectId,
           }));
       }
-      // The plan's pick, else the case's, else the project default, each expanded: a
-      // `latest` alias is stored verbatim and no provider takes it as a model id.
+      // The plan's pick, else the case's, else the project default — and each
+      // answer expanded, because a `latest` alias is stored verbatim and no
+      // provider understands it as a model id.
       const { simulatorModel, judgeModel } = await resolveRunModels({
         plan: { simulatorModel: plan?.simulatorModel, judgeModel: plan?.judgeModel },
         scenario: {
