@@ -53,6 +53,7 @@ describe("<ModelSelector/> with a detail", () => {
     const name = screen.getByTestId("model-selector-name");
     const detail = screen.getByTestId("model-selector-detail");
     expect(name).toHaveAttribute("data-name-font", "body");
+    expect(getComputedStyle(name).fontFamily).not.toContain("mono");
     expect(detail).toHaveTextContent("$0.40 per 1,000");
     expect(name.compareDocumentPosition(detail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -62,7 +63,9 @@ describe("<ModelSelector/> with a detail", () => {
       <ModelSelector model="azure/gpt-5.1" options={[]} onChange={() => undefined} size="sm" />,
     );
 
-    expect(screen.getByTestId("model-selector-name")).toHaveAttribute("data-name-font", "mono");
+    const name = screen.getByTestId("model-selector-name");
+    expect(name).toHaveAttribute("data-name-font", "mono");
+    expect(getComputedStyle(name).fontFamily).toContain("mono");
     expect(screen.queryByTestId("model-selector-detail")).toBeNull();
   });
 });

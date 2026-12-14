@@ -12,7 +12,6 @@ import {
   type OnlineEvaluationTestTrace,
 } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import { HandledError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import {
   MonitorQueryInvalidError,
@@ -44,7 +43,11 @@ import {
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
-import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
+import {
+  beforeDeadline,
+  failedRun,
+  outOfTimeWhen,
+} from "./evaluation-draft-test-deadline.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
@@ -75,33 +78,6 @@ type EvaluationDraftTestDeps = Readonly<{
   now?: () => number;
   deadlineMs?: number;
 }>;
-
-/** A thrown run as that trace's error: a handled refusal says why, anything else a reference. */
-function failedRun({
-  projectId,
-  traceId,
-  error,
-}: {
-  projectId: string;
-  traceId: string;
-  error: unknown;
-}): SingleEvaluationResult {
-  if (HandledError.isHandled(error)) {
-    return { status: "error", error_type: error.code, details: error.message, traceback: [] };
-  }
-  const reference = generate("evaluation").toString();
-  logger.error(
-    {
-      projectId,
-      traceId,
-      reference,
-      error: error instanceof Error ? error.message : String(error),
-    },
-    "An online evaluation test's evaluator call failed",
-  );
-  const details = `The evaluator failed on this trace (reference ${reference}).`;
-  return { status: "error", error_type: "EvaluationTestError", details, traceback: [] };
-}
 
 /** The draft's statement, accepted for the member, with the window its passes read. */
 type DraftRead = Readonly<{

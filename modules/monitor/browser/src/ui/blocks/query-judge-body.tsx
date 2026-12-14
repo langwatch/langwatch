@@ -4,15 +4,45 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Field, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Box,
+  Field,
+  HStack,
+  NativeSelect,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { QueryResultType } from "@langwatch/evaluator-contract";
+import { Sigma } from "lucide-react";
 import { useId } from "react";
 
 import {
   QUERY_RESULT_TYPE_CHOICES,
   type QueryJudge,
 } from "../../model/online-evaluation-deterministic.ts";
+import { EditorRow, RowField } from "../elements/editor-row.tsx";
+
+/** One of the two results a Matched or No match column gives; red when it counts as a fail. */
+function ResultChip({ label, isFail }: { label: string; isFail: boolean }) {
+  return (
+    <Box
+      as="span"
+      height="28px"
+      display="inline-flex"
+      alignItems="center"
+      paddingX={3}
+      borderRadius="full"
+      textStyle="sm"
+      fontWeight="medium"
+      bg={isFail ? "red.subtle" : "bg.muted"}
+      color={isFail ? "red.fg" : "fg.muted"}
+    >
+      {label}
+    </Box>
+  );
+}
 
 export function QueryJudgeBody({
   judge,
@@ -28,16 +58,33 @@ export function QueryJudgeBody({
   const errorId = useId();
   const columns = variables.includes(judge.column) ? variables : [judge.column, ...variables];
   return (
-    <VStack align="stretch" gap={4} data-testid="query-judge-body">
-      <Text textStyle="sm" color="fg.muted">
-        Each row the query returns is one result, read from a column it selects. No model is called,
-        so it costs nothing and runs in the one-minute micro-batch.
-      </Text>
+    <VStack align="stretch" gap={3} data-testid="query-judge-body">
+      <Alert.Root status="info" size="sm">
+        <Alert.Indicator>
+          <Sigma />
+        </Alert.Indicator>
+        <Alert.Content>
+          <Alert.Description>
+            No model is called. The query's SELECT computes the result in its column{" "}
+            <Box
+              as="code"
+              textStyle="xs"
+              fontFamily="mono"
+              paddingX={1}
+              borderRadius="sm"
+              bg="orange.subtle"
+              color="orange.fg"
+            >
+              {judge.column}
+            </Box>
+            . Free to run, checked once a minute.
+          </Alert.Description>
+        </Alert.Content>
+      </Alert.Root>
 
-      <Field.Root>
-        <Field.Label>Result type</Field.Label>
+      <EditorRow label="Result">
         <SegmentedControl
-          size="sm"
+          size="xs"
           aria-label="Result type"
           items={[...QUERY_RESULT_TYPE_CHOICES]}
           value={judge.resultType}
@@ -45,11 +92,28 @@ export function QueryJudgeBody({
             onChange({ ...judge, resultType: (value ?? "matched") as QueryResultType })
           }
         />
-      </Field.Root>
+        {judge.resultType === "matched" && (
+          <HStack gap={2} flexWrap="wrap">
+            <ResultChip label="Matched" isFail={judge.failOnMatch} />
+            <ResultChip label="No match" isFail={!judge.failOnMatch} />
+            <Checkbox
+              size="sm"
+              checked={judge.failOnMatch}
+              onCheckedChange={({ checked }) =>
+                onChange({ ...judge, failOnMatch: checked === true })
+              }
+              data-testid="query-fail-on-match"
+            >
+              <Text textStyle="sm" color="fg.muted">
+                Matched counts as a fail
+              </Text>
+            </Checkbox>
+          </HStack>
+        )}
+      </EditorRow>
 
-      <Field.Root invalid={!!error}>
-        <Field.Label>Column</Field.Label>
-        <NativeSelect.Root size="sm" maxWidth="320px">
+      <RowField label="Column" invalid={!!error}>
+        <NativeSelect.Root size="sm" maxWidth="264px">
           <NativeSelect.Field
             aria-label="Result column"
             aria-describedby={error ? errorId : undefined}
@@ -74,17 +138,7 @@ export function QueryJudgeBody({
               : "The column's number is the score; an empty value skips the trace."}
           </Field.HelperText>
         )}
-      </Field.Root>
-
-      {judge.resultType === "matched" && (
-        <Checkbox
-          checked={judge.failOnMatch}
-          onCheckedChange={({ checked }) => onChange({ ...judge, failOnMatch: checked === true })}
-          data-testid="query-fail-on-match"
-        >
-          A match counts as a fail
-        </Checkbox>
-      )}
+      </RowField>
     </VStack>
   );
 }
