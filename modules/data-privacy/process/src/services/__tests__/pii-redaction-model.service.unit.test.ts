@@ -322,6 +322,7 @@ function setup({
       scopes: DataPrivacyProjectScopeService.create({ repository }),
       selfHosted,
       entitlements,
+      allowance: { capOf: async () => "uncapped" },
       spend,
       metrics: {
         modelFellBack: (reason, scope) => {

@@ -54,6 +54,7 @@ import {
 } from "./pii-redaction-model-usage.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
+import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
@@ -101,6 +102,8 @@ export class PiiRedactionModelService {
     /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
+    /** Whether a free organization's priced Strict may still run (ADR 002). */
+    allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
     pieceAnswers?: PiiPieceAnswersService | undefined;
@@ -142,6 +145,7 @@ export class PiiRedactionModelService {
     scopes: DataPrivacyProjectScopeService;
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
+    allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
     pieceAnswers?: PiiPieceAnswersService | undefined;

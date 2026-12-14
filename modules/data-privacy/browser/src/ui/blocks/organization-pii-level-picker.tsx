@@ -26,10 +26,16 @@ import {
   STRICT_BILLED_NOTE,
   STRICT_GAPS,
   STRICT_RULE_BASED_BADGE,
+  STRICT_RULES_KEPT_NOTE,
   SWITCH_TO_MODEL_LABEL,
 } from "../../model/pii-redaction-level-offer.ts";
+import {
+  type FreeAllowanceView,
+  STRICT_FREE_ALLOWANCE_FOOTNOTE,
+} from "../../model/pii-strict-free-allowance.ts";
 import { PiiRedactionExample } from "../elements/pii-redaction-example.tsx";
 import { PiiRedactionModelPrice } from "../elements/pii-redaction-model-price.tsx";
+import { StrictFreeAllowanceLine } from "../elements/strict-free-allowance-line.tsx";
 
 const LEVEL_LABELS: Record<OrganizationPiiLevel, string> = {
   essential: "Essential",
@@ -146,9 +152,11 @@ function LevelCards({
   ruleBased,
   isSaving,
   onSwitchToModel,
+  freeAllowance,
 }: {
   model: PiiRedactionModel;
   ruleBased: boolean;
+  freeAllowance: FreeAllowanceView;
   isSaving: boolean;
   onSwitchToModel?: (() => void) | undefined;
 }) {
@@ -179,7 +187,12 @@ function LevelCards({
           </Badge>
         }
         subtitle={PII_REDACTION_MODEL_NAME}
-        price={<PiiRedactionModelPrice model={model} />}
+        price={
+          <>
+            <PiiRedactionModelPrice model={model} />
+            <StrictFreeAllowanceLine view={freeAllowance} />
+          </>
+        }
         action={
           ruleBased && onSwitchToModel ? (
             <SwitchToModelButton disabled={isSaving} onSwitch={onSwitchToModel} />
@@ -193,6 +206,22 @@ function LevelCards({
       />
     </Grid>
   );
+}
+
+/** The note under Strict: the acceptance it waits on, the free allowance, or its billing. */
+function strictNoteOf({
+  awaitingAcceptance,
+  freeAllowance,
+}: {
+  awaitingAcceptance: boolean;
+  freeAllowance: FreeAllowanceView;
+}): string {
+  if (awaitingAcceptance) return STRICT_ACCEPTANCE_NOTE;
+  if (freeAllowance.kind === "used") return STRICT_RULES_KEPT_NOTE;
+  if (freeAllowance.kind === "counting") {
+    return `${STRICT_FREE_ALLOWANCE_FOOTNOTE} ${STRICT_RULES_KEPT_NOTE}`;
+  }
+  return STRICT_BILLED_NOTE;
 }
 
 /** What the picked level stores, with what Strict can still miss. */
@@ -249,6 +278,7 @@ export function OrganizationPiiLevelPicker({
   isSaving,
   onPick,
   onSwitchToModel,
+  freeAllowance = { kind: "none" },
 }: {
   level: OrganizationPiiLevel | null;
   pendingLevel: OrganizationPiiLevel | null;
@@ -264,10 +294,14 @@ export function OrganizationPiiLevelPicker({
   onPick: (level: OrganizationPiiLevel) => void;
   /** Present only for a reader who may accept the price. */
   onSwitchToModel?: (() => void) | undefined;
+  /** What a free organization is told about Strict's first $1.00 (ADR 002). */
+  freeAllowance?: FreeAllowanceView;
 }) {
-  const ruleBased = level === "strict" && awaitingAcceptance;
+  const allowanceUsed = freeAllowance.kind === "used";
+  const ruleBased = level === "strict" && (awaitingAcceptance || allowanceUsed);
   // Any Strict the page shows offers the switch: an admin has no other place to accept it.
-  const strictRuleBased = awaitingAcceptance && (level === "strict" || strictRuleShown);
+  const strictRuleBased =
+    allowanceUsed || (awaitingAcceptance && (level === "strict" || strictRuleShown));
   const currentLabel = level
     ? `${LEVEL_LABELS[level]}${ruleBased ? " (rule-based)" : ""}`
     : otherLevelLabel;
@@ -305,13 +339,14 @@ export function OrganizationPiiLevelPicker({
             model={model}
             ruleBased={strictRuleBased}
             isSaving={isSaving}
-            onSwitchToModel={onSwitchToModel}
+            onSwitchToModel={awaitingAcceptance ? onSwitchToModel : undefined}
+            freeAllowance={freeAllowance}
           />
         </RadioCard.Root>
         {level && <LevelExample level={level} />}
         {level === "strict" && !model.free && (
           <Text fontSize="xs" color="fg.muted">
-            {awaitingAcceptance ? STRICT_ACCEPTANCE_NOTE : STRICT_BILLED_NOTE}
+            {strictNoteOf({ awaitingAcceptance, freeAllowance })}
           </Text>
         )}
       </VStack>

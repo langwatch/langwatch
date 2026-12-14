@@ -1,12 +1,13 @@
 /**
  * A public PII call from the gateway on PII Redaction 1: refused until an organization admin
- * accepted the price, then answered by the model and priced per character, once per caller key.
- * Spec: specs/ai-gateway/pii-endpoints.feature
+ * accepted the price or past a free Strict allowance (ADR 002), else answered and priced per
+ * character, once per caller key. Spec: specs/ai-gateway/pii-endpoints.feature
  */
 import {
   type PiiCallInput,
   type PiiDetection,
   type PiiEntity,
+  PiiFreeAllowanceUsedError,
   PiiModelUnansweredError,
   piiEntitySchema,
   PiiPriceNotAcceptedError,
@@ -24,6 +25,7 @@ import {
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
+import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const NANO_USD_PER_USD = 1_000_000_000;
@@ -38,6 +40,8 @@ type PiiGatewayCallDependencies = {
   /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
   selfHosted: boolean;
   spend: Pick<PiiRedactionSpendService, "record">;
+  /** Whether a free organization's priced call may still run (ADR 002). */
+  allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
   now: () => number;
 };
 
@@ -141,6 +145,9 @@ export class PiiGatewayCallService {
         kind: "organization",
         organizationId,
       }));
+    if (!free && (await this.deps.allowance.capOf({ organizationId })) === "allowance_used") {
+      throw new PiiFreeAllowanceUsedError();
+    }
 
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });

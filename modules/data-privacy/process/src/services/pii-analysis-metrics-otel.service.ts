@@ -103,6 +103,8 @@ export type PiiRedactionModelFallbackReason =
   | "unplaceable"
   /** Cloud, priced, and no organization admin accepted the model's price yet. */
   | "not_accepted"
+  /** Cloud, a free organization whose Strict free allowance is used (data-privacy ADR 002). */
+  | "free_allowance_used"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 

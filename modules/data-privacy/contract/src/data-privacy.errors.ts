@@ -136,6 +136,20 @@ export class PiiModelPlanRequiredError extends HandledError {
   }
 }
 
+/** A free organisation's public PII call after its free $1.00 of Strict was used (ADR 002). */
+export class PiiFreeAllowanceUsedError extends HandledError {
+  declare readonly code: "pii_free_allowance_used";
+
+  constructor() {
+    super(
+      "pii_free_allowance_used",
+      "Your organization's free $1.00 of PII Redaction 1 is used. Upgrade to Growth to keep using it.",
+      { httpStatus: 402, fault: "customer", ...remediation("pii_free_allowance_used") },
+    );
+    this.name = "PiiFreeAllowanceUsedError";
+  }
+}
+
 /**
  * An evaluator, guardrail or API text over the PII model's limit (`PII_MODEL_MAX_TEXT_CHARACTERS`).
  * The caller can act: send a shorter text.

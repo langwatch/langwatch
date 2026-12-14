@@ -48,6 +48,7 @@ const snapshot: DataPrivacySnapshot = {
   },
   audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
   piiRedactionModelAccepted: false,
+  piiStrictFreeAllowance: { kind: "none" },
 };
 
 describe("EffectiveSummary", () => {

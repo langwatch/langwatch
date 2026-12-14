@@ -130,6 +130,14 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "billing:record-usage-billing-catch-up-for-pii",
+    "kind": "data",
+    "mode": "background",
+    "owner": "billing",
+    "description": "Records again whether the meter bills each organisation, with its paid plan, for the Strict free allowance.",
+    "needsOldWritersGone": true
+  },
+  {
     "id": "billing:fill-seat-change-organizations",
     "kind": "data",
     "mode": "background",
@@ -174,6 +182,14 @@
     "mode": "background",
     "owner": "dashboard",
     "description": "Marks each member's existing My dashboard, so renaming it keeps it theirs.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "data-privacy:replay-pii-redaction-spend-totals",
+    "kind": "data",
+    "mode": "background",
+    "owner": "data-privacy",
+    "description": "Fills each organisation's lifetime priced PII spend, which the Strict free allowance reads, from the spend log.",
     "needsOldWritersGone": true
   },
   {

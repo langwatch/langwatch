@@ -90,8 +90,10 @@ export const STRICT_RULE_BASED_NOTES = {
 } as const;
 export type StrictRuleBasedNote = keyof typeof STRICT_RULE_BASED_NOTES;
 
-export const STRICT_BILLED_NOTE =
-  "Strict is billed from the next trace. Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
+/** How a team or project keeps Strict when the organization moves to Essential. */
+export const STRICT_RULES_KEPT_NOTE =
+  "Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
+export const STRICT_BILLED_NOTE = `Strict is billed from the next trace. ${STRICT_RULES_KEPT_NOTE}`;
 
 export const STRICT_RULE_BASED_BADGE = "Currently on rule-based (Presidio), no charge";
 export const SWITCH_TO_MODEL_LABEL = "Switch to the PII Redaction Model";
@@ -211,6 +213,8 @@ type LevelChangeConfirmation = {
   title: string;
   description: string;
   confirmLabel: string;
+  /** Set when it turns on priced Strict, where a free allowance is told (ADR 002). */
+  turnsOnPricedStrict?: true;
 };
 
 /** A confirmation that records the acceptance moves every Strict rule of the organization. */
@@ -244,6 +248,7 @@ export function levelChangeConfirmation({
       title: "Turn on Strict?",
       description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}Turn it on?`,
       confirmLabel: "Turn on Strict",
+      turnsOnPricedStrict: true,
     };
   }
   return replaceCustomConfirmation({ from, to });

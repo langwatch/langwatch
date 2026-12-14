@@ -162,7 +162,7 @@ export class PiiRedactionModelUsageService {
     line,
   }: {
     call: RoutingCall;
-    outcome: "not_licensed" | "not_accepted" | "routing_error";
+    outcome: "not_licensed" | "not_accepted" | "free_allowance_used" | "routing_error";
     line: boolean;
   }): void {
     const { organizationId, characters } = call;

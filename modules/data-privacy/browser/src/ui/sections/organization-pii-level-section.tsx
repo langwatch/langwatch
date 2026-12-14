@@ -5,6 +5,7 @@
 
 import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-contract";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
+import { Text } from "@langwatch/design-system/primitives";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { type InFlight, useInFlight } from "../../behavior/use-in-flight.ts";
@@ -27,7 +28,12 @@ import {
   withOrganizationPiiLevel,
 } from "../../model/pii-redaction-level-offer.ts";
 import type { PrivacyAnchor } from "../../model/privacy-anchor.ts";
+import {
+  freeAllowanceDialogNoteOf,
+  freeAllowanceViewOf,
+} from "../../model/pii-strict-free-allowance.ts";
 import { OrganizationPiiLevelPicker } from "../blocks/organization-pii-level-picker.tsx";
+import { StrictFreeAllowanceUsedBanner } from "../elements/strict-free-allowance-used-banner.tsx";
 
 /** A pick shown before its save lands, for the organization it was made for. */
 type Pick = {
@@ -208,6 +214,14 @@ export function OrganizationPiiLevelSection({
   // Read live: a choice waiting for the price asks with it once the plan answers.
   const step = asking ? stepOf(asking) : null;
   const confirmation = piiLevelStepDialog(step);
+  const freeAllowance = freeAllowanceViewOf({
+    shown: snapshot.piiStrictFreeAllowance,
+    level: stored,
+  });
+  const dialogNote = freeAllowanceDialogNoteOf({
+    turnsOnPricedStrict: confirmation?.turnsOnPricedStrict === true,
+    view: freeAllowance,
+  });
   const readPrice = () => readingPrice.run(priceReaderOf(model));
   const choose = (choice: Asking) => {
     const next = stepOf(choice).kind;
@@ -238,6 +252,7 @@ export function OrganizationPiiLevelSection({
 
   return (
     <>
+      <StrictFreeAllowanceUsedBanner view={freeAllowance} />
       <OrganizationPiiLevelPicker
         level={shown}
         pendingLevel={asking?.kind === "level" ? asking.level : null}
@@ -254,6 +269,7 @@ export function OrganizationPiiLevelSection({
         onSwitchToModel={
           acceptance === "can-accept" ? () => choose({ organizationId, kind: "switch" }) : undefined
         }
+        freeAllowance={freeAllowance}
       />
       <ConfirmDialog
         open={confirmation !== null}
@@ -273,7 +289,9 @@ export function OrganizationPiiLevelSection({
         confirmLabel={confirmation?.confirmLabel}
         loading={step?.kind === "wait" && readingPrice.inFlight}
         tone="default"
-      />
+      >
+        <Text hidden={!dialogNote}>{dialogNote}</Text>
+      </ConfirmDialog>
     </>
   );
 }

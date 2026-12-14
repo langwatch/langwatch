@@ -12,6 +12,7 @@ import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import { describe, expect, it } from "vitest";
 
+import { MemoryPiiRedactionSpendTotalRepository } from "../../repositories/memory/memory.pii-redaction-spend-total.repository.ts";
 import { buildPiiRedactionSpendPipeline } from "../pii-redaction-spend.pipeline.ts";
 
 const ORGANIZATION_ID = "organization-1";
@@ -36,7 +37,11 @@ function harness() {
     eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  const registered = eventing.register(buildPiiRedactionSpendPipeline());
+  const registered = eventing.register(
+    buildPiiRedactionSpendPipeline({
+      spendTotals: MemoryPiiRedactionSpendTotalRepository.create(),
+    }),
+  );
   const stored = () =>
     eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,

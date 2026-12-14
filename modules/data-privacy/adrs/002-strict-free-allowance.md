@@ -1,0 +1,70 @@
+# Strict's first $1.00 free for a free organisation on Cloud
+
+**Status:** Accepted
+
+**Behavioural contract:** [Strict free allowance](../specs/pii-strict-free-allowance.feature)
+
+## Context
+
+On LangWatch Cloud an organisation admin can accept the Strict price (ADR-201 decision 15) on
+any plan. Its traces and its gateway `/v1/pii/*` calls then run on the paid PII Redaction Model,
+but billing's monthly report charges only usage-billed organisations, so a free organisation
+runs the model for nothing. We want a free organisation to try Strict, then stop.
+
+## Decision
+
+1. **Allowance.** A free organisation gets its first $1.00 of priced Strict spend
+   (`PII_STRICT_FREE_ALLOWANCE_NANO_USD`, about 2M characters). Counted spend is every priced call
+   of the organisation's whole life, including calls made before this shipped and calls made
+   while it was on a paying plan. An unpriced (free-listed) call never counts. So a Growth
+   organisation that drops to Free is usually already past $1.00 and goes straight to the basic
+   check. That is intended.
+2. **Who is free.** One rule, `piiStrictFreeAllowanceOf` in
+   `process/src/rules/pii-strict-free-allowance.rules.ts`, reads billing's usage-billed fact:
+   usage billed pays on the monthly bill; on a paying plan the meter does not bill (the old
+   tiered plans) is uncapped and sees nothing, as today; anything else, and an organisation
+   billing never told us about, is free. We use the fact, not `EntitlementApi` `plan.free`: a
+   payment-failed Growth organisation still counts as billed.
+3. **Two folds of our own.** data-privacy keeps a copy of billing's usage-billed fact
+   (`PiiRedactionUsageBilling`, newest stamp wins, a real fact wins a tie, as the Instant Evals
+   judge folds it, ADR-174 decision 17) and a Postgres state projection on its own spend
+   pipeline summing `priceNanoUsd` per organisation (`PiiRedactionSpendTotal`). It calls no
+   gateway or billing `*Api`. Billing's fact gains an optional `paidPlan` (an active, non-free
+   subscription), so tiered organisations are told apart with no new peer. Delivery is
+   at-least-once and a retried call can restage the same request, so the total keeps the last
+   1000 request ids it added and skips a repeat; it drops them once the total reaches $1.00,
+   where a repeat can no longer change the answer.
+4. **History.** The spend events are on the `pii_redaction_spend` aggregate, which
+   `event-log-retention-policy.ts` classes `indefinite`, so their `event_log` rows never expire.
+   That class landed in the same commit as the pipeline (#9505), so every priced call since the
+   first is in the log, and a projection replay from the start of the log rebuilds every total.
+5. **Routing.** With the flag on, a free organisation that accepted runs the model until its
+   spend reaches $1.00, then Presidio with the fallback reason `free_allowance_used`. A failed
+   read is `routing_error`, so the batch stays off the model. Paying, tiered, free-listed and
+   self-hosted organisations are unchanged.
+6. **Gateway door.** `/v1/pii/detect` and `/v1/pii/redact` refuse a free organisation past its
+   allowance with `pii_free_allowance_used`, HTTP 402, before the model runs. A failed read
+   fails the call, unpriced.
+7. **Settings page.** The settings snapshot carries the allowance only where it applies. The
+   Upgrade to Growth link is written inline (`/settings/subscription?checkout=growth`), so the
+   billing browser package is untouched. The Usage page is out of scope: billing owns it.
+
+## Rollout
+
+Behind the per-organisation flag `release_pii_strict_free_allowance`; off is today's behaviour.
+Turn it on only after both background steps ran, or a paying organisation with no folded fact
+reads as free:
+
+- `billing:record-usage-billing-catch-up-for-pii` re-sends every organisation's usage-billed
+  fact (the first catch-up ran before data-privacy folded it, and nothing replays history).
+- `data-privacy:replay-pii-redaction-spend-totals` rebuilds each spend total from the log.
+
+## Trade-offs
+
+- **Overshoot.** Routing caches the answer for 60 seconds and both folds are eventual, so a free
+  organisation can run a few cents past $1.00. We accept it and never bill it: billing does not
+  charge free organisations.
+- **Tiered organisations.** Open question for the owner: uncapped and unbilled (today's
+  behaviour, the default here) or capped. Flipping it is one line in the rule.
+- **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
+  billing's contract is a follow-up.

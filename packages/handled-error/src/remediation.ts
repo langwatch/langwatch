@@ -1118,6 +1118,13 @@ const registry = {
     ],
   },
 
+  pii_free_allowance_used: {
+    tips: [
+      "A free organization's first $1.00 of PII Redaction 1 is free; this one is used",
+      "Upgrade to Growth in Settings, then Plan & billing, and send the same call again",
+    ],
+  },
+
   pii_price_not_accepted: {
     tips: [
       "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",

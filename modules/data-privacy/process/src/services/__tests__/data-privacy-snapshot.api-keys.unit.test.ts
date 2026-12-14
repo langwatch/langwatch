@@ -90,6 +90,7 @@ function snapshots({
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll },
     acceptance: { isAccepted: async () => true },
+    allowance: { shownAllowanceOf: async () => ({ kind: "none" }) },
     clock: () => fromDate(NOW),
   });
 }

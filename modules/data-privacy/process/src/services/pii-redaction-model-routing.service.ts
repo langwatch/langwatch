@@ -13,6 +13,10 @@ import {
   PII_REDACTION_MODEL_FREE_FLAG,
 } from "../rules/pii-redaction-model.rules.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
+import type {
+  PiiStrictFreeAllowanceCap,
+  PiiStrictFreeAllowanceService,
+} from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -34,6 +38,8 @@ type PiiRedactionModelRouting =
   | Readonly<{ kind: "presidio" }>
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>)
+  /** Cloud, a free organization whose Strict free allowance is used (ADR 002). */
+  | (Refused & Readonly<{ kind: "free_allowance_used" }>)
   /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
@@ -53,6 +59,8 @@ type RoutingDependencies = {
   /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
   selfHosted: boolean;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
+  /** Whether a free organization's priced Strict may still run (ADR 002). */
+  allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
   now: () => number;
 };
 
@@ -71,6 +79,8 @@ export class PiiRedactionModelRoutingService {
   readonly #acceptances: ProjectLookupCacheService<boolean>;
   /** Whether each organization is on a paid plan, keyed by organization id; Cloud evaluations. */
   readonly #paid: ProjectLookupCacheService<boolean>;
+  /** Each organization's Strict free allowance cap, keyed by organization id; Cloud only. */
+  readonly #caps: ProjectLookupCacheService<PiiStrictFreeAllowanceCap>;
   private readonly deps: RoutingDependencies;
 
   private constructor(deps: RoutingDependencies) {
@@ -82,6 +92,7 @@ export class PiiRedactionModelRoutingService {
     this.#free = cache<boolean>();
     this.#acceptances = cache<boolean>();
     this.#paid = cache<boolean>();
+    this.#caps = cache<PiiStrictFreeAllowanceCap>();
   }
 
   /**
@@ -137,9 +148,9 @@ export class PiiRedactionModelRoutingService {
   }
 
   /**
-   * Cloud: the free list reaches the model unpriced, an admin's acceptance priced, neither stays
-   * on Presidio. Read once, here: a call is priced as it was routed and never by a read made
-   * after it answered, so a free-list change during a call cannot price it (ADR-201).
+   * Cloud: the free list reaches the model unpriced, an admin's acceptance priced unless a free
+   * organization used its free allowance (ADR 002), else Presidio. Read once, here: a call is
+   * priced as it was routed, never by a read made after it answered (ADR-201).
    */
   async #cloudRoutingOf({
     organizationId,
@@ -154,9 +165,16 @@ export class PiiRedactionModelRoutingService {
       firstInAMinute = true;
       return this.deps.organizations.isPiiRedactionModelAccepted({ organizationId });
     });
-    return accepted
-      ? { kind: "model", organizationId, priced: true }
-      : { kind: "not_accepted", organizationId, firstInAMinute };
+    if (!accepted) return { kind: "not_accepted", organizationId, firstInAMinute };
+
+    let capRead = false;
+    const cap = await this.#caps.get(organizationId, () => {
+      capRead = true;
+      return this.deps.allowance.capOf({ organizationId });
+    });
+    return cap === "allowance_used"
+      ? { kind: "free_allowance_used", organizationId, firstInAMinute: capRead }
+      : { kind: "model", organizationId, priced: true };
   }
 
   /**

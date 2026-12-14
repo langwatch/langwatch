@@ -19,6 +19,8 @@ import {
 
 import type { DataPrivacyModule } from "../app/data-privacy.app.ts";
 import type { DataPrivacyRepositories } from "../repositories/data-privacy.repositories.ts";
+import type { PiiRedactionSpendTotalRepository } from "../repositories/pii-redaction-spend-total.repository.ts";
+import { piiRedactionSpendTotalProjection } from "./pii-redaction-spend-total.projection.ts";
 import {
   type PiiRedactionSpendPricedEvent,
   piiRedactionSpendPricedEventSchema,
@@ -31,12 +33,17 @@ export type PiiRedactionSpendPipeline = StaticPipelineDefinition<
   { name: "recordSpendPriced"; payload: PiiRedactionSpendPricedEventData }
 >;
 
-export function buildPiiRedactionSpendPipeline(): PiiRedactionSpendPipeline {
+export function buildPiiRedactionSpendPipeline({
+  spendTotals,
+}: {
+  spendTotals: PiiRedactionSpendTotalRepository;
+}): PiiRedactionSpendPipeline {
   return definePipeline({
     name: PII_REDACTION_SPEND_PIPELINE_NAME,
     aggregate: defineAggregate({ type: PII_REDACTION_SPEND_AGGREGATE_TYPE }),
   })
     .withEvents([piiRedactionSpendPricedEventSchema])
+    .withPostgresProjection(piiRedactionSpendTotalProjection({ store: spendTotals }))
     .withCommand("recordSpendPriced", RecordPiiRedactionSpendPricedCommand)
     .build();
 }
