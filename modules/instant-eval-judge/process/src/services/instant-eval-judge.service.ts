@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_FREE_BUDGET_USD,
+  INSTANT_EVAL_PRICING,
   InstantEvalFreeBudgetExhaustedError,
   InstantEvalJudgeStoppedError,
   isInstantEvalSpendBillable,
@@ -76,6 +77,14 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   recordSpendPriced: (fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>;
   mintRequestId: () => string;
   now: () => Instant;
+  /**
+   * The most a routed search call can cost us, in nano-USD; none when the call does not route.
+   * A free organization is admitted only when this at the markup fits in what is left.
+   */
+  routedSearchCeilingNanoUsd?: (input: {
+    text: string;
+    questions: InstantEvalClassification["questions"];
+  }) => number | undefined;
   /** The published rates; a test names its own so a price comes out round. */
   pricing?: InstantEvalPricing;
   logger?: InstantEvalJudgeLogger;
@@ -197,7 +206,11 @@ export class InstantEvalJudgeService {
       const judgement = await this.classifyOnce({ ...call, requestKey });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
-    const admission = await this.admit({ projectId, isRouted: call.route !== undefined });
+    const admission = await this.admit({
+      projectId,
+      isRouted: call.route !== undefined,
+      reserveNanoUsd: this.searchReserveNanoUsd(call),
+    });
     if (admission.outcome === "refused") return admission;
 
     const spend = { organizationId: admission.organizationId, projectId, requestKey };
@@ -218,9 +231,12 @@ export class InstantEvalJudgeService {
   async admit({
     projectId,
     isRouted,
+    reserveNanoUsd = 0,
   }: {
     projectId: string;
     isRouted: boolean;
+    /** A routed search call's worst-case price, which must fit in a free organization's dollar. */
+    reserveNanoUsd?: number;
   }): Promise<InstantEvalJudgeAdmission> {
     // Off cloud nothing judges, so the project's placement is never the reason to give. A routed
     // call needs no hosted classifier key: boot checks the keys its table can reach.
@@ -238,7 +254,7 @@ export class InstantEvalJudgeService {
     }
 
     const { organizationId } = placement;
-    const budget = await this.budgetOf({ organizationId });
+    const budget = await this.budgetOf({ organizationId, reserveNanoUsd });
     if (budget.outcome === "exhausted") {
       const { message } = new InstantEvalFreeBudgetExhaustedError({
         spentUsd: budget.spentUsd,
@@ -372,8 +388,23 @@ export class InstantEvalJudgeService {
     return this.deps.pricing ? { pricing: this.deps.pricing } : {};
   }
 
+  /** The search call's worst-case price at the markup; zero for any other call. */
+  private searchReserveNanoUsd({ route, text, questions }: InstantEvalClassification): number {
+    if (route?.job !== "search") return 0;
+    const ceiling = this.deps.routedSearchCeilingNanoUsd?.({ text, questions });
+    if (ceiling === undefined) return 0;
+    const { markup } = this.deps.pricing ?? INSTANT_EVAL_PRICING;
+    return Math.ceil(ceiling * markup);
+  }
+
   /** Only the judge call reads the usage-billing copy; an organization never folded is capped. */
-  private async budgetOf({ organizationId }: { organizationId: string }) {
+  private async budgetOf({
+    organizationId,
+    reserveNanoUsd = 0,
+  }: {
+    organizationId: string;
+    reserveNanoUsd?: number;
+  }) {
     const { usageBilling, spend } = this.deps.repositories;
     const [billing, total] = await Promise.all([
       usageBilling.getUsageBilling({ organizationId }),
@@ -382,6 +413,7 @@ export class InstantEvalJudgeService {
     return instantEvalJudgeBudgetOf({
       usageBilled: billing.outcome === "folded" && billing.fact.usageBilled,
       spentNanoUsd: total.spendNanoUsd,
+      reserveNanoUsd: BigInt(reserveNanoUsd),
     });
   }
 

@@ -714,6 +714,12 @@ export const instantEvalJudgeRouteRequestSchema: InstantEvalJudgeRouteRequestSch
   instantEvalJudgeRouteRequestSchemaDefinition;
 export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteRequestSchema>;
 
+/**
+ * The route every routed Instant call sends: the search job, no mode. A mode would change the
+ * kept-result key, so a call carrying one would stop matching the answers queries already keep.
+ */
+export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
+
 /** How a routed judgement was answered; never a provider's error text. */
 export interface InstantEvalJudgeRouting {
   /** Verdicts each backend supplied, by backend name. */

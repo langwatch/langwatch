@@ -73,6 +73,7 @@ function harness({
   mint,
   decisionAnswer,
   spend,
+  searchCeilingNanoUsd,
 }: {
   isCloud?: boolean;
   hasClassifier?: boolean;
@@ -87,6 +88,8 @@ function harness({
   mint?: () => string;
   decisionAnswer?: () => InstantEvalDecisionModelAnswer;
   spend?: InstantEvalProviderSpend;
+  /** What the leaf says a routed search call can cost; absent means it does not route. */
+  searchCeilingNanoUsd?: number;
 } = {}) {
   const repositories = {
     ...MemoryInstantEvalJudgeRepositories.create(),
@@ -142,6 +145,7 @@ function harness({
     routePricing,
     limiter,
     isCloud,
+    routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd,
     // The spend pipeline's subscriber, stood in: one row per request, never rewritten. The fact
     // goes through the event schema first, as the real command's send does, so a fact production
     // would refuse fails here too.
@@ -995,5 +999,53 @@ describe("given the unmetered classify the Api and the judge call share", () => 
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
     });
+  });
+});
+
+describe("given a routed search call", () => {
+  const routed = { ...call, route: { job: "search" } } as const;
+  const HALF_DOLLAR = ONE_DOLLAR / 2n;
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it.each([
+    ["just under", 384_615_384, "judged"],
+    ["just over", 384_615_385, "refused"],
+  ])(
+    "answers a free organization at 0.50 USD %s the line by its worst case at the markup",
+    async (_, ceiling, outcome) => {
+      const { service, seed } = harness({
+        spentNanoUsd: HALF_DOLLAR,
+        searchCeilingNanoUsd: ceiling,
+      });
+      await seed();
+
+      const answer = await service.judge(routed);
+
+      expect(answer).toMatchObject({
+        outcome,
+        ...(outcome === "refused" ? { code: "instant_eval_free_budget_exhausted" } : {}),
+      });
+    },
+  );
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("admits a usage-billed organization whatever the worst case", async () => {
+    const { service, seed } = harness({
+      usageBilled: true,
+      spentNanoUsd: HALF_DOLLAR,
+      searchCeilingNanoUsd: 50_000_000_000,
+    });
+    await seed();
+
+    expect((await service.judge(routed)).outcome).toBe("judged");
+  });
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("leaves an unrouted call, and a call on another route, admitted as before", async () => {
+    const { service, seed } = harness({ spentNanoUsd: HALF_DOLLAR, searchCeilingNanoUsd: 9e9 });
+    await seed();
+
+    expect((await service.judge(call)).outcome).toBe("judged");
+    expect((await service.judge({ ...call, route: { job: "llm_judge" } })).outcome).toBe("judged");
   });
 });

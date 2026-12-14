@@ -72,6 +72,14 @@ An unrouted judged query's hold rates: the dearest base input rate a search or L
 queryHoldPricing(): Promise<InstantEvalPricing>;
 ```
 
+#### `routedSearchCall`
+
+Whether a call of these yes or no questions really routes with the search route, and the most it can cost us. Unrouted off LangWatch Cloud, for a question that is not yes or no, for none or more than 20 questions, or where the deployed table's search slots reach only the hosted classifier: callers then send no route, so a kept answer is never named as a routed one.
+
+```typescript
+routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
+```
+
 #### `copyLedgerSpend`
 
 Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.

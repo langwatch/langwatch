@@ -63,6 +63,12 @@ export interface InstantEvalJudgeApi {
    */
   queryHoldPricing(): Promise<InstantEvalPricing>;
   /**
+   * Whether yes or no questions really route with the search route, and the most it can cost us.
+   * Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search
+   * slots reach only the hosted classifier: callers then send no route.
+   */
+  routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
+  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
@@ -199,6 +205,26 @@ export function isInstantEvalJudgeEvaluatorType(evaluatorType: string | undefine
  * its own decision models still run. Read by every caller that would reach the hosted judge.
  */
 export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled";
+
+/**
+ * Routes every use of LangWatch Instant (runs, judged queries, yes or no LLM judges, the API door)
+ * through the judge router with the search route. Read by each caller that would send the route.
+ */
+export const INSTANT_EVALS_ROUTED_FLAG = "release_instant_evals_routed";
+
+/** The questions and the longest text a routed search call may carry. */
+export interface InstantEvalRoutedSearchCallInput {
+  readonly text: string;
+  readonly questions: readonly InstantEvalQuestion[];
+}
+
+/** `ceilingNanoUsd`: the most the call's sends can cost us, summed over the plan, in nano-USD. */
+export type InstantEvalRoutedSearchCall =
+  | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "routed"; ceilingNanoUsd: number }>;
+
+/** The most questions one routed call takes: Evals' own cap, and LLM legs send one each. */
+export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;
 
 /** One judge call. A signal stops the classifier, never the record of what it was paid. */
 export interface InstantEvalJudgeCall extends InstantEvalClassification {

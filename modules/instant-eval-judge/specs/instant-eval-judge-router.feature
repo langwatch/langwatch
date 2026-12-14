@@ -372,6 +372,53 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the search router flag is read with no targeting rule, on LangWatch Cloud or self-hosted
     Then it is off, so no judged query sends the "search" route until a rule turns it on
 
+  @unit
+  Scenario: Routed Instant has one umbrella flag, off everywhere by default
+    Given the feature flag registry
+    When the routed Instant flag is read with no targeting rule, on LangWatch Cloud or self-hosted
+    Then it is off, so no run, judged query, yes or no judge or API call sends the "search" route
+
+  @unit
+  Scenario: The queries-only flag keeps its scope
+    Given the feature flag registry
+    When the search router flag is read
+    Then it is still a product flag, off everywhere, that routes judged queries alone
+    And its text says the routed Instant flag routes queries too
+
+  # --- The routed search call: one read every caller asks before it sends the route ---
+
+  @unit
+  Scenario: A yes or no call routes with the search route when the table reaches an LLM
+    Given an install on LangWatch Cloud whose route table sends a search slot to an LLM
+    When a call of up to 20 yes or no questions asks whether it routes
+    Then the answer is routed, with the most the call can cost us in nano-USD
+
+  @unit
+  Scenario: A call with no search table sends no route
+    Given a route table whose search slots reach only the hosted classifier, or an install off LangWatch Cloud, or a backend with no price
+    When a call asks whether it routes
+    Then the answer is unrouted, so no caller names a kept classifier answer as a routed one
+
+  @unit
+  Scenario: Score, category and mixed calls send no route
+    Given a call with a score question, a category question, a mix of kinds, no question or more than 20
+    When it asks whether it routes
+    Then the answer is unrouted, so it keeps today's single classifier call
+
+  @unit
+  Scenario: A routed call is held at its worst case
+    Given a plan that may send a gate, a primary, a pair, an escalation and their fallbacks
+    When the call's ceiling is read
+    Then it is the sum of the worst case of every send the plan may make
+    And no pattern of failing and answering legs bills more than that ceiling
+
+  @unit
+  Scenario: A free organization is admitted for a routed call only if its worst case fits
+    Given a free organization that has spent part of its dollar
+    When a call with the "search" route arrives whose worst case at the markup passes what is left
+    Then it is refused as the free budget exhausted and nothing is sent
+    And a call that fits, a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
+
   # --- A judged query's cost ceiling (ADR-190 decision 13) ---
 
   @unit
