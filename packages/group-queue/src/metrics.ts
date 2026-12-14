@@ -77,6 +77,20 @@ export const gqJobsRetriedTotal = counter({
   description: "Total number of intermediate retry attempts",
 });
 
+/** Re-stages of a planned wait (a GroupQueueError marked `waiting`), kept out of the retries. */
+export const gqJobsWaitedTotal = counter({
+  name: "gq_jobs_waited_total",
+  description:
+    "Total number of jobs re-staged after the delay their handler named while waiting on work still running elsewhere; a planned wait spends no attempt, so gq_jobs_retried_total leaves it out",
+});
+
+/** The waits of a job already waiting past the surfacing window: a wait that may never end. */
+export const gqJobsLongWaitsTotal = counter({
+  name: "gq_jobs_long_waits_total",
+  description:
+    "Total number of planned waits re-staged for a job that has been waiting longer than the surfacing window (6 h); a steady rate names a wait that is not ending",
+});
+
 export const gqJobsExhaustedTotal = counter({
   name: "gq_jobs_exhausted_total",
   description: "Total number of jobs that exhausted all retry attempts",

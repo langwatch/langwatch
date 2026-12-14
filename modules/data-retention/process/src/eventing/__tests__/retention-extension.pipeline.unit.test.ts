@@ -81,7 +81,7 @@ async function harness({ refuseRaises = 0 }: { refuseRaises?: number } = {}) {
   const billing = eventing.register(billingStandIn());
   eventing.register(app.seatPolicyPipeline());
   const extension = eventing.register(
-    app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10 }),
+    app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10, rewriteWaitMs: () => 10 }),
   );
   app.connectRetentionExtensionCommands(extension.commands);
 

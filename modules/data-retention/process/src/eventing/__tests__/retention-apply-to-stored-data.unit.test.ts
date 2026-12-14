@@ -72,7 +72,7 @@ function harness() {
     app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10 }),
   );
   app.connectRetentionExtensionCommands(extension.commands);
-  return { app, eventing, retroactive };
+  return { app, eventing, retroactive, commands: extension.commands };
 }
 
 describe("given an organization with three projects and stored data", () => {
@@ -179,6 +179,62 @@ describe("given an organization with three projects and stored data", () => {
       } finally {
         await eventing.close();
       }
+    });
+  });
+
+  describe("given a rewrite of the project's stored traces is still running", () => {
+    const projectId = retentionTestGraph.projectId;
+    const command = ({ mode, extensionId }: { mode: "raise" | "apply"; extensionId: string }) => ({
+      tenantId: projectId,
+      organizationId,
+      projectId,
+      extensionId,
+      category: "traces" as const,
+      mode,
+      occurredAt: 1_790_000_000_000,
+    });
+    const refusalOf = (sent: Promise<unknown>): Promise<unknown> =>
+      sent.then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    describe("when the command to raise or apply the project's traces runs", () => {
+      /** @scenario "A rewrite still running makes the command wait instead of failing" */
+      it("waits half a minute to a minute, a wait the queue spends no attempt on, and records nothing", async () => {
+        const { eventing, retroactive, commands } = harness();
+        try {
+          // The first raise starts a rewrite the memory store reports running until it is killed.
+          await commands.applyRetentionExtension.send(
+            command({ mode: "raise", extensionId: "e1" }),
+          );
+          retroactive.refuseNextRaises = 1;
+          const refusals = [
+            await refusalOf(
+              commands.applyRetentionExtension.send(command({ mode: "raise", extensionId: "e2" })),
+            ),
+            await refusalOf(
+              commands.applyRetentionExtension.send(command({ mode: "raise", extensionId: "e3" })),
+            ),
+            await refusalOf(
+              commands.applyRetentionExtension.send(command({ mode: "apply", extensionId: "e4" })),
+            ),
+          ];
+
+          for (const refusal of refusals) {
+            expect(refusal).toMatchObject({ retryable: true, waiting: true });
+            expect(Reflect.get(Object(refusal), "retryAfterMs")).toBeGreaterThanOrEqual(30_000);
+            expect(Reflect.get(Object(refusal), "retryAfterMs")).toBeLessThanOrEqual(60_000);
+            expect(Reflect.get(Object(Reflect.get(Object(refusal), "cause")), "code")).toBe(
+              "data_retention_mutation_in_progress",
+            );
+          }
+          expect(retroactive.raises).toHaveLength(1);
+          expect(retroactive.applies).toHaveLength(0);
+        } finally {
+          await eventing.close();
+        }
+      });
     });
   });
 });

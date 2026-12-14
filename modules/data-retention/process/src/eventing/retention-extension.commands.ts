@@ -1,5 +1,7 @@
+import { RetroactiveMutationInProgressError } from "@langwatch/data-retention-contract";
 import type { Command, CommandHandler } from "@langwatch/eventing";
 import { createTenantId, defineCommandSchema, EventUtils } from "@langwatch/eventing";
+import { GroupQueueError } from "@langwatch/group-queue";
 
 import type { DataRetentionService } from "../services/data-retention.service.ts";
 import {
@@ -170,10 +172,43 @@ export class RequestStoredRetentionApplyCommand implements CommandHandler<
   }
 }
 
+/** Half a minute to a minute, spread so a project's waiting categories do not re-run in step. */
+const rewriteWaitMs = (): number => 30_000 + Math.floor(Math.random() * 30_000);
+
+/**
+ * A rewrite still running on the rows a raise or apply would rewrite. The queue re-runs the command
+ * after `retryAfterMs` without spending an attempt, however long the rewrite runs: a raise that
+ * never applies would let the old, shorter period delete the rows early.
+ */
+export class RetentionRewriteStillRunningError extends GroupQueueError {
+  constructor({
+    category,
+    retryAfterMs,
+    cause,
+  }: {
+    category: string;
+    retryAfterMs: number;
+    cause: RetroactiveMutationInProgressError;
+  }) {
+    const running = cause.blocked.map(({ table, mutationId }) => `${table} (${mutationId})`);
+    super({
+      queueName: "data_retention_extension",
+      operation: "applyRetentionExtension",
+      message:
+        `${category} waits for an earlier retention rewrite still running` +
+        (running.length > 0 ? ` on ${running.join(", ")}` : ""),
+      cause,
+      waiting: true,
+      retryAfterMs,
+    });
+    this.name = "RetentionRewriteStillRunningError";
+  }
+}
+
 /**
  * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
- * retention and records it. A
- * rewrite still running on those rows throws, so the command is retried until it applies.
+ * retention and records it. A rewrite still running on those rows makes it wait, re-run by the
+ * queue without spending an attempt, until it applies.
  */
 export class ApplyRetentionExtensionCommand implements CommandHandler<
   Command<ApplyRetentionExtensionCommandData>,
@@ -185,14 +220,20 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     "Raise one project's stored rows to its lengthened retention",
   );
 
-  private constructor(private readonly retention: StoredRetentionWriter) {}
+  private constructor(
+    private readonly retention: StoredRetentionWriter,
+    private readonly waitMs: () => number,
+  ) {}
 
   static create({
     retention,
+    waitMs = rewriteWaitMs,
   }: {
     retention: StoredRetentionWriter;
+    /** How long a command refused by a running rewrite waits before it re-runs. */
+    waitMs?: () => number;
   }): ApplyRetentionExtensionCommand {
-    return new ApplyRetentionExtensionCommand(retention);
+    return new ApplyRetentionExtensionCommand(retention, waitMs);
   }
 
   async handle(
@@ -200,10 +241,7 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
   ): Promise<RetentionAppliedEvent[]> {
     const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
     const mode = command.data.mode ?? "raise";
-    const { tables, retentionDays } =
-      mode === "apply"
-        ? await this.retention.applyStoredRetention({ projectId, category })
-        : await this.retention.raiseStoredRetention({ projectId, category });
+    const { tables, retentionDays } = await this.rewrite({ mode, projectId, category });
     return [
       EventUtils.createEvent<RetentionAppliedEvent>({
         aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
@@ -227,6 +265,29 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
         idempotencyKey: `retention-applied:${extensionId}:${projectId}:${category}`,
       }),
     ];
+  }
+
+  private async rewrite({
+    mode,
+    projectId,
+    category,
+  }: {
+    mode: "raise" | "apply";
+    projectId: string;
+    category: ApplyRetentionExtensionCommandData["category"];
+  }): ReturnType<StoredRetentionWriter["raiseStoredRetention"]> {
+    try {
+      return mode === "apply"
+        ? await this.retention.applyStoredRetention({ projectId, category })
+        : await this.retention.raiseStoredRetention({ projectId, category });
+    } catch (error) {
+      if (!(error instanceof RetroactiveMutationInProgressError)) throw error;
+      throw new RetentionRewriteStillRunningError({
+        category,
+        retryAfterMs: this.waitMs(),
+        cause: error,
+      });
+    }
   }
 
   static getAggregateId(payload: ApplyRetentionExtensionCommandData): string {

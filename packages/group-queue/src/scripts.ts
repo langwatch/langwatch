@@ -2234,8 +2234,8 @@ export interface GroupRetryRestage {
   backoffMs: number;
   /** The dispatch's token; without it the active key alone decides ownership, as before. */
   claimToken?: string;
-  /** Recorded on the group's retry chain in the same atomic step. */
-  attempt: number;
+  /** Recorded on the group's retry chain in the same atomic step; absent, the chain is kept. */
+  attempt?: number;
   attemptTtlSec: number;
   /** A hand-back: `workerId` passes the group over for `ttlMs`, or until this job completes. */
   passOver?: { workerId: string; ttlMs: number };
@@ -3348,7 +3348,7 @@ export class GroupStagingScripts {
         String(retryTtlSec),
         `${this.keyPrefix}tenant_active_z:`,
         String(nowEpochMs()),
-        String(attempt),
+        attempt === undefined ? "" : String(attempt),
         String(attemptTtlSec),
         String(this.tenantConcurrencyCap),
         claimToken,

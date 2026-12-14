@@ -1,0 +1,52 @@
+Feature: GroupQueue re-runs a job that waits on other work, without spending an attempt
+  As the queue shared by every pipeline's jobs
+  I want a handler that is waiting on work still running elsewhere to say so
+  So that an expected wait re-runs after the delay it names and never uses up the job's
+  attempts, blocks its group or dead-letters the job, however long the other work runs.
+
+  A handler marks a wait by throwing a queue error with `waiting` and the delay it names.
+  The queue re-stages the job after that delay (at least a second) on the same attempt: it
+  writes no attempt to the group's retry chain, records no failure for the group and calls
+  no failure audit, and it never exhausts on a wait, even past the attempt budget. Meanwhile
+  the group's other jobs run first. Every wait counts on gq_jobs_waited_total and logs at
+  debug; once a job has waited longer than the surfacing window (six hours) each wait logs at
+  warn with when it started waiting and counts on gq_jobs_long_waits_total, so a wait that
+  never ends is seen without blocking the group.
+  An error that names a delay without the mark is still a failed attempt (an overload).
+
+  @integration
+  Scenario: A waiting job is re-staged after its delay on the same attempt
+    Given a job whose handler waits once, naming a delay of a second and a half, then succeeds
+    When the worker processes it
+    Then it runs again no sooner than that delay, on its first attempt
+    And the wait counts on gq_jobs_waited_total, not on gq_jobs_retried_total
+    And its group records no failure
+
+  @integration
+  Scenario: A job at its attempt budget that waits is re-staged, not blocked
+    Given a group whose retry chain has used every attempt of the budget
+    And a job in it whose handler waits once, then succeeds
+    When the worker processes it
+    Then the job runs again on the same attempt and succeeds
+    And its group is not blocked
+
+  @unit
+  Scenario: A wait longer than the surfacing window is surfaced
+    Given a job that started waiting longer ago than the surfacing window
+    When its handler waits again
+    Then the wait is surfaced, keeping when the job started waiting
+    And a job that started waiting within the window is not
+
+  @integration
+  Scenario: A delay without the wait mark still spends an attempt
+    Given a job whose handler throws a queue error naming a delay but no wait, then succeeds
+    When the worker processes it
+    Then it runs again on its next attempt and counts as a retry, not a wait
+
+  @integration
+  Scenario: A waiting job lets its group's other jobs run, each on its first attempt
+    Given a group holding a job that waits twice and then succeeds, followed by another job
+    When the worker processes the group
+    Then the other job runs on its first attempt while the first one waits
+    And the waiting job runs on its first attempt once it stops waiting
+    And the group is never blocked and records no failure

@@ -143,6 +143,8 @@ export interface GroupQueueFailureDecision {
    * the job may use the longer overload attempt budget before its group blocks.
    */
   retryAfterMs?: number;
+  /** A planned wait, not a failure: re-staged after `retryAfterMs` on the same attempt. */
+  waiting?: boolean;
 }
 
 export interface GroupQueueFailureClassifier {
