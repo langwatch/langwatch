@@ -365,6 +365,12 @@ Feature: paymentsim, a local stand-in for Stripe
     Scenario: A dev build hosts paymentsim in the combined process
       Then `service combined` and `service paymentsim` both run it
 
+    @unit
+    Scenario: A dispute, its close and a refund are raised from the terminal
+      When I run `haven sim payment dispute <charge>`, `close-dispute <dispute> --status won` or `refund <charge> --amount <minor>`
+      Then each calls paymentsim's control API for that charge or dispute
+      And a close without won or lost, or an amount that is not a number, is refused before any call
+
   Rule: Billing against paymentsim
 
     @integration

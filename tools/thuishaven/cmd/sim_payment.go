@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|list|usage|complete <checkout id>|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|requires_action]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
+const paymentUsage = "usage: haven sim payment <status|customers|subscriptions|checkouts|invoices|refunds|disputes|list|usage|complete <checkout id>|dispute <charge> [--amount <minor>] [--reason <r>]|close-dispute <dispute id> --status won|lost|refund <charge> [--amount <minor>]|retry <invoice id>|advance --seconds <n>|fault --customer <id> [--times <n>] [--kind decline|requires_action]|fault off|deliver --ids <a,b> [--secret <s>]|hold|release|clear> [--json]"
 
 // runPayment is `haven sim payment <verb>`: paymentsim's control API from a terminal.
 func runPayment(_ context.Context, d deps, inv invocation) error {
@@ -48,6 +48,14 @@ func runPayment(_ context.Context, d deps, inv invocation) error {
 			return err
 		}
 		return post("/_sim/api/checkout/"+session+"/complete", nil)
+	case "dispute", "close-dispute", "refund":
+		path, body, err := paymentMoneyCall(inv)
+		if err != nil {
+			return err
+		}
+		return post(path, body)
+	case "disputes":
+		return simGet(api, "/_sim/api/disputes", nil, asJSON, printOutboundDoc)
 	case "retry":
 		invoice, err := id("invoice")
 		if err != nil {
@@ -83,4 +91,44 @@ func runPayment(_ context.Context, d deps, inv invocation) error {
 		return simDone(asJSON, "reset", "paymentsim state reset; the catalog stays")
 	}
 	return fmt.Errorf("unknown `haven sim payment` subcommand %q; %s", inv.args[0], paymentUsage)
+}
+
+// paymentMoneyCall is the control call for a dispute, its close or a refund on a paid payment.
+func paymentMoneyCall(inv invocation) (string, map[string]any, error) {
+	if len(inv.args) < 2 || inv.args[1] == "" {
+		return "", nil, fmt.Errorf("%s needs the charge, payment intent or dispute id", inv.args[0])
+	}
+	target := url.PathEscape(inv.args[1])
+	body := map[string]any{}
+	if err := addAmount(inv, body); err != nil {
+		return "", nil, err
+	}
+	switch inv.args[0] {
+	case "dispute":
+		if reason := inv.value("--reason"); reason != "" {
+			body["reason"] = reason
+		}
+		return "/_sim/api/charges/" + target + "/dispute", body, nil
+	case "close-dispute":
+		status := inv.value("--status")
+		if status != "won" && status != "lost" {
+			return "", nil, errors.New("close-dispute needs --status won or --status lost")
+		}
+		return "/_sim/api/disputes/" + target + "/close", map[string]any{"status": status}, nil
+	}
+	return "/_sim/api/charges/" + target + "/refund", body, nil
+}
+
+// addAmount puts --amount, in minor units, on body when it is given.
+func addAmount(inv invocation, body map[string]any) error {
+	raw := inv.value("--amount")
+	if raw == "" {
+		return nil
+	}
+	amount, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return fmt.Errorf("--amount is in minor units, not %q", raw)
+	}
+	body["amount"] = amount
+	return nil
 }

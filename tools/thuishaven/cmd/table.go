@@ -511,8 +511,8 @@ var baseTable = []commandSpec{
 	},
 	{
 		name:    "payment",
-		summary: "paymentsim, the Stripe stand-in: status | customers | subscriptions | checkouts | invoices | events | usage | complete | retry | advance | fail | clear-failures | deliver | hold | release | reset",
-		args:    "<status|customers|subscriptions|checkouts|invoices|events|usage|complete|retry|advance|fail|clear-failures|deliver|hold|release|reset> [id]",
+		summary: "paymentsim, the Stripe stand-in: status | customers | subscriptions | checkouts | invoices | events | refunds | disputes | usage | complete | retry | dispute | close-dispute | refund | advance | fail | clear-failures | deliver | hold | release | reset",
+		args:    "<status|customers|subscriptions|checkouts|invoices|events|refunds|disputes|usage|complete|retry|dispute|close-dispute|refund|advance|fail|clear-failures|deliver|hold|release|reset> [id]",
 		maxArgs: 2,
 		flags: simFlags(
 			flagSpec{long: "--type", takesValue: true, value: "<event type>", summary: "events: only this type"},
@@ -522,6 +522,9 @@ var baseTable = []commandSpec{
 			flagSpec{long: "--kind", takesValue: true, value: "<decline|requires_action>", summary: "fail: decline the charge (default) or ask for 3D Secure"},
 			flagSpec{long: "--ids", takesValue: true, value: "<a,b>", summary: "deliver: event ids, in the order to send them; repeat one for a duplicate"},
 			flagSpec{long: "--secret", takesValue: true, value: "<whsec>", summary: "deliver: sign with this secret instead (tests the refusal)"},
+			flagSpec{long: "--amount", takesValue: true, value: "<minor units>", summary: "dispute/refund: part of the payment (default all of it)"},
+			flagSpec{long: "--reason", takesValue: true, value: "<reason>", summary: "dispute: the reason Stripe reports (default general)"},
+			flagSpec{long: "--status", takesValue: true, value: "<won|lost>", summary: "close-dispute: how the dispute ends"},
 		),
 		run: runPayment,
 	},
