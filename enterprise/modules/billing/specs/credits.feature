@@ -167,6 +167,12 @@ Feature: Prepaid credits are bought once and spent first
 
   Rule: Credits pay billable rows, oldest purchase first
 
+    @integration
+    Scenario: Billing reads each priced spend row in order on ClickHouse
+      Given priced, free and unconfirmed Strict spend rows in the ledger
+      When billing reads the rows credits are allocated over for a window
+      Then it gets only the priced confirmed rows in that window, oldest first
+
     @unit
     Scenario: The oldest purchase pays first
       Given a $10 purchase on the 1st and a $10 purchase on the 3rd

@@ -19,12 +19,12 @@ const spendRowSchema = z
   .object({
     GatewayRequestId: z.string(),
     OccurredAtMs: z.coerce.number().int(),
-    CostNanoUSD: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    CostNanoUsdText: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })
-  .transform(({ GatewayRequestId, OccurredAtMs, CostNanoUSD }): BillingGatewaySpendRow => ({
+  .transform(({ GatewayRequestId, OccurredAtMs, CostNanoUsdText }): BillingGatewaySpendRow => ({
     requestId: GatewayRequestId,
     occurredAtMs: OccurredAtMs,
-    costNanoUsd: CostNanoUSD,
+    costNanoUsd: CostNanoUsdText,
   }));
 
 /**
@@ -100,7 +100,7 @@ export class ClickHouseBillingGatewaySpendRepository extends BillingGatewaySpend
         SELECT
           GatewayRequestId,
           toString(toUnixTimestamp64Milli(OccurredAt)) AS OccurredAtMs,
-          toString(CostNanoUSD) AS CostNanoUSD
+          toString(CostNanoUSD) AS CostNanoUsdText
         FROM gateway_spend FINAL
         WHERE TenantId IN (${tenants})
           AND RequestType = {requestType:String}

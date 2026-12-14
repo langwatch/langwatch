@@ -77,8 +77,8 @@ describe("ClickHouseBillingGatewaySpendRepository.findSpendRowsByRequestType", (
   describe("when billing reads an organization's priced spend row by row", () => {
     it("reads confirmed, priced rows FINAL in (OccurredAt, GatewayRequestId) order, one bound tenant per project", async () => {
       const { requests, repository } = rows([
-        { GatewayRequestId: "req_1", OccurredAtMs: "1500", CostNanoUSD: "250" },
-        { GatewayRequestId: "req_2", OccurredAtMs: 1600, CostNanoUSD: 40 },
+        { GatewayRequestId: "req_1", OccurredAtMs: "1500", CostNanoUsdText: "250" },
+        { GatewayRequestId: "req_2", OccurredAtMs: 1600, CostNanoUsdText: 40 },
       ]);
 
       const found = await repository.findSpendRowsByRequestType({
@@ -138,7 +138,7 @@ describe("ClickHouseBillingGatewaySpendRepository.findSpendRowsByRequestType", (
   describe("when the organization has no projects", () => {
     it("answers no rows without a read", async () => {
       const { requests, repository } = rows([
-        { GatewayRequestId: "x", OccurredAtMs: 1, CostNanoUSD: 1 },
+        { GatewayRequestId: "x", OccurredAtMs: 1, CostNanoUsdText: 1 },
       ]);
 
       await expect(
