@@ -1,9 +1,8 @@
 /**
- * The pieces of the review toolbar that are not the filter form: the notices for a search that
- * returned nothing, the bar that joins filters with the Columns menu, and the selection scope.
+ * What a search that owns the grid says when its answer is not rows: that it failed, or that
+ * nothing matched.
  */
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import type { TableToolbarProps } from "@langwatch/design-system/table-toolbar";
 
 import {
   CLEAR_FILTERS_LABEL,
@@ -11,14 +10,9 @@ import {
   NO_FILTER_MATCHES_MESSAGE,
   noSearchMatchesMessage,
   searchFailedMessage,
-  selectedOnThisPageLabel,
 } from "../../../../model/dataset-editor-copy.ts";
-import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
-/**
- * What a search that owns the grid says when its answer is not rows: that the search failed,
- * or, once the read settles, that nothing matched. The grid alone would read as an empty dataset.
- */
+/** Once the read settles the grid alone would read as an empty dataset, so say why it is. */
 export function SearchNotices({
   activeSearch,
   hasColumnFilters,
@@ -76,37 +70,4 @@ export function SearchNotices({
       {noSearchMatchesMessage(activeSearch)}
     </Text>
   );
-}
-
-/** The filter bar plus the Columns menu and its hidden-count note. */
-export function reviewBarOf({
-  filterBar,
-  picker,
-  hiddenCount,
-  onShowAll,
-}: {
-  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
-  picker: TableToolbarProps["columns"];
-  hiddenCount: number;
-  onShowAll: () => void;
-}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
-  if (!filterBar) return undefined;
-  return {
-    ...filterBar,
-    columns: picker,
-    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
-  };
-}
-
-/** A selection only reaches the page on screen; say so once the dataset spans pages. */
-export function selectionScopeLabel({
-  hasReviewTools,
-  totalRecordCount,
-  pageSize,
-}: {
-  hasReviewTools: boolean;
-  totalRecordCount: number;
-  pageSize: number;
-}): ((count: number) => string) | undefined {
-  return hasReviewTools && totalRecordCount > pageSize ? selectedOnThisPageLabel : undefined;
 }

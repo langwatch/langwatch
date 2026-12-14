@@ -50,7 +50,7 @@ vi.mock("@langwatch/dataset-client", () => ({
 
 type Row = { id: string; entry: Record<string, string> };
 type Filter = { column: string; operator: "contains" | "is"; value: string };
-type Request = { page?: number; search?: string; columnFilters?: Filter[] };
+type Request = { page?: number; limit?: number; search?: string; columnFilters?: Filter[] };
 
 const defaultColumns: DatasetColumns = [
   { name: "label", type: "string" },
@@ -453,6 +453,87 @@ describe("given the dataset page's reading tools", () => {
     });
   });
 
+  describe("when a cell is edited while a filter read is still loading", () => {
+    const editWhileHeld = async () => {
+      const user = userEvent.setup();
+      updateMutate.mockImplementation((_input: unknown, options?: { onSuccess?: () => void }) =>
+        options?.onSuccess?.(),
+      );
+      serve(smallRows);
+      const land = holdReads((input) => !!input?.columnFilters?.length);
+      renderEditor();
+      await applyContains(user, "label", "ham");
+      await screen.findByText("label contains ham");
+      for (const row of [0, 1]) {
+        await user.dblClick(await screen.findByTestId(`cell-${row}-text_1`));
+        const editor = await screen.findByRole("textbox");
+        await user.clear(editor);
+        await user.type(editor, `edited ${row}{Enter}`);
+      }
+      return land;
+    };
+
+    /** @scenario An edit made while a read is loading is kept */
+    it("saves the edit of a row the filtered rows still hold, and shows it", async () => {
+      const land = await editWhileHeld();
+      land();
+
+      await waitFor(
+        () =>
+          expect(updateMutate).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recordId: "r1",
+              updatedRecord: expect.objectContaining({ label: "ham", text: "edited 1" }),
+            }),
+            expect.anything(),
+          ),
+        { timeout: 3000 },
+      );
+      expect(screen.getByText("edited 1")).toBeInTheDocument();
+    });
+
+    /** @scenario An edit made while a read is loading is kept */
+    it("saves the edit of a row the filter then leaves off the page, and unblocks filters", async () => {
+      const land = await editWhileHeld();
+      land();
+
+      await waitFor(
+        () =>
+          expect(updateMutate).toHaveBeenCalledWith(
+            expect.objectContaining({
+              recordId: "r0",
+              updatedRecord: expect.objectContaining({ label: "spam", text: "edited 0" }),
+            }),
+            expect.anything(),
+          ),
+        { timeout: 3000 },
+      );
+      expect(screen.queryByText("edited 0")).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Remove filter label contains ham" }),
+        ).toBeEnabled(),
+      );
+    });
+  });
+
+  describe("when a row lacks a column named like an Object member", () => {
+    /** @scenario A missing cell is empty, whatever the column is called */
+    it("shows an empty cell and offers no value read from Object.prototype", async () => {
+      const user = userEvent.setup();
+      serve([{ id: "r0", entry: {} }], {
+        columnTypes: [{ name: "__proto__", type: "string" }],
+      });
+      renderEditor();
+
+      const cell = await screen.findByTestId("cell-0-__proto___0");
+      expect(cell).not.toHaveTextContent("{}");
+      await user.click(await screen.findByRole("button", { name: "Filter __proto__" }));
+      expect(await screen.findByRole("textbox", { name: "__proto__ contains" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "{}" })).toBeNull();
+    });
+  });
+
   describe("when the filtered column is no longer in the dataset", () => {
     /** @scenario A filter on a column that is gone is dropped */
     it("removes the filter", async () => {
@@ -476,6 +557,25 @@ describe("given the Columns menu", () => {
     await user.click(await screen.findByRole("menuitemcheckbox", { name: name }));
     await user.keyboard("{Escape}");
   };
+
+  /** @scenario Hidden columns belong to the signed-in reader */
+  it("shows the next reader's own choice and never writes one reader's names to another", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+    await screen.findByTestId("cell-0-label_0");
+    await hideColumn(user, "text");
+    await waitFor(() => expect(screen.queryByTestId("cell-0-text_1")).toBeNull());
+
+    act(() => setUiStorageReader("user-2"));
+    expect(await screen.findByTestId("cell-0-text_1")).toBeInTheDocument();
+    await hideColumn(user, "label");
+    await waitFor(() => expect(screen.queryByTestId("cell-0-label_0")).toBeNull());
+
+    act(() => setUiStorageReader("user-1"));
+    expect(await screen.findByTestId("cell-0-label_0")).toBeInTheDocument();
+    expect(screen.queryByTestId("cell-0-text_1")).toBeNull();
+  });
 
   /** @scenario Hiding a column removes it from the grid and the choice is remembered */
   it("hides a column, remembers it across a reload and brings it back with Show all", async () => {
@@ -714,6 +814,40 @@ describe("given the row panel", () => {
 
     land();
     expect(await screen.findByText("Match 3 of 80")).toBeInTheDocument();
+  });
+
+  /** @scenario The panel's title keeps to the row on screen while a read loads */
+  it("keeps the row's place when the page size changes while it loads", async () => {
+    const user = userEvent.setup();
+    serve(manyRows);
+    const land = holdReads((input) => input?.limit === 100);
+    renderEditor();
+    await user.click(await screen.findByTestId("pagination-next"));
+    await waitFor(() => expect(screen.getByText("message 50")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Open row 1" }));
+    expect(await screen.findByText("Row 51 of 120")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByTestId("pagination-page-size"), "100");
+    expect(screen.getByText("Row 51 of 120")).toBeInTheDocument();
+
+    land();
+  });
+
+  /** @scenario Previous and next wait while another read loads */
+  it("holds next at the page edge while the pager's read is pending", async () => {
+    const user = userEvent.setup();
+    const requests = serve(manyRows);
+    const land = holdReads((input) => input?.page === 2);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 50" }));
+    expect(await screen.findByText("Row 50 of 120")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("pagination-next"));
+    expect(screen.getByRole("button", { name: "Next row" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Next row" }));
+    expect(requests.some((request) => request.page === 3)).toBe(false);
+
+    land();
   });
 
   it("never reports a position past the total for a row just added", async () => {

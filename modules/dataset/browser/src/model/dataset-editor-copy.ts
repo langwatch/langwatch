@@ -78,3 +78,20 @@ export const rowPanelTitle = ({
   isNarrowed: boolean;
 }): string =>
   `${isNarrowed ? "Match" : "Row"} ${formatRecordCount(position)} of ${formatRecordCount(total)}`;
+
+/** Shown in a column's filter form once the read cannot take another filter. */
+export const FILTER_LIMIT_MESSAGE =
+  "At most 50 filters can be on at once. Remove one to filter this column.";
+
+/** A selection only reaches the page on screen; say so once the dataset spans pages. */
+export function selectionScopeLabel({
+  hasReviewTools,
+  totalRecordCount,
+  pageSize,
+}: {
+  hasReviewTools: boolean;
+  totalRecordCount: number;
+  pageSize: number;
+}): ((count: number) => string) | undefined {
+  return hasReviewTools && totalRecordCount > pageSize ? selectedOnThisPageLabel : undefined;
+}

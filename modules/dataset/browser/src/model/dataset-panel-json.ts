@@ -1,25 +1,6 @@
-import { formatJsonCellValue } from "./editable-cell-value.ts";
+import { stripJsonWhitespace } from "@langwatch/dataset-contract";
 
-/** The text with whitespace removed everywhere except inside JSON strings. */
-const withoutStructuralWhitespace = (text: string): string => {
-  let out = "";
-  let inString = false;
-  let escaped = false;
-  for (const char of text) {
-    if (inString) {
-      out += char;
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') inString = false;
-    } else if (char === '"') {
-      inString = true;
-      out += char;
-    } else if (!/\s/.test(char)) {
-      out += char;
-    }
-  }
-  return out;
-};
+import { formatJsonCellValue } from "./editable-cell-value.ts";
 
 /**
  * JSON text indented for reading, or the stored text untouched when re-serialising would change
@@ -28,7 +9,6 @@ const withoutStructuralWhitespace = (text: string): string => {
 export const formatPanelValue = (value: string): { formatted: string; isJson: boolean } => {
   const result = formatJsonCellValue(value);
   if (!result.isJson) return result;
-  const isLossless =
-    withoutStructuralWhitespace(result.formatted) === withoutStructuralWhitespace(value.trim());
+  const isLossless = stripJsonWhitespace(result.formatted) === stripJsonWhitespace(value.trim());
   return isLossless ? result : { formatted: value, isJson: true };
 };

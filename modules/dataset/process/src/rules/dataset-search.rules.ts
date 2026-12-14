@@ -1,5 +1,7 @@
 import {
+  datasetCellText,
   DatasetTooLargeToSearchError,
+  stripJsonWhitespace,
   type DatasetColumnFilter,
 } from "@langwatch/dataset-contract";
 
@@ -65,19 +67,12 @@ export const buildDatasetRowSearch = ({
 export const isDatasetRowSearchActive = (search: DatasetRowSearch): boolean =>
   !!search.text || (search.columnFilters?.length ?? 0) > 0;
 
-/** A cell as the editor shows it: empty for null, the string itself, JSON text otherwise.
- * Mirrors `cellText` in the browser's dataset-column-filters model; keep both in step. */
-const cellText = (value: unknown): string => {
-  if (value === null || value === undefined) return "";
-  return typeof value === "string" ? value : safeStringifyValue(value);
-};
-
 const matchesColumnFilter = (
   entry: Record<string, unknown>,
   filter: DatasetColumnFilter,
 ): boolean => {
   const cell = Object.hasOwn(entry, filter.column) ? entry[filter.column] : undefined;
-  const text = cellText(cell);
+  const text = datasetCellText(cell);
   if (filter.operator === "is") return text === filter.value;
   const needle = filter.value.toLowerCase();
   if (text.toLowerCase().includes(needle)) return true;
@@ -85,12 +80,17 @@ const matchesColumnFilter = (
   return indentedText(cell).toLowerCase().includes(needle);
 };
 
+/**
+ * The JSON of a cell indented as the grid shows it, or "" when it is not JSON or when indenting
+ * would change a number (a digit beyond 2^53 is rounded by parsing), which the grid does not do.
+ */
 const indentedText = (cell: unknown): string => {
   try {
     if (typeof cell === "string") {
       const trimmed = cell.trim();
       if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return "";
-      return JSON.stringify(JSON.parse(trimmed), null, 2) ?? "";
+      const indented = JSON.stringify(JSON.parse(trimmed), null, 2) ?? "";
+      return stripJsonWhitespace(indented) === stripJsonWhitespace(trimmed) ? indented : "";
     }
     if (typeof cell === "object" && cell !== null) return JSON.stringify(cell, null, 2) ?? "";
     return "";
@@ -123,32 +123,8 @@ export const matchesDatasetSearch = ({
   const needle = search.text.toLowerCase();
 
   return Object.values(entry).some((value) => {
-    if (value === null || value === undefined) return false;
-
-    const haystack = typeof value === "string" ? value : safeStringifyValue(value);
-
-    return haystack.toLowerCase().includes(needle);
+    return datasetCellText(value).toLowerCase().includes(needle);
   });
-};
-
-/**
- * Objects and arrays are searched by their JSON text — what the editor
- * renders in the cell. A value that can't serialise (a cycle, a BigInt)
- * falls back to a placeholder rather than failing the whole search.
- */
-const safeStringifyValue = (value: unknown): string => {
-  if (typeof value === "object") {
-    try {
-      return JSON.stringify(value) ?? "";
-    } catch {
-      return "[unserializable value]";
-    }
-  }
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
-    return String(value);
-  }
-  return "";
 };
 
 /** Refuses a search scan once it has read more rows or bytes than one search may. */

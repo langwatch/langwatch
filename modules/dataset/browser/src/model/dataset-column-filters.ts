@@ -2,7 +2,11 @@
  * Pure rules for the dataset editor's column filters: one condition per column, the chip text,
  * and which values a column may offer for a one-click pick.
  */
-import type { DatasetColumnFilter, DatasetColumnType } from "@langwatch/dataset-contract";
+import {
+  DATASET_COLUMN_FILTERS_MAX,
+  type DatasetColumnFilter,
+  type DatasetColumnType,
+} from "@langwatch/dataset-contract";
 
 import { JSON_LIKE_TYPES } from "./editable-cell-value.ts";
 
@@ -13,7 +17,20 @@ const SEEN_VALUES_MAX_DISTINCT = 12;
 /** A value longer than this is not a label. */
 const SEEN_VALUE_MAX_LENGTH = 60;
 
-/** Sets or replaces the filter of its column; a blank `contains` removes it. */
+/** Whether a filter on this column may be set: a new one only while under the read's limit. */
+export const canSetColumnFilter = ({
+  filters,
+  column,
+}: {
+  filters: readonly ColumnFilter[];
+  column: string;
+}): boolean =>
+  filters.length < DATASET_COLUMN_FILTERS_MAX || filters.some((filter) => filter.column === column);
+
+/**
+ * Sets or replaces the filter of its column; a blank `contains` removes it. A new column's
+ * filter is refused once the read's limit is reached.
+ */
 export const setColumnFilter = ({
   filters,
   filter,
@@ -21,6 +38,7 @@ export const setColumnFilter = ({
   filters: readonly ColumnFilter[];
   filter: ColumnFilter;
 }): ColumnFilter[] => {
+  if (!canSetColumnFilter({ filters, column: filter.column })) return [...filters];
   const others = filters.filter((existing) => existing.column !== filter.column);
   if (filter.operator === "contains" && !filter.value.trim()) return others;
   const next = filter.operator === "contains" ? { ...filter, value: filter.value.trim() } : filter;
@@ -104,11 +122,8 @@ export const offeredValues = ({
   return values.toSorted((a, b) => a.localeCompare(b));
 };
 
-/**
- * A stored value as the editor shows it in a cell: empty for null, JSON text for structures.
- * The server's filter rule (dataset-search.rules.ts) mirrors this one.
- */
-export const cellText = (value: unknown): string => {
-  if (value === null || value === undefined) return "";
-  return typeof value === "string" ? value : JSON.stringify(value);
-};
+/** A record's own cell, never a member it inherits (a column may be called `__proto__`). */
+export const cellOf = (record: unknown, name: string): unknown =>
+  typeof record === "object" && record !== null && Object.hasOwn(record, name)
+    ? (record as Record<string, unknown>)[name]
+    : undefined;

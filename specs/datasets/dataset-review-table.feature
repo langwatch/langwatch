@@ -83,6 +83,34 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then applying or removing a filter is disabled
 
     @integration
+    Scenario: An edit made while a read is loading is kept
+      Given a filter or search read is still loading
+      When I edit a cell and the rows then land
+      Then the edit is saved, whether its row stays on the page or leaves it
+
+    @unit
+    Scenario: At most 50 column filters are accepted
+      Given 50 column filters are set
+      When a filter on another column is added
+      Then it is refused and the reader is told why, while replacing or removing still works
+
+    @integration
+    Scenario: A missing cell is empty, whatever the column is called
+      Given a column named like an Object member and a row without that cell
+      Then the cell is empty and no inherited value is offered as a filter pick
+
+    @unit
+    Scenario: A filter does not match digits that formatting would change
+      Given a stored number too large to survive re-serialising
+      When a contains filter asks for the rounded digits
+      Then the row does not match
+
+    @unit
+    Scenario: The browser and the server show a cell as the same text
+      Given the same stored value on both sides
+      Then both read it as the one text the contract gives
+
+    @integration
     Scenario: Applying an empty filter changes nothing
       Given a dataset on its second page with a row ticked
       When Apply is pressed with an empty box
@@ -131,6 +159,12 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then it is still hidden, the hidden count is shown and Show all brings it back
 
     @integration
+    Scenario: Hidden columns belong to the signed-in reader
+      Given a column is hidden by one reader
+      When another reader signs in while the grid stays open
+      Then the new reader's own choice shows and the first reader's names are not written to it
+
+    @integration
     Scenario: The last visible column cannot be hidden
       Given every other column is hidden
       Then the remaining column is locked in the menu
@@ -159,14 +193,26 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
     @integration
     Scenario: The panel's title keeps to the row on screen while a read loads
       Given the panel is open
-      When another page or a filter is still loading
+      When another page, a page size or a filter is still loading
       Then the title still gives the open row's own place and total
+
+    @integration
+    Scenario: Previous and next wait while another read loads
+      Given the panel is open on the last row of a page
+      When the pager's read is still loading
+      Then going next is disabled until the read lands
 
     @integration
     Scenario: The panel shows an unsaved edit
       Given a cell was just edited
       When I open its row
       Then the panel shows the edited value
+
+    @integration
+    Scenario: The panel formats a value only when it changes
+      Given the panel is open on a row with a large JSON cell
+      When the grid re-renders without the value changing
+      Then the value is not formatted again
 
     @integration
     Scenario: Escape cancels a cell edit and leaves the panel open

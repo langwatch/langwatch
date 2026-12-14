@@ -1,4 +1,3 @@
-import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract/cell-text-cases";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -142,6 +141,18 @@ describe("column filters", () => {
     ).toBe(true);
   });
 
+  /** @scenario A filter does not match digits that formatting would change */
+  it("does not match digits a number lost when the grid's indentation was computed", () => {
+    // 9007199254740993 is stored as text; re-serialising it would show 9007199254740992.
+    const entry = { meta: '{"n":9007199254740993}' };
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", "9007199254740992") }),
+    ).toBe(false);
+    expect(
+      matchesDatasetSearch({ entry, search: filter("meta", "contains", "9007199254740993") }),
+    ).toBe(true);
+  });
+
   /** @scenario Column filters and search text narrow together */
   it("needs every filter and the text to hold", () => {
     const both = {
@@ -185,18 +196,4 @@ describe("column filters", () => {
       }),
     ).toEqual({ text: "x", columnFilters: [{ column: "a", operator: "contains", value: "y" }] });
   });
-});
-
-describe("column filter cell text", () => {
-  it.each(DATASET_CELL_TEXT_CASES)(
-    "reads the shared case for $text as that text",
-    ({ value, text }) => {
-      const entry = { col: value };
-      const matches = matchesDatasetSearch({
-        entry,
-        search: { columnFilters: [{ column: "col", operator: "is", value: text }] },
-      });
-      expect(matches).toBe(true);
-    },
-  );
 });

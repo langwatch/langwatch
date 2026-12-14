@@ -13,10 +13,6 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
-    },
-    "./cell-text-cases": {
-      "types": "./dist/dataset-cell-text-cases.d.ts",
-      "default": "./src/dataset-cell-text-cases.ts"
     }
   },
   "scripts": {

@@ -8,10 +8,11 @@ import { showErrorToast } from "@langwatch/browser-host/errors";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { downloadCsv } from "@langwatch/csv/download";
 import { datasetClient } from "@langwatch/dataset-client";
-import type {
-  DatasetColumns,
-  DatasetRecordEntry,
-  InMemoryDataset,
+import {
+  type DatasetColumns,
+  type DatasetRecordEntry,
+  datasetCellText,
+  type InMemoryDataset,
 } from "@langwatch/dataset-contract";
 import { RawCheckbox as Checkbox } from "@langwatch/design-system/checkbox";
 import { ColumnTypeIcon } from "@langwatch/design-system/column-type-icon";
@@ -73,11 +74,12 @@ import {
 } from "../../../../behavior/use-dataset-editor-store.ts";
 import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-columns.ts";
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
-import { cellText, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
+import { cellOf, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
   formatSearchRecordCount,
   rowPanelTitle,
   plainRecordCount,
+  selectionScopeLabel,
 } from "../../../../model/dataset-editor-copy.ts";
 import {
   type AutosaveState,
@@ -98,7 +100,8 @@ import {
   useColumnFilterReview,
 } from "./column-filter.tsx";
 import { DatasetRowPanel, rowPanelTotal } from "./dataset-row-panel.tsx";
-import { reviewBarOf, SearchNotices, selectionScopeLabel } from "./review-bar.tsx";
+import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
+import { SearchNotices } from "./search-notices.tsx";
 
 /**
  * Imperative surface for external writers that stream changes into the
@@ -156,7 +159,7 @@ const toEditorRecords = (
   datasetRecords.map((record) => ({
     id: record.id,
     ...Object.fromEntries(
-      columnTypes.map((col) => [col.name, cellText((record as Record<string, unknown>)[col.name])]),
+      columnTypes.map((col) => [col.name, datasetCellText(cellOf(record, col.name))]),
     ),
   }));
 
@@ -957,7 +960,8 @@ export function DatasetEditorTable({
 
   const resolveFullRecord = useCallback(
     (_dbDatasetId: string, recordId: string) =>
-      store.getState().records.find((r) => r.id === recordId),
+      store.getState().records.find((r) => r.id === recordId) ??
+      store.getState().detachedRecords.find((r) => r.id === recordId),
     [store],
   );
   const resolveColumns = useCallback(
@@ -1061,7 +1065,12 @@ export function DatasetEditorTable({
 
   const getRecords = useCallback(() => store.getState().records, [store]);
   const shownRead = useShownRead({
-    read: { page: currentPage, total: totalRecordCount, isNarrowed: isSearching },
+    read: {
+      page: currentPage,
+      pageSize,
+      total: totalRecordCount,
+      isNarrowed: isSearching,
+    },
     holdingPreviousData,
     hasFailed: !!databaseDatasetError,
   });
@@ -1075,7 +1084,7 @@ export function DatasetEditorTable({
     currentPage,
     shownPage: shownRead.page,
     pageCount: Math.max(1, Math.ceil(totalRecordCount / pageSize)),
-    pageSize,
+    pageSize: shownRead.pageSize,
     hasPendingWrites,
     setPage,
     clearRowSelection,
@@ -1127,18 +1136,6 @@ export function DatasetEditorTable({
 
   useClearSelectionOnOutsideClick({ store, tableRef, setSelectedCell });
 
-  useTableKeyboardNavigation({
-    datasetColumns: visibility.visibleColumns,
-    targets: [],
-    displayRowCount,
-    editingCell,
-    selectedCell,
-    setSelectedCell: rowPanel.selectCell,
-    setEditingCell,
-    toggleRowSelection,
-    onOpenRow: rowPanel.onOpenRow,
-  });
-
   const contextValue: DatasetTableContextValue = useMemo(
     () => ({
       rowHeightMode,
@@ -1167,6 +1164,18 @@ export function DatasetEditorTable({
       editorPortalRef,
     ],
   );
+
+  useTableKeyboardNavigation({
+    datasetColumns: visibility.visibleColumns,
+    targets: [],
+    displayRowCount,
+    editingCell,
+    selectedCell,
+    setSelectedCell: rowPanel.selectCell,
+    setEditingCell,
+    toggleRowSelection,
+    onOpenRow: rowPanel.onOpenRow,
+  });
 
   const shouldVirtualize = rowCount > MAX_ROWS_WITHOUT_VIRTUALIZATION;
 
@@ -1292,6 +1301,7 @@ export function DatasetEditorTable({
                   rows={table.getRowModel().rows}
                   scrollContainer={scrollContainer}
                   columnCount={table.getAllColumns().length}
+                  columnsKey={visibility.visibleColumns.map((column) => column.id).join("|")}
                   selectedRows={selectedRows}
                   activeDatasetId={datasetId ?? "in-memory"}
                   isLoading={!!datasetId && databaseDataset.isLoading}
@@ -1353,7 +1363,7 @@ export function DatasetEditorTable({
         total={rowPanelTotal({
           totalRecordCount: shownRead.total,
           currentPage: shownRead.page,
-          pageSize,
+          pageSize: shownRead.pageSize,
           rowCount,
         })}
         isNarrowed={shownRead.isNarrowed}
@@ -1567,6 +1577,26 @@ function isReadSettled({
   isLoading: boolean;
 }): boolean {
   return !holdingPreviousData && !isLoading;
+}
+
+/** The filter bar plus the Columns menu and its hidden-count note. */
+export function reviewBarOf({
+  filterBar,
+  picker,
+  hiddenCount,
+  onShowAll,
+}: {
+  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
+  picker: TableToolbarProps["columns"];
+  hiddenCount: number;
+  onShowAll: () => void;
+}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
+  if (!filterBar) return undefined;
+  return {
+    ...filterBar,
+    columns: picker,
+    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
+  };
 }
 
 /** The open row's panel, or nothing while no row is open. */

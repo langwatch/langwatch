@@ -1,9 +1,4 @@
-import {
-  datasetSchema,
-  DatasetTooLargeToSearchError,
-  type Dataset,
-  type DatasetRecord,
-} from "@langwatch/dataset-contract";
+import { datasetSchema, type Dataset, type DatasetRecord } from "@langwatch/dataset-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -264,7 +259,7 @@ describe("dataset column filters", () => {
         dataset: { ...baseS3Dataset, rowCount: 100_000_000 },
         columnFilters: [{ column: "label", operator: "is", value: "spam" }],
       }),
-    ).rejects.toBeInstanceOf(DatasetTooLargeToSearchError);
+    ).rejects.toMatchObject({ code: "dataset_too_large_to_search" });
   });
 
   it("takes the unscanned path when no filter is sent", async () => {

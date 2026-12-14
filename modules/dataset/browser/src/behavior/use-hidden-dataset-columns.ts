@@ -1,6 +1,6 @@
-import { readerUiStorage } from "@langwatch/browser-host/storage";
+import { onUiStorageReaderChange, readerUiStorage } from "@langwatch/browser-host/storage";
 import type { ColumnPickerProps } from "@langwatch/design-system/column-picker";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   hiddenColumnsStorageKey,
@@ -34,25 +34,22 @@ export function useHiddenDatasetColumns({
     setState(current);
   }
 
-  const write = useCallback(
-    (hidden: string[]) => {
-      if (key) {
-        if (hidden.length === 0) readerUiStorage.removeItem(key);
-        else readerUiStorage.setItem(key, JSON.stringify(hidden));
-      }
-      setState({ key, hidden });
-    },
-    [key],
-  );
+  // Another reader signing in while the grid stays open brings their own choice, never ours.
+  useEffect(() => onUiStorageReaderChange(() => setState({ key, hidden: read(key) })), [key]);
+
+  const write = (hidden: string[]) => {
+    if (key) {
+      if (hidden.length === 0) readerUiStorage.removeItem(key);
+      else readerUiStorage.setItem(key, JSON.stringify(hidden));
+    }
+    setState({ key, hidden });
+  };
 
   /** Forgets names the dataset no longer has, so a name added again later starts visible. */
-  const prune = useCallback(
-    (columnNames: readonly string[]) => {
-      const kept = pruneHiddenColumns({ hidden: current.hidden, columnNames });
-      if (kept.length !== current.hidden.length) write(kept);
-    },
-    [current.hidden, write],
-  );
+  const prune = (columnNames: readonly string[]) => {
+    const kept = pruneHiddenColumns({ hidden: current.hidden, columnNames });
+    if (kept.length !== current.hidden.length) write(kept);
+  };
 
   return { hidden: current.hidden, setHidden: write, prune };
 }

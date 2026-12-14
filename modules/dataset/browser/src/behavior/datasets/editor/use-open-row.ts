@@ -71,8 +71,8 @@ function returnToCrossingPage({
   if (from !== undefined) setPage(from);
 }
 
-/** What the panel's title says about a read: its page, its total and whether it is narrowed. */
-type ShownRead = { page: number; total: number; isNarrowed: boolean };
+/** What the panel's title says about a read: its page and size, its total, whether narrowed. */
+type ShownRead = { page: number; pageSize: number; total: number; isNarrowed: boolean };
 
 /** The read the rows on screen came from: the last settled one while the next loads or fails. */
 export function useShownRead({
@@ -221,8 +221,9 @@ export function useOpenRow({
 
   const stepOf = (direction: Direction): Step | undefined => {
     const step = stepFrom({ direction, index, records, currentPage, pageCount });
-    // A page change reloads the store, which would strand an edit still being saved.
-    const blocked = step?.kind === "page" && hasPendingWrites;
+    // A page change reloads the store, which would strand an edit still being saved. While
+    // another read is pending, `currentPage` is the one asked for, not the one on screen.
+    const blocked = step?.kind === "page" && (hasPendingWrites || !isSettled);
     return isCrossing || blocked ? undefined : step;
   };
   const move = (direction: Direction) => {

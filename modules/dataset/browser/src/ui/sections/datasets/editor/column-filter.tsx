@@ -1,140 +1,26 @@
 /**
- * Column filters for the dataset editor: the header funnel with its popover form, and the chips
- * that say what is on. Apply is explicit, because each change scans the whole dataset.
+ * Column filters for the dataset editor: the header funnel with its popover form, and the hook
+ * that wires them and the chips to the page's read.
  */
-import { DATASET_COLUMN_FILTER_VALUE_MAX, type DatasetColumns } from "@langwatch/dataset-contract";
+import { DATASET_COLUMN_FILTERS_MAX, type DatasetColumns } from "@langwatch/dataset-contract";
 import { Popover } from "@langwatch/design-system/popover";
-import {
-  Box,
-  Button,
-  HStack,
-  IconButton,
-  Input,
-  Spinner,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { Filter, X } from "lucide-react";
-import {
-  createContext,
-  type FormEvent,
-  type ReactNode,
-  type Ref,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { IconButton, Spinner } from "@langwatch/design-system/primitives";
+import { Filter } from "lucide-react";
+import { createContext, type ReactNode, useCallback, useContext, useRef, useState } from "react";
 
 import {
-  accumulateSeenValues,
-  cellText,
-  columnFilterLabel,
-  dropFiltersOfMissingColumns,
+  type SettledRead,
+  useDropFiltersOfMissingColumns,
+  useSeenColumnValues,
+} from "../../../../behavior/use-column-filter-lifecycle.ts";
+import {
   offeredValues,
   removeColumnFilter,
   setColumnFilter,
   type ColumnFilter,
-  type SeenValues,
 } from "../../../../model/dataset-column-filters.ts";
-import { EMPTY_VALUE_LABEL, SEEN_VALUES_HEADING } from "../../../../model/dataset-editor-copy.ts";
-
-type FilterFormProps = {
-  column: string;
-  filter: ColumnFilter | undefined;
-  /** One-click values from rows read so far; none for a free-text column. */
-  offered: readonly string[];
-  disabled: boolean;
-  onApply: (filter: ColumnFilter) => void;
-  onRemove: () => void;
-};
-
-function ColumnFilterForm({
-  column,
-  filter,
-  offered,
-  disabled,
-  onApply,
-  onRemove,
-  onDone,
-  inputRef,
-}: FilterFormProps & { onDone: () => void; inputRef?: Ref<HTMLInputElement> }) {
-  const [text, setText] = useState(filter?.operator === "contains" ? filter.value : "");
-  const apply = (next: ColumnFilter) => {
-    onApply(next);
-    onDone();
-  };
-  const isActive = (value: string) => filter?.operator === "is" && filter.value === value;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (disabled) return;
-    // A blank box changes nothing; Remove filter is the way out of an active filter.
-    if (text.trim() === "" && filter?.operator !== "contains") {
-      onDone();
-      return;
-    }
-    apply({ column, operator: "contains", value: text });
-  };
-
-  return (
-    <VStack align="stretch" gap={2} as="form" onSubmit={submit}>
-      <Text textStyle="label">{column}</Text>
-      <HStack gap={1}>
-        <Input
-          ref={inputRef}
-          size="sm"
-          aria-label={`${column} contains`}
-          placeholder="Contains"
-          maxLength={DATASET_COLUMN_FILTER_VALUE_MAX}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onFocus={(event) => event.currentTarget.select()}
-        />
-        <Button type="submit" size="sm" disabled={disabled}>
-          Apply
-        </Button>
-      </HStack>
-      {offered.length > 0 && (
-        <VStack align="stretch" gap={1}>
-          <Text textStyle="caption" color="fg.muted">
-            {SEEN_VALUES_HEADING}
-          </Text>
-          <HStack gap={1} wrap="wrap">
-            {offered.map((value) => (
-              <Button
-                key={value}
-                type="button"
-                size="xs"
-                variant={isActive(value) ? "solid" : "outline"}
-                aria-pressed={isActive(value)}
-                disabled={disabled}
-                onClick={() => apply({ column, operator: "is", value })}
-              >
-                {value === "" ? EMPTY_VALUE_LABEL : value}
-              </Button>
-            ))}
-          </HStack>
-        </VStack>
-      )}
-      {filter && (
-        <Button
-          type="button"
-          size="xs"
-          variant="plain"
-          alignSelf="start"
-          disabled={disabled}
-          onClick={() => {
-            onRemove();
-            onDone();
-          }}
-        >
-          Remove filter
-        </Button>
-      )}
-    </VStack>
-  );
-}
+import { ColumnFilterChips } from "./column-filter-chips.tsx";
+import { ColumnFilterForm, type FilterFormProps } from "./column-filter-form.tsx";
 
 /** The funnel after a column's name: muted while off, coloured while a filter is on. */
 function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: () => void }) {
@@ -172,132 +58,6 @@ function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: ()
   );
 }
 
-/** One chip per filter: the text reopens the form, the cross removes it. */
-function ColumnFilterChips({
-  filters,
-  hiddenColumns,
-  disabled,
-  offeredFor,
-  onOpen,
-  onApply,
-  onRemove,
-}: {
-  filters: readonly ColumnFilter[];
-  hiddenColumns: readonly string[];
-  disabled: boolean;
-  offeredFor: (column: string) => readonly string[];
-  onOpen: () => void;
-  onApply: (filter: ColumnFilter) => void;
-  onRemove: (column: string) => void;
-}) {
-  return (
-    <HStack gap={1} wrap="wrap" data-testid="dataset-column-filters">
-      {filters.map((filter) => (
-        <FilterChip
-          key={filter.column}
-          filter={filter}
-          isHidden={hiddenColumns.includes(filter.column)}
-          disabled={disabled}
-          offered={offeredFor(filter.column)}
-          onOpen={onOpen}
-          onApply={onApply}
-          onRemove={() => onRemove(filter.column)}
-        />
-      ))}
-    </HStack>
-  );
-}
-
-function FilterChip({
-  filter,
-  isHidden,
-  disabled,
-  offered,
-  onOpen,
-  onApply,
-  onRemove,
-}: {
-  filter: ColumnFilter;
-  isHidden: boolean;
-  disabled: boolean;
-  offered: readonly string[];
-  onOpen: () => void;
-  onApply: (filter: ColumnFilter) => void;
-  onRemove: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const label = columnFilterLabel({ filter, isHidden });
-  return (
-    <Box
-      display="inline-flex"
-      alignItems="center"
-      maxWidth="min(320px, 100%)"
-      minWidth={0}
-      borderWidth="1px"
-      borderColor="border.emphasized"
-      borderRadius="full"
-      bg="bg.subtle"
-      textStyle="caption"
-      data-testid="dataset-column-filter-chip"
-    >
-      <Popover.Root
-        open={open}
-        initialFocusEl={() => inputRef.current}
-        lazyMount
-        unmountOnExit
-        onOpenChange={({ open: isOpen }) => {
-          if (isOpen) onOpen();
-          setOpen(isOpen);
-        }}
-        positioning={{ placement: "bottom-start" }}
-      >
-        <Popover.Trigger asChild>
-          <Button
-            type="button"
-            size="2xs"
-            variant="plain"
-            paddingX={2}
-            aria-label={`Edit filter ${label}`}
-            title={label}
-            minWidth={0}
-            flexShrink={1}
-          >
-            <Text truncate>{label}</Text>
-          </Button>
-        </Popover.Trigger>
-        <Popover.Content width="280px" padding={3}>
-          <ColumnFilterForm
-            column={filter.column}
-            filter={filter}
-            offered={offered}
-            disabled={disabled}
-            onApply={onApply}
-            onRemove={onRemove}
-            inputRef={inputRef}
-            onDone={() => setOpen(false)}
-          />
-        </Popover.Content>
-      </Popover.Root>
-      <IconButton
-        size="2xs"
-        variant="ghost"
-        aria-label={`Remove filter ${label}`}
-        flexShrink={0}
-        disabled={disabled}
-        onClick={onRemove}
-      >
-        <X size={12} />
-      </IconButton>
-    </Box>
-  );
-}
-
-type SettledRead = {
-  columnTypes?: unknown;
-  datasetRecords?: { entry: unknown }[];
-};
-
 /**
  * Everything the dataset page's column filters need: the header funnel, the chips, the values
  * seen in rows read so far, and the clean-up when a filtered column is renamed or deleted.
@@ -330,48 +90,20 @@ export function useColumnFilterReview({
   /** The toolbar's filter chips and Clear filters; absent when the tools are off. */
   reviewBar: { filters: ReactNode; onClearFilters: (() => void) | undefined } | undefined;
 } {
-  const [seen, setSeen] = useState<{ datasetId: string | undefined; values: SeenValues }>({
-    datasetId,
-    values: {},
+  const values = useSeenColumnValues({ enabled, datasetId, data, holdingPreviousData });
+  useDropFiltersOfMissingColumns({
+    enabled,
+    data,
+    holdingPreviousData,
+    hasFailed,
+    columnFilters,
+    onFiltersChange,
   });
-
-  // Seen values grow over settled reads of this dataset, so the list does not collapse to the
-  // chosen value once the filter is on.
-  useEffect(() => {
-    if (!enabled || !data || holdingPreviousData) return;
-    const columnTypes = (data.columnTypes ?? []) as DatasetColumns;
-    const names = columnTypes.map((column) => column.name);
-    const records = (data.datasetRecords ?? []).map((record) =>
-      Object.fromEntries(
-        names.map((name) => [
-          name,
-          cellText(((record.entry ?? {}) as Record<string, unknown>)[name]),
-        ]),
-      ),
-    );
-    setSeen((previous) => ({
-      datasetId,
-      values: accumulateSeenValues({
-        seen: previous.datasetId === datasetId ? previous.values : {},
-        columnNames: names,
-        records,
-      }),
-    }));
-  }, [enabled, data, holdingPreviousData, datasetId]);
-
-  // A rename, a delete or another tab can leave a filter on a column that is gone.
-  useEffect(() => {
-    if (!enabled || !data || holdingPreviousData || hasFailed) return;
-    const names = ((data.columnTypes ?? []) as DatasetColumns).map((column) => column.name);
-    const kept = dropFiltersOfMissingColumns({ filters: columnFilters, columnNames: names });
-    if (kept.length !== columnFilters.length) onFiltersChange(kept);
-  }, [enabled, data, holdingPreviousData, hasFailed, columnFilters, onFiltersChange]);
 
   const columnTypes = ((data?.columnTypes ?? []) as DatasetColumns).map((column) => ({
     name: column.name,
     type: column.type,
   }));
-  const values = seen.datasetId === datasetId ? seen.values : {};
   const offeredFor = useCallback(
     (column: string) => {
       const type = columnTypes.find((candidate) => candidate.name === column)?.type;
@@ -439,12 +171,15 @@ export const ColumnFilterProvider = HeaderControlsContext.Provider;
 export function ColumnFilterHeaderExtra({ column }: { column: string }) {
   const controls = useContext(HeaderControlsContext);
   if (!controls) return null;
+  const filter = controls.columnFilters.find((candidate) => candidate.column === column);
+  const isLimitReached = !filter && controls.columnFilters.length >= DATASET_COLUMN_FILTERS_MAX;
   return (
     <ColumnFilterControl
       column={column}
-      filter={controls.columnFilters.find((filter) => filter.column === column)}
+      filter={filter}
       offered={controls.offeredFor(column)}
       disabled={controls.disabled}
+      isLimitReached={isLimitReached}
       onOpen={controls.onOpen}
       onApply={controls.onApply}
       onRemove={() => controls.onRemove(column)}

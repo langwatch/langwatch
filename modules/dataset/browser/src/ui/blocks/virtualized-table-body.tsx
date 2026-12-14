@@ -17,6 +17,8 @@ type VirtualizedTableBodyProps<TData extends DatasetTableRowData> = {
   rows: Row<TData>[];
   scrollContainer: HTMLElement | null;
   columnCount: number;
+  /** Which columns are drawn: the memo repaints when one replaces another in equal number. */
+  columnsKey?: string;
   selectedRows: Set<number>;
   activeDatasetId: string;
   isLoading: boolean;

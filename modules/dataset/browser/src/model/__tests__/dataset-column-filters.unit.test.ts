@@ -1,13 +1,13 @@
-import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract/cell-text-cases";
 import { describe, expect, it } from "vitest";
 
 import {
   accumulateSeenValues,
-  cellText,
+  cellOf,
   columnFilterLabel,
   dropFiltersOfMissingColumns,
   offeredValues,
   removeColumnFilter,
+  canSetColumnFilter,
   setColumnFilter,
   type ColumnFilter,
 } from "../dataset-column-filters.ts";
@@ -133,17 +133,42 @@ describe("seen values for columns named like Object members", () => {
   });
 });
 
-describe("cellText()", () => {
-  it.each(DATASET_CELL_TEXT_CASES)("agrees with the shared case for $text", ({ value, text }) => {
-    expect(cellText(value)).toBe(text);
+/** @scenario A missing cell is empty, whatever the column is called */
+describe("cellOf()", () => {
+  it("reads only the record's own cells", () => {
+    expect(cellOf({}, "__proto__")).toBeUndefined();
+    expect(cellOf({}, "constructor")).toBeUndefined();
+    expect(cellOf({ a: "x" }, "a")).toBe("x");
   });
 
-  it("shows empty for null, strings as they are and JSON text otherwise", () => {
-    expect(cellText(null)).toBe("");
-    expect(cellText(undefined)).toBe("");
-    expect(cellText("a")).toBe("a");
-    expect(cellText(3)).toBe("3");
-    expect(cellText(true)).toBe("true");
-    expect(cellText({ a: [1] })).toBe('{"a":[1]}');
+  it("reads an own cell named like an Object member", () => {
+    const record = JSON.parse('{"__proto__":"own"}') as Record<string, unknown>;
+
+    expect(cellOf(record, "__proto__")).toBe("own");
+  });
+
+  it("reads nothing from a stored value that is not an object", () => {
+    expect(cellOf(null, "a")).toBeUndefined();
+    expect(cellOf("text", "a")).toBeUndefined();
+  });
+});
+
+/** @scenario At most 50 column filters are accepted */
+describe("the filter count limit", () => {
+  const fifty = Array.from({ length: 50 }, (_, i) => contains(`c${i}`, "x"));
+
+  it("refuses a filter on a new column once 50 are set", () => {
+    expect(canSetColumnFilter({ filters: fifty, column: "extra" })).toBe(false);
+    expect(setColumnFilter({ filters: fifty, filter: contains("extra", "x") })).toEqual(fifty);
+  });
+
+  it("still replaces or removes a filter at the limit", () => {
+    expect(canSetColumnFilter({ filters: fifty, column: "c3" })).toBe(true);
+    expect(setColumnFilter({ filters: fifty, filter: is("c3", "y") })[3]).toEqual(is("c3", "y"));
+    expect(removeColumnFilter({ filters: fifty, column: "c3" })).toHaveLength(49);
+  });
+
+  it("allows a new column below the limit", () => {
+    expect(canSetColumnFilter({ filters: fifty.slice(1), column: "extra" })).toBe(true);
   });
 });
