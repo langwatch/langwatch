@@ -3,6 +3,7 @@ import {
   monitorChainPlace,
   monitorDependencyGraphOf,
   monitorDependencyCheck,
+  monitorRunsAfterOf,
   type MonitorDependent,
   type MonitorIdInput,
   type MonitorMatchPlan,
@@ -38,7 +39,7 @@ export class MonitorDependencyService {
     monitorId?: string | undefined;
     matchPlan: MonitorMatchPlan | null | undefined;
   }): Promise<void> {
-    const dependsOn = input.matchPlan?.dependsOn ?? [];
+    const dependsOn = monitorRunsAfterOf(input.matchPlan);
     if (dependsOn.length === 0) return;
     const monitors = await this.options.repository.findAll({ projectId: input.projectId });
     const monitorId = input.monitorId ?? "";
@@ -63,7 +64,7 @@ export class MonitorDependencyService {
         (monitor) =>
           monitor.enabled &&
           monitor.executionMode === "ON_MESSAGE" &&
-          (monitor.matchPlan?.dependsOn ?? []).includes(input.id),
+          monitorRunsAfterOf(monitor.matchPlan).includes(input.id),
       )
       .map((monitor) => {
         const place = monitorChainPlace({ graph, monitorId: monitor.id });

@@ -23,6 +23,44 @@ const CHANNEL_CONDITION = "Attributes['metadata.channel'] = 'web'";
 const AFTER_TASK_RESOLVED =
   "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Label = 'unresolved')";
 
+/** Task resolved scored low, a read the words cannot draw as an evaluation condition. */
+const TASK_SCORED_LOW =
+  "TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task' AND Score < 0.5)";
+
+/** Traces Task resolved never judged: a read of its results that does not wait for one. */
+const TASK_NEVER_JUDGED =
+  "TraceId NOT IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_task')";
+
+/** A TraceId IN or NOT IN on the results of monitor_task, with the conditions after its id. */
+function onTaskResolved(name: "in" | "notIn", ...rest: { text: string; expression: unknown }[]) {
+  return {
+    kind: "call" as const,
+    name,
+    arguments: [
+      { kind: "column" as const, name: "TraceId" },
+      {
+        kind: "subquery" as const,
+        view: "evaluations",
+        columns: ["TraceId"],
+        conditions: [
+          {
+            text: "EvaluatorId = 'monitor_task'",
+            expression: {
+              kind: "call" as const,
+              name: "equals",
+              arguments: [
+                { kind: "column" as const, name: "EvaluatorId" },
+                { kind: "literal" as const, value: "monitor_task" },
+              ],
+            },
+          },
+          ...rest,
+        ],
+      },
+    ],
+  } as PlanInput["conditions"][number]["expression"];
+}
+
 /** The condition on Task resolved's label, as the describe parse draws it. */
 const AFTER_TASK_RESOLVED_EXPRESSION = {
   kind: "call" as const,
@@ -108,6 +146,23 @@ function selectionsOf(select: string): PlanInput["selections"] {
 function conditionsOf(where: string | undefined) {
   if (where === AFTER_TASK_RESOLVED) {
     return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
+  }
+  if (where === TASK_SCORED_LOW) {
+    const scoredLow = {
+      text: "Score < 0.5",
+      expression: {
+        kind: "call" as const,
+        name: "less",
+        arguments: [
+          { kind: "column" as const, name: "Score" },
+          { kind: "literal" as const, value: 0.5 },
+        ],
+      },
+    };
+    return [{ text: TASK_SCORED_LOW, expression: onTaskResolved("in", scoredLow) }];
+  }
+  if (where === TASK_NEVER_JUDGED) {
+    return [{ text: TASK_NEVER_JUDGED, expression: onTaskResolved("notIn") }];
   }
   if (where !== CHANNEL_CONDITION) return [];
   return [
@@ -1669,7 +1724,7 @@ describe("given the micro-batch is on for the project", () => {
       store.saved = { kind: "found", monitor: savedMonitor({ name: "Task resolved" }) };
       store.projectMonitors = [
         { id: "monitor_1", name: "Task resolved", matchPlan: null },
-        { id: "monitor_why", name: "Why not resolved", matchPlan: { dependsOn: ["monitor_1"] } },
+        { id: "monitor_why", name: "Why not resolved", matchPlan: { runsAfter: ["monitor_1"] } },
         { id: "monitor_tone", name: "Tone", matchPlan: null },
       ];
       renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
@@ -1787,6 +1842,37 @@ describe("given the micro-batch is on for the project", () => {
       setPrompt("Is {{output}} polite, short and kind?");
       await save();
       expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
+    });
+
+    /** @scenario "The editor reads what a query runs after from the server's parse" */
+    it("runs a score condition after Task resolved, and a NOT IN after nothing", async () => {
+      store.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
+      renderWithMicrobatch();
+      await name("Why it scored low");
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      expect(await screen.findByTestId("what-upstream")).toHaveTextContent(
+        "Runs when Task resolved lands on a trace",
+      );
+      await pickEngine("llm_judge");
+      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
+      );
+      await waitFor(() => expect(screen.queryByTestId("what-upstream")).toBeNull());
+      await save();
+      expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
+        "upstream_result",
+      );
+      expect(wrote("monitors.create")).toEqual([]);
+
+      await writeStatement(
+        `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
+      );
+      await save();
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     });
 
     /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */

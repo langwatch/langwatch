@@ -32,7 +32,7 @@ const state = vi.hoisted(() => ({
   estimateFails: false,
   described: [] as string[],
   estimated: [] as string[],
-  projectMonitors: [] as { id: string; name: string; matchPlan: { dependsOn: string[] } | null }[],
+  projectMonitors: [] as { id: string; name: string; matchPlan: { runsAfter: string[] } | null }[],
 }));
 
 const column = (name: string): Expression => ({ kind: "column", name });

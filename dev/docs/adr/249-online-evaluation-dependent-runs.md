@@ -10,6 +10,11 @@ id lands in `matchPlan.dependsOn`), [ADR-246](246-online-evaluation-microbatch.m
 arriving trace cannot answer runs on the one-minute micro-batch), [ADR-247](247-online-deterministic-engine.md)
 (refusals of a query on save are issues on the `query` field).
 
+**Amends:** [ADR-246](246-online-evaluation-microbatch.md) decisions 1, 2, 5 and 6: a plan that
+runs after another evaluation is not queued on arrival, the queue holds slots rather than trace
+ids, the three ticks such a plan waits start when the result it reads lands, and a matched run's
+job id is its slot.
+
 **Behavioural contract:**
 [modules/monitor/specs/monitor-dependent-evaluations.feature](../../../modules/monitor/specs/monitor-dependent-evaluations.feature)
 and
@@ -30,11 +35,21 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
 
 ## Decision
 
+0. **What runs after what is decided once, from the parsed plan.** The monitor vocabulary derives
+   `matchPlan.runsAfter` beside `dependsOn`: a trace-level condition counts only when it is a
+   positive `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = '<id>' ...)`, and any
+   `Status` condition in it names only statuses a result is reported with (`processed`, `error`,
+   `skipped`). A `NOT IN`, or a `Status` no reported result carries, stays an ordinary condition:
+   it reads `dependsOn`, is queued when the trace settles and waits up to three ticks as ADR-246
+   says. `monitorRunsAfterOf(plan)` is the one read of it: the save check, `findDependents`, the
+   arrival drop and the editor all ask it. A plan derived before this release has no `runsAfter`
+   and runs as before until it is saved again.
 1. **The result that lands starts the run.** The evaluation pipeline subscribes to
-   `lw.evaluation.reported` (`dependentEvaluations`, deduplicated per event). For a processed result
-   on a trace it asks `MonitorApi.findDependents` for the enabled per-message monitors whose
-   `matchPlan.dependsOn` names the reporting evaluator, and queues the trace on the micro-batch for
-   each one that runs there and samples the trace. The micro-batch then checks the stored query,
+   `lw.evaluation.reported` (`dependentEvaluations`, deduplicated per event). For any result on a
+   trace, processed, errored or skipped, it asks `MonitorApi.findDependents` for the enabled
+   per-message monitors whose `matchPlan.runsAfter` names the reporting evaluator, and queues the
+   trace on the micro-batch for each one that runs there and samples the trace. The stored query
+   decides whether an error or a skip matches. The micro-batch then checks the stored query,
    applies the daily cap and the receipt, and judges as for any other matched trace. A flag that
    cannot be read, or a trace whose summary does not read back yet, throws, so the event is
    delivered again rather than consumed with nothing queued. The summary is read anchored on the
@@ -47,15 +62,19 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
    queue holds a dependent run in its own slot, the trace and that id, so a redelivered event lands
    in the same slot (which keeps its first entry) while a second result on the same trace queues
    its own run. The slot is remembered for a day after it queued, so a result delivered again after
-   its run left the queue queues nothing and the run is judged once.
+   its run left the queue queues nothing and the run is judged once. A matched run is sent under
+   the slot and the monitor, so two results on one trace matched in one tick are two jobs, not one
+   absorbed by the other's dedup.
 4. **The judge reads the upstream result.** The queued command carries `dependency` (evaluator id,
-   evaluation id, label, passed, score, details). A matched run adds `upstream_result` (the label,
-   else `passed`/`failed`, else the score) and `upstream_details` to the query's variables; a
+   evaluation id, status, label, passed, score, details). A matched run adds `upstream_result`
+   (`error` or `skipped` for a run that judged nothing, else the label, else `passed`/`failed`,
+   else the score) and `upstream_details` to the query's variables; a
    variable the query selects under the same name wins. A query that selects no variables keeps
    its mappings, and the two are added beside the data they build. A built-in LLM judge reads
    its canonical fields as before and fills its prompt from the variables and upstream values too;
    langevals still receives only the fields it declares. The editor counts both as known
-   variables once the query has a condition on another evaluation, in either predicate order.
+   variables when the parse `describeQuery` answers has a `runsAfter`, so it agrees with the
+   server whatever the condition looks like in words.
 5. **Loops and long chains are refused on save.** Create and update build the project's dependency
    graph without the monitor being saved, add its new edges, and refuse with
    `MonitorQueryInvalidError` on the `query` field: `query_dependency_cycle` when the monitor would
@@ -78,6 +97,9 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
 
 ## Consequences
 
+- An online evaluation saved before this release with a condition on another evaluation keeps
+  the ADR-246 behaviour (queued on settle, three ticks) until it is saved again and its plan gains
+  `runsAfter`.
 - During a rolling deploy, a worker of the previous release reads a dependent run's slot as a
   trace id, finds no match and lets it expire unjudged. Only projects with both release flags on
   queue such slots, and only during the overlap.

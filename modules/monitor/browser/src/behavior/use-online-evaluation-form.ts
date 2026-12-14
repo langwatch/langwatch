@@ -22,7 +22,6 @@ import {
   type JudgeDraft,
   type JudgeWrite,
 } from "../model/online-evaluation-judge.ts";
-import { upstreamIdsOf } from "../model/online-evaluation-query-words.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
@@ -134,7 +133,7 @@ export function useOnlineEvaluationForm({
   const variables = [
     ...new Set([
       ...what.parts.variables.map((variable) => variable.name),
-      ...upstreamVariablesOf(upstreamIdsOf(what.parts)),
+      ...upstreamVariablesOf(what.runsAfter),
     ]),
   ];
   const evaluatorId = origin?.evaluatorId ?? savedEvaluatorId;

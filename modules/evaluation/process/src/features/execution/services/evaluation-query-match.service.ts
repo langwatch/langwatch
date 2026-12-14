@@ -1,7 +1,7 @@
 import type { MappingState } from "@langwatch/dataset-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { monitorRunsAfterOf, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 
@@ -53,7 +53,7 @@ const PRECONDITIONS: EvaluationQueryMatch = { kind: "preconditions" };
 
 /** A micro-batch monitor reading another evaluation's result waits for it to land (ADR-249). */
 function awaitsUpstream(monitor: MonitorWithEvaluator): boolean {
-  return runsOnMicrobatch(monitor) && monitor.matchPlan.dependsOn.length > 0;
+  return runsOnMicrobatch(monitor) && monitorRunsAfterOf(monitor.matchPlan).length > 0;
 }
 
 /**

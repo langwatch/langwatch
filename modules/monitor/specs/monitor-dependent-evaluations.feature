@@ -1,7 +1,10 @@
 Feature: An online evaluation can run after another evaluation's result
   An online evaluation's query can read another evaluation's result with a condition such as
   TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'task-resolved' AND Label = 'unresolved').
-  The match plan names that evaluation in dependsOn. The monitor module keeps the dependency graph
+  The match plan names that evaluation in runsAfter. Only a positive IN on the results the other
+  evaluation reports counts, with a Status condition only on processed, error or skipped; a NOT IN
+  or any other read of its results stays an ordinary condition, judged when the trace settles.
+  The editor reads runsAfter from the parse the server answers. The monitor module keeps the dependency graph
   of a project's online evaluations: it refuses a save that would make an evaluation run after
   itself, directly or through others, and a save that would make a chain longer than 3
   evaluations. It answers which evaluations run after a given one, with each one's place in its
@@ -16,6 +19,19 @@ Feature: An online evaluation can run after another evaluation's result
     Given an online evaluation "Task resolved"
     When an evaluation is saved with a condition on the result of "Task resolved"
     Then it is saved and its match plan depends on "Task resolved"
+
+  @unit
+  Scenario: Only a positive IN on results another evaluation reports makes a query run after it
+    When a trace-level query reads the results of "Task resolved"
+    Then its plan runs after "Task resolved" for a positive IN, with or without a Status of processed, error or skipped
+    And it runs after nothing for a NOT IN, a Status no result is reported with, or a Status it must not have
+    And every one of them still reads "Task resolved" in dependsOn
+
+  @unit
+  Scenario: A query on traces another evaluation never judged does not run after it
+    Given an online evaluation "Not judged yet" whose query is TraceId NOT IN the results of "Task resolved"
+    When "Task resolved" is saved with a condition on the result of "Not judged yet"
+    Then it is saved, since "Not judged yet" does not run after "Task resolved"
 
   @unit
   Scenario: An evaluation that would run after itself is refused
@@ -138,6 +154,16 @@ Feature: An online evaluation can run after another evaluation's result
     And the server refused the last save for a loop in the query
     When the member changes the judge again and presses Save
     Then the editor asks for a version message before saving
+
+  @unit
+  Scenario: The editor reads what a query runs after from the server's parse
+    Given release_online_evaluations_editor and release_online_evaluations_microbatch on
+    When the query reads "Task resolved" results with a Score condition the words cannot draw
+    Then What to evaluate says it runs when the "Task resolved" result lands on a trace
+    And the prompt may read {{upstream_result}}
+    When the query is TraceId NOT IN the results of "Task resolved"
+    Then it says nothing about running after "Task resolved"
+    And a prompt reading {{upstream_result}} is refused
 
   @unit
   Scenario: Without the micro-batch flag the editor offers no other evaluation

@@ -356,15 +356,6 @@ const KIND_LABELS: Readonly<Record<MonitorConditionKind, string>> = {
   custom: "Custom condition",
 };
 
-/** The evaluations whose result the parts read, in the order the conditions name them. */
-export function upstreamIdsOf(parts: QueryParts): string[] {
-  const ids = parts.conditions.flatMap((condition) => {
-    const words = conditionWords(condition);
-    return words?.field === EVALUATION_FIELD_KEY && words.key ? [words.key] : [];
-  });
-  return [...new Set(ids)];
-}
-
 /** The source a variable's expression was picked from, when it is one the menu offers. */
 export function variableSource(variable: QueryVariable) {
   const expression = variable.expression.replace(/\s+/g, " ").trim();

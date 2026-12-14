@@ -1,6 +1,7 @@
 Feature: An online evaluation runs when the result it reads lands
   A trace-level online evaluation whose query reads another evaluation's result (its match plan
-  names that evaluation in dependsOn) runs on the one-minute micro-batch. It is not queued when the
+  names that evaluation in runsAfter: a positive IN on the results it reports) runs on the
+  one-minute micro-batch. It is not queued when the
   trace settles, since the result it reads is usually not there yet. Instead a subscriber on
   lw.evaluation.reported finds the evaluations that run after the one that reported, and queues
   the trace for each of them with the upstream result. The micro-batch then checks the query and
@@ -32,9 +33,32 @@ Feature: An online evaluation runs when the result it reads lands
     Then both deliveries queue the trace under the same evaluation id
 
   @unit
-  Scenario: A skipped or failed upstream result queues nothing
-    When "Task resolved" reports a skipped result on a trace
-    Then nothing is queued
+  Scenario: A skipped or failed upstream result queues the run with its status
+    When "Task resolved" reports a skipped or an error result on a trace
+    Then the trace is queued for "Why not resolved" with that status in the upstream result
+    And the micro-batch query decides whether it matches
+
+  @unit
+  Scenario: An upstream result that judged nothing reads as its status
+    When the micro-batch matches a trace queued with an upstream result that errored
+    Then the judge reads upstream_result as "error"
+
+  @unit
+  Scenario: A query on traces another evaluation never judged is queued when the trace settles
+    Given a trace-level online evaluation whose query is TraceId NOT IN the results of "Task resolved"
+    When a trace settles and it is prepared
+    Then the trace is queued on the micro-batch as any other query, not held for a result
+
+  @unit
+  Scenario: A query on a status no result is reported with is queued when the trace settles
+    Given a trace-level online evaluation whose query reads "Task resolved" results with Status 'in_progress'
+    When a trace settles and it is prepared
+    Then the trace is queued on the micro-batch as any other query, not held for a result
+
+  @unit
+  Scenario: Two results on one trace each run the evaluation after them
+    When the micro-batch sends the runs after two "Task resolved" results on one trace
+    Then each run is sent under its own job id, so neither is dropped as a duplicate
 
   @unit
   Scenario: A result on no trace queues nothing
@@ -127,6 +151,12 @@ Feature: An online evaluation runs when the result it reads lands
   Scenario: An upstream verdict with no label reads as passed or failed
     When the micro-batch matches a trace queued with an upstream result that failed with no label
     Then the judge reads upstream_result as "failed"
+
+  @integration
+  Scenario: A reported result reaches the dependent evaluation's queue through the subscriber
+    Given the evaluation module installed as a worker hosts it
+    When a result of "Task resolved" is reported to it
+    Then the dependentEvaluations subscriber queues the trace for "Why not resolved" with the upstream result
 
   @integration
   Scenario: A reported result runs the dependent evaluation through the micro-batch

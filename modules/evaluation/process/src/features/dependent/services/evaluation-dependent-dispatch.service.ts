@@ -64,7 +64,8 @@ export class EvaluationDependentDispatchService {
     occurredAt: number;
   }): Promise<void> {
     const { traceId } = result;
-    if (result.status !== "processed" || !traceId) return;
+    // Every reported status queues: the query decides whether an error or a skip is a match.
+    if (!traceId) return;
     // A failed flag read throws, so the result is delivered again rather than consumed as off.
     if (!(await this.deps.flag.isOnStrictly(tenantId))) return;
     const dependents = await this.deps.monitors.findDependents({

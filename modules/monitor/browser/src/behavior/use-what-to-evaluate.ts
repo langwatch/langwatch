@@ -3,7 +3,11 @@
  * and Variables draw, and the parse monitor.describeQuery gives after a short pause. Edits made
  * in words print locally, so the sentence moves at once and the parse confirms it. ADR-235.
  */
-import type { MonitorQueryDescription, MonitorQueryIssue } from "@langwatch/monitor-contract";
+import {
+  monitorRunsAfterOf,
+  type MonitorQueryDescription,
+  type MonitorQueryIssue,
+} from "@langwatch/monitor-contract";
 import { useState } from "react";
 
 import {
@@ -36,9 +40,12 @@ type DrawnParts = Readonly<{
   isMicrobatch?: boolean;
   /** What the parse says a deterministic check would refuse in it (ADR-247). */
   deterministicIssues?: readonly string[];
+  /** The evaluations the parse says the statement runs after (ADR-249). */
+  runsAfter?: readonly string[];
 }>;
 
 const NO_ISSUES: readonly string[] = [];
+const NO_UPSTREAMS: readonly string[] = [];
 
 const INITIAL: DrawnParts = {
   statement: printStatement(DEFAULT_QUERY_PARTS),
@@ -61,6 +68,8 @@ export type WhatToEvaluate = Readonly<{
   isMicrobatch: boolean;
   /** What a deterministic check would refuse in the last statement that parsed (ADR-247). */
   deterministicIssues: readonly string[];
+  /** The evaluations the last statement that parsed runs after, as the server reads it. */
+  runsAfter: readonly string[];
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
   retry: () => void;
@@ -123,6 +132,7 @@ export function useWhatToEvaluate({
       printsBack: printsBack({ statement, parts }),
       isMicrobatch: answer.matchPlan.mode === "microbatch",
       deterministicIssues: (answer.deterministicIssues ?? []).map((issue) => issue.message),
+      runsAfter: monitorRunsAfterOf(answer.matchPlan),
     };
     if (accepted.statement !== statement) setAccepted(parsed);
     if (drawn.statement !== statement) setDrawn(parsed);
@@ -145,6 +155,7 @@ export function useWhatToEvaluate({
     isConfirmed: answer?.valid === true,
     isMicrobatch: accepted.isMicrobatch === true,
     deterministicIssues: accepted.deterministicIssues ?? NO_ISSUES,
+    runsAfter: accepted.runsAfter ?? NO_UPSTREAMS,
     writeStatement: setStatement,
     editParts: (parts) => {
       const printed = printStatement(parts);

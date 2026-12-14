@@ -202,9 +202,15 @@ export function microbatchRunDedupId(data: { tenantId: string; occurredAt: numbe
   return `microbatch:${data.tenantId}:${data.occurredAt}`;
 }
 
-/** A matched trace's job identity, apart from the arriving run's own. */
+/**
+ * A matched slot's job identity, apart from the arriving run's own: a run after another
+ * evaluation keys on its slot, so a second upstream result on the trace is its own job.
+ */
 export function microbatchMatchJobId(
-  data: Pick<ExecuteEvaluationCommandData, "tenantId" | "traceId" | "evaluatorId">,
+  data: Pick<
+    ExecuteEvaluationCommandData,
+    "tenantId" | "traceId" | "evaluationId" | "evaluatorId" | "dependency"
+  >,
 ): string {
-  return `exec:${data.tenantId}:microbatch:${data.traceId}:${data.evaluatorId}`;
+  return `exec:${data.tenantId}:microbatch:${microbatchSlotOf(data)}:${data.evaluatorId}`;
 }

@@ -13,7 +13,7 @@ import {
 
 const graphOf = (edges: Record<string, string[]>) =>
   monitorDependencyGraphOf(
-    Object.entries(edges).map(([id, dependsOn]) => ({ id, matchPlan: { dependsOn } })),
+    Object.entries(edges).map(([id, dependsOn]) => ({ id, matchPlan: { runsAfter: dependsOn } })),
   );
 
 describe("the online evaluation dependency graph", () => {

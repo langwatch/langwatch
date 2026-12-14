@@ -6,6 +6,7 @@ import {
   MONITOR_UPSTREAM_VARIABLES,
   monitorDependencyGraphOf,
   runsAfterMonitor,
+  type MonitorRunsAfterPlan,
 } from "@langwatch/monitor-contract";
 
 /** One evaluation the condition form offers; `wouldLoop` names why it cannot be picked. */
@@ -32,7 +33,7 @@ export function upstreamEvaluationsOf({
   monitors: readonly Readonly<{
     id: string;
     name: string;
-    matchPlan?: Readonly<{ dependsOn: readonly string[] }> | null;
+    matchPlan?: MonitorRunsAfterPlan;
   }>[];
   monitorId: string | undefined;
 }): UpstreamEvaluations {

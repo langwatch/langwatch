@@ -37,12 +37,13 @@ export function dependentEvaluationIdOf({
 export function dependencyOf(
   data: Pick<
     EvaluationReportedEventData,
-    "evaluatorId" | "evaluationId" | "label" | "passed" | "score" | "details"
+    "evaluatorId" | "evaluationId" | "status" | "label" | "passed" | "score" | "details"
   >,
 ): EvaluationDependency {
   return {
     evaluatorId: data.evaluatorId,
     evaluationId: data.evaluationId,
+    status: data.status,
     label: data.label ?? null,
     passed: data.passed ?? null,
     score: data.score ?? null,
@@ -50,8 +51,12 @@ export function dependencyOf(
   };
 }
 
-/** The result as text: its label, else passed or failed, else its score; empty when none. */
+/**
+ * The result as text: "error" or "skipped" for a run that judged nothing, else its label, else
+ * passed or failed, else its score; empty when none.
+ */
 function resultText(dependency: EvaluationDependency): string {
+  if (dependency.status && dependency.status !== "processed") return dependency.status;
   if (dependency.label) return dependency.label;
   if (typeof dependency.passed === "boolean") return dependency.passed ? "passed" : "failed";
   return typeof dependency.score === "number" ? String(dependency.score) : "";

@@ -13,16 +13,27 @@ export const MONITOR_UPSTREAM_VARIABLES = ["upstream_result", "upstream_details"
 /** The longest chain of evaluations, each running after the one before it. */
 export const MONITOR_DEPENDENCY_CHAIN_MAX = 3;
 
-/** Each evaluation's id and the evaluations it runs after, from its match plan's dependsOn. */
+/** Each evaluation's id and the evaluations it runs after, from its match plan's runsAfter. */
 export type MonitorDependencyGraph = ReadonlyMap<string, readonly string[]>;
 
+/** The match plan as far as running after another evaluation goes. */
+export type MonitorRunsAfterPlan =
+  | Readonly<{ runsAfter?: readonly string[] | undefined }>
+  | null
+  | undefined;
+
+/**
+ * The evaluations a plan runs after. The one read of it: the save check, the runtime and the
+ * editor all ask this. A plan derived before ADR-249 carries none, so it runs as before.
+ */
+export function monitorRunsAfterOf(plan: MonitorRunsAfterPlan): readonly string[] {
+  return plan?.runsAfter ?? [];
+}
+
 export function monitorDependencyGraphOf(
-  monitors: readonly Readonly<{
-    id: string;
-    matchPlan?: Readonly<{ dependsOn: readonly string[] }> | null;
-  }>[],
+  monitors: readonly Readonly<{ id: string; matchPlan?: MonitorRunsAfterPlan }>[],
 ): Map<string, readonly string[]> {
-  return new Map(monitors.map((monitor) => [monitor.id, monitor.matchPlan?.dependsOn ?? []]));
+  return new Map(monitors.map((monitor) => [monitor.id, monitorRunsAfterOf(monitor.matchPlan)]));
 }
 
 /** A graph with one evaluation's edges set to `dependsOn`. */

@@ -40,12 +40,16 @@ const equals = (left: LangWatchQLExpression, right: LangWatchQLExpression) => ({
 const after = (upstreamId: string) =>
   `SELECT TraceId FROM traces WHERE TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = '${upstreamId}' AND Label = 'unresolved')`;
 
+/** A query on the traces `upstreamId` never reported a result on. */
+const notAfter = (upstreamId: string) =>
+  `SELECT TraceId FROM traces WHERE TraceId NOT IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = '${upstreamId}' AND Label = 'unresolved')`;
+
 function describeStatement(sql: string): LangWatchQLStatementDescription {
   const upstream = /EvaluatorId = '([^']+)'/.exec(sql)?.[1];
   const expression: LangWatchQLExpression = upstream
     ? {
         kind: "call",
-        name: "in",
+        name: sql.includes("NOT IN (SELECT") ? "notIn" : "in",
         arguments: [
           column("TraceId"),
           {
@@ -137,7 +141,7 @@ async function olderLoop() {
   const first = harness();
   const a = await first.save("A", PLAIN);
   const b = await first.save("B", after(a.id));
-  const looped = (a.matchPlan ? { ...a.matchPlan, dependsOn: [b.id] } : null) as MonitorMatchPlan;
+  const looped = (a.matchPlan ? { ...a.matchPlan, runsAfter: [b.id] } : null) as MonitorMatchPlan;
   return { ...harness([{ ...a, matchPlan: looped }, b]), a, b };
 }
 
@@ -150,7 +154,23 @@ describe("online evaluations that run after another evaluation", () => {
 
       const why = await save("Why not resolved", after(task.id));
 
-      expect(why.matchPlan).toMatchObject({ mode: "microbatch", dependsOn: [task.id] });
+      expect(why.matchPlan).toMatchObject({
+        mode: "microbatch",
+        dependsOn: [task.id],
+        runsAfter: [task.id],
+      });
+    });
+
+    /** @scenario "A query on traces another evaluation never judged does not run after it" */
+    it("saves a NOT IN without a dependency, so it cannot close a loop", async () => {
+      const { app, save } = harness();
+      const task = await save("Task resolved", PLAIN);
+      const unjudged = await save("Not judged yet", notAfter(task.id));
+
+      expect(unjudged.matchPlan).toMatchObject({ dependsOn: [task.id], runsAfter: [] });
+      await expect(
+        app.update({ ...base, id: task.id, name: task.name, query: after(unjudged.id) }),
+      ).resolves.toMatchObject({ matchPlan: { runsAfter: [unjudged.id] } });
     });
 
     /** @scenario "A condition on an evaluation the project does not hold starts a chain" */
@@ -158,7 +178,7 @@ describe("online evaluations that run after another evaluation", () => {
       const { save } = harness();
 
       await expect(save("After SDK", after("custom-check"))).resolves.toMatchObject({
-        matchPlan: { dependsOn: ["custom-check"] },
+        matchPlan: { runsAfter: ["custom-check"] },
       });
     });
   });
@@ -211,7 +231,7 @@ describe("online evaluations that run after another evaluation", () => {
       const b = await save("B", after(a.id));
 
       await expect(save("C", after(b.id))).resolves.toMatchObject({
-        matchPlan: { dependsOn: [b.id] },
+        matchPlan: { runsAfter: [b.id] },
       });
     });
 

@@ -181,6 +181,39 @@ function recogniseEvaluation(expression: LangWatchQLExpression): MonitorRecognis
   return dependsOn === null ? CUSTOM : { kind: "evaluation", reads: ["evaluations"], dependsOn };
 }
 
+/** The statuses a reported evaluation result carries, so the only ones a run after it can see. */
+const REPORTED_STATUSES: ReadonlySet<string> = new Set(["processed", "error", "skipped"]);
+
+/** `Status = '<reported>'` or `Status IN ('<reported>', ...)`. */
+function isReportedStatus(expression: LangWatchQLExpression): boolean {
+  const call = callOf(expression, new Set(["equals", "in"]));
+  const [operand, value] = call?.arguments ?? [];
+  if (!isColumn(operand, new Set(["Status"])) || value?.kind !== "literal") return false;
+  const statuses = Array.isArray(value.value) ? value.value : [value.value];
+  return (
+    statuses.length > 0 &&
+    statuses.every((status) => typeof status === "string" && REPORTED_STATUSES.has(status))
+  );
+}
+
+/**
+ * The evaluation a condition waits for, none or one, so the query runs when its result lands
+ * (ADR-249): a positive `TraceId IN` on its results, reading only statuses a result is reported
+ * with. A NOT IN, or any other read of another evaluation, stays an ordinary condition.
+ */
+function conditionRunsAfter(expression: LangWatchQLExpression): string[] {
+  if (!callOf(expression, new Set(["in"]))) return [];
+  const { dependsOn } = recogniseEvaluation(expression);
+  const subquery = traceIdSubquery(expression, "evaluations");
+  if (dependsOn === null || !subquery) return [];
+  const readsOnlyReported = subquery.conditions.every(
+    ({ expression: inner }) =>
+      !comparesToLiteral(inner, (operand) => isColumn(operand, new Set(["Status"]))) ||
+      isReportedStatus(inner),
+  );
+  return readsOnlyReported ? [dependsOn] : [];
+}
+
 function isPeriodBound(expression: LangWatchQLExpression): boolean {
   const call = callOf(expression, COMPARISONS);
   const [column, parameter] = call?.arguments ?? [];
@@ -287,6 +320,11 @@ const MODES: Readonly<Record<MonitorQueryLevel, MonitorMatchPlan["mode"]>> = {
   batch: "scheduled",
 };
 
+/** The evaluations a trace-level query's conditions wait for, each once. */
+function runsAfterOf(conditions: readonly LangWatchQLCondition[]): string[] {
+  return [...new Set(conditions.flatMap(({ expression }) => conditionRunsAfter(expression)))];
+}
+
 /**
  * Which conditions run on the arriving trace and which need the conversation or the window. At
  * trace level, anything `streams` refuses moves the plan to a one-minute micro-batch (ADR-239).
@@ -330,6 +368,7 @@ export function deriveMonitorMatchPlan(input: {
     dependsOn: [
       ...new Set(every.flatMap((condition) => (condition.dependsOn ? [condition.dependsOn] : []))),
     ],
+    runsAfter: level === "trace" ? runsAfterOf(input.conditions) : [],
     variables,
   };
 }

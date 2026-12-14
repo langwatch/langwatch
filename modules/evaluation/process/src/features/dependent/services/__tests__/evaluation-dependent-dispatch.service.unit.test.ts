@@ -131,6 +131,7 @@ describe("a reported result for an evaluation others run after", () => {
               dependency: {
                 evaluatorId: UPSTREAM,
                 evaluationId: "evaluation-upstream",
+                status: "processed",
                 label: "unresolved",
                 passed: null,
                 score: null,
@@ -201,15 +202,22 @@ describe("a reported result for an evaluation others run after", () => {
   });
 
   describe("when nothing should run", () => {
-    /** @scenario "A skipped or failed upstream result queues nothing" */
-    it.each(["skipped", "error"] as const)("queues nothing for a %s result", async (status) => {
-      const { report, queued, findDependents } = harness();
+    /** @scenario "A skipped or failed upstream result queues the run with its status" */
+    it.each(["skipped", "error"] as const)(
+      "queues the run for a %s result, carrying the status",
+      async (status) => {
+        const { report, queued, findDependents } = harness();
 
-      await report(result({ status }));
+        await report(result({ status, label: null }));
 
-      expect(await queued()).toEqual([]);
-      expect(findDependents).not.toHaveBeenCalled();
-    });
+        expect(findDependents).toHaveBeenCalledWith({ projectId: PROJECT, id: UPSTREAM });
+        const [held] = await queued();
+        expect(held?.entry?.data.dependency).toMatchObject({
+          evaluationId: "evaluation-upstream",
+          status,
+        });
+      },
+    );
 
     /** @scenario "A result on no trace queues nothing" */
     it("queues nothing for a result on no trace", async () => {

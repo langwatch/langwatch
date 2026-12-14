@@ -54,6 +54,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
     .object({
       evaluatorId: z.string(),
       evaluationId: z.string(),
+      // How the upstream run ended; absent reads as processed
+      status: z.enum(["processed", "error", "skipped"]).optional(),
       label: z.string().nullable().optional(),
       passed: z.boolean().nullable().optional(),
       score: z.number().nullable().optional(),

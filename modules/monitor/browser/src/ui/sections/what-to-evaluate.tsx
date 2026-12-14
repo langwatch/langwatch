@@ -19,7 +19,6 @@ import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import { upstreamIdsOf } from "../../model/online-evaluation-query-words.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
@@ -176,7 +175,7 @@ export function WhatToEvaluateSection({
   const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
-  const upstreamIds = upstreamIdsOf(what.parts);
+  const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
 
   return (

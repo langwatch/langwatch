@@ -9,11 +9,15 @@ import { describe, expect, it } from "vitest";
 import { DEPENDENT_SKIP } from "../rules/evaluation-dependent.rules.ts";
 import { buildExecuteCommand } from "./support/evaluation-execution.fixtures.ts";
 import {
+  call,
+  column,
   LABELLED_REFUND,
+  literal,
   matchHarness,
   planOf,
   prepare,
   queryMonitor,
+  traceIdIn,
 } from "./support/evaluation-query-match.fixtures.ts";
 
 const PROJECT = "project-evaluation-test";
@@ -44,6 +48,41 @@ describe("an online evaluation that reads another evaluation's result", () => {
       monitor: dependentMonitor(),
     });
     expect(decision).toEqual({ kind: "unmatched", reason: DEPENDENT_SKIP.awaitsUpstream });
+  });
+
+  describe("when its query does not wait for that result", () => {
+    const NEVER_JUDGED = call("notIn", column("TraceId"), {
+      kind: "subquery",
+      view: "evaluations",
+      columns: ["TraceId"],
+      conditions: [
+        { text: "", expression: call("equals", column("EvaluatorId"), literal("monitor-a")) },
+      ],
+    });
+    const STILL_RUNNING = traceIdIn("evaluations", [
+      call("equals", column("EvaluatorId"), literal("monitor-a")),
+      call("equals", column("Status"), literal("in_progress")),
+    ]);
+
+    async function expectQueuedOnSettle(condition: typeof NEVER_JUDGED) {
+      const harness = matchHarness({ microbatchFlag: true });
+      const monitor = queryMonitor({ plan: planOf([condition]) });
+
+      await prepare({ monitor, harness, attempt: 1 });
+
+      expect(monitor.matchPlan?.runsAfter).toEqual([]);
+      expect(await harness.queue.findMonitors({ projectId: PROJECT })).toEqual([monitor.id]);
+    }
+
+    /** @scenario "A query on traces another evaluation never judged is queued when the trace settles" */
+    it("queues a NOT IN on the settled trace", async () => {
+      await expectQueuedOnSettle(NEVER_JUDGED);
+    });
+
+    /** @scenario "A query on a status no result is reported with is queued when the trace settles" */
+    it("queues a read of a status no result carries on the settled trace", async () => {
+      await expectQueuedOnSettle(STILL_RUNNING);
+    });
   });
 
   describe("when the micro-batch matches the queued trace", () => {
@@ -103,6 +142,27 @@ describe("an online evaluation that reads another evaluation's result", () => {
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
         expect.objectContaining({
           variables: expect.objectContaining({ upstream_result: "from the query" }),
+        }),
+      );
+    });
+
+    /** @scenario "An upstream result that judged nothing reads as its status" */
+    it("reads an errored upstream run as error", async () => {
+      const harness = matchHarness({ microbatchFlag: true });
+
+      const { deps } = await prepare({
+        monitor: dependentMonitor(),
+        harness,
+        attempt: 1,
+        overrides: {
+          microbatch: { variables: {} },
+          dependency: dependency({ status: "error", label: null, details: "timed out" }),
+        },
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          variables: { upstream_result: "error", upstream_details: "timed out" },
         }),
       );
     });

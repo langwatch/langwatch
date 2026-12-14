@@ -14,6 +14,7 @@ from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_reads_item
 from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_version import (
     PatchApiMonitorsByIdResponse200MatchPlanType0Version,
 )
+from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_conditions_item import (
@@ -41,6 +42,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
         reads (list[PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem]):
         depends_on (list[str]):
         variables (list[PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem]):
+        runs_after (list[str] | Unset):
     """
 
     version: PatchApiMonitorsByIdResponse200MatchPlanType0Version
@@ -50,6 +52,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
     reads: list[PatchApiMonitorsByIdResponse200MatchPlanType0ReadsItem]
     depends_on: list[str]
     variables: list[PatchApiMonitorsByIdResponse200MatchPlanType0VariablesItem]
+    runs_after: list[str] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.patch_api_monitors_by_id_response_200_match_plan_type_0_end_type_0 import (
@@ -83,6 +86,10 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
             variables_item = variables_item_data.to_dict()
             variables.append(variables_item)
 
+        runs_after: list[str] | Unset = UNSET
+        if not isinstance(self.runs_after, Unset):
+            runs_after = self.runs_after
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -96,6 +103,8 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
                 "variables": variables,
             }
         )
+        if runs_after is not UNSET:
+            field_dict["runsAfter"] = runs_after
 
         return field_dict
 
@@ -156,6 +165,8 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
 
             variables.append(variables_item)
 
+        runs_after = cast(list[str], d.pop("runsAfter", UNSET))
+
         patch_api_monitors_by_id_response_200_match_plan_type_0 = cls(
             version=version,
             mode=mode,
@@ -164,6 +175,7 @@ class PatchApiMonitorsByIdResponse200MatchPlanType0:
             reads=reads,
             depends_on=depends_on,
             variables=variables,
+            runs_after=runs_after,
         )
 
         return patch_api_monitors_by_id_response_200_match_plan_type_0

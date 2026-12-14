@@ -4,6 +4,12 @@
 
 **Status:** Proposed
 
+**Amended by:** [ADR-249](249-online-evaluation-dependent-runs.md) decisions 0, 1 and 3: a plan
+with `runsAfter` is queued when the result it reads lands, not on arrival (decision 1); the queue
+holds slots, the trace id or the trace and a dependent run's id (decision 2); the three ticks such
+a plan waits start when that result lands (decision 5); and a matched run's job id is its slot
+(decision 6).
+
 > One line: behind `release_online_evaluations_microbatch`, a settled trace whose monitor's plan
 > runs on the micro-batch is queued per monitor in Redis instead of dropped; a global 60 second
 > tick sends one run per project with queued traces, which checks up to 1,000 traces per pass with
