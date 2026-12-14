@@ -2,6 +2,8 @@ import { defineModuleVitestConfig } from "@langwatch/vitest-config";
 
 export default defineModuleVitestConfig({
   kind: "jsdom",
+  // Three screen suites mock monitor-api.ts with different shapes; each needs its own registry.
+  isolate: true,
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],

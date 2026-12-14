@@ -81,6 +81,9 @@
   "/me/automations/alerts",
   "/me/automations/schedules",
   "/me/datasets/:id",
+  "/me/online-evaluations/:monitorId",
+  "/me/online-evaluations/new",
+  "/me/online-evaluations/:monitorId/edit",
   "/me/*",
   "/me",
   "/auth/signin",
@@ -288,7 +291,10 @@
   "/:project/datasets",
   "/:project/datasets/:id",
   "/:project/insights",
+  "/:project/online-evaluations/:monitorId",
   "/:project/online-evaluations",
+  "/:project/online-evaluations/new",
+  "/:project/online-evaluations/:monitorId/edit",
   "/:project",
   "/:project/prompts"
 ]

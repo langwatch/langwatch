@@ -1,0 +1,67 @@
+/**
+ * The online evaluation results read model over `evaluation_runs`: each run at its latest
+ * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
+ */
+import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
+
+export type OnlineEvaluationResultGranularity = "hour" | "day" | "week";
+
+/** One monitor's runs in one bucket, and with `byVersion`, of one evaluator version. */
+export type OnlineEvaluationResultBucket = {
+  monitorId: string;
+  /** The bucket's start in the query's time zone, epoch milliseconds. */
+  start: number;
+  /** The evaluator version; null when not split by version or the runs named none. */
+  version: number | null;
+  runs: number;
+  errors: number;
+  skipped: number;
+  passed: number;
+  passCount: number;
+  /** Processed runs labelled Matched, the query engine's match (ADR-247). */
+  matched: number;
+  scoreSum: number;
+  scoreCount: number;
+  /** Results per label; empty for evaluators that only score or pass. */
+  labelCounts: Record<string, number>;
+  costUsd: number;
+  /** Runs that recorded a cost; zero means the cost is unknown, not free. */
+  costCount: number;
+  firstRunAt: number;
+  lastRunAt: number;
+};
+
+export type OnlineEvaluationResultBucketQuery = {
+  tenantId: string;
+  monitorIds: readonly string[];
+  startMs: number;
+  endMs: number;
+  granularity: OnlineEvaluationResultGranularity;
+  timeZone: string;
+  byVersion: boolean;
+};
+
+/** The label a deterministic run that matched records (ADR-247); `matched` counts it. */
+export const MATCHED_RESULT_LABEL = DETERMINISTIC_LABELS.matched;
+
+export type OnlineEvaluationScoreQuery = {
+  tenantId: string;
+  monitorId: string;
+  startMs: number;
+  endMs: number;
+  bins: number;
+};
+
+/** Equal-width bins between the lowest and highest score; all in the first when they match. */
+export type OnlineEvaluationScoreSpread = { min: number; max: number; counts: number[] };
+
+export abstract class OnlineEvaluationResultsRepository {
+  /** Every bucket that has runs, in one statement for every monitor named. */
+  abstract findBuckets(
+    input: OnlineEvaluationResultBucketQuery,
+  ): Promise<OnlineEvaluationResultBucket[]>;
+  /** The processed runs' scores in `bins` bins; null when none scored. */
+  abstract findScoreSpread(
+    input: OnlineEvaluationScoreQuery,
+  ): Promise<OnlineEvaluationScoreSpread | null>;
+}

@@ -359,11 +359,9 @@ function literalConstants(source: ts.SourceFile): Map<string, string> {
 
 type ConstantScope = {
   resolver: WorkspaceModuleResolver;
-  scopes: Map<string, ReadonlyMap<string, string>>;
-  cut: { count: number };
+  links: Map<string, ConstantLinks>;
+  constants: Map<string, string | undefined>;
 };
-
-const MAX_IMPORT_DEPTH = 8;
 
 function importedNames(statement: ts.ImportDeclaration): { local: string; imported: string }[] {
   const bindings = statement.importClause?.namedBindings;
@@ -375,86 +373,110 @@ function importedNames(statement: ts.ImportDeclaration): { local: string; import
   }));
 }
 
-type Through = (specifier: string) => ReadonlyMap<string, string>;
+/** A file's syntax tree, its own constants and where its specifiers resolve to. */
+type ConstantLinks = {
+  source: ts.SourceFile;
+  literals: ReadonlyMap<string, string>;
+  targets: ReadonlyMap<string, string | undefined>;
+};
 
-function addMissing(constants: Map<string, string>, name: string, value: string | undefined): void {
-  if (value !== undefined && !constants.has(name)) constants.set(name, value);
-}
+function linksOf({ file, scope }: { file: string; scope: ConstantScope }): ConstantLinks {
+  const known = scope.links.get(file);
+  if (known) return known;
 
-function addImports(constants: Map<string, string>, statement: ts.Statement, through: Through) {
-  if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier))
-    return;
+  const source = sourceFile({ file });
+  const targets = new Map<string, string | undefined>();
 
-  const target = through(statement.moduleSpecifier.text);
-
-  for (const { local, imported } of importedNames(statement))
-    addMissing(constants, local, target.get(imported));
-}
-
-function addReExports(constants: Map<string, string>, statement: ts.Statement, through: Through) {
-  if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) return;
-
-  if (!ts.isStringLiteralLike(statement.moduleSpecifier)) return;
-
-  const target = through(statement.moduleSpecifier.text);
-  const clause = statement.exportClause;
-
-  if (!clause) {
-    for (const [name, value] of target) addMissing(constants, name, value);
-
-    return;
+  for (const statement of source.statements) {
+    const specifier =
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)
+        ? statement.moduleSpecifier
+        : void 0;
+    if (specifier && ts.isStringLiteralLike(specifier) && !targets.has(specifier.text))
+      targets.set(specifier.text, scope.resolver.resolve({ specifier: specifier.text, file }));
   }
 
-  if (!ts.isNamedExports(clause)) return;
+  const links = { source, literals: literalConstants(source), targets };
+  scope.links.set(file, links);
 
-  for (const element of clause.elements)
-    addMissing(
-      constants,
-      element.name.text,
-      target.get((element.propertyName ?? element.name).text),
-    );
+  return links;
+}
+
+/** One lookup of a name: `visiting` guards cycles, `seen` answers a pair asked twice. */
+type Lookup = { visiting: Set<string>; seen: Map<string, string | undefined>; cyclic: boolean };
+
+/** Where a statement could bind `name` from: the specifier and the name it has there. */
+function sourcesOf(statement: ts.Statement, name: string): { specifier: string; name: string }[] {
+  if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier)) {
+    const specifier = statement.moduleSpecifier.text;
+
+    return importedNames(statement)
+      .filter((binding) => binding.local === name)
+      .map((binding) => ({ specifier, name: binding.imported }));
+  }
+
+  if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier) return [];
+  if (!ts.isStringLiteralLike(statement.moduleSpecifier)) return [];
+
+  const specifier = statement.moduleSpecifier.text;
+  const clause = statement.exportClause;
+  if (!clause) return [{ specifier, name }];
+  if (!ts.isNamedExports(clause)) return [];
+
+  return clause.elements
+    .filter((element) => element.name.text === name)
+    .map((element) => ({ specifier, name: (element.propertyName ?? element.name).text }));
+}
+
+function lookUp({
+  file,
+  name,
+  scope,
+  lookup,
+}: {
+  file: string;
+  name: string;
+  scope: ConstantScope;
+  lookup: Lookup;
+}): string | undefined {
+  const key = `${file}\0${name}`;
+  if (scope.constants.has(key)) return scope.constants.get(key);
+  if (lookup.seen.has(key)) return lookup.seen.get(key);
+  if (lookup.visiting.has(key)) {
+    lookup.cyclic = true;
+
+    return void 0;
+  }
+
+  lookup.visiting.add(key);
+  const { source, literals, targets } = linksOf({ file, scope });
+  let value = literals.get(name);
+
+  for (const statement of value === void 0 ? source.statements : []) {
+    for (const from of sourcesOf(statement, name)) {
+      const target = targets.get(from.specifier);
+      value ??= target ? lookUp({ file: target, name: from.name, scope, lookup }) : void 0;
+    }
+    if (value !== void 0) break;
+  }
+
+  lookup.visiting.delete(key);
+  lookup.seen.set(key, value);
+
+  return value;
 }
 
 /**
- * Every table-name constant a file can name: its own, those it imports by name
- * and those it re-exports. The reader stays the importing file, so a constant
- * naming another module's table keeps the read a foreign read.
+ * A table-name constant a file names, imported or re-exported, followed only along
+ * the statements binding that name. The reader stays the importing file, so a
+ * constant naming another module's table keeps the read a foreign read.
  */
-function constantsOf({
-  file,
-  scope,
-  trail = [],
-}: {
-  file: string;
-  scope: ConstantScope;
-  trail?: readonly string[];
-}): ReadonlyMap<string, string> {
-  const known = scope.scopes.get(file);
-  if (known) return known;
+function constantOf({ file, name, scope }: { file: string; name: string; scope: ConstantScope }) {
+  const lookup: Lookup = { visiting: new Set(), seen: new Map(), cyclic: false };
+  const value = lookUp({ file, name, scope, lookup });
+  if (!lookup.cyclic) for (const [key, found] of lookup.seen) scope.constants.set(key, found);
 
-  if (trail.includes(file) || trail.length >= MAX_IMPORT_DEPTH) {
-    scope.cut.count += 1;
-
-    return new Map();
-  }
-
-  const cutBefore = scope.cut.count;
-  const source = sourceFile({ file });
-  const constants = literalConstants(source);
-  const through: Through = (specifier) => {
-    const target = scope.resolver.resolve({ specifier, file });
-
-    return target ? constantsOf({ file: target, scope, trail: [...trail, file] }) : new Map();
-  };
-
-  for (const statement of source.statements) {
-    addImports(constants, statement, through);
-    addReExports(constants, statement, through);
-  }
-
-  if (scope.cut.count === cutBefore) scope.scopes.set(file, constants);
-
-  return constants;
+  return value;
 }
 
 type Reader = {
@@ -578,7 +600,7 @@ function readFile({
   const source = sourceFile({ file });
   const local = literalConstants(source);
   const constant = (name: string): string | undefined =>
-    local.get(name) ?? constantsOf({ file, scope }).get(name);
+    local.get(name) ?? constantOf({ file, name, scope });
   const reader: Reader = { source, module, tables, constant, found };
 
   const visit = (node: ts.Node): void => {
@@ -610,8 +632,8 @@ export function collectAccess(
   const mentionsTable = mentionMatcher({ words: tables.keys() });
   const scope: ConstantScope = {
     resolver: workspaceModuleResolver({ root }),
-    scopes: new Map(),
-    cut: { count: 0 },
+    links: new Map(),
+    constants: new Map(),
   };
 
   for (const scan of scanRoots(root, catalogue)) {
