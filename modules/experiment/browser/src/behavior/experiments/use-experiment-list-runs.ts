@@ -201,6 +201,10 @@ export function useExperimentRunItems({
   // finished does not keep the half-done items. Asked once per stamp, so a mismatch cannot loop.
   const asked = useRef<string | undefined>(undefined);
   const { refetch } = query;
+  // The finish marker can land before the last results are stored: the read says so, and the
+  // result hints read it again as they land. A stopped run is left as it is.
+  const finished = timestamps?.finishedAt != null || query.data?.timestamps?.finishedAt != null;
+  const storingResults = finished && query.data?.completeness.complete === false;
   const behindList =
     !!stamp && itemsOlderThanRuns({ items: query.data?.timestamps, runs: timestamps });
   useEffect(() => {
@@ -212,9 +216,10 @@ export function useExperimentRunItems({
   // Only an ended run hides its older items: a live one keeps them drawn until newer ones land.
   // Items that no read has been asked for yet are behind too, before the effect runs.
   const itemsBehind =
-    behindList &&
-    hasEnded(timestamps) &&
-    ((!!runId && asked.current !== stamp) || query.fetchStatus === "fetching");
+    (behindList &&
+      hasEnded(timestamps) &&
+      ((!!runId && asked.current !== stamp) || query.fetchStatus === "fetching")) ||
+    storingResults;
   // The items saw the run end before the list's runs did, so the row still reads Running.
   const endedBeforeRuns = hasEnded(query.data?.timestamps) && !!timestamps && !hasEnded(timestamps);
   return { ...query, itemsBehind, endedBeforeRuns };
@@ -273,7 +278,8 @@ export function useRefetchWhenStale({
 
 /**
  * While a row reads Running, asks for its runs again each minute (through the slots for a closed
- * row), so a run that is still going keeps its status and one that finished shows it.
+ * row), so a run that is still going keeps its status and one that finished shows it. The tick
+ * that turns Running into Stopped asks once more, so a run touched since is not shown Stopped.
  */
 export function useRefreshWhileRunning({
   running,
@@ -286,11 +292,17 @@ export function useRefreshWhileRunning({
   requeue: () => unknown;
 }) {
   const seen = useRef(minute);
+  const wasRunning = useRef(running);
   const latest = useRef(requeue);
   latest.current = requeue;
   useEffect(() => {
-    if (seen.current === minute) return;
+    if (seen.current === minute) {
+      wasRunning.current ||= running;
+      return;
+    }
     seen.current = minute;
-    if (running) void latest.current();
+    const ask = running || wasRunning.current;
+    wasRunning.current = running;
+    if (ask) void latest.current();
   }, [running, minute]);
 }

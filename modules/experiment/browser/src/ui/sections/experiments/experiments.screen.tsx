@@ -170,7 +170,8 @@ export function ExperimentsPage() {
               onGrouping={controls.setGrouping}
             />
           )}
-          {pageState === "error" && (
+          {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
+          {experiments.isError && (
             <Banner
               status="error"
               placement="inline"
@@ -224,7 +225,6 @@ export function ExperimentsPage() {
                             permissions={permissionsOf()}
                             open={openIds.includes(experiment.id)}
                             onToggle={() => toggleOpen(experiment.id)}
-                            onOpen={(path) => void router.push(path)}
                             onReplicate={() =>
                               setCopyDialogState({
                                 open: true,

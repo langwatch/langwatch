@@ -4,7 +4,7 @@ import { IconButton, Skeleton, Table, Text } from "@langwatch/design-system/prim
 import { useReducedMotion } from "@langwatch/design-system/use-reduced-motion";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight } from "react-feather";
 
 import type { RunSlotQueue } from "../../../behavior/experiments/run-slot-queue.ts";
@@ -113,7 +113,6 @@ export function ExperimentListRowSection({
   open,
   runSlots,
   onToggle,
-  onOpen,
   onReplicate,
   onDelete,
 }: {
@@ -124,7 +123,6 @@ export function ExperimentListRowSection({
   open: boolean;
   runSlots: RunSlotQueue;
   onToggle: () => void;
-  onOpen: (path: string) => void;
   onReplicate: () => void;
   onDelete: () => void;
 }) {
@@ -143,17 +141,13 @@ export function ExperimentListRowSection({
   const fetchedRuns = runsQuery.data?.runs;
   const waiting = hasRuns && !fetchedRuns && !runsQuery.isError;
   const minute = useMinuteClock();
-  const view = useMemo(
-    () =>
-      rowViewOf({
-        experiment,
-        runs: fetchedRuns ?? NO_RUNS,
-        chosenKey,
-        loading: runsQuery.isFetching || waiting,
-        nowMs: minute,
-      }),
-    [experiment, fetchedRuns, chosenKey, runsQuery.isFetching, waiting, minute],
-  );
+  const view = rowViewOf({
+    experiment,
+    runs: fetchedRuns ?? NO_RUNS,
+    chosenKey,
+    loading: runsQuery.isFetching || waiting,
+    nowMs: minute,
+  });
   useRefreshWhileRunning({
     running: view.status === "running",
     minute,
@@ -170,7 +164,7 @@ export function ExperimentListRowSection({
     enabled: open && experiment.type === "EVALUATIONS_V3" && !experiment.dataset,
   });
   const datasetName = datasetNameOf({ row: experiment, workbench });
-  const startedMs = readableDate(lastRunStartedOf(experiment)).getTime();
+  const startedMs = readableDate(view.lastStartedAt ?? lastRunStartedOf(experiment)).getTime();
   const reducedMotion = useReducedMotion();
   // A row opened low on the screen comes up, or its details would open out of sight.
   useEffect(() => {
@@ -235,7 +229,7 @@ export function ExperimentListRowSection({
             />
           </Table.Cell>
           <Table.Cell width="10%" {...CELL}>
-            <ExperimentRunsCell runs={runsSummary.count} targets={view.targetCount} />
+            <ExperimentRunsCell runs={view.runCount} targets={view.targetCount} />
           </Table.Cell>
           <Table.Cell width="9%" textAlign="end" {...CELL}>
             <CostCell cost={view.cost} waiting={view.state === "loading"} />
@@ -253,7 +247,6 @@ export function ExperimentListRowSection({
               experiment={experiment}
               projectSlug={projectSlug}
               permissions={permissions}
-              onOpen={onOpen}
               onReplicate={onReplicate}
               onDelete={onDelete}
             />

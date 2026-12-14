@@ -6,7 +6,6 @@ import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { explainAnyError } from "@langwatch/handled-error/presentation";
 import { ChevronUp, Eye, Pencil } from "lucide-react";
-import { useMemo } from "react";
 
 import {
   useExperimentRunItems,
@@ -110,13 +109,12 @@ export function ExperimentRowDetails({
     stamp: run?.runId ?? "",
     requeue: runsQuery.requeue,
   });
-  const targets = useMemo(() => (run ? targetResultsOf(run) : NO_TARGETS), [run]);
-  const testedOn = useMemo(() => (run ? testedOnOf(run) : undefined), [run]);
+  const targets = run ? targetResultsOf(run) : NO_TARGETS;
+  const testedOn = run ? testedOnOf(run) : undefined;
   // Half-done items of a run that has ended are not drawn while the newer ones are on their way.
   const itemsBehind = !!run && items.itemsBehind;
   const shown = itemsBehind ? undefined : run;
   const runsBehind = hasRuns && !fresh && !!runsQuery.data && !runsQuery.isError;
-  const scoredTargets = !!metric && targets.some((target) => target.evaluators[metric.evaluatorId]);
 
   return (
     <ListTable.SpanRow
@@ -182,10 +180,10 @@ export function ExperimentRowDetails({
         {shown && metric && testedOn && (
           <ExperimentTestedOn testedOn={testedOn} datasetName={datasetName} />
         )}
-        {shown && metric && scoredTargets && (
+        {shown && metric && targets.length > 0 && (
           <ExperimentTargetsTable targets={targets} metric={metric} runNumber={runs.length} />
         )}
-        {shown && metric && !scoredTargets && (
+        {shown && metric && targets.length === 0 && (
           <Text textStyle="bodySm" color="fg.muted" paddingY={2}>
             No targets scored yet.
           </Text>

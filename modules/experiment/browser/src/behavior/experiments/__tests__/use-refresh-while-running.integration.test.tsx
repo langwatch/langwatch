@@ -34,3 +34,18 @@ describe("given a row that is running", () => {
     expect(requeue).not.toHaveBeenCalled();
   });
 });
+
+describe("given a row that stops reading Running", () => {
+  /** @scenario A running row asks once more as it turns Stopped */
+  it("asks once more on the tick that turns it Stopped, then goes quiet", () => {
+    const requeue = vi.fn();
+    const { rerender } = renderHook(
+      ({ minute, running }) => useRefreshWhileRunning({ running, minute, requeue }),
+      { initialProps: { minute: MINUTE, running: true } },
+    );
+    rerender({ minute: 2 * MINUTE, running: false });
+    expect(requeue).toHaveBeenCalledTimes(1);
+    rerender({ minute: 3 * MINUTE, running: false });
+    expect(requeue).toHaveBeenCalledTimes(1);
+  });
+});

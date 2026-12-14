@@ -119,13 +119,35 @@ describe("given the evaluators the runs of an experiment report", () => {
     });
   });
 
+  describe("when a score-only evaluator later reports a pass rate too", () => {
+    /** @scenario A saved score pick keeps its key when pass/fail results appear */
+    it("keeps the picked score key leading with the score", () => {
+      const before = metricsOfRuns([
+        run({ id: "a", createdAt: 1, evaluations: { q: quality(0.4) } }),
+      ]);
+      const picked = before[0]!.key;
+      const after = metricsOfRuns([
+        run({ id: "a", createdAt: 1, evaluations: { q: quality(0.4) } }),
+        run({
+          id: "b",
+          createdAt: 2,
+          evaluations: { q: { name: "quality", averageScore: 0.5, averagePassed: 0.8 } },
+        }),
+      ]);
+      expect(leadMetric({ metrics: after, chosenKey: picked })).toMatchObject({
+        evaluatorId: "q",
+        kind: "score",
+      });
+    });
+  });
+
   describe("when the person picked a metric", () => {
     const metrics = metricsOfRuns([
       run({ id: "a", createdAt: 1, evaluations: { q: quality(0.4), c: correct(0.9) } }),
     ]);
 
     it("uses the pick", () => {
-      expect(leadMetric({ metrics, chosenKey: "q" })?.label).toBe("quality");
+      expect(leadMetric({ metrics, chosenKey: "q:score" })?.label).toBe("quality");
     });
 
     it("falls back to the default when the picked evaluator is gone", () => {
@@ -360,7 +382,7 @@ describe("given the list's own first evaluator", () => {
     expect(
       leadMetric({
         metrics,
-        chosenKey: "q",
+        chosenKey: "q:score",
         listPrimary: { name: "latency_ms", averageScore: 900 },
       })?.label,
     ).toBe("quality");

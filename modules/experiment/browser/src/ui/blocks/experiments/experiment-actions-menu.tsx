@@ -1,3 +1,4 @@
+import { Link } from "@langwatch/browser-host/link";
 import { Menu } from "@langwatch/design-system/menu";
 import { Copy, MoreVertical } from "react-feather";
 import { LuEye, LuPencil, LuTrash } from "react-icons/lu";
@@ -16,14 +17,12 @@ export const ExperimentActionsMenu = ({
   experiment,
   projectSlug,
   permissions,
-  onOpen,
   onReplicate,
   onDelete,
 }: {
   experiment: ExperimentListRow;
   projectSlug: string;
   permissions: ExperimentPermissions;
-  onOpen: (path: string) => void;
   onReplicate: () => void;
   onDelete: () => void;
 }) => (
@@ -36,26 +35,24 @@ export const ExperimentActionsMenu = ({
     </Menu.Trigger>
     <Menu.Content onClick={(e) => e.stopPropagation()}>
       {permissions.canEdit && isEditable(experiment) && (
-        <Menu.Item
-          value="edit"
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpen(workbenchPathOf({ projectSlug, experiment }));
-          }}
-        >
-          <LuPencil size={16} />
-          Edit
+        <Menu.Item value="edit" asChild>
+          <Link
+            href={workbenchPathOf({ projectSlug, experiment })}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <LuPencil size={16} />
+            Edit
+          </Link>
         </Menu.Item>
       )}
-      <Menu.Item
-        value="view-results"
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpen(resultsPathOf({ projectSlug, experiment }));
-        }}
-      >
-        <LuEye size={16} />
-        View results
+      <Menu.Item value="view-results" asChild>
+        <Link
+          href={resultsPathOf({ projectSlug, experiment })}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <LuEye size={16} />
+          View results
+        </Link>
       </Menu.Item>
       {permissions.canReplicate && (
         <Menu.Item

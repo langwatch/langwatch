@@ -235,3 +235,19 @@ describe("given a list row", () => {
     });
   });
 });
+
+describe("given fetched runs that hold more than the list reports", () => {
+  /** @scenario A row counts the runs it has fetched once they are newer than the list */
+  it("counts the fetched runs and dates the newest one", () => {
+    const four = [...runs, runOf(4, 0.9)];
+    const result = view({ runs: four });
+    expect(result.fresh).toBe(true);
+    expect([result.runCount, result.lastStartedAt]).toEqual([4, 4000]);
+  });
+
+  /** @scenario A row counts the runs it has fetched once they are newer than the list */
+  it("keeps the list's count while the runs are behind it", () => {
+    const result = view({ runs: [runs[0]!] });
+    expect([result.fresh, result.runCount, result.lastStartedAt]).toEqual([false, 3, undefined]);
+  });
+});

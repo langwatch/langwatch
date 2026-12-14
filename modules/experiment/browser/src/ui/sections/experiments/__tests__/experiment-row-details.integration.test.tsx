@@ -48,6 +48,7 @@ const run = (updatedAt: number, finishedAt?: number) =>
     workflowVersion: null,
     timestamps: { createdAt: 1, updatedAt, finishedAt },
     summary: { evaluations: {} },
+    completeness: { complete: true },
     dataset: [],
     evaluations: [],
     targets: null,
@@ -181,5 +182,26 @@ describe("given an opened row of an experiment that has run", () => {
     show({ editHref: undefined, hasRuns: false, runs: [] });
     expect(screen.queryByRole("link", { name: "Edit Tickets" })).toBeNull();
     expect(screen.queryByRole("link", { name: "View results of Tickets" })).toBeNull();
+  });
+});
+
+describe("given a picked evaluator that the latest run does not report", () => {
+  /** @scenario A target stays listed when the picked evaluator is not in the latest run */
+  it("still lists every target of the latest run, as not scored", () => {
+    server.items = {
+      ...(run(5) as object),
+      targets: [{ id: "t1", name: "Target one", type: "prompt" }],
+      dataset: [{ index: 0, targetId: "t1", entry: {}, cost: null, duration: null, error: null }],
+      evaluations: [
+        { evaluator: "c", targetId: "t1", status: "processed", index: 0, passed: true },
+      ],
+    };
+    show({
+      runs: [run(5)],
+      metric: { key: "old", evaluatorId: "old", label: "old check", kind: "passRate" },
+    });
+    expect(screen.getByText("Target one")).toBeTruthy();
+    expect(screen.getByText("Not scored")).toBeTruthy();
+    expect(screen.queryByText(/no targets scored yet/i)).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const server = vi.hoisted(() => ({
   reads: 0,
-  answer: { items: 20 },
+  answer: { items: 20 } as { items: number; finished?: boolean; complete?: boolean },
   /** When set, a read waits for it before it answers. */
   held: undefined as Promise<void> | undefined,
 }));
@@ -27,8 +27,12 @@ vi.mock("../../experiment-api.ts", () => ({
               server.reads += 1;
               await server.held;
               return {
-                ...server.answer,
-                timestamps: { updatedAt: server.answer.items, finishedAt: undefined },
+                items: server.answer.items,
+                completeness: { complete: server.answer.complete ?? true },
+                timestamps: {
+                  updatedAt: server.answer.items,
+                  finishedAt: server.answer.finished ? server.answer.items : undefined,
+                },
               };
             },
           }),
@@ -132,5 +136,46 @@ describe("given a row whose items are already newer than the list's run", () => 
     await flush();
     expect(view.getByTestId("items").textContent).toBe("90");
     expect(server.reads).toBe(1);
+  });
+});
+
+describe("given a run that has finished but whose results are still being stored", () => {
+  /** @scenario A finished run whose results are still being stored is not drawn yet */
+  it("holds the items back until the read says the run is whole", async () => {
+    server.answer = { items: 20, finished: true, complete: false };
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <List updatedAt={20} finishedAt={20} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(view.getByTestId("items").dataset.behind).toBe("true");
+  });
+
+  /** @scenario A finished run whose results are still being stored is not drawn yet */
+  it("draws them once the read is complete", async () => {
+    server.answer = { items: 20, finished: true, complete: true };
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <List updatedAt={20} finishedAt={20} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(view.getByTestId("items").dataset.behind).toBe("false");
+  });
+
+  /** @scenario A finished run whose results are still being stored is not drawn yet */
+  it("keeps drawing the partial items of a run that is still going", async () => {
+    server.answer = { items: 20, complete: false };
+    const client = new QueryClient();
+    const view = render(
+      <QueryClientProvider client={client}>
+        <List updatedAt={20} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(view.getByTestId("items").dataset.behind).toBe("false");
   });
 });

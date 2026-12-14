@@ -93,4 +93,22 @@ describe("given storage that throws", () => {
     act(() => result.current.choose(undefined));
     expect(result.current.chosenKey).toBeUndefined();
   });
+
+  /** @scenario Bad browser storage never breaks the page */
+  it("keeps what another tab saved meanwhile when the retry succeeds", () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("quota");
+    });
+    const one = renderHook(() => usePrimaryMetricChoice({ projectId: "p", experimentId: "e1" }));
+    act(() => one.result.current.choose("q"));
+    setItem.mockRestore();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ "p/e2": "r" }));
+    const three = renderHook(() => usePrimaryMetricChoice({ projectId: "p", experimentId: "e3" }));
+    act(() => three.result.current.choose("s"));
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}")).toEqual({
+      "p/e1": "q",
+      "p/e2": "r",
+      "p/e3": "s",
+    });
+  });
 });

@@ -115,7 +115,10 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
             isError: failed,
             error: failed ? new Error("items boom") : null,
             refetch: itemsRefetch,
-            data: options.enabled && !failed ? server.run : undefined,
+            data:
+              options.enabled && !failed && server.run
+                ? { completeness: { complete: true }, ...(server.run as object) }
+                : undefined,
           };
         },
       },
@@ -713,6 +716,18 @@ describe("given the experiments list", () => {
     });
 
     /** @scenario Every row action keeps working */
+    it("makes Edit and View results real links, so a new tab can open them", async () => {
+      server.list.data = { experiments: [listRow({ type: "EVALUATIONS_V3" })], totalHits: 1 };
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      renderWithDesignSystem(<ExperimentsPage />);
+      await user.click(screen.getByRole("button", { name: "Actions for Ticket routing" }));
+      for (const label of ["Edit", "View results"]) {
+        const link = (await screen.findByText(label)).closest("a");
+        expect(link?.getAttribute("href")).toMatch(/^\//);
+      }
+    });
+
+    /** @scenario Every row action keeps working */
     it("hides replicate and delete without their permissions", async () => {
       publishWorkflowHost({});
       const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -1025,11 +1040,14 @@ describe("given the list refetches in the background", () => {
 
 describe("given a Status filter whose refresh fails after the list loaded", () => {
   /** @scenario A failed background refetch keeps the rows */
-  it("keeps the rows and shows no error banner", () => {
+  it("keeps the rows and offers a retry beside them", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
     server.list = { ...server.list, isError: true, isLoading: false };
     renderWithDesignSystem(<ExperimentsPage />);
     expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
-    expect(screen.queryByText(/couldn.t load experiments/i)).toBeNull();
+    expect(screen.getByText(/couldn.t load experiments/i)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalled();
   });
 });
 

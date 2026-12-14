@@ -75,7 +75,7 @@ export function metricsOfRuns(runs: ExperimentRun[]): ListMetric[] {
       .toSorted(byName)
       .map(([id, label]): ListMetric => ({ key: id, evaluatorId: id, label, kind: "passRate" })),
     ...[...scored].toSorted(byName).map(([id, label]): ListMetric => ({
-      key: passFail.has(id) ? scoreKeyOf(id) : id,
+      key: scoreKeyOf(id),
       evaluatorId: id,
       label,
       kind: "score",

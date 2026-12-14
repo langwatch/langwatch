@@ -388,3 +388,35 @@ describe("given an SDK run that recorded no targets", () => {
     expect(targetResultsOf(run)).toEqual([]);
   });
 });
+
+describe("given results that are skipped or named like inherited properties", () => {
+  const [base] = [runOf([{ id: "t1", n: 10, passed: 0 }])];
+  const withExtra = (extra: Partial<ExperimentRunWithItems["evaluations"][number]>) => ({
+    ...base!,
+    evaluations: [
+      ...base!.evaluations,
+      { evaluator: "c", targetId: "t1", index: 99, ...extra } as never,
+    ],
+  });
+
+  /** @scenario Skipped results and odd evaluator names do not break a target's numbers */
+  it("does not count a skipped result's pass flag", () => {
+    const [target] = targetResultsOf(withExtra({ status: "skipped", passed: true }));
+    expect(targetValue({ target: target!, metric })).toBe(0);
+  });
+
+  /** @scenario Skipped results and odd evaluator names do not break a target's numbers */
+  it("tallies an evaluator named constructor or toString like any other", () => {
+    for (const evaluator of ["constructor", "toString", "__proto__"]) {
+      const [target] = targetResultsOf(
+        withExtra({ evaluator, status: "processed", passed: true, score: 1 }),
+      );
+      expect(
+        targetValue({
+          target: target!,
+          metric: { ...metric, evaluatorId: evaluator, kind: "score" },
+        }),
+      ).toBe(1);
+    }
+  });
+});

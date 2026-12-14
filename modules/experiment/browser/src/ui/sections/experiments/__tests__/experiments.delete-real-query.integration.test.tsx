@@ -139,9 +139,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function openAndDeleteAlpha({ holdReads = false }: { holdReads?: boolean } = {}) {
+async function openAndDeleteAlpha({
+  holdReads = false,
+  seed,
+}: { holdReads?: boolean; seed?: (client: QueryClient) => void } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 300_000 } } });
   db.client = client;
+  seed?.(client);
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderWithDesignSystem(
     <QueryClientProvider client={client}>
@@ -173,6 +177,16 @@ describe("given a search over a list held by a real query client", () => {
     await user.click(screen.getByRole("button", { name: "Reset" }));
     expect(await screen.findByText("Beta tickets")).toBeTruthy();
     expect(screen.queryByText("Alpha tickets")).toBeNull();
+  });
+
+  /** @scenario A deleted experiment leaves the list at once */
+  it("takes the deleted row out of a cached page that held only that row", async () => {
+    const page2Key = ["list", { projectId: "project_1", pageOffset: 25, pageSize: 25 }];
+    const row = { id: "alpha", name: "Alpha tickets", slug: "alpha" };
+    await openAndDeleteAlpha({
+      seed: (client) => client.setQueryData(page2Key, { experiments: [row], totalHits: 26 }),
+    });
+    expect(db.client?.getQueryData(page2Key)).toEqual({ experiments: [], totalHits: 25 });
   });
 
   /** @scenario Every row action keeps working */

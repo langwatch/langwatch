@@ -30,15 +30,32 @@ const readRaw = (): string | null => {
   }
 };
 
-/** Picks that could not be saved (quota, private mode): kept for this session only. */
-let unsaved: Picks | undefined;
-let cache: { raw: string | null; picks: Picks } = { raw: null, picks: NO_PICKS };
+/** Changes not saved yet (quota, private mode), by key; undefined is a removed pick. */
+const pending = new Map<string, string | undefined>();
+let pendingVersion = 0;
+let cache: { raw: string | null; version: number; picks: Picks } = {
+  raw: null,
+  version: 0,
+  picks: NO_PICKS,
+};
 const listeners = new Set<() => void>();
 
+/** What the storage holds now, with the changes it could not take laid over it. */
+function withPending(stored: Picks): Picks {
+  if (pending.size === 0) return stored;
+  const merged = { ...stored };
+  for (const [key, choice] of pending) {
+    if (choice === undefined) delete merged[key];
+    else merged[key] = choice;
+  }
+  return merged;
+}
+
 function snapshot(): Picks {
-  if (unsaved) return unsaved;
   const raw = readRaw();
-  if (raw !== cache.raw) cache = { raw, picks: parsePicks(raw) };
+  if (raw !== cache.raw || pendingVersion !== cache.version) {
+    cache = { raw, version: pendingVersion, picks: withPending(parsePicks(raw)) };
+  }
   return cache.picks;
 }
 
@@ -51,15 +68,19 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** Reads the stored blob at write time, so two quick picks in different rows keep each other's. */
-function write(update: (current: Picks) => Picks) {
-  const next = update(snapshot());
+/**
+ * Reads the stored blob at write time, so quick picks in different rows or tabs keep each other's.
+ * A change the storage refuses is kept and laid over the blob again at the next write.
+ */
+function write({ key, choice }: { key: string; choice: string | undefined }) {
+  pending.set(key, choice);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    unsaved = undefined;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(withPending(parsePicks(readRaw()))));
+    pending.clear();
   } catch {
-    unsaved = next;
+    // kept in `pending`: the pick still holds for this session
   }
+  pendingVersion += 1;
   for (const listener of listeners) listener();
 }
 
@@ -80,10 +101,7 @@ export function usePrimaryMetricChoice({
   const chosenKey = picks[key];
 
   const choose = (metricKey: string | undefined) => {
-    write((current) => {
-      const { [key]: _dropped, ...rest } = current;
-      return metricKey === undefined ? rest : { ...rest, [key]: metricKey };
-    });
+    write({ key, choice: metricKey });
   };
 
   return { chosenKey, choose };

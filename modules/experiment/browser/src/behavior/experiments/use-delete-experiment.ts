@@ -3,18 +3,14 @@ import { toaster } from "@langwatch/browser-host/toaster";
 
 import { experimentApi } from "../experiment-api.ts";
 
-/** A page that would be left bare while others remain is kept as is until the list reloads. */
-function withoutExperiment<Page extends { experiments: { id: string }[]; totalHits: number }>({
-  page,
-  experimentId,
-}: {
-  page: Page;
-  experimentId: string;
-}): Page {
+/** A cached page without the deleted row, whatever else it holds, so Reset cannot bring it back. */
+export function withoutExperiment<
+  Page extends { experiments: { id: string }[]; totalHits: number },
+>({ page, experimentId }: { page: Page; experimentId: string }): Page {
   const kept = page.experiments.filter((row) => row.id !== experimentId);
   const removed = page.experiments.length - kept.length;
   const totalHits = page.totalHits - removed;
-  if (removed === 0 || (kept.length === 0 && totalHits > 0)) return page;
+  if (removed === 0) return page;
   return { ...page, experiments: kept, totalHits };
 }
 

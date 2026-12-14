@@ -132,6 +132,28 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the panel says "No numeric results" and not "No scored runs yet."
 
   @unit
+  Scenario: A saved score pick keeps its key when pass/fail results appear
+    Given a person picked a score-only evaluator
+    When a later run reports a pass rate for the same evaluator
+    Then the saved pick still leads with the score
+
+  @unit
+  Scenario: Skipped results and odd evaluator names do not break a target's numbers
+    Given a run with a skipped result that carries a pass flag and an evaluator named "constructor"
+    Then the skipped result is not counted and the evaluator is tallied like any other
+
+  @integration
+  Scenario: A target stays listed when the picked evaluator is not in the latest run
+    Given a picked evaluator that only an earlier run reports
+    When the row is opened
+    Then every target of the latest run is listed, marked Not scored
+
+  @integration
+  Scenario: A run that lacks an earlier score says so
+    Given an opened row whose second run has the score and whose first run has none
+    Then the second run's change reads "no earlier" score, not "no" score
+
+  @unit
   Scenario: A score is never ranked
     Given a score evaluator with no stored better direction
     When the targets are ranked
@@ -145,6 +167,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And without the replicate and delete permissions those two are not offered
     And Delete asks for confirmation first
     And clicking the menu's padding does not open the row
+    And Edit and View results are links that a new tab can open
 
   @integration
   Scenario: The chevron button is the keyboard path
@@ -277,6 +300,12 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the deleted experiment is not drawn
 
   @integration
+  Scenario: A finished run whose results are still being stored is not drawn yet
+    Given an opened row whose run has finished but whose read says the run is not whole
+    Then the panel shows its loading rows, not a table of partial numbers
+    And a run that is still going keeps showing what it has
+
+  @integration
   Scenario: An open panel keeps items that are newer than the run and reads them once
     Given an opened row whose cached items are newer than the list's latest run
     When the panel is drawn
@@ -298,6 +327,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a Status filter is picked and the list loaded
     When the next refresh of the list fails
     Then the rows stay on screen
+    And an inline failure offers Try again
 
   @integration
   Scenario: An open panel waits for fresh runs before asking for items
@@ -338,6 +368,17 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a row that reads Running
     When a minute passes
     Then its runs are asked for again, so a live run is not read as Stopped from an old list
+
+  @integration
+  Scenario: A running row asks once more as it turns Stopped
+    Given a row that read Running at the last minute tick
+    When the next tick makes it read Stopped
+    Then its runs are asked for once more, and not again on later ticks
+
+  @unit
+  Scenario: A row counts the runs it has fetched once they are newer than the list
+    Given a list that reports 3 runs and fetched runs that hold a fourth, started later
+    Then the row says 4 runs and the newest run's start day
 
   @integration
   Scenario: Closing the panel returns focus to the row's button

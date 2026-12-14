@@ -37,6 +37,10 @@ export type RowView = {
   runs: ExperimentRun[];
   /** Whether the runs are the ones the list describes. */
   fresh: boolean;
+  /** The runs' own count once they are fresh (newer than the list is), else the list's. */
+  runCount: number;
+  /** When the newest fresh run started; undefined until then. */
+  lastStartedAt: number | undefined;
   metrics: ListMetric[];
   /** The metric the row leads with: the person's pick, else the default. */
   metric: ListMetric | undefined;
@@ -128,6 +132,8 @@ export function rowViewOf({
   return {
     runs,
     fresh,
+    runCount: fresh ? runs.length : runsSummary.count,
+    lastStartedAt: latest?.timestamps.createdAt,
     metrics,
     metric,
     fallback: defaultMetric({ metrics, listPrimary }),

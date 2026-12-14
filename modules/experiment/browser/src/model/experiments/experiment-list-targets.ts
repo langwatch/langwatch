@@ -4,6 +4,9 @@ import { formatScore, type ListMetric } from "./experiment-list-metrics.ts";
 
 type EvaluatorTally = { passed: number; failed: number; scores: number[] };
 
+/** An evaluator id is free text, so "constructor" must not find something already in the object. */
+const noInheritedKeys = <Value>(): Record<string, Value> => Object.create(null);
+
 /** One target of a run, summarised from the items the run's results call returns. */
 export type TargetResult = {
   id: string;
@@ -41,9 +44,10 @@ const THIS_RUN_LABEL = "This run";
 function tallyEvaluators(
   evaluations: ExperimentRunWithItems["evaluations"],
 ): Record<string, EvaluatorTally> {
-  const evaluators: Record<string, EvaluatorTally> = {};
+  const evaluators = noInheritedKeys<EvaluatorTally>();
   for (const result of evaluations) {
-    if (result.status === "error") continue;
+    // The list's own summary counts processed results only.
+    if (result.status !== "processed") continue;
     const tally = (evaluators[result.evaluator] ??= { passed: 0, failed: 0, scores: [] });
     if (result.passed === true) tally.passed += 1;
     if (result.passed === false) tally.failed += 1;

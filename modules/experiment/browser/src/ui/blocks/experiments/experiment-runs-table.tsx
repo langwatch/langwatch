@@ -100,7 +100,11 @@ export function ExperimentRunsTable({
                     <ChangeOrNote
                       change={change}
                       kind={metric.kind}
-                      note={index === 0 ? "first run" : `no ${metric.label} score`}
+                      note={noteOfChange({
+                        index,
+                        hasValue: value !== undefined,
+                        label: metric.label,
+                      })}
                     />
                   )}
                 </Table.Cell>
@@ -125,6 +129,19 @@ export function ExperimentRunsTable({
       )}
     </Box>
   );
+}
+
+function noteOfChange({
+  index,
+  hasValue,
+  label,
+}: {
+  index: number;
+  hasValue: boolean;
+  label: string;
+}): string {
+  if (index === 0) return "first run";
+  return hasValue ? `no earlier ${label} score` : `no ${label} score`;
 }
 
 function ChangeOrNote({
