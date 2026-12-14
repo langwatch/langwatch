@@ -9,6 +9,7 @@ import {
   InstantEvalGatewayBudgetExceededError,
   InstantEvalNotEnabledError,
 } from "@langwatch/instant-eval-contract";
+import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 import { FilterParseError, type LangWatchQLTraceFilter } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -121,6 +122,7 @@ class RecordingBudget {
   constructor(
     private readonly current: InstantEvalFreeBudgetStanding,
     private readonly releaseFailure?: Error,
+    private readonly holdLimitUsd = Infinity,
   ) {}
 
   async standing(): Promise<InstantEvalFreeBudgetStanding> {
@@ -132,6 +134,9 @@ class RecordingBudget {
   }
 
   async reserve(input: { reservationId: string; priceUsd: number }): Promise<void> {
+    if (input.priceUsd > this.holdLimitUsd) {
+      throw new InstantEvalFreeBudgetExhaustedError({ spentUsd: 0, budgetUsd: 1 });
+    }
     this.reserved.push({ reservationId: input.reservationId, priceUsd: input.priceUsd });
   }
 
@@ -153,12 +158,18 @@ function harness(
     isRunRouted?: boolean;
     routedEstimate?: InstantEvalEstimate;
     estimateFailure?: Error;
+    /** A hold above this is refused as the free budget being exhausted. */
+    holdLimitUsd?: number;
   } = {},
 ) {
   const estimated: Record<string, unknown>[] = [];
   const statements = new RecordingStatements();
   const creates = new RecordingCreates(options.createFailure);
-  const budget = new RecordingBudget(options.standing ?? PAID, options.releaseFailure);
+  const budget = new RecordingBudget(
+    options.standing ?? PAID,
+    options.releaseFailure,
+    options.holdLimitUsd,
+  );
   const cancelled: { runId: string; requestedByUserId?: string }[] = [];
   const sampled: { runId: string; rows: number; lwqlKey: string }[] = [];
   const minted: Actor[] = [];
@@ -823,6 +834,52 @@ describe("creating a run behind the routed Instant flag", () => {
 
     expect(creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
     expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.04 }]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("creates a free run unrouted when its ceiling does not fit but its unrouted price does", async () => {
+    const { service, creates, budget } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.1,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.04 }]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("still refuses a free run when even its unrouted price does not fit", async () => {
+    const { service, creates } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.01,
+    });
+
+    await expect(create(service)).rejects.toBeInstanceOf(InstantEvalFreeBudgetExhaustedError);
+    expect(creates.calls).toEqual([]);
+  });
+
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("shows the unrouted price when the ceiling does not fit what is left", async () => {
+    const { service } = harness({
+      standing: { ...FREE, remainingUsd: 0.1 },
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    const estimate = await service.estimateRun({
+      projectId: "project-1",
+      actor: ACTOR,
+      input: { sql: "SELECT 1" },
+    });
+
+    expect(estimate.priceUsd).toBe(0.04);
+    expect(estimate).not.toHaveProperty("isPriceMaximum");
   });
 
   /** @scenario "A routed estimate's price is its maximum" */

@@ -1006,6 +1006,7 @@ describe("given a routed search call", () => {
   const routed = { ...call, route: { job: "search" } } as const;
   const HALF_DOLLAR = ONE_DOLLAR / 2n;
 
+  /** @scenario "A routed call answered unrouted is not kept as a routed answer" */
   /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
   it.each([
     ["just under", 384_615_384, true],
@@ -1023,6 +1024,8 @@ describe("given a routed search call", () => {
 
       expect(answer.outcome).toBe("judged");
       expect(vi.mocked(classifier.classify).mock.calls.length > 0).toBe(!isRouted);
+      // A dropped route is reported, so no caller keeps the classifier's answer as a routed one.
+      expect("isRouteDropped" in answer).toBe(!isRouted);
     },
   );
 

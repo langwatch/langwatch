@@ -90,6 +90,8 @@ type InstantEvalJudgeServiceDeps = Readonly<{
   logger?: InstantEvalJudgeLogger;
 }>;
 
+const DROPPED = { isRouteDropped: true } as const;
+
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
 
@@ -208,6 +210,7 @@ export class InstantEvalJudgeService {
     }
     const reserveNanoUsd = this.searchReserveNanoUsd(input);
     let call: InstantEvalClassification = input;
+    let isRouteDropped = false;
     let admission = await this.admit({
       projectId,
       isRouted: input.route !== undefined,
@@ -220,6 +223,7 @@ export class InstantEvalJudgeService {
       if (retry.outcome === "admitted") {
         admission = retry;
         call = unrouted;
+        isRouteDropped = true;
       }
     }
     if (admission.outcome === "refused") return admission;
@@ -228,11 +232,11 @@ export class InstantEvalJudgeService {
     const judgement = await this.classifyRecordingStop({ spend, call });
     // A skip billed nothing, so it records nothing; a routed cost with no input tokens still bills.
     if (!isInstantEvalSpendBillable(judgement))
-      return { outcome: "judged", judgement, priceUsd: 0 };
+      return { outcome: "judged", judgement, priceUsd: 0, ...(isRouteDropped ? DROPPED : {}) };
 
     const { inputTokens, costNanoUsd } = judgement;
     const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
-    return { outcome: "judged", judgement, priceUsd };
+    return { outcome: "judged", judgement, priceUsd, ...(isRouteDropped ? DROPPED : {}) };
   }
 
   /**

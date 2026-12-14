@@ -45,6 +45,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       judge: () => {
         throw new Error("no judge here");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },

@@ -554,6 +554,13 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Then it is created unrouted
 
   @unit
+  Scenario: A free run whose ceiling does not fit is created unrouted
+    Given a free organization and a run that routes
+    When its ceiling at the markup does not fit what is left of the dollar, but its unrouted price does
+    Then the estimate shows the unrouted price and the run is created and held unrouted
+    And a run whose unrouted price does not fit either is refused as before
+
+  @unit
   Scenario: A routed estimate's price is its maximum
     Given an estimate for a run that routes
     When it is read
@@ -601,7 +608,9 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
   Scenario: A routed run on an own model or a table that no longer routes judges unrouted
     Given a page intent of a routed run
     When the project is now on an own decision model or the judge says the questions no longer route
-    Then the page sends no route, and the run is billed as a mixed run is
+    Then the page sends no route but still judges under what is left of the run's ceiling
+    And a read that fails fails the page, so the intent retries
+    And a page with nothing left of the ceiling skips its rows as the query cost ceiling
 
   @unit
   Scenario: A routed run's budget check is its exact spend at the markup

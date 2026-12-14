@@ -84,13 +84,13 @@ export class InstantEvalEstimateService {
   private readonly rowSource: InstantEvalRowSourceService;
   private readonly textSource: InstantEvalTextSource;
   private readonly judge: InstantEvalJudgeRates;
-  private readonly routing: Pick<InstantEvalJudgeApi, "routedSearchCall"> | undefined;
+  private readonly routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
 
   private constructor(deps: {
     rowSource: InstantEvalRowSourceService;
     textSource: InstantEvalTextSource;
     judge: InstantEvalJudgeRates;
-    routing: Pick<InstantEvalJudgeApi, "routedSearchCall"> | undefined;
+    routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }) {
     this.rowSource = deps.rowSource;
     this.textSource = deps.textSource;
@@ -103,9 +103,9 @@ export class InstantEvalEstimateService {
     textSource: InstantEvalTextSource;
     judge: InstantEvalJudgeRates;
     /** The leaf's routed read, which a routed estimate asks for its one-row headroom. */
-    routing?: Pick<InstantEvalJudgeApi, "routedSearchCall">;
+    routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }): InstantEvalEstimateService {
-    return new InstantEvalEstimateService({ ...deps, routing: deps.routing });
+    return new InstantEvalEstimateService(deps);
   }
 
   async estimateRun({
@@ -248,8 +248,6 @@ export class InstantEvalEstimateService {
     sample: readonly Record<string, unknown>[];
     accepted: AcceptedInstantEvalStatement;
   }): Promise<InstantEvalEstimate | undefined> {
-    // A routed run with no leaf wired must fail loudly, never fall back to an unbounded run.
-    if (!this.routing) throw new Error("the judge leaf's routed read is not wired");
     const questions = accepted.questions.map((question) => question.question);
     const ids = accepted.questions.map((question) => question.id);
     const text = "x".repeat(instantEvalLongestTextBytes({ rows: sample, questionIds: ids }));

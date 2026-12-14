@@ -70,6 +70,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
       judge: () => {
         throw new Error("no judge here");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },

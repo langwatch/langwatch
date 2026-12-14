@@ -78,6 +78,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       judge: () => {
         throw new Error("a code evaluator asks no judge");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },

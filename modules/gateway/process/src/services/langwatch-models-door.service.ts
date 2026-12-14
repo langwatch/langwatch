@@ -38,8 +38,7 @@ const logger = createLogger("langwatch:gateway:models-door");
 
 type LangwatchModelsDoorCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
-  judge: Pick<InstantEvalJudgeApi, "judge"> &
-    Partial<Pick<InstantEvalJudgeApi, "routedSearchCall">>;
+  judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
   /** The routed Instant flag for the project within its organization; absent reads as off. */
   isInstantRouted?: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
@@ -382,7 +381,7 @@ export class LangwatchModelsDoorService {
     questions: InstantEvalQuestion[];
   }): Promise<{ route?: typeof SEARCH_ROUTE }> {
     const { isInstantRouted, judge } = this.collaborators;
-    if (model.job !== "instant" || !isInstantRouted || !judge.routedSearchCall) return {};
+    if (model.job !== "instant" || !isInstantRouted) return {};
     try {
       const target = { organizationId: envelope.organization_id, projectId: envelope.project_id };
       if (!(await isInstantRouted(target))) return {};

@@ -204,7 +204,7 @@ async function judging({
   runCostUsd = 0,
   results,
   isOwnDecisionModel = true,
-  routing,
+  routing = { routedSearchCall: async () => ({ outcome: "unrouted" as const }) },
 }: {
   keyPage?: InstantEvalKeyPage;
   keySource?: Pick<InstantEvalRowSourceService, "keys">;
@@ -275,7 +275,7 @@ async function judging({
       concurrency,
       now,
       ...(results ? { results } : {}),
-      ...(routing ? { routing } : {}),
+      routing,
     }),
     judge,
     judgments,
@@ -962,7 +962,15 @@ describe("given a page of a routed run", () => {
       routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
     });
     await gone.service.judgePage(routedInput);
-    const broken = await judging({
+    for (const { judge } of [own, gone]) {
+      expect(judge.requests).toHaveLength(2);
+      expect(judge.requests.every((request) => !("route" in request))).toBe(true);
+    }
+  });
+
+  /** @scenario "A routed run on an own model or a table that no longer routes judges unrouted" */
+  it("throws, so the page retries, when a routing read fails", async () => {
+    const { service, judge } = await judging({
       keyPage,
       rows,
       isOwnDecisionModel: false,
@@ -972,12 +980,27 @@ describe("given a page of a routed run", () => {
         },
       },
     });
-    await broken.service.judgePage(routedInput);
 
-    for (const { judge } of [own, gone, broken]) {
-      expect(judge.requests).toHaveLength(2);
-      expect(judge.requests.every((request) => !("route" in request))).toBe(true);
-    }
+    await expect(service.judgePage(routedInput)).rejects.toThrow(/leaf down/);
+    expect(judge.requests).toHaveLength(0);
+  });
+
+  /** @scenario "A routed run on an own model or a table that no longer routes judges unrouted" */
+  it("skips rows at the ceiling on an unrouted fallback page once nothing is left", async () => {
+    const { service, judge, judgments } = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: true,
+    });
+
+    const outcome = await service.judgePage({
+      ...routedInput,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: CEILING_NANO_USD },
+    });
+
+    expect(judge.requests).toHaveLength(0);
+    expect(outcome).toMatchObject({ failed: 0, skipped: 2 });
+    expect(judgments.written[0]?.[0]).toMatchObject({ Error: "query_cost_ceiling" });
   });
 
   /** @scenario "A routed run's budget check is its exact spend at the markup" */

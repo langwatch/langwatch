@@ -75,6 +75,7 @@ function buildService() {
       judge: () => {
         throw new Error("no judge here is on Instant Evals");
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },

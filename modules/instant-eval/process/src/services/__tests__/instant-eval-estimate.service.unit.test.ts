@@ -89,7 +89,7 @@ function harness({
   total,
   bytesPerText = 400,
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
-  routing,
+  routing = { routedSearchCall: async () => ({ outcome: "unrouted" as const }) },
 }: {
   total: number;
   bytesPerText?: number;
@@ -104,7 +104,7 @@ function harness({
     }),
     textSource,
     judge: { limits, pricing: INSTANT_EVAL_PRICING },
-    ...(routing ? { routing } : {}),
+    routing,
   });
 
   return { estimates, textSource };
@@ -199,6 +199,7 @@ describe("given a statement a run was accepted for", () => {
   describe("when a read behind the estimate fails", () => {
     it("answers that the estimate is unavailable rather than a wrong price", async () => {
       const estimates = InstantEvalEstimateService.create({
+        routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
         rowSource: InstantEvalRowSourceService.create({
           analytics: {
             executeLangWatchQLPass: () => Promise.reject(new Error("clickhouse is down")),
@@ -250,9 +251,14 @@ describe("given a routed run's estimate", () => {
   });
 
   /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
-  it("fails loudly when a routed estimate is asked for and no judge leaf is wired", async () => {
+  it("fails loudly when a routed estimate is asked for and the judge leaf read fails", async () => {
+    const routing = {
+      routedSearchCall: async () => {
+        throw new Error("leaf down");
+      },
+    };
     await expect(
-      harness({ total: 200 }).estimates.estimateRun({
+      harness({ total: 200, routing }).estimates.estimateRun({
         caller: CALLER,
         protections: PROTECTIONS,
         accepted: ACCEPTED,

@@ -681,6 +681,32 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
       expect(calls[0]?.route).toEqual({ job: "search" });
     });
 
+    /** @scenario "A routed call answered unrouted is not kept as a routed answer" */
+    it("keeps no answer under the search key when the call was answered unrouted", async () => {
+      const keep = vi.fn(async () => undefined);
+      const missed: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep"> = {
+        recall: async () => ({
+          kind: "missed",
+          judgment: {} as Extract<
+            Awaited<ReturnType<EvaluationMonitorJudgmentsService["recall"]>>,
+            { kind: "missed" }
+          >["judgment"],
+        }),
+        keep,
+      };
+      const dropped = buildService({
+        isInstantRouted: true,
+        monitorJudgments: missed,
+        judge: async (input) => ({ ...(await judgedTrue(input)), isRouteDropped: true }),
+      });
+      await run(dropped.service);
+      expect(keep).not.toHaveBeenCalled();
+
+      const routed = buildService({ isInstantRouted: true, monitorJudgments: missed });
+      await run(routed.service);
+      expect(keep).toHaveBeenCalledTimes(1);
+    });
+
     /** @scenario "With the routed Instant flag a yes or no judge on LangWatch Instant sends the search route" */
     it("recalls under a different judge model for no route, llm_judge and search", async () => {
       const asked: string[] = [];

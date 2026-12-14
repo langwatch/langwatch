@@ -70,7 +70,10 @@ async function executionOver({
       },
     }),
     workflowExecutor: { run: unused("workflowExecutor.run") },
-    judges: { judge: unused("judges.judge") },
+    judges: {
+      judge: unused("judges.judge"),
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
+    },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
     monitorJudgments: notKeptMonitorJudgments(),

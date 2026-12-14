@@ -420,6 +420,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a free organization that has spent its whole dollar is still refused as the free budget exhausted
     And a call that fits, a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
 
+  @unit
+  Scenario: A routed call answered unrouted is not kept as a routed answer
+    Given a free organization and a routed call whose worst case does not fit its dollar
+    When the judge answers it unrouted by the classifier
+    Then the answer says the route was dropped, and the caller keeps no result under the routed key
+
   # --- A judged query's cost ceiling (ADR-190 decision 13) ---
 
   @unit

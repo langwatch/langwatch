@@ -123,6 +123,7 @@ export function buildInstantEvalMonitor({
         calls.push(input);
         return judge(input);
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting,

@@ -9,6 +9,11 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalClassifierUnavailableError,
   InstantEvalJudgeStoppedError,
+  estimateJudgedTextTokens,
+  instantEvalCostUsd,
+  instantEvalQuestionTokens,
+  instantEvalSkipped,
+  NANO_USD_PER_USD,
   pickInstantEvalJudgementRoutedSpend,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRouteRequest,
@@ -209,16 +214,26 @@ export class InstantEvalJudgeRowsService {
     lost: unknown[];
     routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
   }): Promise<InstantEvalJudgement | null> {
+    const questions = unit.questions.map((question) => question.question);
+    // A ceiling with no route bounds the classifier too: a send that cannot fit is skipped.
+    const { costCeiling } = routing;
+    const heldNanoUsd =
+      costCeiling && !routing.route ? this.#classifierWorstCaseNanoUsd({ unit, questions }) : 0;
+    if (
+      costCeiling &&
+      heldNanoUsd > 0 &&
+      !(await costCeiling.hold(heldNanoUsd, signal ?? undefined))
+    ) {
+      return instantEvalSkipped("query_cost_ceiling");
+    }
+    let billedNanoUsd = 0;
     try {
-      return await this.judge.classify(
-        {
-          projectId,
-          text: unit.text,
-          questions: unit.questions.map((question) => question.question),
-          ...routing,
-        },
+      const judgement = await this.judge.classify(
+        { projectId, text: unit.text, questions, ...routing },
         signal ?? undefined,
       );
+      if (heldNanoUsd > 0) billedNanoUsd = this.#classifierCostNanoUsd(judgement.inputTokens);
+      return judgement;
     } catch (error) {
       // A routed call stopped after paid legs: what they spent is billed with the batch.
       if (error instanceof InstantEvalJudgeStoppedError) {
@@ -230,7 +245,32 @@ export class InstantEvalJudgeRowsService {
       lost.push(error);
 
       return null;
+    } finally {
+      if (costCeiling && heldNanoUsd > 0) {
+        costCeiling.settle({ heldNanoUsd, costNanoUsd: billedNanoUsd });
+      }
     }
+  }
+
+  /** What one classifier send can cost us, from the text and the state cap. */
+  #classifierWorstCaseNanoUsd({
+    unit,
+    questions,
+  }: {
+    unit: InstantEvalJudgementUnit;
+    questions: Parameters<typeof instantEvalQuestionTokens>[0];
+  }): number {
+    const { limits } = this.judge;
+    const tokens = Math.min(
+      limits.stateTokens,
+      estimateJudgedTextTokens({ text: unit.text, limits }) + instantEvalQuestionTokens(questions),
+    );
+    return this.#classifierCostNanoUsd(tokens);
+  }
+
+  #classifierCostNanoUsd(inputTokens: number): number {
+    const { pricing } = this.judge;
+    return Math.ceil(instantEvalCostUsd({ inputTokens, pricing }) * NANO_USD_PER_USD);
   }
 }
 

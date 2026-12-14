@@ -44,9 +44,8 @@ import type {
 } from "./evaluation-monitor-judgments.service.ts";
 
 type EvaluationJudgingDeps = Readonly<{
-  /** `routedSearchCall` is read only with the routed Instant flag on; absent, nothing routes. */
-  judges: Pick<InstantEvalJudgeApi, "judge"> &
-    Partial<Pick<InstantEvalJudgeApi, "routedSearchCall">>;
+  /** `routedSearchCall` is read only with the routed Instant flag on. */
+  judges: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
@@ -261,14 +260,24 @@ export class EvaluationJudgingService {
     if (answer.outcome === "refused") {
       return { result: instantEvalRefusalResultOf({ code: answer.code, message: answer.message }) };
     }
-    if (recall.kind === "missed") {
-      await this.deps.monitorJudgments.keep({
-        judgment: recall.judgment,
-        judgement: answer.judgement,
-      });
-    }
+    await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
     return { result: instantEvalJudgeResult({ judge, judgement, priceUsd }), judgement };
+  }
+
+  /** A call answered unrouted is never kept under the routed key (ADR-189). */
+  private async keepMissed({
+    recall,
+    answer,
+  }: {
+    recall: Awaited<ReturnType<EvaluationMonitorJudgmentsService["recall"]>>;
+    answer: { judgement: InstantEvalJudgement; isRouteDropped?: true };
+  }): Promise<void> {
+    if (recall.kind !== "missed" || answer.isRouteDropped) return;
+    await this.deps.monitorJudgments.keep({
+      judgment: recall.judgment,
+      judgement: answer.judgement,
+    });
   }
 
   /**
@@ -330,7 +339,7 @@ export class EvaluationJudgingService {
     questions: readonly InstantEvalQuestion[];
   }): Promise<InstantEvalJudgeRouteRequest | undefined> {
     const { judgeRouting, judges } = this.deps;
-    if (!judgeRouting.isInstantRouted || !judges.routedSearchCall) return undefined;
+    if (!judgeRouting.isInstantRouted) return undefined;
     try {
       if (!(await judgeRouting.isInstantRouted(target))) return undefined;
       const routed = await judges.routedSearchCall({ text, questions });

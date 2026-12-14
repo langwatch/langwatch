@@ -12,6 +12,7 @@ import {
   InstantEvalNotEnabledError,
   type InstantEvalRunInput,
 } from "@langwatch/instant-eval-contract";
+import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
@@ -143,8 +144,15 @@ export class InstantEvalRunService {
     await this.units.gatewayBudget.assertWithinGatewayBudget({ projectId });
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
     const runId = this.units.creates.nextRunId();
-    const routed = await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit });
-    await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
+    let routed = await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit });
+    try {
+      await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
+    } catch (error) {
+      // A free run whose ceiling does not fit may still fit unrouted: create it as today's run.
+      if (!routed || !(error instanceof InstantEvalFreeBudgetExhaustedError)) throw error;
+      routed = undefined;
+      await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
+    }
 
     try {
       return await this.units.creates.createRun({
@@ -177,16 +185,26 @@ export class InstantEvalRunService {
     const rowLimit = await this.#rowLimitOrRefuse({ projectId, requested: input.limit });
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
     const isRouted = await this.#isRouted({ projectId, accepted });
-    const estimate = await this.units.estimates.estimateRun({
-      caller: caller.project,
-      protections: caller.protections,
-      accepted,
-      rowLimit,
-      ...(isRouted ? { isRouted } : {}),
-    });
+    const ask = (isRouted: boolean) =>
+      this.units.estimates.estimateRun({
+        caller: caller.project,
+        protections: caller.protections,
+        accepted,
+        rowLimit,
+        ...(isRouted ? { isRouted } : {}),
+      });
+    let estimate = await ask(isRouted);
     // An estimate is never refused by the budget: it judges nothing, and a
     // caller deciding whether to upgrade wants the price beside what is left.
     const standing = await this.units.budget.standing({ projectId });
+    // A free run whose ceiling does not fit is created unrouted, so its price is the unrouted one.
+    if (
+      estimate.isPriceMaximum &&
+      standing.remainingUsd !== null &&
+      estimate.priceUsd > standing.remainingUsd
+    ) {
+      estimate = await ask(false);
+    }
 
     return standing.remainingUsd === null
       ? estimate

@@ -284,6 +284,8 @@ export type InstantEvalJudgeAnswer =
       judgement: InstantEvalJudgement;
       /** The customer price in USD, which the evaluation's cost carries. Zero for no tokens. */
       priceUsd: number;
+      /** True when a routed call was answered unrouted: callers must not keep it as routed. */
+      isRouteDropped?: true;
     }>
   | Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }>;
 

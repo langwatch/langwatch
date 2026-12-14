@@ -106,11 +106,8 @@ type InstantEvalJudgePageDeps = {
   readAhead?: InstantEvalReadAheadService;
   /** Only an own model's refused key fails a run; LangWatch's is not the customer's to fix. */
   ownModels: InstantEvalOwnDecisionModels;
-  /**
-   * The leaf's routed read, asked again before a routed page sends its route. Absent, a routed
-   * run's page re-checks the own decision model alone.
-   */
-  routing?: Pick<InstantEvalJudgeApi, "routedSearchCall">;
+  /** The leaf's routed read, asked again before a routed page sends its route. */
+  routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   concurrency?: number;
   /** Recalls a page's texts before judging and keeps what it judged (ADR-189). */
   results?: Pick<EvalResultsRecallService, "recall" | "write">;
@@ -133,9 +130,8 @@ export class InstantEvalJudgePageService {
   private readonly now: () => number;
 
   private constructor(
-    options: Required<Omit<InstantEvalJudgePageDeps, "results" | "routing">> & {
+    options: Required<Omit<InstantEvalJudgePageDeps, "results">> & {
       results: InstantEvalJudgePageDeps["results"] | undefined;
-      routing: InstantEvalJudgePageDeps["routing"];
     },
   ) {
     this.context = options.context;
@@ -377,9 +373,9 @@ export class InstantEvalJudgePageService {
   }
 
   /**
-   * The route and ceiling a routed run's page judges under: what is left of the ceiling it was
-   * created with. The decision is the run's, so the flag is never read again; an own model or a
-   * leaf that now says unrouted sends no route, which bills such a mixed run correctly.
+   * What is left of the run's ceiling, which bounds the page. The flag is never read again; an
+   * own model or an unrouting leaf sends no route but keeps the ceiling (ADR-190 decision 14).
+   * A failed read throws, so the page intent retries.
    */
   async #routingOf({
     loaded,
@@ -387,32 +383,21 @@ export class InstantEvalJudgePageService {
   }: {
     loaded: InstantEvalLoadedRun;
     input: InstantEvalJudgePageInput;
-  }): Promise<{ route: typeof SEARCH_ROUTE; costCeiling: InstantEvalJudgeCostCeiling } | null> {
+  }): Promise<{
+    route?: typeof SEARCH_ROUTE;
+    costCeiling: InstantEvalJudgeCostCeiling;
+  } | null> {
     const { routed, projectId } = input;
     if (!routed) return null;
-    try {
-      if (await this.ownModels.isOwnDecisionModel({ projectId })) return null;
-      // A run created routed with no leaf wired is judged unrouted: charged less, never more.
-      if (!this.routing) throw new Error("the judge leaf's routed read is not wired");
-      const call = await this.routing.routedSearchCall({
-        text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
-        questions: loaded.questions.map(({ question }) => question),
-      });
-      if (call.outcome !== "routed") return null;
-    } catch (error) {
-      logger.error(
-        { projectId, runId: input.runId, error },
-        "Instant Eval routed page could not re-read its routing; judging it unrouted",
-      );
-      return null;
-    }
-
-    return {
-      route: SEARCH_ROUTE,
-      costCeiling: InstantEvalQueryCostCeilingService.create({
-        ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - routed.spentNanoUsd),
-      }),
-    };
+    const costCeiling = InstantEvalQueryCostCeilingService.create({
+      ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - routed.spentNanoUsd),
+    });
+    if (await this.ownModels.isOwnDecisionModel({ projectId })) return { costCeiling };
+    const call = await this.routing.routedSearchCall({
+      text: INSTANT_EVAL_ROUTING_PROBE_TEXT,
+      questions: loaded.questions.map(({ question }) => question),
+    });
+    return call.outcome === "routed" ? { route: SEARCH_ROUTE, costCeiling } : { costCeiling };
   }
 
   /** The page's texts, judged, with a cancel or the lease able to stop it. */
