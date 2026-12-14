@@ -71,6 +71,14 @@
 8. **Expand only.** `ALTER TYPE "CostType" ADD VALUE IF NOT EXISTS 'EVALUATION_TEST'`. The
    previous release cannot read such a row; none exists until the flag is on for a project.
 
+9. **Preview, then pick.** `evaluations.previewOnlineEvaluationTest`, a query with the test's
+   permissions, takes the query and a limit and makes the test's reads alone (flag, refusals,
+   window, deadline, keys and page passes as the member), answering each matched trace's
+   variables; it calls no judge and writes no cost, so the editor lists the traces before any
+   spend. A test may then pass `traceIds` (1 to 10): it skips the keys pass and reads those ids
+   through the statement with the page pass, so only the ones the query still matches in the
+   window are judged.
+
 ## Rationale / Trade-offs
 
 Running the statement through the same passes the micro-batch runtime will use shows the user
