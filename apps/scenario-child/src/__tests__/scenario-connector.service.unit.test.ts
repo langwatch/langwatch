@@ -520,6 +520,46 @@ describe("ScenarioConnectorService", () => {
       expect(recorded.setup).toMatchObject({ status: "failed", state: { accountId: "acc_1" } });
     });
 
+    /** @scenario "A connector setup that fails another check keeps the changes it reported on its record" */
+    it("records the changes on setup when they fit and setup failed for another reason", async () => {
+      const { hooks } = connectorWith(
+        {},
+        {
+          setup: {
+            state: { accountId: "acc_1" },
+            changes: ["Created account acc_1"],
+            secrets: secretsOf(51),
+          },
+        },
+      );
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({
+        status: "failed",
+        changes: ["Created account acc_1"],
+      });
+    });
+
+    /** @scenario "A connector setup that fails another check keeps the changes it reported on its record" */
+    it("records a failed setup's changes as marked when they break a limit", async () => {
+      const { hooks } = connectorWith(
+        {},
+        {
+          setup: {
+            state: { accountId: "acc_1" },
+            changes: Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`),
+            secrets: secretsOf(51),
+          },
+        },
+      );
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({ status: "failed", changesTooLarge: true });
+      expect(recorded.setup).not.toHaveProperty("changes");
+    });
+
     /** @scenario "A connector setup that returns more than 50 secrets, or over 64 KiB of them, fails setup" */
     it("fails setup on secrets over 64 KiB together", async () => {
       const { hooks } = connectorWith(

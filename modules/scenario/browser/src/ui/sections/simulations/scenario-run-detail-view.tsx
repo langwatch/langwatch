@@ -281,6 +281,7 @@ export function RunDetailView({
                 isHumanCaller={isHumanCallerRun(scenarioState.metadata)}
                 callChanges={hooks.calls}
                 callsTooLarge={hooks.callsTooLarge}
+                turnsRollBack={hooks.turnsRollBack}
               />
             </ConversationExpandContext.Provider>
           </RunDetailSection>

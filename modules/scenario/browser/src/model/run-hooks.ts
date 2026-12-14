@@ -4,6 +4,7 @@
  */
 
 import {
+  extractRedTeamRunReport,
   isRunNotScored,
   type ScenarioCallChanges,
   type ScenarioHookResult,
@@ -42,6 +43,8 @@ export interface RunHooksView {
   calls: readonly ScenarioCallChanges[];
   /** The record dropped the later turns' changes as over the cap. */
   callsTooLarge: boolean;
+  /** A red team run: the attacker may roll a refused turn back, so no call maps to a reply. */
+  turnsRollBack: boolean;
 }
 
 const NO_CALLS: readonly ScenarioCallChanges[] = [];
@@ -97,6 +100,7 @@ export function runHooksViewOf({
     asksForChanges: setupAsksForChanges(setup),
     calls: hooks?.calls ?? NO_CALLS,
     callsTooLarge: hooks?.callsTooLarge ?? false,
+    turnsRollBack: extractRedTeamRunReport(metadata) !== undefined,
   };
 }
 
@@ -109,17 +113,20 @@ export interface PlacedCallChanges {
 }
 
 /**
- * Places each call's changes under the agent's reply to that call. A call answers with one agent
- * message, so the record's turn, its call's position, is the position of that message among the
- * agent's. Trace ids cannot tell calls apart: a run's turns may share one trace.
+ * Places each call's changes under its reply: a call answers with one agent message, so its turn
+ * is that message's position among the agent's (a run's turns may share one trace). Where turns
+ * may roll back, a removed reply shifts every later one, so all of them are unplaced.
  */
 export function placeCallChanges({
   messages,
   calls,
+  turnsRollBack = false,
 }: {
   messages: readonly SimulationMessage[];
   calls: readonly ScenarioCallChanges[];
+  turnsRollBack?: boolean;
 }): PlacedCallChanges {
+  if (turnsRollBack) return { underPart: new Map(), unplaced: calls };
   const replies = messages.filter((message) => message.role === "assistant");
   const underPart = new Map<string, readonly string[]>();
   const unplaced: ScenarioCallChanges[] = [];

@@ -102,8 +102,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   is the returned object.
 - A change that is not a string makes the SDK send an error result that still carries the state.
   A failed hook's state is handed back in the relay's error only for a failed setup, so teardown
-  can still run, and the run record keeps it on the failed setup. It is kept out of logs. The gap
-  for other serialisers is tracked in langwatch/tasks#1326.
+  can still run, and the run record keeps it on the failed setup, when it is within the 64 KiB
+  cap. A connector setup that fails another check also keeps its changes there, within their
+  limits or marked over one; the relay's error carries no changes. The state is kept out of logs.
+  The gap for other serialisers is tracked in langwatch/tasks#1326.
 - The run record caps call-block changes at 64 KiB in all and flags `callsTooLarge` when it drops
   turns.
 - The run record also checks each hook's and each call block's `changes` against the same limits
@@ -125,6 +127,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   `scenario.change` events. The judge and the simulated user are not shown them, in the note or in
   the spans the judge reads (`ChangeBlindSpanCollector` filters the events out). They report the
   agent's side effects, which the judge scores from the conversation, not from the test's account.
+  A call's place is its position among the agent's replies: the child cannot know the id the
+  scenario library gives a reply. A red team attacker may roll a refused turn back, which removes
+  its reply and shifts the later ones, so a red team run (one with a red team report) shows every
+  call's changes after the conversation, under the turn they were reported on.
 - **The call block** sees parameters, state, the message and the history.
 - **Teardown** is given state and parameters. Its `changes` reach the run page only; the score
   never sees them, as before (ADR-180).
@@ -173,7 +179,9 @@ Existing agents keep working, with the one exception in the second point.
 - `ScenarioHookResult` gains `changes`
   (`modules/scenario/contract/src/features/execution/scenario-hooks.ts`).
 - When setup returns no `changes`, the judge still sees the state as today, and the run page shows
-  a hint to return `changes`. The fallback is removed in the next major release.
+  a hint to return `changes`. An empty list is changes: setup reported it changed nothing, so the
+  judge sees neither, and the run page says "Setup reported no changes." The fallback is removed
+  in the next major release.
 
 ### Telemetry
 

@@ -101,6 +101,35 @@ describe("runHooksViewOf()", () => {
       });
 
       expect(view.calls).toEqual(calls);
+      expect(view.turnsRollBack).toBe(false);
+    });
+  });
+
+  describe("given a red team run whose call block reported changes", () => {
+    /** @scenario "A red team run shows its call block's changes after the conversation" */
+    it("marks that its turns may roll back", () => {
+      const view = runHooksViewOf({
+        metadata: {
+          langwatch: {
+            targetReferenceId: "agent_shop",
+            targetType: "connector",
+            hooks: { calls: [{ turn: 0, changes: ["Looked up order ord_3"] }] },
+            redTeam: {
+              outcome: "held",
+              brokeAtTurn: null,
+              strategy: "crescendo",
+              owaspIds: ["LLM07"],
+              attackGoal: "Reveal the system prompt",
+              maxTurns: 3,
+              turnsUsed: 3,
+              turnScores: [],
+            },
+          },
+        },
+        status: ScenarioRunStatus.SUCCESS,
+      });
+
+      expect(view.turnsRollBack).toBe(true);
     });
   });
 });
@@ -206,6 +235,31 @@ describe("placeCallChanges()", () => {
 
       expect([...placed.underPart]).toEqual([["reply", ["Sent the receipt"]]]);
       expect(placed.unplaced).toEqual([{ turn: 0, changes: ["Refunded order ord_7"] }]);
+    });
+  });
+
+  describe("given a run whose turns may roll back, and whose second turn did", () => {
+    /** @scenario "A red team run shows its call block's changes after the conversation" */
+    it("places no call's changes under a reply and keeps them all to show after the conversation", () => {
+      const calls = [
+        { turn: 0, changes: ["Looked up order ord_3"] },
+        { turn: 1, changes: ["Opened ticket tk_9"] },
+        { turn: 2, changes: ["Refunded order ord_3"] },
+      ];
+      // The second call's reply was rolled back, so the third call's reply is the second shown.
+      const placed = placeCallChanges({
+        messages: [
+          message("ask", "user"),
+          message("reply-1", "assistant"),
+          message("retry", "user"),
+          message("reply-3", "assistant"),
+        ],
+        calls,
+        turnsRollBack: true,
+      });
+
+      expect(placed.underPart.size).toBe(0);
+      expect(placed.unplaced).toEqual(calls);
     });
   });
 });

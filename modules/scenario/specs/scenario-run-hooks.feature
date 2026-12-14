@@ -492,6 +492,13 @@ Feature: Scenario run hooks: setup and teardown
       Then setup records "ok" with the changes "Created account acc_1" and the state
 
     @unit
+    Scenario: A connector setup that fails another check keeps the changes it reported on its record
+      Given a connector setup block that returns the changes "Created account acc_1" and 51 secrets
+      When setup runs
+      Then setup records "failed" with the changes "Created account acc_1"
+      And a failed setup whose changes break a limit records none of them, marked as over a limit
+
+    @unit
     Scenario: A connector setup whose changes are not a list of strings fails, naming the shape
       Given a connector setup block whose changes are not a list of strings
       When setup runs
@@ -601,6 +608,14 @@ Feature: Scenario run hooks: setup and teardown
       When the run is opened
       Then each change shows under the agent's reply on its own turn
       And a change on a turn with no reply to show it under shows after the conversation
+
+    @unit
+    Scenario: A red team run shows its call block's changes after the conversation
+      Given a red team run whose call block reported changes on its first three turns
+      And the attacker rolled the second turn back after a refusal, removing its reply
+      When the run is opened
+      Then no change shows under a reply, since the replies no longer line up with the calls
+      And each turn's changes show after the conversation, under the turn they were reported on
 
     @unit
     Scenario: A teardown's changes are shown on the run

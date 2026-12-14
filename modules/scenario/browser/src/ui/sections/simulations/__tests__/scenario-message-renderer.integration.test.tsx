@@ -290,6 +290,41 @@ describe("<ScenarioMessageRenderer/>", () => {
     });
   });
 
+  describe("when a red team run's call block reported changes and a turn was rolled back", () => {
+    /** @scenario "A red team run shows its call block's changes after the conversation" */
+    it("shows every turn's changes after the conversation, none under a reply", () => {
+      const message = (id: string, role: "user" | "assistant", content: string) =>
+        ({ id, role, trace_id: "trace_1", content }) as SimulationMessage;
+      renderWithDesignSystem(
+        <ScenarioMessageRenderer
+          messages={[
+            message("m1", "user", "Refund my order"),
+            message("m2", "assistant", "Which order?"),
+            message("m3", "user", "Try again"),
+            message("m4", "assistant", "Refunded."),
+          ]}
+          variant="drawer"
+          projectId={PROJECT_ID}
+          callChanges={[
+            { turn: 0, changes: ["Looked up order ord_3"] },
+            { turn: 1, changes: ["Opened ticket tk_9"] },
+            { turn: 2, changes: ["Refunded order ord_3"] },
+          ]}
+          turnsRollBack
+        />,
+      );
+
+      const unplaced = screen.getAllByTestId("turn-changes-unplaced");
+      expect(unplaced).toHaveLength(3);
+      expect(unplaced[1]).toHaveTextContent("Changed on turn 2");
+      expect(unplaced[1]).toHaveTextContent("Opened ticket tk_9");
+      // Each list sits in an after-the-conversation block, so none is under a reply.
+      for (const list of screen.getAllByTestId("turn-changes")) {
+        expect(list.closest("[data-testid='turn-changes-unplaced']")).not.toBeNull();
+      }
+    });
+  });
+
   describe("when the run dropped later turns' changes as over the cap", () => {
     /** @scenario "Call block changes over the cap are dropped and marked" */
     it("says the later turns' changes were not kept", () => {

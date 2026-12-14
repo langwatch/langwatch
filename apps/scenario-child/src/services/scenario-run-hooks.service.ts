@@ -109,29 +109,37 @@ function answeredResult({
 }
 
 /**
- * A hook that threw: its span marked failed, its status read from the error's code. A failed
- * setup also records the state its caller kept for teardown, when it is within the cap.
+ * What a failed setup's record keeps of what its caller holds: the state, within the cap, and the
+ * changes, within their limits or marked as over one (ADR-237).
  */
+function failedSetupKept({ caller }: { caller: ScenarioHookCaller }): Partial<ScenarioHookResult> {
+  const { runState, setupChanges } = caller;
+  const state = runState && !isStateOverCap(runState) ? { state: runState } : {};
+  if (!setupChanges) return state;
+  const fits = checkChangesLimits({ subject: "setup hook", changes: setupChanges }).ok;
+  return { ...state, ...(fits ? { changes: [...setupChanges] } : { changesTooLarge: true }) };
+}
+
+/** A hook that threw: its span marked failed, its status read from the error's code. */
 function failedResult({
   kind,
   error,
   span,
   base,
-  runState,
+  caller,
 }: {
   kind: HookKind;
   error: unknown;
   span: Span;
   base: (status: ScenarioHookStatus) => ScenarioHookResult;
-  runState: RunState | null;
+  caller: ScenarioHookCaller;
 }): ScenarioHookResult {
   const message = error instanceof Error ? error.message : String(error);
   span.setStatus({ code: SpanStatusCode.ERROR, message });
   const refused = codeOf(error) === "hook_refused";
-  const kept = kind === "setup" && runState && !isStateOverCap(runState) ? runState : null;
   return {
     ...base(statusOf(error)),
-    ...(kept ? { state: kept } : {}),
+    ...(kind === "setup" ? failedSetupKept({ caller }) : {}),
     error: message,
     ...(refused ? { refused } : {}),
   };
@@ -212,7 +220,7 @@ export class ScenarioRunHooksService {
         recordChangeEvents({ span, changes });
         return answeredResult({ kind, base: base("ok"), answer });
       } catch (error) {
-        return failedResult({ kind, error, span, base, runState: caller.runState });
+        return failedResult({ kind, error, span, base, caller });
       } finally {
         span.end();
       }

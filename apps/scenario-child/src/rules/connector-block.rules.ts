@@ -298,7 +298,7 @@ export function connectorChanges(outputs: ConnectorObject): string[] | undefined
 
 /** Setup's answer: what teardown can still use, and why setup fails when it breaks its shape. */
 export type ConnectorSetupAnswer = {
-  /** What setup said it changed, unless its answer has a problem; the run checks their limits. */
+  /** What setup said it changed, kept on a failed setup too; the run checks their limits. */
   changes?: string[];
   /** The state when it is an object, kept even over the cap so teardown can clean up. */
   state?: ConnectorObject;
@@ -344,7 +344,7 @@ export function connectorSetupAnswer({
       badNames,
       clashes,
     });
-  const keptChanges = isChangeList(changes) && !problem ? changes : undefined;
+  const keptChanges = isChangeList(changes) ? changes : undefined;
   return {
     ...(keptChanges ? { changes: keptChanges } : {}),
     ...(isObject(state) ? { state } : {}),

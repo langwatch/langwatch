@@ -179,6 +179,7 @@ function ConversationBody({ detail, hooks }: { detail: RunDetail; hooks: RunHook
           isHumanCaller={isHumanCaller}
           callChanges={hooks.calls}
           callsTooLarge={hooks.callsTooLarge}
+          turnsRollBack={hooks.turnsRollBack}
         />
       </ConversationExpandContext.Provider>
     </ConversationBox>

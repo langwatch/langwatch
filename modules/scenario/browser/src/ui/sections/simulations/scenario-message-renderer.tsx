@@ -28,6 +28,8 @@ export interface ScenarioMessageRendererProps {
   callChanges?: readonly ScenarioCallChanges[];
   /** The run dropped the later turns' changes as over the cap. */
   callsTooLarge?: boolean;
+  /** A red team run, whose replies cannot be matched to its calls. */
+  turnsRollBack?: boolean;
 }
 
 /**
@@ -44,6 +46,7 @@ export function ScenarioMessageRenderer({
   isHumanCaller = false,
   callChanges = [],
   callsTooLarge = false,
+  turnsRollBack = false,
 }: ScenarioMessageRendererProps) {
   const { thread, parts } = useMemo(() => {
     const overlaid = overlayPreviews(messages, streamingMessages ?? []);
@@ -55,6 +58,7 @@ export function ScenarioMessageRenderer({
   const placed = placeCallChanges({
     messages: thread,
     calls: callChanges.filter((call) => call.changes.length > 0),
+    turnsRollBack,
   });
   const droppedTurns = callChanges.filter((call) => call.changesTooLarge === true);
 
