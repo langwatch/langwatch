@@ -220,8 +220,9 @@ Two PRs:
 
    The scenarios and connect-agent skills, the in-code and hybrid cookbooks, `test-data.mdx`
    (which will document the run tag, factories and per-test list) and lines 85 and 87 of
-   `scenario-connector.mdx` are updated in this PR after langwatch/langwatch#10528 merges, because
-   that PR edits the same files. The in-app cookbook's "State at start" label, now "Handoff state",
+   `scenario-connector.mdx` are updated in the follow-up issue
+   https://github.com/langwatch/tasks/issues/1432. That work starts after
+   https://github.com/langwatch/langwatch/pull/10528 merges, because that PR edits the same files. The in-app cookbook's "State at start" label, now "Handoff state",
    is updated with them.
 
 2. **Scenario SDK**: the per-test list helper, which records each create and deletes in reverse
