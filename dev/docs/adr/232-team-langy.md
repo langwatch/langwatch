@@ -142,6 +142,8 @@ Each decision carries one label, or none:
     chat. The first message's conversation is then not opened when its id arrives, and keeps the
     visibility it was sent as; a page ask that starts no chat adds nothing to that one.
     A Stop pressed before a page draft left that first message still stops its turn on its id.
+    The page's chat keeps offering Stop for it until then; a Stop pressed there does the same,
+    even if a page question, another opened chat or a new chat replaces the page's chat first.
     Messages queued behind it wait in its conversation for Send now; if it fails, in the page's.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has

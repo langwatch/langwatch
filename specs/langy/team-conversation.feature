@@ -264,6 +264,38 @@ Feature: Team and private Langy conversations
       And the panel stays on the page's new private chat with the draft
 
     @integration
+    Scenario: Stop stays available for the waiting first send after a page writes a draft
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them
+      Then the page's new private chat still offers Stop
+      When they press Stop
+      Then once the id arrives, that team conversation's turn is stopped, and Stop goes
+      And the panel stays on the page's new private chat with the draft
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives a page question
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When a page asks a question before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives opening another chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When they open another conversation whose answer is still running, before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+      And the open conversation's answer keeps running, with its Stop still offered
+
+    @integration
+    Scenario: A Stop pressed on the page's chat survives starting a new chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      When they start a new private chat before the id arrives
+      Then once the id arrives, that team conversation's turn is stopped, and only once
+      And the panel stays on the new chat
+
+    @integration
     Scenario: A message queued behind the first send stays with it when a page writes a draft
       Given a team member's first message in a new team conversation is still waiting for its id
       And they have queued a message behind it

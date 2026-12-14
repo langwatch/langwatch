@@ -9,6 +9,8 @@ import { resolveLangyStopTarget } from "../../../../model/langy-stop-target.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
+/** A stop to send; `streamsHere: false` is a turn whose stream never opened in this tab. */
+type StopRequest = StopTarget & { streamsHere?: boolean };
 
 /** Nothing was sent and nothing is running: a stale click. */
 function announceNothingToStop(): void {
@@ -26,13 +28,14 @@ function useStopLeftFirstSend({
   dispatchStop,
 }: {
   projectId: string | undefined;
-  dispatchStop: (target: StopTarget) => void;
+  dispatchStop: (request: StopRequest) => void;
 }) {
   const left = useLangyStore((s) => s.leftTurnToStop);
   useEffect(() => {
     if (!left || !projectId) return;
     useLangyStore.getState().leftTurnStopSent();
-    dispatchStop({ projectId, ...left });
+    // The open chat's stream is its own: the left send never streamed here.
+    dispatchStop({ projectId, ...left, streamsHere: false });
   }, [left, projectId, dispatchStop]);
 }
 
@@ -71,8 +74,8 @@ export function useLangyPanelStop({
   // Only ONCE THE TURN IS NAMED does the local abort run: during the send it
   // would kill the very request about to answer with the ids this stop needs.
   const dispatchStop = useCallback(
-    (target: StopTarget) => {
-      void stop();
+    (target: StopRequest) => {
+      if (target.streamsHere !== false) void stop();
       useLangyDevLog.getState().recordOutbound("stop", `stop turn ${target.turnId}`, {
         conversationId: target.conversationId,
         turnId: target.turnId,

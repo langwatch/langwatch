@@ -483,7 +483,7 @@ export type LangyAwaitingFirstSend = Readonly<{
   visibility: LangyConversationVisibility | undefined;
   /** A page started its own chat since, so the late ids are not opened here. */
   leftForPage: boolean;
-  /** Stop was pressed before the ids arrived; it goes with the send a page left. */
+  /** Stop was pressed for it; kept here too, as the chat on screen may reset its turn phase. */
   stopPending: boolean;
 }>;
 
@@ -555,12 +555,25 @@ function pageChatStarted(state: LangyState): Partial<LangyState> {
   };
 }
 
-/** A page draft's own chat: a Stop pressed for the first send it leaves stays with that send. */
+/**
+ * A page draft's own chat keeps the turn phase of the first send it leaves, so its Stop stays on
+ * screen, and a Stop pressed before or after the draft is kept for that send's ids.
+ */
 function draftChatStarted(state: LangyState): Partial<LangyState> {
+  const { turnPhase, activeTurnId, settledTurnId, backendSawTurnInFlight, stopPending } = state;
   const waiting = state.awaitingFirstSend;
   return {
     ...pageChatStarted(state),
-    awaitingFirstSend: waiting && { ...waiting, leftForPage: true, stopPending: state.stopPending },
+    awaitingFirstSend: waiting && {
+      ...waiting,
+      leftForPage: true,
+      stopPending: waiting.stopPending || stopPending,
+    },
+    turnPhase,
+    activeTurnId,
+    settledTurnId,
+    backendSawTurnInFlight,
+    stopPending,
   };
 }
 
@@ -595,8 +608,11 @@ function withFirstSendLeft({
   turnId: string;
 }): Partial<LangyState> {
   const visibility = state.awaitingFirstSend?.visibility;
-  const stopIt = state.awaitingFirstSend?.stopPending === true;
+  // Only the page's chat ran on this send's phase; another chat's turn is its own.
+  const onPageChat = state.activeConversationId === null;
+  const stopIt = state.awaitingFirstSend?.stopPending === true || (onPageChat && state.stopPending);
   return {
+    ...(onPageChat ? reduceAbandonSend(state) : {}),
     leftTurnToStop: stopIt ? { conversationId, turnId } : state.leftTurnToStop,
     unconfirmedConversations: { ...state.unconfirmedConversations, [conversationId]: true },
     startedVisibility: visibility
@@ -842,12 +858,23 @@ function withConversationConfirmed(s: LangyState, id: string): Partial<LangyStat
   return { unconfirmedConversations: rest, startedVisibility: startedRest };
 }
 
+/** A Stop on the page's chat is for the first send it left, so it is kept with that send. */
+function leftSendStopped(s: LangyState): Pick<LangyState, "awaitingFirstSend"> {
+  const waiting = s.awaitingFirstSend;
+  const onLeftSend = s.activeConversationId === null && s.activeTurnId === null;
+  if (!waiting?.leftForPage || s.turnPhase !== "active" || !onLeftSend) {
+    return { awaitingFirstSend: waiting };
+  }
+  return { awaitingFirstSend: { ...waiting, stopPending: true } };
+}
+
 function stopRequested(
   s: LangyState,
   args: { dispatched?: boolean } | undefined,
 ): Partial<LangyState> {
   return {
     ...reduceRequestStop(s, args ?? {}),
+    ...leftSendStopped(s),
     // Only a stop that actually moved the machine counts as an
     // interruption — requestStop is a no-op outside `active`.
     interruptedConversationId:
