@@ -227,6 +227,7 @@ export class LangWatchQLViewDedupService {
    * The `latest-in-order` relation (analytics ADR-006): sort-key order, newest version first, one
    * row per sort key and stable column via `LIMIT 1 BY` over the read-in-order merge. A floored
    * twin reads only versions from its bound: the caller's `WHERE` can't reach through `LIMIT 1 BY`.
+   * A keyed twin instead picks each key's newest version by set, see {@link newestOfKeyedRelation}.
    */
   private latestInOrderRelation({
     view,
@@ -260,18 +261,18 @@ export class LangWatchQLViewDedupService {
         ...catalogShapes.viewSourceColumns(view).map((column) => sqlText.quotedColumn(column)),
       ]),
     ];
-    const newestFirst = [versionColumn, ...tieBreakColumns].map(
-      (column) => `${sqlText.quotedColumn(column)} DESC`,
-    );
+    const newest = [versionColumn, ...tieBreakColumns].map((name) => sqlText.quotedColumn(name));
+    const newestFirst = newest.map((column) => `${column} DESC`);
+    if (floor !== undefined && view.dedup.floorKind === "keyed" && traceIds === undefined) {
+      const keyed = this.keyedFloorCondition({ view, relation, keyColumns, floor });
+      return this.newestOfKeyedRelation({ relation, columns, keyColumns, newest, keyed });
+    }
     // The trace is a LIMIT 1 BY key, so cutting by it keeps or drops a key's versions together.
     const traceCondition =
       traceIds === undefined
         ? undefined
         : `${sqlText.quotedColumn(catalogShapes.physicalColumn(view, LWQL_TRACE_ID_COLUMN))} IN (${traceIds})`;
-    const floorCondition =
-      floor !== undefined && view.dedup.floorKind === "keyed"
-        ? this.keyedFloorCondition({ view, relation, keyColumns, floor })
-        : this.floorCondition({ view, floor });
+    const floorCondition = this.floorCondition({ view, floor });
     const conditions = [floorCondition, traceCondition].filter(
       (condition) => condition !== undefined,
     );
@@ -281,6 +282,43 @@ export class LangWatchQLViewDedupService {
       `  FROM ${relation}\n` +
       where +
       `  ORDER BY ${[...keyColumns, ...newestFirst].join(", ")}\n` +
+      `  LIMIT 1 BY ${keyColumns.join(", ")}\n` +
+      `) AS ${LWQL_SOURCE_ALIAS}`
+    );
+  }
+
+  /**
+   * A keyed latest-in-order twin: each kept key's row at its newest version and tie-break, one per
+   * key. A read-in-order merge buffers a block per part, so its memory grows with history; this
+   * sorts nothing. The profile's readonly = 1 refuses the SETTINGS that would turn the merge off.
+   */
+  private newestOfKeyedRelation({
+    relation,
+    columns,
+    keyColumns,
+    newest,
+    keyed,
+  }: {
+    relation: string;
+    columns: readonly string[];
+    /** The `LIMIT 1 BY` keys, quoted. */
+    keyColumns: readonly string[];
+    /** The version, then each tie-break column, quoted. */
+    newest: readonly string[];
+    keyed: string;
+  }): string {
+    const [version = "", ...ties] = newest;
+    const order = `(${newest.join(", ")})`;
+    const picked = [`max(${version})`, ...ties.map((tie) => `argMax(${tie}, ${order})`)];
+    return (
+      `(\n  SELECT ${columns.join(", ")}\n` +
+      `  FROM ${relation}\n` +
+      `  WHERE (${[...keyColumns, ...newest].join(", ")}) IN (\n` +
+      `    SELECT ${[...keyColumns, ...picked].join(", ")}\n` +
+      `    FROM ${relation}\n` +
+      `    WHERE ${keyed}\n` +
+      `    GROUP BY ${keyColumns.join(", ")}\n` +
+      `  )\n` +
       `  LIMIT 1 BY ${keyColumns.join(", ")}\n` +
       `) AS ${LWQL_SOURCE_ALIAS}`
     );

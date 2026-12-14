@@ -530,16 +530,22 @@ describe("given the keyed floored twins", () => {
     });
 
   /** @scenario "The keyed floored twin of traces keeps every version of each key with a version from the bound" */
-  it("keeps the keys with a version from the bound, hashed with the tenant first, before LIMIT 1 BY", () => {
+  it("keeps each kept key's newest version by set, hashed with the tenant first, unsorted", () => {
     const [statement = ""] = twinOf(traces);
     const hashed = "sipHash128(`TenantId`, `TraceId`)";
 
     expect(statement).toContain(
-      `  WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.trace_summaries ` +
+      "  WHERE (`TenantId`, `TraceId`, `UpdatedAt`, `Version`) IN (\n" +
+        "    SELECT `TenantId`, `TraceId`, max(`UpdatedAt`), " +
+        "argMax(`Version`, (`UpdatedAt`, `Version`))\n" +
+        "    FROM langwatch.trace_summaries\n" +
+        `    WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.trace_summaries ` +
         "WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)})\n" +
-        "  ORDER BY `TenantId`, `TraceId`, `UpdatedAt` DESC, `Version` DESC\n" +
+        "    GROUP BY `TenantId`, `TraceId`\n" +
+        "  )\n" +
         "  LIMIT 1 BY `TenantId`, `TraceId`\n",
     );
+    expect(statement).not.toContain("`UpdatedAt` DESC");
     expect(statement.match(/sipHash128\((?!`TenantId`)/g) ?? []).toEqual([]);
   });
 
@@ -581,11 +587,13 @@ describe("given the keyed floored twins", () => {
       const hashed = `sipHash128(\`TenantId\`, \`${key}\`)`;
 
       expect(statement).toContain(
-        `  WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.${source} ` +
+        `    WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.${source} ` +
           `WHERE \`${time}\` >= {lwql_floor:DateTime64(3)})\n` +
-          `  ORDER BY \`TenantId\`, \`${key}\`, \`UpdatedAt\` DESC, \`Version\` DESC\n` +
+          `    GROUP BY \`TenantId\`, \`${key}\`\n` +
+          `  )\n` +
           `  LIMIT 1 BY \`TenantId\`, \`${key}\`\n`,
       );
+      expect(statement).not.toContain("`UpdatedAt` DESC");
     },
   );
 });

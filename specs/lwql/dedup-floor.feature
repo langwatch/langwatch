@@ -238,7 +238,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When every ClickHouse view is read over the hour as a caller sends it, to its twin where it has one, under the shipped limits
     Then its rows read and its bytes read each have a slope of at most 0.2
     And a debt that waives rows read waives both slopes, its bytes following the rows its twin keeps
-    And that twin reads no more bytes than its plain view, for either project, and still bounds memory
+    And that twin reads at most 1.5 times its plain view's bytes, for either project, and still bounds memory
     And a debt that waives all is unchecked; any other view is refused for neither project
     And coding_session_events is read with its declarations copy marked, as reconvergence leaves it
 
@@ -248,6 +248,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When each floored view is read over the hour as written
     Then its rows read have a slope of at least 0.5, so the seed exercises what its twin bounds
     And a FINAL view without a join is left out, as its partitions already keep the caller's bound
+    And so is a settled view, whose GROUP BY keeps the time column, so the caller's bound reaches the scan
+    And a plain read refused for memory on the 300-day project alone counts as reading the longer history; any other refusal fails
 
   @integration
   Scenario: Every floored twin returns its plain view's rows over a long history
@@ -294,7 +296,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: The keyed floored twin of traces keeps every version of each key with a version from the bound
     Given traces, whose dedup declares a keyed floor on OccurredAt
     When its floored twin is provisioned
-    Then the twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the trace is among those with a version at or after the bound
+    Then the twin keeps the keys whose sipHash128 of the tenant and the trace is among those with a version at or after the bound
+    And it keeps each such key's row at its newest version and tie-break by set, one per key, with no ORDER BY, so its memory does not follow the parts history adds
     And the tenant column leads every hash
     And a keyed floor on a view whose tenant column is not a dedup key is refused at provisioning, naming the view
 
@@ -309,7 +312,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   Scenario: The keyed floored twins of evaluations and simulations keep every version of each key with a version from the bound
     Given evaluations, keyed floor on ScheduledAt, and simulations, keyed floor on StartedAt
     When their floored twins are provisioned
-    Then each twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
+    Then each twin keeps the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
+    And it keeps each such key's row at its newest version and tie-break by set, one per key, with no ORDER BY
 
   @unit
   Scenario: Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag

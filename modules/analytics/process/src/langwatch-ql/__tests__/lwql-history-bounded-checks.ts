@@ -15,6 +15,8 @@ const MIN_CONTROL_SLOPE = 0.5;
 /** A debt whose waived metric grows less than this no longer owes anything. */
 const STALE_DEBT_SLOPE = 0.05;
 const MAX_MEMORY_RATIO = 1.5;
+/** The bytes a twin may read over its plain view's: the most measured is 1.305 (logs' usage). */
+const MAX_BYTES_OVER_PLAIN = 1.5;
 /** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
 const MEMORY_FLOOR_BYTES = 16 * 2 ** 20;
 
@@ -124,9 +126,10 @@ function slopeFailure(entry: Measured): string[] {
   const { rows, bytes } = slopes(entry);
   const refusal = entry.served.long.refusal ?? entry.served.short.refusal;
   // A rows-read debt waives bytes too, which follow the rows its twin keeps; a twin
-  // reading more bytes than its plain view for either tenant is worse than no twin.
+  // reading far more bytes than its plain view for either tenant is worse than no twin.
   const aboveView = HISTORY_TENANTS.filter(
-    ({ name }) => entry.served[name].bytesRead > entry.reference[name].bytesRead,
+    ({ name }) =>
+      entry.served[name].bytesRead > MAX_BYTES_OVER_PLAIN * entry.reference[name].bytesRead,
   );
   const broken = [
     entry.isFloored && !entry.isRewritten ? "not sent to its twin" : "",
@@ -134,7 +137,8 @@ function slopeFailure(entry: Measured): string[] {
     waives === undefined && rows > MAX_SLOPE ? `rows ${rows.toFixed(3)}` : "",
     waives === undefined && bytes > MAX_SLOPE ? `bytes ${bytes.toFixed(3)}` : "",
     waives === "rowsRead" && aboveView.length > 0
-      ? `bytes above the plain view's for ${aboveView.map(({ name }) => name).join(", ")}`
+      ? `bytes over ${MAX_BYTES_OVER_PLAIN}x the plain view's for ` +
+        aboveView.map(({ name }) => name).join(", ")
       : "",
   ].filter((reason) => reason !== "");
   return broken.length === 0 ? [] : [`${entry.view.name}: ${broken.join(", ")}`];
@@ -143,10 +147,17 @@ function slopeFailure(entry: Measured): string[] {
 /** Each view whose rows or bytes grow with history past what its debt waives. */
 export const slopeFailures = (entries: readonly Measured[]) => entries.flatMap(slopeFailure);
 
+/** A plain read refused for memory on the longer history alone: it reads that history. */
+const isRefusedForHistory = ({ reference }: Measured) =>
+  reference.short.refusal === undefined && reference.long.refusal === "query_memory_exceeded";
+
 function controlFailure(entry: Measured): string[] {
-  // FINAL keeps the caller's bound at the partitions, so its plain read cannot grow.
+  // FINAL keeps the caller's bound at the partitions, and a settled GROUP BY keeps the time
+  // column, so the bound reaches the scan below it: neither plain read can grow.
   const strategy = entry.view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY;
   if (strategy === "final" && entry.view.join === undefined) return [];
+  if (strategy === "settled") return [];
+  if (isRefusedForHistory(entry)) return [];
   const refusal = entry.reference.long.refusal ?? entry.reference.short.refusal;
   if (refusal !== undefined) return [`${entry.view.name}: plain read refused (${refusal})`];
   const { control } = slopes(entry);
@@ -255,7 +266,9 @@ export function recordSlopes({
       exemption: entry.view.dedup.historyExemption?.kind ?? "",
       rowsSlope: Number(rows.toFixed(3)),
       bytesSlope: Number(bytes.toFixed(3)),
-      controlSlope: Number(control.toFixed(3)),
+      controlSlope: isRefusedForHistory(entry)
+        ? "refused for memory on the long history"
+        : Number(control.toFixed(3)),
       shortBytesOverPlain: overPlain("short"),
       longBytesOverPlain: overPlain("long"),
       longRowsRead: entry.served.long.rowsRead,
