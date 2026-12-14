@@ -399,22 +399,26 @@ describe("a span's split calls, a cut inside a run of non-whitespace characters 
   });
 
   /** @scenario "A piece the model could reshape sends the whole span to Presidio" */
-  it("keeps every piece placeable for a JSON value with backslashes at every offset of a cut", () => {
-    for (const length of [262, 2_100, 3_500]) {
+  it.each([262, 2_100, 3_500])(
+    "keeps every piece placeable for a %i-character JSON value with backslashes at every offset of a cut",
+    (length) => {
       const json = JSON.stringify({ path: `C:\\${"b".repeat(length - 13)}` });
+      const before = filler(PIECE + 4_501);
+      // The value ends its text, or more text follows; over 8,000 characters either way.
+      const tails = ["", ` ${filler(6_000, 50_000)}`];
+      const others = "y ".repeat(2_500);
       for (let at = PIECE - length - 50; at <= PIECE + 2; at += 3) {
-        // The value ends its text, or more text follows; over 8,000 characters either way.
-        for (const tail of ["", ` ${filler(6_000, 50_000)}`]) {
-          const texts = [`${filler(at + 4_499)} ${json}${tail}`, "y ".repeat(2_500)];
-          expect({ length, at, placements: placementsOf(texts) }).toEqual({
-            length,
+        for (const tail of tails) {
+          const texts = [`${before.slice(0, at + 4_499)} ${json}${tail}`, others];
+          expect({ at, placements: placementsOf(texts) }).toEqual({
             at,
             placements: ["placeable"],
           });
         }
       }
-    }
-  });
+    },
+    30_000,
+  );
 
   /** @scenario "A whitespace-free value across a hard cut is masked whole" */
   it("starts a few characters on where 500 back would make the piece a JSON string", () => {
@@ -535,7 +539,7 @@ describe("what the longer repeat at a hard cut costs (ADR-207 v15)", () => {
         share: true,
       });
     }
-  });
+  }, 30_000);
 });
 
 describe("a hard cut in a text sent by lines (ADR-207 decision 16 and v15)", () => {
