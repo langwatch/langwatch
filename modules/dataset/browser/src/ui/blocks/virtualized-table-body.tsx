@@ -174,8 +174,13 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
   );
 }
 
+/** Scrolls vertically only; a row wider than the grid would slide the columns sideways. */
 const scrollOpenRowIntoView = (node: HTMLTableRowElement | null) => {
-  node?.scrollIntoView?.({ block: "nearest" });
+  if (!node?.scrollIntoView) return;
+  const scroller = node.closest<HTMLElement>("div");
+  const left = scroller?.scrollLeft ?? 0;
+  node.scrollIntoView({ block: "nearest", inline: "nearest" });
+  if (scroller) scroller.scrollLeft = left;
 };
 
 /** The open row is marked as current and scrolled into view when the panel moves to it. */

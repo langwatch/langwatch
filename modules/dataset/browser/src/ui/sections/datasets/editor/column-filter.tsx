@@ -14,6 +14,7 @@ import {
   Text,
   VStack,
 } from "@langwatch/design-system/primitives";
+import type { TableToolbarProps } from "@langwatch/design-system/table-toolbar";
 import { Filter, X } from "lucide-react";
 import {
   createContext,
@@ -46,7 +47,9 @@ import {
   noSearchMatchesMessage,
   SEEN_VALUES_HEADING,
   searchFailedMessage,
+  selectedOnThisPageLabel,
 } from "../../../../model/dataset-editor-copy.ts";
+import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
 type FilterFormProps = {
   column: string;
@@ -138,7 +141,7 @@ function ColumnFilterForm({
 }
 
 /** The funnel after a column's name: muted while off, coloured while a filter is on. */
-export function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: () => void }) {
+function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onOpen: () => void }) {
   const [open, setOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
@@ -174,7 +177,7 @@ export function ColumnFilterControl({ onOpen, ...form }: FilterFormProps & { onO
 }
 
 /** One chip per filter: the text reopens the form, the cross removes it. */
-export function ColumnFilterChips({
+function ColumnFilterChips({
   filters,
   hiddenColumns,
   disabled,
@@ -423,7 +426,7 @@ export function useColumnFilterReview({
 }
 
 /** What the header funnels read, passed by context so the header components keep one identity. */
-export type HeaderControls = {
+type HeaderControls = {
   columnFilters: readonly ColumnFilter[];
   offeredFor: (column: string) => readonly string[];
   disabled: boolean;
@@ -514,4 +517,37 @@ export function SearchNotices({
       {noSearchMatchesMessage(activeSearch)}
     </Text>
   );
+}
+
+/** The filter bar plus the Columns menu and its hidden-count note. */
+export function reviewBarOf({
+  filterBar,
+  picker,
+  hiddenCount,
+  onShowAll,
+}: {
+  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
+  picker: TableToolbarProps["columns"];
+  hiddenCount: number;
+  onShowAll: () => void;
+}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
+  if (!filterBar) return undefined;
+  return {
+    ...filterBar,
+    columns: picker,
+    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
+  };
+}
+
+/** A selection only reaches the page on screen; say so once the dataset spans pages. */
+export function selectionScopeLabel({
+  hasReviewTools,
+  totalRecordCount,
+  pageSize,
+}: {
+  hasReviewTools: boolean;
+  totalRecordCount: number;
+  pageSize: number;
+}): ((count: number) => string) | undefined {
+  return hasReviewTools && totalRecordCount > pageSize ? selectedOnThisPageLabel : undefined;
 }

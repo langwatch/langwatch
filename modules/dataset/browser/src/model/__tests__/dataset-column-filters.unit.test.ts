@@ -1,3 +1,4 @@
+import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -133,6 +134,10 @@ describe("seen values for columns named like Object members", () => {
 });
 
 describe("cellText()", () => {
+  it.each(DATASET_CELL_TEXT_CASES)("agrees with the shared case for $text", ({ value, text }) => {
+    expect(cellText(value)).toBe(text);
+  });
+
   it("shows empty for null, strings as they are and JSON text otherwise", () => {
     expect(cellText(null)).toBe("");
     expect(cellText(undefined)).toBe("");

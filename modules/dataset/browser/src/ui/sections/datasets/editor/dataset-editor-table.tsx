@@ -76,7 +76,6 @@ import { cellText, type ColumnFilter } from "../../../../model/dataset-column-fi
 import {
   formatSearchRecordCount,
   rowPanelTitle,
-  selectedOnThisPageLabel,
   plainRecordCount,
 } from "../../../../model/dataset-editor-copy.ts";
 import {
@@ -95,11 +94,12 @@ import { AddRowsFromCSVModal } from "../add-rows-from-csv-modal.tsx";
 import {
   ColumnFilterHeaderExtra,
   ColumnFilterProvider,
+  reviewBarOf,
   SearchNotices,
+  selectionScopeLabel,
   useColumnFilterReview,
 } from "./column-filter.tsx";
 import { DatasetRowPanel, rowPanelTotal } from "./dataset-row-panel.tsx";
-import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
 /**
  * Imperative surface for external writers that stream changes into the
@@ -1230,7 +1230,7 @@ export function DatasetEditorTable({
       <EditorSelectionBar
         scopeLabel={selectionScopeLabel({ hasReviewTools, totalRecordCount, pageSize })}
         selectedRowCount={selectedRows.size}
-        floating={floatingSelectionBar}
+        floating={floatingSelectionBar && rowPanel.reservedWidth === 0}
         onClear={clearRowSelection}
         onDelete={() => deleteSelectedRows()}
       />
@@ -1244,6 +1244,7 @@ export function DatasetEditorTable({
         borderWidth="1px"
         borderColor="border.emphasized"
         borderRadius="md"
+        scrollPaddingInlineEnd={`${rowPanel.reservedWidth}px`}
         css={{
           ...datasetTableCss,
           "& table": {
@@ -1383,39 +1384,6 @@ function reviewToolsApply({
   datasetId: string | undefined;
 }): boolean {
   return reviewTools && !!datasetId;
-}
-
-/** The filter bar plus the Columns menu and its hidden-count note. */
-function reviewBarOf({
-  filterBar,
-  picker,
-  hiddenCount,
-  onShowAll,
-}: {
-  filterBar: Pick<TableToolbarProps, "filters" | "onClearFilters"> | undefined;
-  picker: TableToolbarProps["columns"];
-  hiddenCount: number;
-  onShowAll: () => void;
-}): Pick<TableToolbarProps, "filters" | "onClearFilters" | "columns" | "actions"> | undefined {
-  if (!filterBar) return undefined;
-  return {
-    ...filterBar,
-    columns: picker,
-    actions: <HiddenColumnsNote count={hiddenCount} onShowAll={onShowAll} />,
-  };
-}
-
-/** A selection only reaches the page on screen; say so once the dataset spans pages. */
-function selectionScopeLabel({
-  hasReviewTools,
-  totalRecordCount,
-  pageSize,
-}: {
-  hasReviewTools: boolean;
-  totalRecordCount: number;
-  pageSize: number;
-}): ((count: number) => string) | undefined {
-  return hasReviewTools && totalRecordCount > pageSize ? selectedOnThisPageLabel : undefined;
 }
 
 /** Page N of M; a page or size change clears the row selection. */

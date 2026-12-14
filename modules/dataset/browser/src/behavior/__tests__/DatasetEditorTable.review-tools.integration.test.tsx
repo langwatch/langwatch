@@ -124,6 +124,9 @@ const manyRows = makeRows(120);
 const renderEditor = () =>
   renderWithDesignSystem(<DatasetEditorTable datasetId="ds" reviewTools />);
 
+const renderFloatingEditor = () =>
+  renderWithDesignSystem(<DatasetEditorTable datasetId="ds" reviewTools floatingSelectionBar />);
+
 const applyContains = async (
   user: ReturnType<typeof userEvent.setup>,
   column: string,
@@ -491,6 +494,23 @@ describe("given the row panel", () => {
       "aria-current",
       "true",
     );
+  });
+
+  /** @scenario A row opens from its button and by Shift+Enter */
+  it("draws the selection bar inline while a row is open so the panel never covers it", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderFloatingEditor();
+
+    await user.click(await screen.findByLabelText("Select row 1"));
+    expect(await screen.findByTestId("dataset-selection-bar")).toHaveAttribute(
+      "data-placement",
+      "floating",
+    );
+    await user.click(screen.getByRole("button", { name: "Open row 1" }));
+
+    await screen.findByText("Row 1 of 3");
+    expect(screen.getByTestId("dataset-selection-bar")).toHaveAttribute("data-placement", "inline");
   });
 
   /** @scenario A row opens from its button and by Shift+Enter */

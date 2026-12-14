@@ -243,7 +243,7 @@ export const CHECKBOX_WITH_OPEN_WIDTH_PX = 64;
 
 /** The width the row panel is drawn at, so the grid can leave that much room at its end. */
 export const ROW_PANEL_WIDTH_KEY = "dataset-row";
-export const ROW_PANEL_DEFAULT_WIDTH_PX = 448;
+const ROW_PANEL_DEFAULT_WIDTH_PX = 448;
 
 /**
  * The row panel's wiring to the grid: opening by button or Shift+Enter, the panel following a

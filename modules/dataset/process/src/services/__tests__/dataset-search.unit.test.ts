@@ -1,3 +1,4 @@
+import { DATASET_CELL_TEXT_CASES } from "@langwatch/dataset-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -184,4 +185,18 @@ describe("column filters", () => {
       }),
     ).toEqual({ text: "x", columnFilters: [{ column: "a", operator: "contains", value: "y" }] });
   });
+});
+
+describe("column filter cell text", () => {
+  it.each(DATASET_CELL_TEXT_CASES)(
+    "reads the shared case for $text as that text",
+    ({ value, text }) => {
+      const entry = { col: value };
+      const matches = matchesDatasetSearch({
+        entry,
+        search: { columnFilters: [{ column: "col", operator: "is", value: text }] },
+      });
+      expect(matches).toBe(true);
+    },
+  );
 });

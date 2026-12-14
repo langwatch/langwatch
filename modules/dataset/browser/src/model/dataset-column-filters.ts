@@ -9,9 +9,9 @@ import { JSON_LIKE_TYPES } from "./editable-cell-value.ts";
 export type ColumnFilter = DatasetColumnFilter;
 
 /** More distinct values than this and a column is free text, not a set of labels. */
-export const SEEN_VALUES_MAX_DISTINCT = 12;
+const SEEN_VALUES_MAX_DISTINCT = 12;
 /** A value longer than this is not a label. */
-export const SEEN_VALUE_MAX_LENGTH = 60;
+const SEEN_VALUE_MAX_LENGTH = 60;
 
 /** Sets or replaces the filter of its column; a blank `contains` removes it. */
 export const setColumnFilter = ({
