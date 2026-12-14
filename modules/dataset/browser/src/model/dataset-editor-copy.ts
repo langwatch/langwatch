@@ -3,6 +3,7 @@
  * are pinned by tests and can't silently drift (copywriting.md: copy hidden
  * behind a `(?)` tooltip is pinned to the code by a test).
  */
+import { DATASET_COLUMN_FILTERS_MAX } from "@langwatch/dataset-contract";
 
 /**
  * Fixed `en-US` separator (1,640), not `toLocaleString()` (runtime
@@ -80,8 +81,7 @@ export const rowPanelTitle = ({
   `${isNarrowed ? "Match" : "Row"} ${formatRecordCount(position)} of ${formatRecordCount(total)}`;
 
 /** Shown in a column's filter form once the read cannot take another filter. */
-export const FILTER_LIMIT_MESSAGE =
-  "At most 50 filters can be on at once. Remove one to filter this column.";
+export const FILTER_LIMIT_MESSAGE = `At most ${DATASET_COLUMN_FILTERS_MAX} filters can be on at once. Remove one to filter this column.`;
 
 /** A selection only reaches the page on screen; say so once the dataset spans pages. */
 export function selectionScopeLabel({

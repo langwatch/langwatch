@@ -2,7 +2,7 @@
  * Column filters for the dataset editor: the header funnel with its popover form, and the hook
  * that wires them and the chips to the page's read.
  */
-import { DATASET_COLUMN_FILTERS_MAX, type DatasetColumns } from "@langwatch/dataset-contract";
+import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { Popover } from "@langwatch/design-system/popover";
 import { IconButton, Spinner } from "@langwatch/design-system/primitives";
 import { Filter } from "lucide-react";
@@ -14,6 +14,7 @@ import {
   useSeenColumnValues,
 } from "../../../../behavior/use-column-filter-lifecycle.ts";
 import {
+  canSetColumnFilter,
   offeredValues,
   removeColumnFilter,
   setColumnFilter,
@@ -172,7 +173,7 @@ export function ColumnFilterHeaderExtra({ column }: { column: string }) {
   const controls = useContext(HeaderControlsContext);
   if (!controls) return null;
   const filter = controls.columnFilters.find((candidate) => candidate.column === column);
-  const isLimitReached = !filter && controls.columnFilters.length >= DATASET_COLUMN_FILTERS_MAX;
+  const isLimitReached = !canSetColumnFilter({ filters: controls.columnFilters, column });
   return (
     <ColumnFilterControl
       column={column}

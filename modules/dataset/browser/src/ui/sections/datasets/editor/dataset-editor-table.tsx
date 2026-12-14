@@ -1580,7 +1580,7 @@ function isReadSettled({
 }
 
 /** The filter bar plus the Columns menu and its hidden-count note. */
-export function reviewBarOf({
+function reviewBarOf({
   filterBar,
   picker,
   hiddenCount,

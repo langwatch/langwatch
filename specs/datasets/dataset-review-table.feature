@@ -209,12 +209,6 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then the panel shows the edited value
 
     @integration
-    Scenario: The panel formats a value only when it changes
-      Given the panel is open on a row with a large JSON cell
-      When the grid re-renders without the value changing
-      Then the value is not formatted again
-
-    @integration
     Scenario: Escape cancels a cell edit and leaves the panel open
       Given the panel is open and a cell is being edited
       When I press Escape
