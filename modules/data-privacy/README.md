@@ -160,7 +160,9 @@ organization.
   not open it: a timeout before the third goes to Presidio as `timeout` without a retry, since the
   aborted call may still run on the model. The third is retried as the breaker's probe, and no
   other batch tries the model while that retry is sent, even after throttle waits. While it
-  is open, every routed batch goes straight to Presidio, logged and counted as `breaker_open`. Then
+  is open, every routed batch of 8,000 characters or less with lines still to send goes straight to
+  Presidio, logged and counted as `breaker_open`; a batch whose every line has a kept answer is
+  cleared from them as `held`, with no call. Then
   one batch tries the model while the others still skip it; if it answers, the model is used
   again, if it times out, another cool-down starts, and if it is throttled, the next batch tries
   instead. A refusal or a bad answer does not start one: the model answered in time. The breaker

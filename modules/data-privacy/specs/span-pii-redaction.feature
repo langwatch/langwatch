@@ -539,7 +539,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A model that times out three times in a row is skipped for a minute
     Given an organization allowlisted for the PII redaction model
     When model calls in this process time out three times in a row, with no answer between them
-    Then for the next minute every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
+    Then for the next minute every routed batch of 8,000 characters or less with lines still to send goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
     And a timeout before the third goes to Presidio as timeout without a retry and does not skip the model
     And an answer after one or two timeouts starts the count again
@@ -548,6 +548,13 @@ Feature: Redacting personal data out of a span at ingestion
     And when that try times out too, the model is skipped for another minute
     And a throttle, a refusal or a bad answer does not skip the model
     And a batch that set off before the timeout and answers late does not end the cool-down
+
+  @unit
+  Scenario: A batch whose every line is held is cleared from the kept answers while the breaker is open
+    Given the model is skipped for a minute after three timeouts in a row
+    And every line of a batch has a kept answer
+    When that batch is cleared
+    Then it is cleared from the kept answers as held, with no call to the model or to Presidio
 
   @unit
   Scenario: A deployment that names no model behaves exactly as today

@@ -177,7 +177,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     with the split breaker's numbers, so long spans and checks do not stop each other. Only
     timeouts open it: a check's caller is waiting, so it stops for a model that is down and not for
     a full one. Whether a throttle counts is a column of `MODEL_CALL_RULES` too. A short batch does not wait for an open breaker: in an outage
-    that would hold every ingestion job, so it falls back as `breaker_open`.
+    that would hold every ingestion job, so it falls back as `breaker_open`. A batch whose every
+    line has a kept answer (v13) is cleared from them with no call, so the open breaker does not
+    reach it.
     **A throttled single-call probe settles nothing (v9)**, as it shows neither that the model
     answers in time nor that it does not. The try after a cool-down is given back, so the next call
     is the probe with no new cool-down; the throttled batch asks again only after its wait, so it

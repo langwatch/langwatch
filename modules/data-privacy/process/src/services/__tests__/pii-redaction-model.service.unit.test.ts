@@ -67,6 +67,23 @@ const anonymized = (text: string): PiiDetectionOutcome => ({
   results: [{ status: "processed", raw_response: { anonymized: text } }],
 });
 
+/** The model's answer for `texts`, each "Ana Silva" a PERSON finding, masked as the model masks. */
+const maskedNames = (texts: readonly string[]): PiiDetectionOutcome => ({
+  kind: "detected",
+  results: texts.map((text) => ({
+    status: "processed",
+    raw_response: {
+      anonymized: text.trim().replaceAll("Ana Silva", "<PERSON>"),
+      results: [...text.trim().matchAll(/Ana Silva/g)].map((match) => ({
+        entity_type: "PERSON",
+        start: match.index,
+        end: match.index + match[0].length,
+        score: 0.9,
+      })),
+    },
+  })),
+});
+
 /** Answers the configured probe, then never answers a real batch until it is aborted. */
 const hangingModel: PresidioChannel = {
   detect: (input: PiiDetectionRequest) =>
@@ -125,7 +142,7 @@ function hangingLambda() {
 
 /** How the scripted model meets one batch. */
 type ModelTurn =
-  | { kind: "answer"; afterMs?: number }
+  | { kind: "answer"; afterMs?: number; maskedName?: boolean }
   | { kind: "hang" }
   | { kind: "stall" }
   | { kind: "throttle" }
@@ -151,7 +168,8 @@ function scriptedModel(turns: ModelTurn[]) {
           reject(aborted);
         });
         if (turn.kind === "answer") {
-          const answer = () => resolve(anonymized("call <PERSON>"));
+          const answer = () =>
+            resolve(turn.maskedName ? maskedNames(input.texts) : anonymized("call <PERSON>"));
           if (turn.afterMs) setTimeout(answer, turn.afterMs);
           else answer();
         } else if (turn.kind === "throttle") {
@@ -2060,6 +2078,27 @@ describe("PiiRedactionModelService", () => {
         retried: true,
         retryOutcome: "error",
       });
+    });
+
+    /** @scenario "A batch whose every line is held is cleared from the kept answers while the breaker is open" */
+    it("answers a fully held batch as held, with no call and no Presidio, while the model is skipped", async () => {
+      const { analysis, model, sent, presidio, fallbacks, clearedBatches } = setupWith([
+        { kind: "answer", maskedName: true },
+        ...OPENING_TIMEOUTS,
+      ]);
+      const prompt = `You help Ana Silva's team. ${"Answer politely and briefly. ".repeat(110)}`;
+      const longBatch = { ...strictBatch(), texts: [prompt] };
+      await analysis.clearPresidio(longBatch);
+      await openBreaker(analysis);
+      const modelCalls = model.batches.length;
+      const presidioBatches = sent(presidio).length;
+
+      await analysis.clearPresidio(longBatch);
+
+      expect(clearedBatches.at(-1)).toBe("held");
+      expect(fallbacks).toEqual(["timeout", "timeout", "timeout"]);
+      expect(model.batches).toHaveLength(modelCalls);
+      expect(sent(presidio)).toHaveLength(presidioBatches);
     });
 
     /** @scenario "A batch that is too long, unplaceable or met by an open breaker is not retried" */
