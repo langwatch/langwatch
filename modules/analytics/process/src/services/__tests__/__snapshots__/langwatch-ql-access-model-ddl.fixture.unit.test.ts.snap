@@ -582,6 +582,7 @@ exports[`the definition-driven access DDL > given fixed names, password hash and
   SELECT(\`TenantId\`, \`CorrelationTraceId\`, \`EventName\`, \`ProviderSessionId\`, \`AttributesJson\`, \`TimeUnixMs\`) ON langwatch.log_records,
   SELECT(\`TenantId\`, \`TraceId\`, \`State\`, \`UpdatedAt\`) ON langwatch.trace_removals,
   SELECT ON langwatch.traces__floor,
+  SELECT ON langwatch.spans__floor,
   SELECT ON langwatch.evaluations__floor,
   SELECT ON langwatch.simulations__floor,
   SELECT ON langwatch.trace_metrics__floor,

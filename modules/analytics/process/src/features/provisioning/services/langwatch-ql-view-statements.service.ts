@@ -6,7 +6,10 @@
 
 import { twinViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
-import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
+import {
+  type LangWatchQLDedupStrategy,
+  LWQL_DEFAULT_DEDUP_STRATEGY,
+} from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
   KEY_MAP_COLUMNS,
   type LangWatchQLNames,
@@ -32,7 +35,7 @@ const viewDedup = LangWatchQLViewDedupService.create();
  * (`LangWatchQLViewDedup.strategy`, in `./catalog/types.ts`). Set by measurement, not by
  * preference.
  */
-export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = "final";
+export const SHIPPED_LWQL_DEDUP: LangWatchQLDedupStrategy = LWQL_DEFAULT_DEDUP_STRATEGY;
 
 /**
  * Alias every view body gives its source table. Load-bearing, not cosmetic.
@@ -385,17 +388,19 @@ export class LangWatchQLViewStatementsService {
       })
       .join(",\n");
     const floored = floor === undefined ? {} : { floor };
+    const engineDedup = !postgres && !grouped;
     const from = settled
       ? viewDedup.settledRelation({ view, relation, ...floored })
       : viewDedup.relation({
           view,
           relation,
           strategy,
-          engineDedup: !postgres && !grouped,
+          engineDedup,
           ...floored,
           ...(traceIds === undefined ? {} : { traceIds }),
         });
     const joinClause = joinRelationClause({ view, sourceDatabase, floor });
+    const preMergeFloor = viewDedup.finalFloorClause({ view, strategy, engineDedup, ...floored });
     const enginePredicate =
       strategy === "in-tuple" ? `\n${viewDedup.predicate({ view, relation, ...floored })}` : "";
     const where = postgres
@@ -414,7 +419,8 @@ export class LangWatchQLViewStatementsService {
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +
       `SQL SECURITY INVOKER\n` +
       `AS SELECT\n${projection}\n` +
-      `FROM ${from}${joinClause}${where}${preFilter}${removed}${grouping}${collapse}`
+      `FROM ${from}${joinClause}${preMergeFloor}${where}${preFilter}` +
+      `${removed}${grouping}${collapse}`
     );
   }
 

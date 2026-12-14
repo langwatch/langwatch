@@ -11,6 +11,9 @@ export type LangWatchQLDedupStrategy =
   | "settled"
   | "none";
 
+/** The strategy a view renders with when its catalog entry pins none (`SHIPPED_LWQL_DEDUP`). */
+export const LWQL_DEFAULT_DEDUP_STRATEGY: LangWatchQLDedupStrategy = "final";
+
 /** The strategies whose view gets a floored twin when its dedup declares a floor column. */
 export const FLOORED_DEDUP_STRATEGIES: ReadonlySet<LangWatchQLDedupStrategy> = new Set([
   "in-tuple",

@@ -121,3 +121,34 @@ grain) rather than on the grain and version. Decision 2's monotonicity is not ne
 `traces` is behind `release_lwql_keyed_floor`; the other three are behind
 `release_lwql_keyed_floor_more_views`, off until a memory measurement. Reasoning and
 measurements: ADR-006, amendment 2026-12-11.
+
+## Amendment 2026-12-14: a FINAL view floors before the merge
+
+`spans` reads `stored_spans` (`ReplacingMergeTree(StartTime)`, partitioned by
+`toYearWeek(StartTime)`, ordered by `(TenantId, TraceId, SpanId)`) with `FINAL`. The caller's
+bound on `StartTime` prunes whole weeks, but `FINAL` still merges every version in the weeks it
+keeps before the bound filters them, since `StartTime` is not in the sort key. A one-hour read of a
+`SpanAttributes` key on a large tenant ran past the 1 GB per-query cap (code 241).
+
+1. A view read with `FINAL` and no join gets a floored twin when it declares `dedup.floorColumn`.
+   The twin reads its table as `FROM <table> AS src FINAL PREWHERE src.<floor> >= {lwql_floor}`.
+   ClickHouse evaluates `PREWHERE` before `FINAL` by default, so only the versions from the bound
+   take part in the merge, and the map columns are read only for the granules that hold them.
+2. `spans` declares `StartTime`, its version column. The engine keeps, per key, the version with
+   the highest `StartTime` (the last insert on a tie). The filter drops only versions below the
+   bound. A key whose survivor is at or after the bound keeps it and every tied copy, so the merge
+   picks the same row. A key whose survivor is below the bound has every version below it, so it
+   has no row, and the view under the caller's bound has none either. The twin therefore returns
+   exactly the view's rows with `StartTime >= lwql_floor`, with no monotonicity assumption beyond
+   the engine's own: decision 6 holds by construction.
+3. The same holds whether `FINAL` merges within each partition or across them: the argument is per
+   key over whichever versions are merged together.
+4. A view with a join keeps `FINAL` unfloored: `PREWHERE` beside a join is not the same filter on
+   every join kind. `coding_session_events` keeps its derived-relation floor (amendment above).
+5. If a server applies `PREWHERE` after `FINAL` (`apply_prewhere_after_final`), the twin still
+   returns the same rows, as the caller's bound would; it only loses the memory saving.
+6. `spans__floor` is granted beside the view like every other twin: the rendered access model
+   derives its twins from the catalog. Until a deployment grants it, the executor sends the
+   statement as written (decision 7), so the read behaves as before rather than failing.
+
+Not measured on production-sized data: CI proves the rows, not the memory.

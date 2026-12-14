@@ -127,6 +127,21 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then the twin reads its source table from the bound before it keeps one version per key
     And a latest-in-order view whose dedup declares no floor column gets no twin
 
+  # spans (analytics ADR-005, amendment 2026-12-14): FINAL over stored_spans merges every version
+  # in each partition the caller's bound keeps, so a one-hour read of SpanAttributes ran out of
+  # memory. StartTime is the engine's version, so a version below the bound is never a survivor.
+
+  @unit @integration
+  Scenario: A spans read bounded below on StartTime merges only the versions from it
+    Given spans, which reads stored_spans with FINAL and whose version column is StartTime
+    And spans with a version before the window and their latest inside it, inside it and after it
+    And a span written twice with the same StartTime
+    When a statement reads spans with StartTime at or after the window's start
+    Then the executor sends it to spans__floor from that start
+    And the twin filters stored_spans on StartTime in PREWHERE, before FINAL merges the versions
+    And it returns the rows the whole-history view returns
+    And a read bounded only above, or on EndTime, is sent as written
+
   @integration
   Scenario: Every stock read of evaluations bounded below on ScheduledAt reads the view as written and returns its rows
     Given evaluation runs whose versions are written on either side of each stock bound

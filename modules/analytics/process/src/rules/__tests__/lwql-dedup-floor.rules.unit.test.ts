@@ -250,9 +250,31 @@ describe("given a statement that reads evaluation_metrics", () => {
 describe("given a view whose dedup declares no floor column", () => {
   /** @scenario "A read bounded on another column keeps the whole-history dedup" */
   it("sends a read bounded on its time column as written", () => {
-    const sql = `SELECT TraceId FROM spans WHERE StartTime >= ${START}`;
+    const sql = `SELECT TraceId FROM judgments WHERE CreatedAt >= ${START}`;
 
     expect(send(sql)).toBe(sql);
+  });
+});
+
+describe("given a statement that reads spans, read with FINAL over stored_spans", () => {
+  /** @scenario "A spans read bounded below on StartTime merges only the versions from it" */
+  it("reads spans__floor from the bound on StartTime, under the name it was written with", () => {
+    const where = `WHERE StartTime >= ${START} AND StartTime < ${END}`;
+    const model = "SELECT SpanAttributes['gen_ai.request.model'] AS model";
+
+    expect(send(`${model} FROM spans ${where}`)).toBe(
+      `${model} FROM spans__floor(lwql_floor = ${floorOf(START)}) AS spans ${where}`,
+    );
+  });
+
+  /** @scenario "A spans read bounded below on StartTime merges only the versions from it" */
+  it("sends a spans read bounded only above, or on EndTime, as written", () => {
+    for (const sql of [
+      `SELECT count() FROM spans WHERE StartTime < ${END}`,
+      `SELECT count() FROM spans WHERE EndTime >= ${START}`,
+    ]) {
+      expect(send(sql)).toBe(sql);
+    }
   });
 });
 
@@ -322,7 +344,6 @@ describe("given a statement that reads a latest-in-order view", () => {
  */
 const UNFLOORED: Readonly<Record<string, string>> = {
   // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
-  spans: "FINAL: the caller's bound reaches the read",
   coding_tool_results: "FINAL: the caller's bound reaches the read",
   judgments: "FINAL: the caller's bound reaches the read",
   // Rollups group on their key and supersede no version, so there is no dedup to floor.

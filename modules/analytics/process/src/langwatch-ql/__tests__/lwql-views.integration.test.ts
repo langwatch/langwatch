@@ -415,6 +415,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     expect(twins.length, "no floored twin in the catalog to check").toBeGreaterThan(0);
     expect(twins.map((view) => flooredViewName(view.name))).toEqual([
       "traces__floor",
+      "spans__floor",
       "evaluations__floor",
       "simulations__floor",
       "trace_metrics__floor",
