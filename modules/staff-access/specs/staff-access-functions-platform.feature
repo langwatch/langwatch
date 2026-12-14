@@ -234,6 +234,22 @@ Feature: Platform ops functions
     Then it answers the organizations it could read and counts one unread server
 
   @integration
+  Scenario: pii.usage_by_org shows who pays for each organization
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And billing says ACME pays from credits and Globex pays on its monthly bill
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then each organization carries a payer of "credits", "monthly_bill", "none" or "unknown"
+    And an organization since deleted carries "unknown"
+
+  @integration
+  Scenario: pii.usage_by_org shows unknown when the payer cannot be read
+    Given a redeemed "ops:read" session naming "pii.usage_by_org"
+    And billing cannot answer who pays for ACME
+    When the agent calls "pii.usage_by_org" over the last 7 days
+    Then ACME carries the payer "unknown"
+    And every other organization is listed with its own payer
+
+  @integration
   Scenario: pii.usage_by_org refuses a range over 31 days
     Given a redeemed "ops:read" session naming "pii.usage_by_org"
     When the agent calls it with a range of 40 days

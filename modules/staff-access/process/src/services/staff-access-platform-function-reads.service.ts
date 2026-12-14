@@ -5,6 +5,7 @@ import {
   PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
 } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retention-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
@@ -76,6 +77,7 @@ type PlatformReadsDeps = Readonly<{
   automations: Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
+  billing: Pick<BillingApi, "getCreditPayer">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
   lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;

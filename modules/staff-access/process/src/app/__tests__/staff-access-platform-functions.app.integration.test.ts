@@ -543,6 +543,7 @@ describe("the platform ops functions", () => {
         slug: ACME.slug,
         plan: "GROWTH_SEAT_EUR_MONTHLY",
         paid: true,
+        payer: "credits",
         ledger: ledger({
           batches: 6,
           strings: 13,
@@ -645,6 +646,45 @@ describe("the platform ops functions", () => {
         ledgerServersUnread: 1,
         organizations: { total: 3 },
       });
+    });
+
+    /** @scenario "pii.usage_by_org shows who pays for each organization" */
+    it("shows each organization's payer, unknown for one since deleted", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      const answered = await call("pii.usage_by_org", { since: "2026-10-26T10:00:00Z" });
+
+      const payers = (
+        answered.output as {
+          organizations: { items: { organizationId: string; payer: string }[] };
+        }
+      ).organizations.items.map((row) => [row.organizationId, row.payer]);
+      expect(payers).toEqual([
+        [GLOBEX.id, "monthly_bill"],
+        [ACME.id, "credits"],
+        ["org_gone", "unknown"],
+      ]);
+    });
+
+    /** @scenario "pii.usage_by_org shows unknown when the payer cannot be read" */
+    it("lists the other organizations when one payer cannot be read", async () => {
+      const w = world();
+      w.state.platform.creditPayers[ACME.id] = "fails";
+      const call = await opsRead(w, ["pii.usage_by_org"]);
+
+      const answered = await call("pii.usage_by_org", { since: "2026-10-26T10:00:00Z" });
+
+      const payers = (
+        answered.output as {
+          organizations: { items: { organizationId: string; payer: string }[] };
+        }
+      ).organizations.items.map((row) => [row.organizationId, row.payer]);
+      expect(payers).toEqual([
+        [GLOBEX.id, "monthly_bill"],
+        [ACME.id, "unknown"],
+        ["org_gone", "unknown"],
+      ]);
     });
 
     /** @scenario "pii.usage_by_org refuses a range over 31 days" */
