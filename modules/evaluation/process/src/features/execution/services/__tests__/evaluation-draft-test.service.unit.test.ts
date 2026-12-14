@@ -13,6 +13,7 @@ import {
 import {
   type EvaluationCostRecord,
   onlineEvaluationTestInputSchema,
+  onlineEvaluationTestPreviewInputSchema,
   OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
 } from "@langwatch/evaluation-contract";
@@ -92,6 +93,7 @@ function harness({
   queriesPerMinute = Number.POSITIVE_INFINITY,
   quotaCheckMs = 0,
   canSeeCosts = true,
+  pageRowCap = Number.POSITIVE_INFINITY,
 }: {
   traces?: Record<string, Record<string, unknown>>;
   flag?: boolean;
@@ -107,6 +109,8 @@ function harness({
   /** The project's LangWatchQL queries a minute; past it a pass is refused. */
   queriesPerMinute?: number;
   quotaCheckMs?: number;
+  /** Rows a hydrated page holds before the bytes ceiling cuts it; a cut page leaves rows out. */
+  pageRowCap?: number;
 } = {}) {
   const counted: string[] = [];
   const keyPasses: LangWatchQLPassInput[] = [];
@@ -146,9 +150,12 @@ function harness({
         rows: ids.map((TraceId) => ({ TraceId })),
       } as never;
     },
-    hydrateLangWatchQLTexts: async (input) => {
+    hydrateLangWatchQLTextPage: async (input) => {
       pages.push(input);
-      return input.traceIds.map((TraceId) => ({ TraceId, ...traces[TraceId] }));
+      const rows = input.traceIds
+        .filter((TraceId) => TraceId in traces)
+        .map((TraceId) => ({ TraceId, ...traces[TraceId] }));
+      return { rows: rows.slice(0, pageRowCap), isComplete: rows.length <= pageRowCap };
     },
   });
   const monitors = createApiFixture<MonitorApi>({ describeQuery: async () => description });
@@ -175,6 +182,14 @@ function harness({
     ...(deadlineMs === undefined ? {} : { deadlineMs }),
   });
   return { service, keyPasses, pages, runs, costs, counted };
+}
+
+function previewOf(limit = 5) {
+  return onlineEvaluationTestPreviewInputSchema.parse({
+    projectId: PROJECT_ID,
+    query: QUERY,
+    limit,
+  });
 }
 
 async function refusalOf(promise: Promise<unknown>): Promise<unknown> {
@@ -522,6 +537,155 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         { kind: "llm_judge", resultType: "pass_fail" },
       ]);
       expect(costs.map((entry) => entry.costType)).toEqual(["EVALUATION_TEST"]);
+    });
+  });
+
+  describe("given a query the member previews before any judge runs", () => {
+    const traces = {
+      "trace-a": { input: "where is my order", output: "on its way" },
+      "trace-b": { input: "refund please", output: "no" },
+    };
+
+    /** @scenario "A preview lists the matched traces with their variables and judges nothing" */
+    it("lists each matched trace with its variables, running no judge and writing no cost", async () => {
+      const { service, keyPasses, pages, runs, costs } = harness({ traces });
+
+      const preview = await service.preview({ input: previewOf(), by: USER });
+
+      expect(keyPasses[0]?.pass).toEqual({ kind: "keys", keyColumns: [], limit: 6 });
+      expect(pages[0]?.traceIds).toEqual(["trace-a", "trace-b"]);
+      expect(preview).toEqual({
+        window: {
+          from: Temporal.Instant.fromEpochMilliseconds(NOW - DRAFT_TEST_WINDOW_MS).toString(),
+          to: Temporal.Instant.fromEpochMilliseconds(NOW).toString(),
+        },
+        traces: [
+          { traceId: "trace-a", variables: traces["trace-a"] },
+          { traceId: "trace-b", variables: traces["trace-b"] },
+        ],
+        hasMore: false,
+      });
+      expect(runs).toEqual([]);
+      expect(costs).toEqual([]);
+    });
+
+    /** @scenario "A preview reads at most the number of traces it asks for" */
+    it("lists 3 of 5 matches and says more matched", async () => {
+      const many = Object.fromEntries(
+        ["t1", "t2", "t3", "t4", "t5"].map((id) => [id, { input: id, output: id }]),
+      );
+      const { service } = harness({ traces: many });
+
+      const preview = await service.preview({ input: previewOf(3), by: USER });
+
+      expect(preview.traces.map((trace) => trace.traceId)).toEqual(["t1", "t2", "t3"]);
+      expect(preview.hasMore).toBe(true);
+    });
+
+    /** @scenario "A preview with no matching traces is an empty answer" */
+    it("answers no traces and reads no page when nothing matches", async () => {
+      const { service, pages } = harness({ traces: {} });
+
+      const preview = await service.preview({ input: previewOf(), by: USER });
+
+      expect(preview.traces).toEqual([]);
+      expect(preview.hasMore).toBe(false);
+      expect(pages).toEqual([]);
+    });
+
+    /** @scenario "A preview of a query that cannot be saved is refused with its issues" */
+    it("refuses a query the monitor describe refuses, reading no trace", async () => {
+      const issue = { field: "query" as const, code: "SYNTAX_ERROR", message: "Unexpected FROM" };
+      const { service, keyPasses } = harness({ description: { valid: false, issues: [issue] } });
+
+      const error = await refusalOf(service.preview({ input: previewOf(), by: USER }));
+
+      expect((error as MonitorQueryInvalidError).issues).toEqual([issue]);
+      expect(keyPasses).toEqual([]);
+    });
+
+    /** @scenario "The flag off refuses the preview" */
+    it("refuses as unavailable and reads nothing when the flag is off", async () => {
+      const { service, keyPasses } = harness({ traces, flag: false });
+
+      const error = await refusalOf(service.preview({ input: previewOf(), by: USER }));
+
+      expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
+      expect(keyPasses).toEqual([]);
+    });
+
+    it("refuses a preview asking for more than 10 traces before any read", () => {
+      expect(onlineEvaluationTestPreviewInputSchema.validate({ ...previewOf(), limit: 11 })).toBe(
+        false,
+      );
+    });
+  });
+
+  describe("given a test naming previewed traces", () => {
+    const traces = {
+      "trace-a": { input: "where is my order", output: "on its way" },
+      "trace-b": { input: "refund please", output: "no" },
+    };
+    const naming = (traceIds: string[]) =>
+      onlineEvaluationTestInputSchema.parse({ ...inputOf(), traceIds });
+
+    /** @scenario "A test may judge only the previewed traces it names" */
+    it("reads the named trace through the query and judges it alone", async () => {
+      const { service, keyPasses, pages, runs } = harness({ traces });
+
+      const result = await service.test({ input: naming(["trace-b"]), by: USER });
+
+      expect(keyPasses).toEqual([]);
+      expect(pages[0]?.traceIds).toEqual(["trace-b"]);
+      expect(pages[0]?.sql).toBe(QUERY);
+      expect(runs).toHaveLength(1);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-b"]);
+      expect(result.hasMore).toBe(false);
+    });
+
+    /** @scenario "A named trace the query no longer matches is not judged" */
+    it("leaves out a named trace the page pass returns no row for", async () => {
+      const { service, runs } = harness({ traces });
+
+      const result = await service.test({ input: naming(["trace-a", "trace-gone"]), by: USER });
+
+      expect(runs).toHaveLength(1);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a"]);
+    });
+
+    /** @scenario "A named trace a cut page left out is read again and judged with its texts" */
+    it("reads the ids a cut page left out again and judges them with their variables", async () => {
+      const { service, runs, pages } = harness({ traces, pageRowCap: 1 });
+
+      const result = await service.test({ input: naming(["trace-a", "trace-b"]), by: USER });
+
+      expect(pages.map((page) => page.traceIds)).toEqual([["trace-a", "trace-b"], ["trace-b"]]);
+      expect(runs).toHaveLength(2);
+      expect(result.traces.map((trace) => trace.traceId)).toEqual(["trace-a", "trace-b"]);
+      for (const trace of result.traces) {
+        expect(Object.values(trace.variables).some((value) => value !== undefined)).toBe(true);
+      }
+    });
+
+    /** @scenario "A named trace too large to read alone is answered as too large, not dropped" */
+    it("answers a trace whose texts alone pass the ceiling as too large, with no judge call", async () => {
+      const { service, runs, pages } = harness({ traces, pageRowCap: 0 });
+
+      const result = await service.test({ input: naming(["trace-a"]), by: USER });
+
+      expect(pages).toHaveLength(1);
+      expect(runs).toHaveLength(0);
+      expect(result.traces.map((trace) => [trace.traceId, trace.status])).toEqual([
+        ["trace-a", "error"],
+      ]);
+      expect(result.traces[0]?.details).toContain("larger than a test can read");
+    });
+
+    it("refuses an empty list or more than 10 named traces", () => {
+      const ids = Array.from({ length: 11 }, (_, index) => `t${index}`);
+      for (const traceIds of [[], ids]) {
+        expect(onlineEvaluationTestInputSchema.validate({ ...inputOf(), traceIds })).toBe(false);
+      }
     });
   });
 

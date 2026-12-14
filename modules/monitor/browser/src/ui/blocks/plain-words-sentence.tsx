@@ -169,8 +169,8 @@ export function PlainWordsSentence({
   return (
     <Text
       as="div"
-      textStyle="md"
-      lineHeight="taller"
+      textStyle="sm"
+      lineHeight="1.85"
       color="fg.muted"
       data-testid="plain-words-sentence"
     >

@@ -5529,6 +5529,7 @@
     "evaluations.getMonitorPerformanceForProject",
     "evaluations.getOnlineEvaluationResults",
     "evaluations.listOnlineEvaluationSummaries",
+    "evaluations.previewOnlineEvaluationTest",
     "evaluations.runEvaluation",
     "evaluations.testOnlineEvaluation",
     "evaluations.warmupLambda",
