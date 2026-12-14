@@ -84,6 +84,7 @@ export function ModelsUsageChart({
             }}
           />
           <Tooltip
+            itemSorter={(item) => models.indexOf(String(item.dataKey))}
             formatter={(value, name) => [
               usdText({ usd: Number(value) }),
               hostedModelLabel({ id: String(name) }),
@@ -94,7 +95,7 @@ export function ModelsUsageChart({
             labelStyle={TOOLTIP_TEXT}
             itemStyle={TOOLTIP_TEXT}
           />
-          <Legend formatter={(name) => hostedModelLabel({ id: String(name) })} />
+          <Legend itemSorter={null} formatter={(name) => hostedModelLabel({ id: String(name) })} />
           {models.map((model) => (
             <Bar
               key={model}
