@@ -156,13 +156,13 @@ describe("given an experiment row", () => {
       expect(status(null)).toBe("completed");
     });
 
-    it("starts the last run at the run's start, else at the experiment's update", () => {
+    it("starts the last run at the run's start, and has no start for an experiment that never ran", () => {
       const withRun = row({
         updatedAt: 9_000,
         runsSummary: { count: 1, latestRun: { timestamps: stamp({ createdAt: 4_000 }) } },
       });
       expect(lastRunStartedOf(withRun)).toBe(4_000);
-      expect(lastRunStartedOf(row({ updatedAt: 9_000 }))).toBe(9_000);
+      expect(lastRunStartedOf(row({ updatedAt: 9_000 }))).toBeUndefined();
     });
   });
 });

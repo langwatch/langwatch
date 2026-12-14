@@ -1115,14 +1115,18 @@ describe("given a run that started on 25 September", () => {
     expect(within(screen.getByTestId("experiment-row-e1")).getByText("Sep 25")).toBeTruthy();
   });
 
-  it("falls back to the experiment's update when it never ran", () => {
+  /** @scenario A row shows its last run's day in short form */
+  it("shows a dash and no date for an experiment that never ran", () => {
     const updated = new Date(new Date().getFullYear(), 8, 25, 12).getTime();
     server.list.data = {
       experiments: [listRow({ updatedAt: updated, runsSummary: { count: 0, latestRun: {} } })],
       totalHits: 1,
     };
     renderWithDesignSystem(<ExperimentsPage />);
-    expect(within(screen.getByTestId("experiment-row-e1")).getByText("Sep 25")).toBeTruthy();
+    const shown = within(screen.getByTestId("experiment-row-e1"));
+    expect(shown.queryByText("Sep 25")).toBeNull();
+    // The date is the last cell before the actions.
+    expect(shown.getAllByRole("cell").at(-2)?.textContent).toContain("Never run");
   });
 });
 

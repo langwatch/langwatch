@@ -90,9 +90,9 @@ export function datasetNameOf({
   return active?.name || undefined;
 }
 
-/** When the latest run started; the experiment's own update time for one that never ran. */
-export function lastRunStartedOf(experiment: ExperimentListRow): TimeInput {
-  return listedSummaryOf(experiment).latestRun?.timestamps?.createdAt ?? experiment.updatedAt;
+/** When the latest run started; nothing for an experiment that never ran. */
+export function lastRunStartedOf(experiment: ExperimentListRow): TimeInput | undefined {
+  return listedSummaryOf(experiment).latestRun?.timestamps?.createdAt ?? undefined;
 }
 
 const dayWithoutYear = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });

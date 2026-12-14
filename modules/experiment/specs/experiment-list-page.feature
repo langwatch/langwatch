@@ -275,7 +275,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
   Scenario: A row shows its last run's day in short form
     Given an experiment whose latest run started on 25 September
     Then the row reads "Sep 25"
-    And an experiment that never ran reads the day it was last updated
+    And an experiment that never ran shows a dash
 
   @integration
   Scenario: A remounted row with an old cached answer keeps its slot while it refetches

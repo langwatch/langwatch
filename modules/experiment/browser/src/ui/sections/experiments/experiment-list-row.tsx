@@ -1,3 +1,4 @@
+import { EmptyValue } from "@langwatch/design-system/empty-value";
 import { FormattedDate } from "@langwatch/design-system/formatted-date";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { IconButton, Skeleton, Table, Text } from "@langwatch/design-system/primitives";
@@ -156,7 +157,8 @@ export function ExperimentListRowSection({
     enabled: open && experiment.type === "EVALUATIONS_V3" && !experiment.dataset,
   });
   const datasetName = datasetNameOf({ row: experiment, workbench });
-  const startedMs = readableDate(view.lastStartedAt ?? lastRunStartedOf(experiment)).getTime();
+  const started = view.lastStartedAt ?? lastRunStartedOf(experiment);
+  const startedMs = started === undefined ? undefined : readableDate(started).getTime();
   const reducedMotion = useReducedMotion();
   // A row opened low on the screen comes up, or its details would open out of sight.
   useEffect(() => {
@@ -230,9 +232,13 @@ export function ExperimentListRowSection({
             <ExperimentRunStatus status={view.status} progress={view.progress} />
           </Table.Cell>
           <Table.Cell width="10%" whiteSpace="nowrap" {...CELL}>
-            <FormattedDate value={startedMs}>
-              {shortDay({ epochMs: startedMs, nowMs: nowInstant().epochMilliseconds })}
-            </FormattedDate>
+            {startedMs === undefined ? (
+              <EmptyValue label="Never run" />
+            ) : (
+              <FormattedDate value={startedMs}>
+                {shortDay({ epochMs: startedMs, nowMs: nowInstant().epochMilliseconds })}
+              </FormattedDate>
+            )}
           </Table.Cell>
           <ListTable.ActionCell>
             <ExperimentActionsMenu
