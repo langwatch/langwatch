@@ -2,15 +2,7 @@
  * The editor's "What to evaluate" section: Plain words, Variables and Query over one statement.
  * The tab is local view state; the statement and its parse come from useWhatToEvaluate.
  */
-import {
-  Alert,
-  Button,
-  Circle,
-  HStack,
-  Spinner,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Alert, Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
 import { useState } from "react";
@@ -21,6 +13,7 @@ import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
 import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
+import { EditorSection } from "../elements/editor-section.tsx";
 
 type WhatTab = "plain" | "variables" | "query";
 
@@ -134,27 +127,29 @@ function MicrobatchNotice({ isOn }: { isOn: boolean }) {
 
 export function WhatToEvaluateSection({
   what,
+  isActive,
+  onActivate,
   reading,
 }: {
   what: WhatToEvaluate;
+  isActive: boolean;
+  onActivate: () => void;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
 }) {
   const [tab, setTab] = useState<WhatTab>("plain");
+  const [isQueryShown, setIsQueryShown] = useState(false);
   const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
   const issues = what.check.status === "invalid" ? what.check.issues : [];
 
   return (
-    <VStack align="stretch" gap={4} data-testid="what-to-evaluate">
-      <HStack justify="space-between" gap={3}>
-        <HStack gap={2}>
-          <Circle size="22px" bg="bg.muted" color="fg.muted" textStyle="xs" fontWeight="semibold">
-            1
-          </Circle>
-          <Text as="h2" textStyle="md" fontWeight="semibold">
-            What to evaluate
-          </Text>
-        </HStack>
+    <EditorSection
+      number={1}
+      title="What to evaluate"
+      isActive={isActive}
+      onActivate={onActivate}
+      testId="what-to-evaluate"
+      actions={
         <SegmentedControl
           size="xs"
           aria-label="View"
@@ -162,57 +157,67 @@ export function WhatToEvaluateSection({
           value={tab}
           onValueChange={({ value }) => setTab((value ?? "plain") as WhatTab)}
         />
-      </HStack>
+      }
+    >
+      <VStack align="stretch" gap={3}>
+        {what.check.status === "failed" && (
+          <Alert.Root status="error" size="sm" data-testid="what-check-failed">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Title>Couldn't check the query.</Alert.Title>
+            </Alert.Content>
+            <Button size="xs" variant="outline" onClick={what.retry}>
+              Retry
+            </Button>
+          </Alert.Root>
+        )}
 
-      {what.check.status === "failed" && (
-        <Alert.Root status="error" size="sm" data-testid="what-check-failed">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>Couldn't check the query.</Alert.Title>
-          </Alert.Content>
-          <Button size="xs" variant="outline" onClick={what.retry}>
-            Retry
-          </Button>
-        </Alert.Root>
-      )}
-
-      {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
-
-      {tab === "plain" && (
-        <VStack align="stretch" gap={3}>
-          <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
-          <PlainWordsSentence
-            parts={what.parts}
-            isEditable={what.isEditableInWords}
-            onChange={what.editParts}
-            reading={reading}
-          />
-        </VStack>
-      )}
-      {tab === "variables" && (
-        <VStack align="stretch" gap={3}>
-          <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
-          <QueryVariablesRows
-            parts={what.parts}
-            isEditable={what.isEditableInWords}
-            onChange={what.editParts}
-          />
-        </VStack>
-      )}
-      {tab === "query" && (
-        <VStack align="stretch" gap={2}>
-          <QueryStatementEditor
-            statement={what.statement}
-            issues={issues}
-            onChange={what.writeStatement}
-          />
-          {what.check.status === "empty" && (
-            <Text textStyle="xs" color="fg.muted" data-testid="what-empty">
-              Write a statement over traces, such as SELECT TraceId FROM traces.
-            </Text>
-          )}
-        </VStack>
-      )}
-    </VStack>
+        {what.isMicrobatch && what.isConfirmed && <MicrobatchNotice isOn={isMicrobatchOn} />}
+        {tab === "plain" && (
+          <VStack align="stretch" gap={3}>
+            <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
+            <PlainWordsSentence
+              parts={what.parts}
+              isEditable={what.isEditableInWords}
+              onChange={what.editParts}
+              reading={reading}
+            />
+          </VStack>
+        )}
+        {tab === "variables" && (
+          <VStack align="stretch" gap={3}>
+            <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
+            <QueryVariablesRows
+              parts={what.parts}
+              isEditable={what.isEditableInWords}
+              onChange={what.editParts}
+              isQueryShown={isQueryShown}
+              onQueryShownChange={setIsQueryShown}
+            />
+            {isQueryShown && (
+              <QueryStatementEditor
+                statement={what.statement}
+                issues={issues}
+                onChange={what.writeStatement}
+              />
+            )}
+          </VStack>
+        )}
+        {tab === "query" && (
+          <VStack align="stretch" gap={2}>
+            <QueryStatementEditor
+              statement={what.statement}
+              issues={issues}
+              onChange={what.writeStatement}
+            />
+            {what.check.status === "empty" && (
+              <Text textStyle="xs" color="fg.muted" data-testid="what-empty">
+                Write a statement over traces, such as SELECT TraceId FROM traces.
+              </Text>
+            )}
+          </VStack>
+        )}
+      </VStack>
+    </EditorSection>
   );
 }
