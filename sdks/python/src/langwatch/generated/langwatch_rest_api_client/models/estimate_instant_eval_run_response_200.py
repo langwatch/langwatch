@@ -19,7 +19,10 @@ class EstimateInstantEvalRunResponse200:
         avg_tokens (int): Input tokens one judged row sends, measured from a sample.
         total_tokens (int): Input tokens the whole run would send.
         requests (int): Classifications the run would make, one per judged row.
-        price_usd (float): What the run would cost you, in United States dollars.
+        price_usd (float): What the run would cost you, in United States dollars, or the most it can cost when
+            isPriceMaximum is true.
+        is_price_maximum (bool | Unset): Present, and true, when priceUsd is the most the run can cost rather than a
+            typical price. The run is then never charged more than priceUsd.
         free_budget_remaining_usd (float | Unset): What is left of the free Instant Evals budget, in United States
             dollars. Only present for an organization without a paid plan.
     """
@@ -30,6 +33,7 @@ class EstimateInstantEvalRunResponse200:
     total_tokens: int
     requests: int
     price_usd: float
+    is_price_maximum: bool | Unset = UNSET
     free_budget_remaining_usd: float | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -45,6 +49,8 @@ class EstimateInstantEvalRunResponse200:
 
         price_usd = self.price_usd
 
+        is_price_maximum = self.is_price_maximum
+
         free_budget_remaining_usd = self.free_budget_remaining_usd
 
         field_dict: dict[str, Any] = {}
@@ -59,6 +65,8 @@ class EstimateInstantEvalRunResponse200:
                 "priceUsd": price_usd,
             }
         )
+        if is_price_maximum is not UNSET:
+            field_dict["isPriceMaximum"] = is_price_maximum
         if free_budget_remaining_usd is not UNSET:
             field_dict["freeBudgetRemainingUsd"] = free_budget_remaining_usd
 
@@ -79,6 +87,8 @@ class EstimateInstantEvalRunResponse200:
 
         price_usd = d.pop("priceUsd")
 
+        is_price_maximum = d.pop("isPriceMaximum", UNSET)
+
         free_budget_remaining_usd = d.pop("freeBudgetRemainingUsd", UNSET)
 
         estimate_instant_eval_run_response_200 = cls(
@@ -88,6 +98,7 @@ class EstimateInstantEvalRunResponse200:
             total_tokens=total_tokens,
             requests=requests,
             price_usd=price_usd,
+            is_price_maximum=is_price_maximum,
             free_budget_remaining_usd=free_budget_remaining_usd,
         )
 

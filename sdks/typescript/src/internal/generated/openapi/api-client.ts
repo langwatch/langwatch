@@ -10892,8 +10892,13 @@ export interface operations {
                         totalTokens: number;
                         /** @description Classifications the run would make, one per judged row. */
                         requests: number;
-                        /** @description What the run would cost you, in United States dollars. */
+                        /** @description What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true. */
                         priceUsd: number;
+                        /**
+                         * @description Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.
+                         * @constant
+                         */
+                        isPriceMaximum?: true;
                         /** @description What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan. */
                         freeBudgetRemainingUsd?: number;
                     };

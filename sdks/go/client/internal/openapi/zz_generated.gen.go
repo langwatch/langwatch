@@ -23724,6 +23724,21 @@ func (e EstimateInstantEvalRunJSONBodyTarget) Valid() bool {
 	}
 }
 
+// Defines values for EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum.
+const (
+	EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximumTrue EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum = true
+)
+
+// Valid indicates whether the value is a known member of the EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum enum.
+func (e EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum) Valid() bool {
+	switch e {
+	case EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximumTrue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetInstantEvalRun200JSONResponseBodyQuestionsKind.
 const (
 	GetInstantEvalRun200JSONResponseBodyQuestionsKindBoolean  GetInstantEvalRun200JSONResponseBodyQuestionsKind = "boolean"
@@ -44903,13 +44918,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator) Valid()
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
+	N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1:
+	case N1:
 		return true
 	default:
 		return false
@@ -59482,6 +59497,9 @@ type EstimateInstantEvalRunJSONBodyQuestionsKind string
 
 // EstimateInstantEvalRunJSONBodyTarget defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBodyTarget string
+
+// EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum defines parameters for EstimateInstantEvalRun.
+type EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum bool
 
 // GetInstantEvalRun200JSONResponseBodyMatched0 defines parameters for GetInstantEvalRun.
 type GetInstantEvalRun200JSONResponseBodyMatched0 = int
@@ -202217,10 +202235,13 @@ type EstimateInstantEvalRunResponse struct {
 		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+		// IsPriceMaximum Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.
+		IsPriceMaximum *EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum `json:"isPriceMaximum,omitempty"`
+
 		// IsRowsCapped Whether the statement matches more rows than the run may judge.
 		IsRowsCapped bool `json:"isRowsCapped"`
 
-		// PriceUsd What the run would cost you, in United States dollars.
+		// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Requests Classifications the run would make, one per judged row.
@@ -242299,10 +242320,13 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+			// IsPriceMaximum Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.
+			IsPriceMaximum *EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum `json:"isPriceMaximum,omitempty"`
+
 			// IsRowsCapped Whether the statement matches more rows than the run may judge.
 			IsRowsCapped bool `json:"isRowsCapped"`
 
-			// PriceUsd What the run would cost you, in United States dollars.
+			// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Requests Classifications the run would make, one per judged row.

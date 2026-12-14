@@ -102916,7 +102916,12 @@
                     },
                     "priceUsd": {
                       "type": "number",
-                      "description": "What the run would cost you, in United States dollars."
+                      "description": "What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true."
+                    },
+                    "isPriceMaximum": {
+                      "description": "Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.",
+                      "type": "boolean",
+                      "const": true
                     },
                     "freeBudgetRemainingUsd": {
                       "description": "What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.",

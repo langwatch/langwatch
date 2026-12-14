@@ -101,7 +101,7 @@ export function printRun(run: InstantEvalRun): void {
 }
 
 /** The price, said as the most the run can cost when the estimate is a routed run's ceiling. */
-function priceOf(estimate: InstantEvalEstimate & { isPriceMaximum?: true }): string {
+function priceOf(estimate: InstantEvalEstimate): string {
   return `${money(estimate.priceUsd)}${estimate.isPriceMaximum ? " at most" : ""}`;
 }
 
