@@ -8,6 +8,8 @@ import { modelSelectorOptions } from "../../model-options.ts";
 import {
   findLangWatchHostedModel,
   LANGWATCH_HOSTED_MODELS,
+  LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+  langWatchHostedListedPriceSchema,
   type LangWatchHostedModel,
 } from "../decision-models.ts";
 
@@ -40,18 +42,59 @@ describe("given the hosted model list", () => {
       inputUsdPer1M: 0.0546,
       outputUsdPer1M: 0,
     });
-    for (const id of ["langwatch/evals-preview", "langwatch/judge-preview"]) {
-      expect(hosted(id)?.listedPrice, id).toMatchObject({
-        unit: "tokens",
-        inputUsdPer1M: 0.13,
-        outputUsdPer1M: 0.65,
-        isAverage: true,
-      });
-    }
+    expect(hosted("langwatch/evals-preview")?.listedPrice).toEqual({
+      unit: "tokens",
+      inputUsdPer1M: 0.37,
+      outputUsdPer1M: 0,
+      isAverage: true,
+      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+    });
     expect(hosted("langwatch/pii-redaction-1")?.listedPrice).toEqual({
       unit: "characters",
       usdPer1M: 0.5,
     });
+  });
+
+  /** @scenario "Judge is listed at two prices, split at 8,000 input tokens" */
+  it("lists Judge at 0.24 under 8,000 input tokens and 1.57 from 8,000, output included", () => {
+    expect(hosted("langwatch/judge-preview")?.listedPrice).toEqual({
+      unit: "tokens",
+      inputUsdPer1M: 0.24,
+      outputUsdPer1M: 0,
+      isAverage: true,
+      routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+      tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+    });
+  });
+
+  /** @scenario "Every listed price reads as the listed price shape" */
+  it("parses every listed price with the listed price schema", () => {
+    for (const model of LANGWATCH_HOSTED_MODELS) {
+      expect(langWatchHostedListedPriceSchema.parse(model.listedPrice), model.id).toEqual(
+        model.listedPrice,
+      );
+    }
+  });
+
+  /** @scenario "Every listed price reads as the listed price shape" */
+  it("refuses tiers that do not rise to one unbounded tier, or that start at another price", () => {
+    const judge = { unit: "tokens", inputUsdPer1M: 0.24, outputUsdPer1M: 0, isAverage: true };
+    const refused = [
+      [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }],
+      [
+        { upToInputTokens: 8000, inputUsdPer1M: 0.24 },
+        { upToInputTokens: 9000, inputUsdPer1M: 1 },
+      ],
+      [
+        { upToInputTokens: 8000, inputUsdPer1M: 0.24 },
+        { upToInputTokens: 4000, inputUsdPer1M: 1 },
+        { inputUsdPer1M: 2 },
+      ],
+      [{ upToInputTokens: 8000, inputUsdPer1M: 0.3 }, { inputUsdPer1M: 1.57 }],
+    ];
+    for (const tiers of refused) {
+      expect(langWatchHostedListedPriceSchema.validate({ ...judge, tiers })).toBe(false);
+    }
   });
 
   /** @scenario "The old Instant id still resolves to the current one" */

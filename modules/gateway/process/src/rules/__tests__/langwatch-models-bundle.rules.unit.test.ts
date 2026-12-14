@@ -1,7 +1,7 @@
 /**
  * The config payload of a managed model key: the LangWatch models offered on the gateway, with
  * their listed prices; models-only is a resolve-key claim instead.
- * Spec: specs/ai-gateway/langwatch-models-api-key-door.feature
+ * Specs: specs/ai-gateway/langwatch-models-api-key-door.feature, langwatch-models-catalogue.feature
  */
 import type { LangWatchHostedModel } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
@@ -27,8 +27,8 @@ const HOSTED: readonly LangWatchHostedModel[] = [
     offeredOnGateway: true,
     listedPrice: {
       unit: "tokens",
-      inputUsdPer1M: 0.13,
-      outputUsdPer1M: 0.65,
+      inputUsdPer1M: 0.37,
+      outputUsdPer1M: 0,
       isAverage: true,
       routePricingVersion: "v1",
     },
@@ -40,7 +40,13 @@ const HOSTED: readonly LangWatchHostedModel[] = [
     aliases: [],
     job: "judge",
     offeredOnGateway: false,
-    listedPrice: { unit: "tokens", inputUsdPer1M: 0.13, outputUsdPer1M: 0.65, isAverage: true },
+    listedPrice: {
+      unit: "tokens",
+      inputUsdPer1M: 0.24,
+      outputUsdPer1M: 0,
+      isAverage: true,
+      tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
+    },
   },
   {
     id: "langwatch/pii-redaction-1",
@@ -74,8 +80,8 @@ describe("the bundle of a managed model key", () => {
             aliases: [],
             owned_by: "langwatch",
             pricing: {
-              input_per_1m_tokens_usd: 0.13,
-              output_per_1m_tokens_usd: 0.65,
+              input_per_1m_tokens_usd: 0.37,
+              output_per_1m_tokens_usd: 0,
               is_average: true,
               pricing_version: "v1",
             },
@@ -87,6 +93,27 @@ describe("the bundle of a managed model key", () => {
             pricing: { per_1m_characters_usd: 0.5, is_average: false },
           },
         ],
+      });
+    });
+  });
+
+  describe("when a model offered on the gateway is priced in tiers", () => {
+    /** @scenario "A tiered listed price is never sent to the gateway" */
+    it("refuses the bundle, since the gateway reads one input price", () => {
+      const tiered = HOSTED.map((model) =>
+        model.id === "langwatch/judge-preview" ? { ...model, offeredOnGateway: true } : model,
+      );
+
+      let refusal: unknown;
+      try {
+        langwatchModelsBundleWire({ models: tiered });
+      } catch (error) {
+        refusal = error;
+      }
+
+      expect(refusal).toMatchObject({
+        code: "service_unavailable",
+        meta: { modelId: "langwatch/judge-preview" },
       });
     });
   });

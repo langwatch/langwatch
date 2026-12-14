@@ -4,6 +4,9 @@
  * `<provider>/decisions:<model>` so none collides with a chat model of the same name.
  */
 
+import type { Named } from "@langwatch/module";
+import { z } from "zod";
+
 import type { ModelRole } from "./model-feature-registry.ts";
 
 /** The hosted default's current id, the decision model alone; writes store the written id. */
@@ -143,18 +146,64 @@ export const LANGWATCH_DECISION_PREVIEWS: readonly LangWatchDecisionPreview[] = 
 /** LangWatch's own PII model, sold per character on the gateway (ADR-201 prices it). */
 export const LANGWATCH_PII_MODEL_ID = "langwatch/pii-redaction-1";
 
+/**
+ * One step of a tiered listed price: the rate for a call's input up to `upToInputTokens`. The
+ * last step has no bound and prices every larger call.
+ */
+const langWatchHostedPriceTierSchema = z.object({
+  upToInputTokens: z.number().int().positive().optional(),
+  inputUsdPer1M: z.number().nonnegative(),
+});
+
+/** Bounded steps rising to one unbounded step, the first at the headline input price. */
+function isWellFormedTiers({
+  tiers,
+  inputUsdPer1M,
+}: {
+  tiers: readonly z.infer<typeof langWatchHostedPriceTierSchema>[];
+  inputUsdPer1M: number;
+}): boolean {
+  const bounds = tiers.slice(0, -1).map((tier) => tier.upToInputTokens);
+  return (
+    tiers.length >= 2 &&
+    tiers[0]!.inputUsdPer1M === inputUsdPer1M &&
+    tiers.at(-1)!.upToInputTokens === undefined &&
+    bounds.every((bound, index) => bound !== undefined && bound > (bounds[index - 1] ?? 0))
+  );
+}
+
 /** A listed price: per 1M tokens, or per 1M characters for the PII model. */
-export type LangWatchHostedListedPrice =
-  | Readonly<{
-      unit: "tokens";
-      inputUsdPer1M: number;
-      outputUsdPer1M: number;
+const langWatchHostedListedPriceSchemaDefinition = z.discriminatedUnion("unit", [
+  z
+    .object({
+      unit: z.literal("tokens"),
+      /** The input price; with tiers, the first tier's. */
+      inputUsdPer1M: z.number().nonnegative(),
+      /** 0 where the input price includes the output. */
+      outputUsdPer1M: z.number().nonnegative(),
       /** An average of the per-call charge, which is what a call is billed. */
-      isAverage: boolean;
+      isAverage: z.boolean(),
       /** The judge route pricing version an average was taken from. */
-      routePricingVersion?: string;
-    }>
-  | Readonly<{ unit: "characters"; usdPer1M: number }>;
+      routePricingVersion: z.string().min(1).optional(),
+      /** Prices by a call's input size; the gateway reads none yet, so it refuses them. */
+      tiers: z.array(langWatchHostedPriceTierSchema).readonly().optional(),
+    })
+    .refine(
+      ({ tiers, inputUsdPer1M }) =>
+        tiers === undefined || isWellFormedTiers({ tiers, inputUsdPer1M }),
+      {
+        path: ["tiers"],
+        message: "tiers must rise to one unbounded tier, the first at inputUsdPer1M",
+      },
+    ),
+  z.object({ unit: z.literal("characters"), usdPer1M: z.number().nonnegative() }),
+]);
+export interface LangWatchHostedListedPriceSchema extends Named<
+  typeof langWatchHostedListedPriceSchemaDefinition
+> {}
+export const langWatchHostedListedPriceSchema: LangWatchHostedListedPriceSchema =
+  langWatchHostedListedPriceSchemaDefinition;
+export type LangWatchHostedListedPrice = Readonly<z.infer<typeof langWatchHostedListedPriceSchema>>;
 
 /** One of the four models LangWatch hosts, as the model list, the docs and the pickers read it. */
 export type LangWatchHostedModel = Readonly<{
@@ -174,13 +223,22 @@ export type LangWatchHostedModel = Readonly<{
  */
 export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-12-02";
 
-/** Evals and Judge: averages of the per-call charge (cost x 1.3, ADR-190), not a rate. */
-const JUDGE_AVERAGE_PRICE = {
+/** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
+const JUDGE_LISTED_PRICE_BASE = {
   unit: "tokens",
-  inputUsdPer1M: 0.13,
-  outputUsdPer1M: 0.65,
+  outputUsdPer1M: 0,
   isAverage: true,
   routePricingVersion: LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION,
+} as const;
+
+/** Evals: one input price, output included. */
+const EVALS_LISTED_PRICE = { ...JUDGE_LISTED_PRICE_BASE, inputUsdPer1M: 0.37 } as const;
+
+/** Judge: under 8,000 input tokens, then Gemini Flash's 1 January price for larger calls. */
+const JUDGE_LISTED_PRICE = {
+  ...JUDGE_LISTED_PRICE_BASE,
+  inputUsdPer1M: 0.24,
+  tiers: [{ upToInputTokens: 8000, inputUsdPer1M: 0.24 }, { inputUsdPer1M: 1.57 }],
 } as const;
 
 /**
@@ -202,7 +260,7 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
     aliases: [],
     job: "evals",
     offeredOnGateway: true,
-    listedPrice: JUDGE_AVERAGE_PRICE,
+    listedPrice: EVALS_LISTED_PRICE,
   },
   {
     id: LANGWATCH_JUDGE_MODEL_ID,
@@ -211,7 +269,7 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
     job: "judge",
     // Not until a public call can reach the scenario judge.
     offeredOnGateway: false,
-    listedPrice: JUDGE_AVERAGE_PRICE,
+    listedPrice: JUDGE_LISTED_PRICE,
   },
   {
     id: LANGWATCH_PII_MODEL_ID,
