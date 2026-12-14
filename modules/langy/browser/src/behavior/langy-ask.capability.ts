@@ -19,12 +19,25 @@ function seedDraft({
 }): SeededDraft | null {
   const langy = useLangyStore.getState();
   if (!draft || !maySeed({ composer: langy.draft, seeded })) return seeded;
+  // A seed replacing an untouched one keeps the pick from before the first.
+  const inherited = seeded !== null && langy.draft === seeded.text;
+  const visibilityBefore =
+    inherited && seeded.visibilityBefore !== void 0
+      ? seeded.visibilityBefore
+      : langy.draftVisibility;
   langy.setDraft(draft);
   // A new chat this page seeds is started from the page; an open conversation ignores the pick.
-  if (langy.activeConversationId === null) langy.setDraftVisibility(PAGE_STARTED_VISIBILITY);
+  const startsChat = langy.activeConversationId === null;
+  if (startsChat) langy.setDraftVisibility(PAGE_STARTED_VISIBILITY);
   if (!about) return null;
   const contextIds = context.map(({ ref, key }) => key ?? ref);
-  return { text: draft, about, contextIds, shown: isOnScreen({ about, onScreen: screen }) };
+  return {
+    text: draft,
+    about,
+    contextIds,
+    ...(startsChat ? { visibilityBefore } : {}),
+    shown: isOnScreen({ about, onScreen: screen }),
+  };
 }
 
 /**
@@ -110,6 +123,10 @@ export function createLangyAsk(): LangyAsk {
       langy.setDraft("");
       for (const id of dropped.contextIds) langy.detachContext(id);
       unchooseChips(dropped.chipIds ?? []);
+      // The person's own next question starts as they or the default would have started it.
+      if (dropped.visibilityBefore !== void 0) {
+        useLangyStore.setState({ draftVisibility: dropped.visibilityBefore });
+      }
     },
   };
 }

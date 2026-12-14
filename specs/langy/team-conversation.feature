@@ -220,6 +220,14 @@ Feature: Team and private Langy conversations
       And the person can still start a team conversation from New chat
 
     @integration
+    Scenario: A dropped page draft does not keep the new conversation private
+      Given team is on offer in the project
+      And a page wrote a draft into a team member's new chat
+      When they move to another screen before sending it, so the draft is dropped
+      And they ask a question of their own
+      Then it starts the conversation they would have started without the draft
+
+    @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open
       When they send a message in it, or ask a follow-up from the page it started on, before Langy knows whether team is on offer

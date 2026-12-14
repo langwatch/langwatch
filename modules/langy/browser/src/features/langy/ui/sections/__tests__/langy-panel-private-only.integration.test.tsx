@@ -661,6 +661,45 @@ describe("given team is on offer in the project", () => {
     expect(await startTeamFromNewChat()).toBe("team");
   });
 
+  /** Seeds a draft about a board into the new chat, then moves the screen on so it is dropped. */
+  function seedThenDrop() {
+    const ask = createLangyAsk();
+    const about = { ref: "board-costs" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
+      ask.onScreen(about);
+    });
+    expect(teamMarker()).toBeNull();
+    act(() => ask.onScreen({ ref: "board-latency" }));
+    expect(useLangyStore.getState().draft).toBe("");
+  }
+
+  /** @scenario "A dropped page draft does not keep the new conversation private" */
+  it("starts the person's own question as team once a page draft is dropped", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+
+    seedThenDrop();
+
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
+  /** @scenario "A dropped page draft does not keep the new conversation private" */
+  it("keeps a team pick from New chat once a page draft it was given is dropped", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    expect(await startTeamFromNewChat()).toBe("team");
+
+    seedThenDrop();
+
+    expect(useLangyStore.getState().draftVisibility).toBe("team");
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
   it("creates a chat about a board as private, and New chat still starts a team one", async () => {
     const aboutBoard = await startFromPage(() =>
