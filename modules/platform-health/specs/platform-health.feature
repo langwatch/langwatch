@@ -277,9 +277,10 @@ Feature: One platform health answer for an external monitor
 
     @unit
     Scenario: A health probe model that is not provider/model is refused when the settings load
-      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/", "/gpt-6-luna", "openai//gpt-6-luna" or "openai/gpt@6"
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/", "/gpt-6-luna", "openai//gpt-6-luna", "openai/gpt@6" or a model of 201 characters
       When platform health reads its settings
       Then the settings are refused, naming PLATFORM_HEALTH_PROBE_MODEL
+      And a model of exactly 200 characters, the limit, is still read unchanged
       And the deployment does not start with canaries that could only fail
 
     @unit

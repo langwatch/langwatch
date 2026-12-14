@@ -27,6 +27,15 @@ describe("platform health's probe model setting", () => {
     });
   });
 
+  describe("given a deployment that names a health probe model of exactly 200 characters", () => {
+    /** @scenario "A health probe model that is not provider/model is refused when the settings load" */
+    it("reads it back unchanged, since 200 characters is the limit", () => {
+      const model = "openai/" + "a".repeat(193);
+      expect(model).toHaveLength(200);
+      expect(probeModelOf({ PLATFORM_HEALTH_PROBE_MODEL: model })).toBe(model);
+    });
+  });
+
   describe("given a deployment that names a health probe model without a provider or a model", () => {
     /** @scenario "A health probe model that is not provider/model is refused when the settings load" */
     it.each([
@@ -36,6 +45,7 @@ describe("platform health's probe model setting", () => {
       "open ai/gpt-6-luna",
       "openai//gpt-6-luna",
       "openai/gpt@6",
+      "openai/" + "a".repeat(194),
     ])("refuses %j at config load, naming PLATFORM_HEALTH_PROBE_MODEL", (value) => {
       expect(() => probeModelOf({ PLATFORM_HEALTH_PROBE_MODEL: value })).toThrow(
         expect.objectContaining({

@@ -6,7 +6,6 @@
 import {
   resolveRunModels,
   type QueueSimulationRunInput,
-  type ScenarioExecutionPrefetchInput,
   type ScenarioApi,
   type ScenarioLaunchModels,
 } from "@langwatch/scenario-contract";
@@ -24,7 +23,6 @@ const NAMED: ScenarioLaunchModels = {
 /** The launcher over steps whose prefetch resolves models with the real chain. */
 function launch(models?: ScenarioLaunchModels) {
   const queued: QueueSimulationRunInput[] = [];
-  const prefetched: ScenarioExecutionPrefetchInput[] = [];
   const steps = createApiFixture<
     Pick<ScenarioApi, "resolveRunParameters" | "prefetchExecution" | "queueSimulationRun">
   >({
@@ -33,9 +31,7 @@ function launch(models?: ScenarioLaunchModels) {
       secretParameters: {},
       scenarioVersion: 1,
     }),
-    prefetchExecution: async (input) => {
-      prefetched.push(input);
-      const { plan } = input;
+    prefetchExecution: async ({ plan }) => {
       return {
         success: true,
         data: { scenario: { name: "Canary" } },
@@ -57,7 +53,7 @@ function launch(models?: ScenarioLaunchModels) {
     actor: undefined,
     ...(models ? { models } : {}),
   });
-  return { queued, prefetched, run };
+  return { queued, run };
 }
 
 describe("given a scenario whose simulator and judge models are set", () => {
