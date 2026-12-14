@@ -193,6 +193,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And the twin keeps only the versions from the bound, then the latest of each
 
   @unit
+  Scenario: A twin over a coarser time column truncates the floor down to that column's type
+    Given governance_daily_cost_rollup, whose Day is a Date, and governance_hourly_kpis, whose HourBucket is a DateTime
+    When their floored twins are provisioned
+    Then each takes its floor as a DateTime64(3) parameter, the type the rewrite passes
+    And compares it to the time column cast down to the column's type, never after the caller's bound
+
+  @unit
   Scenario: A derived view whose writer can move its time column earlier takes a keyed twin
     Given billing_events, whose writer can write an older EventTimestamp in a newer version
     When its floored twin is provisioned

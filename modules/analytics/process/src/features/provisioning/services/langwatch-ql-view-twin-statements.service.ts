@@ -19,6 +19,17 @@ import { LangWatchQLViewStatementsService } from "./langwatch-ql-view-statements
 const viewDedup = LangWatchQLViewDedupService.create();
 const viewStatements = LangWatchQLViewStatementsService.create();
 
+/**
+ * A twin's bound on a floor column of `type`. The rewrite always passes a `DateTime64(3)`, so the
+ * parameter is typed that way and cast inside the twin to a coarser column's type: each cast
+ * truncates towards the past, so the floor is never after the caller's bound.
+ */
+function floorBound(type: string): string {
+  const parameter = `{${LWQL_FLOOR_PARAMETER}:DateTime64(3)}`;
+  const coarser = type.startsWith("DateTime64") ? undefined : /^(Date32|DateTime|Date)/.exec(type);
+  return coarser ? `to${coarser[1]}(${parameter})` : parameter;
+}
+
 /** What a twin is rendered from: the same inputs as the view it is cut from. */
 interface TwinInput {
   names: LangWatchQLNames;
@@ -50,14 +61,13 @@ export class LangWatchQLViewTwinStatementsService {
     const { floorColumn } = view.dedup;
     const columns = view.columns.filter((column) => column.name === floorColumn);
     if (!hasFlooredTwin({ view, strategy: viewDedup.strategyFor({ view, dedup }) })) return [];
-    // The twin reads its bound from a parameter typed like the floor column.
     return columns.map((column) =>
       viewStatements.viewStatement({
         names,
         sourceDatabase,
         view,
         dedup,
-        floor: `{${LWQL_FLOOR_PARAMETER}:${column.type}}`,
+        floor: floorBound(column.type),
         ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
       }),
     );

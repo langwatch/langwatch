@@ -42,10 +42,9 @@ export const EXPERIMENTS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
     grain: "one row per (ExperimentId, RunId, StepIndex)",
     timeColumn: "CreatedAt",
     dedup: {
+      // Keyed (the default): upsert keeps the CreatedAt it read, but two first writes racing
+      // can each store their own (clickhouse.experiment-dspy.repository.ts, upsert).
       versionColumn: "UpdatedAt",
-      // Stable: upsert keeps the first CreatedAt it read (`existing?.createdAt ??`), so a later
-      // version never moves it (clickhouse.experiment-dspy.repository.ts, upsert).
-      floorKind: "stable",
     },
   },
 };

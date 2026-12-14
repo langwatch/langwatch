@@ -674,4 +674,17 @@ describe("given the derived views' floors", () => {
     );
     expect(view.dedup.historyExemption).toMatchObject({ kind: "debt", waives: "rowsRead" });
   });
+
+  /** @scenario "A twin over a coarser time column truncates the floor down to that column's type" */
+  it.each([
+    ["governance_daily_cost_rollup", "Day", "toDate"],
+    ["governance_hourly_kpis", "HourBucket", "toDateTime"],
+  ])("casts %s's DateTime64 floor to %s's type with %s", (name, column, cast) => {
+    const { statement } = twinOf(name);
+
+    expect(statement).toContain(`\`${column}\` >= ${cast}({lwql_floor:DateTime64(3)})`);
+    expect(new Set(statement.match(/\{lwql_floor:[^}]*\}/g))).toEqual(
+      new Set(["{lwql_floor:DateTime64(3)}"]),
+    );
+  });
 });

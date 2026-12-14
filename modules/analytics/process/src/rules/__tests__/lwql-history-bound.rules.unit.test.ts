@@ -53,6 +53,7 @@ describe("given every catalog view", () => {
       "billing_events",
       "coding_sessions",
       "coding_trace_sessions",
+      "dspy_optimizer_steps",
       "evaluations",
       "experiment_run_results",
       "gateway_request_spend",
