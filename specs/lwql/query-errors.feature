@@ -208,6 +208,7 @@ Feature: A query error tells the caller how to fix it
         | not-usable                 | <view>'s condition on <col> is one the scan cannot use, so it read the project's whole history. Write a bare lower bound: <rewrite>. |
         | reaches-scan, after-dedup  | Reading <wide columns> of <view> is what needed the memory: read fewer of them, or a shorter period.            |
       And on traces the wide-column hint adds "For trace totals over a long period, query trace_metrics instead of traces."
+      And on a view whose time column holds a YYYYMM month, such as simulation_metric_rollups, the read carries isMonth and <rewrite> bounds the month as toYear(<instant>) * 100 + toMonth(<instant>)
       And a read with no known cause keeps the registry's tips alone
 
     @unit @integration

@@ -7,6 +7,7 @@ import {
   LWQL_SCOPED_READER_GROUP,
 } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import { LangWatchQLCollectionBindingService } from "../../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
+import { LangWatchQLFilledJoinsService } from "../../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
 import { LangWatchQLPostgresMappingService } from "../../features/provisioning/services/langwatch-ql-postgres-mapping.service.ts";
 import {
   LangWatchQLProductionProvisioningService,
@@ -180,6 +181,32 @@ function removalsServer({ grant, naming }: { grant: RemovalsGrant; naming: reado
   };
 }
 
+type FillMark = "held" | "absent" | "unreadable";
+
+/** Each filled copy's mark and the stored view bodies naming a copy, as a fake ClickHouse holds. */
+function filledCopyServer({ mark, naming }: { mark: FillMark; naming: readonly string[] }) {
+  const copies = LangWatchQLFilledJoinsService.create()
+    .filledJoins()
+    .map((join) => join.table);
+  return {
+    /** The rows of a filled copy's read; undefined for any other read. */
+    answer(sql: string, params: Readonly<Record<string, unknown>> | undefined) {
+      if (sql.includes("AS marked FROM")) {
+        if (mark !== "unreadable") return [{ marked: mark === "held" ? 1 : 0 }];
+        throw Object.assign(new Error("Code: 60. DB::Exception: Unknown table"), {
+          code: "60",
+          type: "UNKNOWN_TABLE",
+        });
+      }
+      const readsViewBodies = sql.includes("create_table_query");
+      const namesCopy = copies.includes(String(params?.relation));
+      if (!readsViewBodies || !namesCopy) return undefined;
+      const asked = Array.isArray(params?.views) ? params.views.map(String) : [];
+      return naming.filter((name) => asked.includes(name)).map((name) => ({ name }));
+    },
+  };
+}
+
 /** The two reads showing ClickHouse holds the app's collection values, by what tells them apart. */
 const PROBES = {
   collection: "table = {relation:String}",
@@ -229,6 +256,8 @@ function clickHouseThat({
   bound = {},
   removalsGrant = "absent",
   namingRemovals = [],
+  fillMark = "absent",
+  namingCopy = [],
 }: {
   failing?: RegExp;
   failingProbe?: keyof typeof PROBES;
@@ -244,10 +273,15 @@ function clickHouseThat({
   removalsGrant?: RemovalsGrant;
   /** The present views whose stored body names trace_removals. */
   namingRemovals?: readonly string[];
+  /** Each filled copy's mark on this server. */
+  fillMark?: FillMark;
+  /** The present views whose stored body names a filled copy. */
+  namingCopy?: readonly string[];
 } = {}) {
   const ran: string[] = [];
   const probed: Record<string, unknown>[] = [];
   const removals = removalsServer({ grant: removalsGrant, naming: namingRemovals });
+  const filledCopy = filledCopyServer({ mark: fillMark, naming: namingCopy });
   const missingCollection = (statement: string) => {
     const used = /(?:ENGINE = PostgreSQL|postgresql)\((\w+),/.exec(statement)?.[1];
     return collections !== undefined && used !== undefined && !collections.includes(used);
@@ -281,7 +315,7 @@ function clickHouseThat({
             ran.push(statement);
           },
           rows: async (sql, params) => {
-            const answered = removals.answer(sql, params);
+            const answered = filledCopy.answer(sql, params) ?? removals.answer(sql, params);
             if (answered) return answered;
             if (sql.includes("system.named_collections")) {
               return (collections ?? []).map((name) => ({ name }));
@@ -1431,5 +1465,100 @@ describe("when the LangWatchQL reader may or may not read the trace removals (AD
     const bodies = viewBodies(clickHouse.ran);
     expect([...bodies.keys()].toSorted()).toEqual(reading.toSorted());
     for (const name of reading) expect(bodies.get(name)).toMatch(READS_REMOVALS);
+  });
+});
+
+describe("when a filled copy may or may not carry its mark on this server", () => {
+  const filledJoins = LangWatchQLFilledJoinsService.create();
+  const reading = filledJoins
+    .filledJoins()
+    .flatMap((join) =>
+      filledJoins.readingViews({ names: NAMES, sourceDatabase: NAMES.database, table: join.table }),
+    );
+  const copies = filledJoins.filledJoins().map((join) => join.table);
+  const readsCopy = (statement: string) =>
+    statement.startsWith("CREATE OR REPLACE VIEW") &&
+    copies.some((table) => statement.includes(`.${table}`));
+  /** The views the statements that ran last created, each with whether its body reads a copy. */
+  const copyReaders = (ran: readonly string[]) =>
+    new Map(
+      ran.flatMap((statement) => {
+        const name = /^CREATE OR REPLACE VIEW [^ .]+\.([A-Za-z0-9_]+)/.exec(statement)?.[1];
+        return name === undefined ? [] : [[name, readsCopy(statement)] as const];
+      }),
+    );
+  const deploy = (clickHouse: ReturnType<typeof clickHouseThat>) =>
+    convergeLwqlAccessModel({
+      database: postgresThat({ refuses: false }).database,
+      plan: clickHouse.plan,
+      failOnError: true,
+    });
+
+  /** @scenario "coding_session_events reads the declarations copy once coding-agent marks it filled" */
+  it("renders the copy body in every view that joins it once the copy is marked", async () => {
+    const marked = clickHouseThat({ fillMark: "held" });
+    const unmarked = clickHouseThat({ fillMark: "absent" });
+
+    await deploy(marked);
+    await deploy(unmarked);
+
+    expect(reading).toContain("coding_session_events");
+    const markedReaders = copyReaders(marked.ran);
+    for (const name of reading) expect(markedReaders.get(name)).toBe(true);
+    expect(unmarked.ran.filter(readsCopy)).toEqual([]);
+  });
+
+  /** @scenario "A copy's mark that cannot be read keeps coding_session_events on the session events" */
+  it("warns and keeps every view on its original table when the mark cannot be read", async () => {
+    const clickHouse = clickHouseThat({ fillMark: "unreadable" });
+
+    await deploy(clickHouse);
+
+    const readers = copyReaders(clickHouse.ran);
+    for (const name of reading) expect(readers.get(name)).toBe(false);
+    const warnings = logCalls.filter(
+      (call) =>
+        call.level === "warn" && String(call.message).includes("could not read a filled copy"),
+    );
+    expect(warnings).not.toEqual([]);
+    const copy = new RegExp(`^(?:${copies.join("|")})$`);
+    for (const call of warnings) {
+      expect(call.fields).toEqual(expect.objectContaining({ table: expect.stringMatching(copy) }));
+    }
+  });
+
+  /** @scenario "The next reconvergence switches coding_session_events once the copy is marked" */
+  it("names a view still on the source table once the copy is marked", async () => {
+    const present = selfProvisioning.appOwnedRelations({ names: NAMES });
+    const driftWith = async ({
+      fillMark,
+      namingCopy,
+    }: {
+      fillMark: FillMark;
+      namingCopy: readonly string[];
+    }) => {
+      const clickHouse = clickHouseThat({
+        present,
+        columns: LWQL_VIEW_CATALOG.flatMap((view) => view.columns.map((c) => c.name)),
+        fillMark,
+        namingCopy,
+      });
+      const drift = await findLwqlAppOwnedDrift({
+        database: postgresThat({ refuses: false }).database,
+        plan: clickHouse.plan,
+      });
+      return drift.clickHouse.filter((name) => reading.includes(name)).toSorted();
+    };
+    const [first] = reading;
+    if (first === undefined) throw new Error("no view reads a filled copy");
+
+    expect(present).toContain(first);
+    expect(await driftWith({ fillMark: "held", namingCopy: [] })).toEqual(
+      reading.filter((name) => present.includes(name)).toSorted(),
+    );
+    expect(await driftWith({ fillMark: "held", namingCopy: reading })).toEqual([]);
+    expect(await driftWith({ fillMark: "absent", namingCopy: [] })).toEqual([]);
+    expect(await driftWith({ fillMark: "absent", namingCopy: [first] })).toEqual([first]);
+    expect(await driftWith({ fillMark: "unreadable", namingCopy: [] })).toEqual([]);
   });
 });

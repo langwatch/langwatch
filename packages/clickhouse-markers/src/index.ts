@@ -143,10 +143,17 @@ export function withoutLogsOfRemovedTraces(tenantPredicate: string): string {
  * 'deleted' row decides.
  */
 export function withoutDeletedTraces(tenantPredicate: string): string {
-  return (
-    `(TenantId, ifNull(TraceId, '')) NOT IN (SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE}` +
-    ` WHERE ${tenantPredicate} AND State = 'deleted')`
-  );
+  return `(TenantId, ifNull(TraceId, '')) NOT IN (${deletedTraceKeys({ tenantPredicate })})`;
+}
+
+/**
+ * `(TenantId, TraceId)` of every trace deleted forever (ADR-217): a deletion is final, so any
+ * 'deleted' row decides. A read with no `tenantPredicate` takes every tenant's.
+ */
+export function deletedTraceKeys({ tenantPredicate }: { tenantPredicate?: string }): string {
+  const tenant = tenantPredicate === undefined ? "" : `${tenantPredicate} AND `;
+  const where = `WHERE ${tenant}State = 'deleted'`;
+  return `SELECT TenantId, TraceId FROM ${TRACE_REMOVALS_TABLE} ${where}`;
 }
 
 /** The marker a repository writes where its tenant predicate used to go. */

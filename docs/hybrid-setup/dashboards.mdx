@@ -42,8 +42,10 @@ Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
 server, so LangWatch refuses a run on such a dataset with
 `lwql_dataset_not_on_server`.
 
-If LangWatch stops writing your organisation's key rows, it also removes the
-reader's sign-in, so dashboards show an error instead of empty results.
+Before LangWatch deploys an older release, which cannot read pushed key rows,
+its operator switches the pushed key map off and removes the reader's password
+by hand. That release then cannot sign in, so dashboards show an error instead
+of empty results.
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you

@@ -17,6 +17,7 @@ import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { CodingAgentSessionDeclarationsFillService } from "../../../services/coding-agent-session-declarations-fill.service.ts";
+import type { CodingAgentSessionDeclarationsRepository } from "../../coding-agent-session-declarations.repository.ts";
 import { CODING_AGENT_ID_INDEXES } from "../clickhouse.coding-agent-id-indexes.database.ts";
 import { CodingAgentSessionDeclarationsClickHouseRepository } from "../clickhouse.coding-agent-session-declarations.repository.ts";
 
@@ -75,6 +76,36 @@ async function deleteWhere(where: string): Promise<void> {
     clickhouse_settings: { mutations_sync: "2" },
   });
 }
+
+/** A GDPR erasure as trace and coding-agent run it, but for the copy, whose delete came first. */
+async function eraseFromSource(traceId: string): Promise<void> {
+  const now = new Date().toISOString();
+  await clickHouse.insert({
+    table: "trace_removals",
+    values: [
+      {
+        TenantId: tenantId,
+        TraceId: traceId,
+        State: "deleted",
+        OccurredAt: now,
+        RemovedAt: now,
+        RemovedByUserId: `${tag}-user`,
+        UpdatedAt: now,
+      },
+    ],
+    format: "JSONEachRow",
+  });
+  await clickHouse.command({
+    query:
+      "ALTER TABLE coding_agent_session_events DELETE " +
+      "WHERE TenantId = {tenantId:String} AND TraceId = {traceId:String}",
+    query_params: { tenantId, traceId },
+    clickhouse_settings: { mutations_sync: "2" },
+  });
+}
+
+const byTraceId = (rows: readonly CopiedRow[]): CopiedRow[] =>
+  rows.toSorted((left, right) => left.TraceId.localeCompare(right.TraceId));
 
 async function startMigratedClickHouse(): Promise<ClickHouseClient> {
   const [provisioned] = await startTestClickHouseEndpoints({
@@ -178,5 +209,99 @@ describe.skipIf(!clickHouseUrl)("the session declarations copy (real ClickHouse)
     }
 
     expect(await copiedRows()).toEqual(EXPECTED);
+  });
+
+  /** @scenario "A trace erased while the fill copies is gone from the copy once it is marked" */
+  it("leaves out of the marked copy a trace erased after the fill copied it", async () => {
+    const erasedTraceId = `${tag}-trace-erased`;
+    await clickHouse.insert({
+      table: "coding_agent_session_events",
+      values: [
+        {
+          ...sessionEvent({ kind: "attributes_declared", at: hourAgoPlus(600) }),
+          RecordId: createHash("sha256").update(`${tag}:erased`).digest("hex"),
+          TraceId: erasedTraceId,
+        },
+      ],
+      format: "JSONEachRow",
+    });
+    await deleteWhere("TenantId = {tenantId:String}");
+    await deleteWhere("TenantId = ''");
+    // Every partition is copied, the erased trace with it, before the erasure lands.
+    const erasedMidFill: CodingAgentSessionDeclarationsRepository = {
+      targets: () => repository.targets(),
+      partitions: (input) => repository.partitions(input),
+      copy: (input) => repository.copy(input),
+      isFilled: (input) => repository.isFilled(input),
+      eraseDeletedTraces: async (input) => {
+        expect((await copiedRows()).map((row) => row.TraceId)).toContain(erasedTraceId);
+        await eraseFromSource(erasedTraceId);
+        await repository.eraseDeletedTraces(input);
+      },
+      markFilled: (input) => repository.markFilled(input),
+    };
+
+    await CodingAgentSessionDeclarationsFillService.create({ declarations: erasedMidFill }).fill({
+      dryRun: false,
+      signal: new AbortController().signal,
+      resumeFrom: null,
+      onProgress: () => Promise.resolve(),
+    });
+
+    expect(await copiedRows()).toEqual(EXPECTED);
+    expect(await repository.isFilled({ target: SHARED })).toBe(true);
+  });
+
+  /** @scenario "The hash slices of a partition together copy it whole, each row once" */
+  it("copies each partition in two hash slices that split its sessions", async () => {
+    // Fixed ids, so the hash puts the sessions on both sides of the split on every run.
+    const sliceSessions = Array.from({ length: 8 }, (_, index) => `slice-session-${index}`);
+    const sliceEvent = (session: string, index: number) => ({
+      ...sessionEvent({ kind: "attributes_declared", at: hourAgoPlus(900 + index) }),
+      SessionId: session,
+      RecordId: createHash("sha256").update(`${tag}:${session}`).digest("hex"),
+      TraceId: `${tag}-trace-${session}`,
+    });
+    const sliceRows: CopiedRow[] = sliceSessions.map((session) => ({
+      EventKind: "attributes_declared",
+      TraceId: `${tag}-trace-${session}`,
+      Attributes: { "kanban.card": "attributes_declared" },
+      _retention_days: 49,
+    }));
+    const copyAll = async ({ slice, slices }: { slice: number; slices: number }) => {
+      await deleteWhere("TenantId = {tenantId:String}");
+      for (const partition of await repository.partitions({ target: SHARED })) {
+        expect(await repository.copy({ target: SHARED, partition, slice, slices })).toEqual({
+          ok: true,
+        });
+      }
+      return copiedRows();
+    };
+    await clickHouse.insert({
+      table: "coding_agent_session_events",
+      values: sliceSessions.map(sliceEvent),
+      format: "JSONEachRow",
+    });
+
+    try {
+      const first = await copyAll({ slice: 0, slices: 2 });
+      const second = await copyAll({ slice: 1, slices: 2 });
+
+      expect(first).not.toEqual([]);
+      expect(second).not.toEqual([]);
+      const firstTraces = first.map((row) => row.TraceId);
+      expect(second.filter((row) => firstTraces.includes(row.TraceId))).toEqual([]);
+      expect(byTraceId([...first, ...second])).toEqual(byTraceId([...EXPECTED, ...sliceRows]));
+    } finally {
+      await clickHouse.command({
+        query:
+          "ALTER TABLE coding_agent_session_events DELETE " +
+          "WHERE TenantId = {tenantId:String} AND has({sessions:Array(String)}, SessionId)",
+        query_params: { tenantId, sessions: sliceSessions },
+        clickhouse_settings: { mutations_sync: "2" },
+      });
+      // Back to the copy the other tests read: every prompt and declaration, once.
+      await copyAll({ slice: 0, slices: 1 });
+    }
   });
 });

@@ -26,6 +26,8 @@ import { isMonthFloorType } from "./lwql-dedup-floor.rules.ts";
 export interface LangWatchQLReadReport {
   readonly view: string;
   readonly timeColumn?: string;
+  /** Present, and true, only when the time column shown holds a YYYYMM month. */
+  readonly isMonth?: true;
   readonly window: LangWatchQLTimeWindowReach;
   readonly wideColumns: readonly string[];
 }
@@ -92,24 +94,28 @@ export function readReports({
   reads: readonly TimeWindowRead[];
   gatedColumns: readonly string[];
 }): LangWatchQLReadReport[] {
-  return reads.map(({ viewName, timeColumn, window, wideColumns }) => ({
-    view: bareViewName(viewName),
-    ...(isVisibleColumn({ column: timeColumn, gatedColumns }) ? { timeColumn } : {}),
-    window,
-    wideColumns: [...wideColumns],
-  }));
+  return reads.map(({ viewName, view, timeColumn, window, wideColumns }) => {
+    const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });
+    return {
+      view: bareViewName(viewName),
+      ...(isVisible ? { timeColumn } : {}),
+      ...(isVisible && isMonthTimeColumn(view) ? { isMonth: true as const } : {}),
+      window,
+      wideColumns: [...wideColumns],
+    };
+  });
 }
 
 /** The hints for one read, by how far its window reached: one, or none when no cause is known. */
 export function readHints(read: LangWatchQLReadReport): string[] {
-  const { view, timeColumn, window, wideColumns } = read;
+  const { view, timeColumn, isMonth, window, wideColumns } = read;
   const column = timeColumn ?? "its time column";
   if (window === "none") {
     return [
       `${view} was read with no lower bound on ${column}, so it read the project's whole ` +
         `history. ` +
         (timeColumn
-          ? `Add one in the SELECT that reads it: ${lowerBoundRewrite({ timeColumn })}.`
+          ? `Add one in the SELECT that reads it: ${lowerBoundRewrite({ timeColumn, isMonth })}.`
           : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }
@@ -118,7 +124,7 @@ export function readHints(read: LangWatchQLReadReport): string[] {
       `${view}'s condition on ${column} is one the scan cannot use, so it read the ` +
         `project's whole history. ` +
         (timeColumn
-          ? `Write a bare lower bound: ${lowerBoundRewrite({ timeColumn })}.`
+          ? `Write a bare lower bound: ${lowerBoundRewrite({ timeColumn, isMonth })}.`
           : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }

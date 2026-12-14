@@ -32,6 +32,12 @@ Feature: A copy of each session's declarations for LangWatchQL to join
       Then it copies the partition again in twice as many hash slices of its sessions, until each slice fits
       And a failure of any other kind is retried with a back-off, then fails the target
 
+    @integration
+    Scenario: The hash slices of a partition together copy it whole, each row once
+      Given an emptied declarations copy
+      When each partition is copied in two hash slices, one after the other
+      Then the copy holds every prompt and declaration of the partition exactly once
+
     @unit
     Scenario: A resumed fill skips the partitions it already copied
       Given a fill that saved its progress part-way through a target
@@ -59,3 +65,11 @@ Feature: A copy of each session's declarations for LangWatchQL to join
       Given a trace's prompt in the session events and in the declarations copy
       When the trace is erased
       Then neither table holds it, and other traces' rows stay
+
+    @unit @integration
+    Scenario: A trace erased while the fill copies is gone from the copy once it is marked
+      Given a fill that copied a trace's declaration
+      And the trace was erased before the fill marked the target
+      When the fill finishes the target
+      Then it deletes every trace deleted forever from the copy, then marks the target filled
+      And the copy no longer holds the erased trace, while other traces' rows stay

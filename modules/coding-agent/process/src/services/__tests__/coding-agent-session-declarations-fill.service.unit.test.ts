@@ -25,10 +25,11 @@ type Store = {
   flaky?: Readonly<Record<string, number>>;
 };
 
-/** Records every copy as `target partition slice/slices`, and every mark. */
+/** Records every copy as `target partition slice/slices`, every mark, and each step in order. */
 class RecordingDeclarations extends CodingAgentSessionDeclarationsRepository {
   readonly copies: string[] = [];
   readonly marked: string[] = [];
+  readonly steps: string[] = [];
   private readonly failures = new Map<string, number>();
 
   constructor(private readonly stores: Readonly<Record<string, Store>>) {
@@ -60,6 +61,7 @@ class RecordingDeclarations extends CodingAgentSessionDeclarationsRepository {
   }): Promise<SessionDeclarationsCopy> {
     const store = this.storeOf(target);
     this.copies.push(`${target.key} ${partition} ${slice}/${slices}`);
+    this.steps.push(`copy ${target.key} ${partition} ${slice}/${slices}`);
     if (slices < (store.fitsIn?.[partition] ?? 1)) {
       const error = new Error("MEMORY_LIMIT_EXCEEDED");
       return Promise.resolve({ ok: false, error, isTooLarge: true });
@@ -77,8 +79,14 @@ class RecordingDeclarations extends CodingAgentSessionDeclarationsRepository {
     return Promise.resolve(isFilled);
   }
 
+  eraseDeletedTraces({ target }: { target: SessionDeclarationsTarget }): Promise<void> {
+    this.steps.push(`erase ${target.key}`);
+    return Promise.resolve();
+  }
+
   markFilled({ target }: { target: SessionDeclarationsTarget }): Promise<void> {
     this.marked.push(target.key);
+    this.steps.push(`mark ${target.key}`);
     return Promise.resolve();
   }
 
@@ -147,6 +155,13 @@ describe("given session events older than the copy's view", () => {
 
     expect(declarations.copies).toEqual([]);
     expect(declarations.marked).toEqual(["shared"]);
+  });
+
+  /** @scenario "A trace erased while the fill copies is gone from the copy once it is marked" */
+  it("erases the traces deleted meanwhile from the copy, then marks the target", async () => {
+    const { declarations } = await fill({ stores: { shared: { partitions: ["202650"] } } });
+
+    expect(declarations.steps).toEqual(["copy shared 202650 0/1", "erase shared", "mark shared"]);
   });
 });
 

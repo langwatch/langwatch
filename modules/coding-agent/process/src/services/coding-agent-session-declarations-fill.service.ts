@@ -108,7 +108,10 @@ export class CodingAgentSessionDeclarationsFillService {
     return partitions.filter((partition) => !copied.includes(partition)).length;
   }
 
-  /** Copies every partition not copied yet, then marks the target; stops early when aborted. */
+  /**
+   * Copies every partition not copied yet, erases from the copy the traces deleted meanwhile,
+   * then marks the target; stops early when aborted.
+   */
   private async fillTarget({
     target,
     finished,
@@ -129,6 +132,8 @@ export class CodingAgentSessionDeclarationsFillService {
       finished.push(partition);
       await save();
     }
+    if (signal.aborted) return;
+    await this.declarations.eraseDeletedTraces({ target });
     await this.declarations.markFilled({ target });
   }
 

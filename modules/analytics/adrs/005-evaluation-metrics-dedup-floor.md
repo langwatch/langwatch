@@ -154,3 +154,23 @@ keeps before the bound filters them, since `StartTime` is not in the sort key. A
    statement as written (decision 7), so the read behaves as before rather than failing.
 
 Not measured on production-sized data: CI proves the rows, not the memory.
+
+2026-12-15, extended for rollups and the declarations copy. Reason: the code floors both, and
+this amendment did not say why that is exact.
+
+7. **A rollup floors before its `GROUP BY`.** `simulation_metric_rollups` reads an
+   `AggregatingMergeTree` partitioned by `PartitionMonth`, a plain YYYYMM column holding
+   `toYYYYMM(max(OccurredAt))`. Its twin reads `PREWHERE PartitionMonth >= toYYYYMM(lwql_floor)`
+   before the `GROUP BY` that merges the states. A caller writes the month bound as
+   `toYear(X) * 100 + toMonth(X)`; the rewrite passes its first day as `lwql_floor`.
+8. **Cutting older partitions is exact.** The states merge with `argMax` by `OccurredAt`, and a
+   key's newest state carries its highest `OccurredAt`, so it sits in the key's highest
+   `PartitionMonth`. A key whose newest state is in a kept month keeps it; one whose newest state
+   is in a cut month has no state in a kept month, and the caller's own month bound drops it from
+   the view too.
+9. **The declarations copy is read only once filled.** `coding_session_events` joins
+   `coding_agent_session_declarations`, a copy a materialised view fills from the events table.
+   Until the copy holds its fill mark, written after the backfill, the floor subquery reads the
+   events table, so a half-filled copy never drops a session's attributes. Provisioning renders
+   the copy's body only on a server holding the mark. A private or SQL-mode server switches at
+   its next deploy; the shared cloud server's reconvergence check switches it within 5 minutes.

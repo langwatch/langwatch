@@ -6,6 +6,7 @@ import {
 } from "@langwatch/clickhouse-client";
 import {
   CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  deletedTraceKeys,
   SESSION_DECLARATIONS_FILLED_MARKER,
 } from "@langwatch/clickhouse-markers";
 import { ATTRIBUTE_DECLARATION_EVENT_KINDS } from "@langwatch/coding-agent-contract";
@@ -109,6 +110,22 @@ export class CodingAgentSessionDeclarationsClickHouseRepository implements Decla
       SKIP_TENANT_CHECK: true,
     });
     return rows.length > 0;
+  }
+
+  async eraseDeletedTraces({ target }: { target: SessionDeclarationsTarget }): Promise<void> {
+    await this.clickhouse.command({
+      ...routeOf(target),
+      sql:
+        `ALTER TABLE ${CODING_AGENT_SESSION_DECLARATIONS_TABLE} DELETE ` +
+        `WHERE (TenantId, TraceId) IN (${deletedTraceKeys({})})`,
+      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+      kind: "write",
+      settings: { mutations_sync: 2 },
+      // One sweep over every tenant's copied rows; each row is matched to its own tenant's trace.
+      SKIP_TENANT_CHECK: true,
+      // The sweep reaches every partition by design, once per fill of a target.
+      SKIP_COLD_SCAN_CHECK: true,
+    });
   }
 
   async markFilled({ target }: { target: SessionDeclarationsTarget }): Promise<void> {

@@ -99,6 +99,13 @@ Feature: Custom session attributes on coding agent cost
     Then both join the declarations from coding_agent_session_events
     And the reader is granted and policed on the copy all the same
 
+  @unit
+  Scenario: A copy's mark that cannot be read keeps coding_session_events on the session events
+    Given a ClickHouse server whose declarations copy mark cannot be read
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from coding_agent_session_events, as before the copy
+    And the run warns and still converges, so a later pass reads the mark again
+
   @unit @integration
   Scenario: coding_session_events reads the declarations copy once coding-agent marks it filled
     Given the server's declarations copy carries the filled mark

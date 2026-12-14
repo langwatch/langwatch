@@ -166,6 +166,29 @@ describe("given a run refused on its memory limit", () => {
   );
 
   /** @scenario "A memory refusal names the views it read and leads with the hint for their window" */
+  it("hints a month bound on a rollup whose time column holds a YYYYMM month", async () => {
+    const week = "now() - INTERVAL 7 DAY";
+    const period = "{dashboard_context_period_start:DateTime}";
+    const error = await refusalOf({ sql: "SELECT count() AS n FROM simulation_metric_rollups" });
+
+    expect(error.meta.reads).toEqual([
+      {
+        view: "simulation_metric_rollups",
+        timeColumn: "PartitionMonth",
+        isMonth: true,
+        window: "none",
+        wideColumns: [],
+      },
+    ]);
+    expect(error.tips[0]).toContain(
+      `WHERE PartitionMonth >= toYear(${period}) * 100 + toMonth(${period}) for a widget`,
+    );
+    expect(error.tips[0]).toContain(
+      `WHERE PartitionMonth >= toYear(${week}) * 100 + toMonth(${week}).`,
+    );
+  });
+
+  /** @scenario "A memory refusal names the views it read and leads with the hint for their window" */
   it("reports a bounded traces read as reaching the scan through its keyed floor", async () => {
     const error = await refusalOf({ sql: ATTRIBUTE_READ });
 

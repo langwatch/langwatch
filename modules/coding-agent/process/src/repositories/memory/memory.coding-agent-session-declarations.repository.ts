@@ -27,6 +27,10 @@ export class MemoryCodingAgentSessionDeclarationsRepository implements CodingAge
     return Promise.resolve(true);
   }
 
+  eraseDeletedTraces(): Promise<void> {
+    return Promise.resolve();
+  }
+
   markFilled(): Promise<void> {
     return Promise.resolve();
   }

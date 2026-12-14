@@ -32,6 +32,12 @@ export abstract class CodingAgentSessionDeclarationsRepository {
   /** Whether the target carries the mark that its older rows are all copied. */
   abstract isFilled(input: { target: SessionDeclarationsTarget }): Promise<boolean>;
 
+  /**
+   * Deletes from the copy every trace deleted forever: a copy that read a trace's source rows
+   * before its erasure can write them after the erasure cleared the copy. Idempotent.
+   */
+  abstract eraseDeletedTraces(input: { target: SessionDeclarationsTarget }): Promise<void>;
+
   /** Marks the target filled; marking it twice leaves one mark. */
   abstract markFilled(input: { target: SessionDeclarationsTarget }): Promise<void>;
 }
