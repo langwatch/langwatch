@@ -212,7 +212,7 @@ describe("ModelProviderDefaultsService precedence", () => {
 
       await expect(
         service.getResolved({ projectId: "project-1", featureKey: "langy.chat" }),
-      ).resolves.toMatchObject({ model: "prompt-model" });
+      ).resolves.toMatchObject({ model: "prompt-model", source: "role_default" });
     });
   });
 

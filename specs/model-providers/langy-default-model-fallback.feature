@@ -30,6 +30,23 @@ Feature: Langy reads the Default model when its own column is unset
     Then it resolves to the New prompt model override
 
   @unit
+  Scenario: A Default at any scope wins over the New prompt model override for Langy
+    Given the Langy column is not set at any scope
+    And the New prompt model override is set at the project
+    And the Default column is set at the organization
+    When the project's "langy.chat" model is resolved
+    Then it resolves to the organization's Default model
+    # Before the Langy column read the Default, the project's New prompt model won here.
+
+  @unit
+  Scenario: Langy is refused when its only Default is a model Langy cannot run
+    Given the Langy column and the New prompt model override are not set at any scope
+    And the only Default model refuses the reasoning effort Langy sends
+    When the project's "langy.chat" model is resolved
+    Then it is refused as restricted for the feature, naming that Default model
+    # Before, the turn started on that model and failed at the provider.
+
+  @unit
   Scenario: The saved Langy default steps over a Default model Langy cannot run
     Given the project's Default model refuses the reasoning effort Langy sends
     And the organization's Default model accepts it

@@ -13,10 +13,14 @@ import {
   type ModelDefaultScope,
   type ModelProviderAlternateResolution,
   type ModelProviderResolution,
-  unsetRoleFallbackKeys,
+  type ModelDefaultEffective,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
+import {
+  findDefaultsWithFallback,
+  type NormalizeDefaultModel,
+} from "../rules/model-default-cascade.rules.ts";
 import type { ModelProviderScopeService } from "./model-provider-scope.service.ts";
 import type { ModelProviderCatalog } from "./registry-model-provider-catalog.service.ts";
 
@@ -49,12 +53,7 @@ export class ModelProviderResolutionService {
     const configs = await this.configs(parsed.projectId, context.organizationId);
     const chain = this.chain(parsed.projectId, context.teamId, context.organizationId);
     const restrictedModels = new Set<string>();
-    let resolution: Omit<ModelProviderResolution, "feature"> | null = null;
-    for (const keys of keyGroups(feature)) {
-      resolution = this.findResolution({ configs, chain, feature, keys, restrictedModels });
-      if (resolution) break;
-    }
-
+    const [resolution] = this.findModels({ configs, chain, feature, restrictedModels });
     if (resolution) {
       return modelProviderResolutionSchema.parse({ ...resolution, feature });
     }
@@ -98,23 +97,15 @@ export class ModelProviderResolutionService {
       );
     }
 
-    for (const keys of keyGroups(feature)) {
-      for (const tier of TIERS.slice(skipIndex + 1)) {
-        const tierConfigs = this.tierConfigs(configs, chain, tier);
-
-        const [first] = findConfiguredModels({ tierConfigs, keys }).filter(({ model }) =>
-          isModelAllowedForFeature({ modelId: model, featureKey: feature.key }),
-        );
-
-        if (first) {
-          return modelProviderResolutionSchema.parse({
-            model: first.model,
-            source: first.key === feature.key ? "feature_override" : "role_default",
-            scope: tier.label,
-            feature,
-          });
-        }
-      }
+    const wider = TIERS.slice(skipIndex + 1).map((tier) => tier.type);
+    const [first] = this.findModels({
+      configs,
+      chain: chain.filter((scope) => wider.includes(scope.scopeType)),
+      feature,
+      restrictedModels: new Set<string>(),
+    });
+    if (first) {
+      return modelProviderResolutionSchema.parse({ ...first, feature });
     }
 
     throw new ModelNotConfiguredError({
@@ -162,98 +153,41 @@ export class ModelProviderResolutionService {
     ];
   }
 
-  private findResolution({
+  /**
+   * The feature's models in the order they win (`findDefaultsWithFallback`), keeping only those
+   * the feature may run and noting each one it steps over for that reason.
+   */
+  private findModels({
     configs,
     chain,
     feature,
-    keys,
     restrictedModels,
   }: {
     configs: ModelDefaultConfig[];
     chain: ModelDefaultScope[];
     feature: ModelDefaultFeature;
-    keys: readonly string[];
     restrictedModels: Set<string>;
-  }): Omit<ModelProviderResolution, "feature"> | null {
-    for (const tier of TIERS) {
-      const tierConfigs = this.tierConfigs(configs, chain, tier);
-
-      for (const { key, model } of findConfiguredModels({ tierConfigs, keys })) {
-        if (!isModelAllowedForFeature({ modelId: model, featureKey: feature.key })) {
-          restrictedModels.add(model);
-
-          continue;
-        }
-
-        return {
-          model,
-          source: key === feature.key ? "feature_override" : "role_default",
-          scope: tier.label,
-        };
-      }
-    }
-
-    return null;
-  }
-
-  private tierConfigs(
-    configs: ModelDefaultConfig[],
-    chain: ModelDefaultScope[],
-    tier: (typeof TIERS)[number],
-  ): ModelDefaultConfig[] {
-    return configs
-      .filter((config) =>
-        config.scopes.some(
-          (scope) =>
-            scope.scopeType === tier.type &&
-            chain.some(
-              (candidate) =>
-                candidate.scopeType === scope.scopeType && candidate.scopeId === scope.scopeId,
-            ),
-        ),
-      )
-      .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+  }): ModelDefaultEffective[] {
+    const accepts = (model: string) => {
+      if (isModelAllowedForFeature({ modelId: model, featureKey: feature.key })) return true;
+      restrictedModels.add(model);
+      return false;
+    };
+    return findDefaultsWithFallback({
+      configs,
+      chain,
+      key: feature.key,
+      role: feature.role,
+      normalize: expandStoredModel,
+      accepts,
+      acceptsBorrowed: accepts,
+    });
   }
 }
 
-/**
- * The feature's own keys read tier by tier (its override, then its role), then each key its
- * role borrows when unset, every one walked across all tiers before the next.
- */
-function keyGroups(feature: ModelDefaultFeature): readonly (readonly string[])[] {
-  return [[feature.key, feature.role], ...unsetRoleFallbackKeys(feature.role).map((key) => [key])];
-}
-
-function findConfiguredModels({
-  tierConfigs,
-  keys,
-}: {
-  tierConfigs: ModelDefaultConfig[];
-  keys: readonly string[];
-}): { key: string; model: string }[] {
-  const models: { key: string; model: string }[] = [];
-
-  for (const key of keys) {
-    for (const config of tierConfigs) {
-      const value = pickConfiguredModel(config.config[key]);
-
-      if (!value) {
-        continue;
-      }
-
-      const model = expandLatestAlias(value);
-
-      if (isLatestAlias(value) && model === value) {
-        continue;
-      }
-
-      models.push({ key, model });
-    }
-  }
-
-  return models;
-}
-
-function pickConfiguredModel(value: unknown): string | null {
-  return typeof value === "string" && value.length > 0 ? value : null;
-}
+/** A stored value as the model it names; a latest alias that names no model is none. */
+const expandStoredModel: NormalizeDefaultModel = (_key, value) => {
+  if (!value) return null;
+  const model = expandLatestAlias(value);
+  return isLatestAlias(value) && model === value ? null : model;
+};

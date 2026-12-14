@@ -38,22 +38,33 @@ export function findConfiguredDefaults(input: CascadeInput): ModelDefaultEffecti
 
 /**
  * The key's own cascade first; an empty one then reads each key the role borrows
- * (`unsetRoleFallbackKeys`), as the resolver does, stepping over a model the role cannot run.
+ * (`unsetRoleFallbackKeys`), each across every tier before the next. A borrowed model must pass
+ * `acceptsBorrowed`, by default whether the role can run it.
  */
-export function findDefaultsWithFallback(input: CascadeInput): ModelDefaultEffective[] {
+export function findDefaultsWithFallback(
+  input: CascadeInput & { acceptsBorrowed?: (model: string) => boolean },
+): ModelDefaultEffective[] {
   const own = findConfiguredDefaults(input);
   if (own.length > 0 || !isModelRole(input.role)) return own;
 
   for (const key of unsetRoleFallbackKeys(input.role)) {
-    const borrowed = findBorrowedDefaults({ ...input, role: input.role, key });
+    const borrowed = findBorrowedDefaults({
+      ...input,
+      role: input.role,
+      key,
+      accepts: input.acceptsBorrowed,
+    });
     if (borrowed.length > 0) return borrowed;
   }
   return [];
 }
 
-/** One key the role borrows, walked across every tier, keeping only models the role can run. */
+/**
+ * One key the role borrows, walked across every tier, keeping only models the role can run
+ * unless `accepts` says otherwise. A borrowed model is never the feature's own override.
+ */
 export function findBorrowedDefaults(
-  input: Omit<CascadeInput, "role" | "accepts"> & {
+  input: Omit<CascadeInput, "role"> & {
     role: Parameters<typeof isModelAllowedAsRoleDefault>[1];
   },
 ): ModelDefaultEffective[] {
@@ -61,8 +72,8 @@ export function findBorrowedDefaults(
   return findConfiguredDefaults({
     ...input,
     role: input.key,
-    accepts: (model) => isModelAllowedAsRoleDefault(model, role),
-  });
+    accepts: input.accepts ?? ((model) => isModelAllowedAsRoleDefault(model, role)),
+  }).map((found) => ({ ...found, source: "role_default" as const }));
 }
 
 function findAtTier({
