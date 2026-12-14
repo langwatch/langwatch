@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+/**
+ * The credits service: balance, payer and the Credits box, read from purchases and the billable
+ * spend rows (ADR-250 decisions 1, 2, 3 and 7).
+ * @see enterprise/modules/billing/specs/credits.feature
+ */
+import { Temporal } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import {
+  creditsWorld,
+  DOLLAR_NANO_USD,
+  instantOf,
+  NOT_USAGE_BILLED,
+  USAGE_BILLED,
+} from "./credit-balance.fixture.ts";
+
+const NOW_MS = Date.UTC(2026, 2, 15, 12);
+const DAY_MS = 86_400_000;
+const ORG = { organizationId: "org_1" };
+
+describe("CreditBalanceService", () => {
+  describe("given an organisation with no purchases", () => {
+    /** @scenario "An organisation that never bought credits reads no spend rows" */
+    it.each([
+      { billing: "usage billed", lookup: USAGE_BILLED, payer: "monthly_bill" },
+      { billing: "not usage billed", lookup: NOT_USAGE_BILLED, payer: "none" },
+    ])("answers $payer when $billing and reads no spend row", async ({ lookup, payer }) => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup });
+      world.spend({ requestId: "r1", atMs: NOW_MS - DAY_MS, usd: 3 });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer,
+        balanceNanoUsd: 0,
+      });
+      await expect(
+        world.credits.findCreditSpendInWindow({ ...ORG, fromMs: 0, toMs: NOW_MS }),
+      ).resolves.toEqual({ outcome: "no_credits" });
+      await world.credits.summary({ ...ORG, available: true });
+      expect(world.rowReads).toEqual([]);
+    });
+  });
+
+  describe("given $5 of credits and a balance read that fails", () => {
+    /** @scenario "A failed balance read is never free" */
+    it.each([
+      { billing: "usage billed", lookup: USAGE_BILLED, payer: "monthly_bill" },
+      { billing: "not usage billed", lookup: NOT_USAGE_BILLED, payer: "unknown" },
+    ])("answers $payer when $billing, with no balance", async ({ lookup, payer }) => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup });
+      await world.buy({ usd: 5, atMs: NOW_MS - 2 * DAY_MS });
+      world.state.ledgerFails = true;
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer,
+        balanceNanoUsd: null,
+      });
+    });
+  });
+
+  describe("given the organisation lookup itself fails", () => {
+    it("throws, which the caller treats as unknown", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS });
+      world.state.lookupFails = true;
+
+      await expect(world.credits.getCreditPayer(ORG)).rejects.toThrow("Postgres is unreachable");
+    });
+  });
+
+  describe("given $5 of credits, a $3 guardrail check before acceptance and $1 of Strict after", () => {
+    /** @scenario "The payer follows credits, then the monthly bill, then nobody" */
+    it("answers credits with $4 left, whatever the billing", async () => {
+      const acceptedAtMs = NOW_MS - 3 * DAY_MS;
+      const world = creditsWorld({ nowMs: NOW_MS, lookup: NOT_USAGE_BILLED, acceptedAtMs });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "guardrail", atMs: NOW_MS - 4 * DAY_MS, usd: 3 });
+      world.spend({ requestId: "strict", atMs: NOW_MS - DAY_MS, usd: 1 });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "credits",
+        balanceNanoUsd: 4 * DOLLAR_NANO_USD,
+      });
+      expect(world.rowReads[0]?.fromMs).toBe(acceptedAtMs);
+    });
+  });
+
+  describe("given an organisation that never accepted the Strict price", () => {
+    it("keeps the whole purchase, since no row is billable", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: null });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "guardrail", atMs: NOW_MS - DAY_MS, usd: 3 });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "credits",
+        balanceNanoUsd: 5 * DOLLAR_NANO_USD,
+      });
+      expect(world.rowReads).toEqual([]);
+    });
+  });
+
+  describe("given $10 with $6 left whose payment is then disputed", () => {
+    it("drops the balance by $6 and the payer to none", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS });
+      await world.buy({ usd: 10, atMs: NOW_MS - 5 * DAY_MS, intent: "pi_1" });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 4 });
+      await world.purchases.markDisputed({
+        stripePaymentIntentId: "pi_1",
+        at: instantOf(NOW_MS - DAY_MS),
+      });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "none",
+        balanceNanoUsd: 0,
+      });
+    });
+  });
+
+  describe("when the Credits box is read", () => {
+    describe("given a purchase expiring in 20 days and one expiring in 90 days", () => {
+      /** @scenario "The summary shows this month's credit spend and what expires within 30 days" */
+      it("counts only this month's credit spend and the first purchase's money left", async () => {
+        const world = creditsWorld({ nowMs: NOW_MS });
+        const in20Days = Temporal.Instant.fromEpochMilliseconds(NOW_MS + 20 * DAY_MS)
+          .toZonedDateTimeISO("UTC")
+          .subtract({ months: 12 }).epochMilliseconds;
+        const in90Days = Temporal.Instant.fromEpochMilliseconds(NOW_MS + 90 * DAY_MS)
+          .toZonedDateTimeISO("UTC")
+          .subtract({ months: 12 }).epochMilliseconds;
+        await world.buy({ usd: 5, atMs: in20Days });
+        await world.buy({ usd: 10, atMs: in90Days });
+        world.spend({ requestId: "last-month", atMs: Date.UTC(2026, 1, 20), usd: 1 });
+        world.spend({ requestId: "this-month", atMs: Date.UTC(2026, 2, 2), usd: 0.84 });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary).toMatchObject({
+          available: true,
+          balanceUsd: 13.16,
+          runningLow: false,
+          payer: "credits",
+          spentFromCreditsThisMonthUsd: 0.84,
+          expiringIn30DaysUsd: 3.16,
+        });
+        expect(
+          summary.purchases.map(({ amountUsd, remainingUsd }) => [amountUsd, remainingUsd]),
+        ).toEqual([
+          [10, 10],
+          [5, 3.16],
+        ]);
+      });
+    });
+
+    describe("given an active, a spent, an expired and a disputed purchase", () => {
+      /** @scenario "Each purchase shows whether it is active, used, expired or disputed" */
+      it("shows each status and money left only on the active one", async () => {
+        const world = creditsWorld({ nowMs: NOW_MS });
+        await world.buy({ usd: 2, atMs: Date.UTC(2025, 0, 10) });
+        await world.buy({ usd: 1, atMs: Date.UTC(2026, 2, 1) });
+        await world.buy({ usd: 10, atMs: Date.UTC(2026, 2, 5) });
+        await world.buy({ usd: 10, atMs: Date.UTC(2026, 2, 6), intent: "pi_disputed" });
+        world.spend({ requestId: "r1", atMs: Date.UTC(2026, 2, 3), usd: 1 });
+        await world.purchases.markDisputed({
+          stripePaymentIntentId: "pi_disputed",
+          at: instantOf(Date.UTC(2026, 2, 7)),
+        });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary.purchases.map(({ status, remainingUsd }) => [status, remainingUsd])).toEqual(
+          [
+            ["disputed", 0],
+            ["active", 10],
+            ["used", 0],
+            ["expired", 0],
+          ],
+        );
+        expect(summary.balanceUsd).toBe(10);
+      });
+    });
+
+    describe("given a Growth organisation whose plan reads Free while its subscription bills", () => {
+      it("reads Pay as you go and the monthly bill once credits are spent", async () => {
+        const world = creditsWorld({
+          nowMs: NOW_MS,
+          lookup: USAGE_BILLED,
+          plan: { type: "FREE", free: true },
+        });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary).toMatchObject({ planLabel: "pay_as_you_go", payer: "monthly_bill" });
+      });
+    });
+
+    describe("given the plan and the request", () => {
+      it.each([
+        {
+          plan: { type: "GROWTH_SEAT_EUR_MONTHLY", free: false },
+          lookup: USAGE_BILLED,
+          planLabel: "pay_as_you_go",
+          currency: "EUR",
+        },
+        {
+          plan: { type: "FREE", free: true },
+          lookup: NOT_USAGE_BILLED,
+          planLabel: "free",
+          currency: "USD",
+        },
+        {
+          plan: { type: "LAUNCH", free: false },
+          lookup: NOT_USAGE_BILLED,
+          planLabel: "other",
+          currency: "USD",
+        },
+      ])(
+        "reads $planLabel in $currency for a $plan.type plan",
+        async ({ plan, lookup, planLabel, currency }) => {
+          const world = creditsWorld({ nowMs: NOW_MS, lookup, plan, detectedCurrency: "USD" });
+
+          const summary = await world.credits.summary({ ...ORG, available: false });
+
+          expect(summary).toMatchObject({ available: false, planLabel, currency });
+        },
+      );
+    });
+
+    describe("given balances around the running-low line", () => {
+      it.each([
+        { usd: 1.5, runningLow: true },
+        { usd: 2, runningLow: true },
+        { usd: 5, runningLow: false },
+        { usd: 0, runningLow: false },
+      ])("reads running low $runningLow at $usd dollars", async ({ usd, runningLow }) => {
+        const world = creditsWorld({ nowMs: NOW_MS });
+        if (usd > 0) await world.buy({ usd, atMs: NOW_MS - DAY_MS });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary).toMatchObject({ balanceUsd: usd, runningLow });
+      });
+    });
+  });
+});
