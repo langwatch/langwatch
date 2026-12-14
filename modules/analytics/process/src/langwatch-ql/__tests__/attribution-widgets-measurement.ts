@@ -45,6 +45,11 @@ const MAIN = new Map(
 /** The catalogue's SQL, kept equal to the widgets by the browser package's snapshot test. */
 const STOCK = new Map(fixture("stock-widget-queries.json").map((q) => [q.label, q.sql]));
 export type Form = "main" | "catalogue";
+/** Main read traces as written, before its keyed floor was always on, so drop its floor column. */
+const MAIN_VIEWS = VIEWS.map((view) => {
+  const { floorColumn, ...dedup } = view.dedup;
+  return view.name !== "traces" || floorColumn === undefined ? view : { ...view, dedup };
+});
 
 /** One run's cost, and the rows it read, from the query log the server wrote for it. */
 export type Run = {
@@ -150,7 +155,15 @@ export function createMeasurer({
    * One run through the floored read and the shipped executor, as the service sends it. Each run
    * names its own project, carrying this invocation's token, so its entry is found exactly.
    */
-  async function runOnce({ tenant, sql }: { tenant: TenantSeed; sql: string }): Promise<Run> {
+  async function runOnce({
+    form,
+    tenant,
+    sql,
+  }: {
+    form: Form;
+    tenant: TenantSeed;
+    sql: string;
+  }): Promise<Run> {
     runCount += 1;
     const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
     let refusal: string | undefined;
@@ -159,7 +172,7 @@ export function createMeasurer({
         executor: executor(),
         request: { sql, parameters: PARAMETERS, tenantCapability: tenant.keyHash, projectIds },
         database: harness().names.database,
-        views: VIEWS,
+        views: form === "main" ? MAIN_VIEWS : VIEWS,
       });
     } catch (error) {
       // The query log carries the server's code; the executor's handled code is printed beside it.
@@ -190,7 +203,7 @@ export function createMeasurer({
     const pending = (async () => {
       const runs: Run[] = [];
       for (let n = 0; n < count; n++) {
-        runs.push(await runOnce({ tenant, sql: sqlOf({ form, label }) }));
+        runs.push(await runOnce({ form, tenant, sql: sqlOf({ form, label }) }));
       }
       return runs;
     })();
