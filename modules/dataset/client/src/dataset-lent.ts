@@ -50,8 +50,6 @@ export type DatasetRecordSyncProps = {
   /** The dataset's column names in order as the screen holds them; undefined skips the check. */
   resolveColumns: (dbDatasetId: string) => string[] | undefined;
   clearPendingChange: (dbDatasetId: string, recordId: string) => void;
-  /** Told when a write of these records starts and ends, so the screen knows what is on its way. */
-  markInFlight?: (dbDatasetId: string, recordIds: string[], inFlight: boolean) => void;
   onStatus: (state: "idle" | "saving" | "saved" | "error", error?: string) => void;
 };
 

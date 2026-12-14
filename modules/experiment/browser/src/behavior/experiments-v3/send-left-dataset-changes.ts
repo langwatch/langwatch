@@ -21,23 +21,6 @@ export type DatasetWrites = {
   }) => Promise<unknown>;
 };
 
-const inFlight = new Map<string, number>();
-const keyOf = (datasetId: string, recordId: string) => `${datasetId}\u0000${recordId}`;
-
-/** The dataset's record sync says which records it has a write on its way for. */
-export const markDatasetRecordsInFlight = (
-  datasetId: string,
-  recordIds: string[],
-  sending: boolean,
-): void => {
-  for (const recordId of recordIds) {
-    const key = keyOf(datasetId, recordId);
-    const count = Math.max(0, (inFlight.get(key) ?? 0) + (sending ? 1 : -1));
-    if (count === 0) inFlight.delete(key);
-    else inFlight.set(key, count);
-  }
-};
-
 type Changes = EvaluationsV3Store["pendingSavedChanges"][string];
 
 /** The writes one saved dataset's queued changes come to, from the store as it was left. */
@@ -57,8 +40,9 @@ const writesFor = ({
   const dataset = left.datasets.find((d) => d.type === "saved" && d.datasetId === datasetId);
   const columns = dataset?.columns.map((column) => column.name);
   const sends: Promise<unknown>[] = [];
-  // A record whose regular sync is already on its way is not sent a second time.
-  const queued = Object.keys(changes).filter((id) => !inFlight.has(keyOf(datasetId, id)));
+  // A write the regular sync already has on its way is sent again, which is harmless: an update
+  // resends the same full record and deleting rows already gone answers a count of 0.
+  const queued = Object.keys(changes);
   const deleted = queued.filter((id) => changes[id]?._delete);
   if (deleted.length > 0)
     sends.push(writes.deleteRecords({ projectId, datasetId, recordIds: deleted }));
@@ -103,7 +87,7 @@ export const registerDatasetWrites = (writes: DatasetWrites): void => {
 };
 
 /**
- * Sends what the experiment being left still has queued for its saved datasets, once,
+ * Sends what the experiment being left still has queued for its saved datasets,
  * to the datasets it names. A reader who cannot save sends nothing; a failure is told.
  */
 export const flushLeftDatasetChanges = ({

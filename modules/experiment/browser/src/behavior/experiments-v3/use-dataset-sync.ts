@@ -4,7 +4,7 @@ import { useCallback, useEffect } from "react";
 
 import type { AutosaveState } from "../../model/dataset/dataset-table-context.tsx";
 import type { DatasetReference } from "../../model/experiments-v3/types.ts";
-import { markDatasetRecordsInFlight, registerDatasetWrites } from "./send-left-dataset-changes.ts";
+import { registerDatasetWrites } from "./send-left-dataset-changes.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 
 /**
@@ -68,7 +68,6 @@ export const useDatasetSyncProps = (): DatasetRecordSyncProps => {
     resolveFullRecord,
     resolveColumns,
     clearPendingChange,
-    markInFlight: markDatasetRecordsInFlight,
     onStatus,
   };
 };

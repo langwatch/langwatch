@@ -32,8 +32,6 @@ export type DatasetRecordSyncParams = {
    *  by columns a later edit renamed, removed or swapped is refused. */
   resolveColumns: (dbDatasetId: string) => string[] | undefined;
   clearPendingChange: (dbDatasetId: string, recordId: string) => void;
-  /** Told when a write of these records starts and ends. */
-  markInFlight?: (dbDatasetId: string, recordIds: string[], inFlight: boolean) => void;
   onStatus: (state: AutosaveState, error?: string) => void;
   /** Called once after a sync batch that deleted records fully settles. The
    *  paginated editor uses it to refresh the server total, so the pager can't
@@ -48,7 +46,6 @@ export const useDatasetRecordSync = ({
   resolveFullRecord,
   resolveColumns,
   clearPendingChange,
-  markInFlight,
   onStatus,
   onRecordsDeleted,
 }: DatasetRecordSyncParams) => {
@@ -71,8 +68,6 @@ export const useDatasetRecordSync = ({
   resolveFullRecordRef.current = resolveFullRecord;
   const resolveColumnsRef = useRef(resolveColumns);
   resolveColumnsRef.current = resolveColumns;
-  const markInFlightRef = useRef(markInFlight);
-  markInFlightRef.current = markInFlight;
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const onRecordsDeletedRef = useRef(onRecordsDeleted);
@@ -153,8 +148,6 @@ export const useDatasetRecordSync = ({
         currentChange: (dbDatasetId, recordId) =>
           pendingChangesRef.current[dbDatasetId]?.[recordId],
         clearPendingChange,
-        markInFlight: (dbDatasetId, recordIds, inFlight) =>
-          markInFlightRef.current?.(dbDatasetId, recordIds, inFlight),
         start: handleSyncStart,
         succeed: handleSyncSuccess,
         fail: handleSyncError,
@@ -221,7 +214,6 @@ type DatasetChangeSync = RecordSyncMutations & {
   /** The record's queued change now; a column edit re-keys it into a new object. */
   currentChange: (dbDatasetId: string, recordId: string) => unknown;
   clearPendingChange: DatasetRecordSyncParams["clearPendingChange"];
-  markInFlight: NonNullable<DatasetRecordSyncParams["markInFlight"]>;
   start: () => void;
   succeed: () => void;
   fail: (error: { message: string }) => void;
@@ -237,12 +229,10 @@ function syncDatasetChanges(sync: DatasetChangeSync): void {
 
   if (recordsToDelete.length > 0) {
     start();
-    sync.markInFlight(dbDatasetId, recordsToDelete, true);
     deleteMutation.mutate(
       { projectId, datasetId: dbDatasetId, recordIds: recordsToDelete },
       {
         onSuccess: () => {
-          sync.markInFlight(dbDatasetId, recordsToDelete, false);
           for (const recordId of recordsToDelete) clearPendingChange(dbDatasetId, recordId);
           // Mark before draining: if this delete is the batch's last op, the
           // success handler fires the count refresh in this same call.
@@ -250,7 +240,6 @@ function syncDatasetChanges(sync: DatasetChangeSync): void {
           succeed();
         },
         onError: (error) => {
-          sync.markInFlight(dbDatasetId, recordsToDelete, false);
           logger.error({ error }, "Failed to delete saved records");
           fail(error);
         },
@@ -279,7 +268,6 @@ function syncRecordUpdate({
   const sentChange = sync.recordChanges?.[recordId];
   const columns = resolveColumns(dbDatasetId);
   sync.start();
-  sync.markInFlight(dbDatasetId, [recordId], true);
   updateMutation.mutate(
     {
       projectId,
@@ -290,12 +278,10 @@ function syncRecordUpdate({
     },
     {
       onSuccess: () => {
-        sync.markInFlight(dbDatasetId, [recordId], false);
         sync.clearPendingChange(dbDatasetId, recordId);
         sync.succeed();
       },
       onError: (error) => {
-        sync.markInFlight(dbDatasetId, [recordId], false);
         const stale = error.message === STALE_COLUMNS;
         // A rename re-keyed the queued change, which syncs again under the new names.
         if (stale && sync.currentChange(dbDatasetId, recordId) !== sentChange) {

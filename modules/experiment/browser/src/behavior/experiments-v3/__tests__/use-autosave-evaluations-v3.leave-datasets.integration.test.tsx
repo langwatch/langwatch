@@ -97,11 +97,10 @@ import { useAutosaveEvaluationsV3 } from "../use-autosave-evaluations-v3.ts";
 import { useDatasetSyncProps } from "../use-dataset-sync.ts";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-let syncProps: ReturnType<typeof useDatasetSyncProps> | undefined;
 const Harness = () => {
   useAutosaveEvaluationsV3();
   // What the workbench table hands dataset's lent record sync.
-  syncProps = useDatasetSyncProps();
+  useDatasetSyncProps();
   return <div />;
 };
 // A fresh element each time: rerendering an identical element would bail out.
@@ -259,15 +258,25 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
   });
 
-  /** @scenario "A dataset change already being sent is not sent again when another experiment is opened" */
-  it("does not send a deletion whose regular sync says it is on its way", async () => {
-    const view = await openAWithQueued({ r2: { _delete: true } });
-    // The record sync marks what it sends before its write, as its own tests prove.
-    syncProps!.markInFlight!("db-1", ["r2"], true);
+  /** @scenario "A row edited again while its earlier write is on its way is sent with the newer value" */
+  it("sends the newer value of a row edited again while its earlier write is in flight", async () => {
+    mocks.transport.mockReturnValueOnce(new Promise(() => undefined));
+    const view = await openAWithQueued({ r1: { input: "edited" } });
+    // The regular sync's write of the earlier value is on its way, not yet answered.
+    void mocks.transport("update", { recordId: "r1", updatedRecord: { input: "edited" } });
+    act(() =>
+      useEvaluationsV3Store.setState({
+        datasets: [{ ...savedDataset, savedRecords: [{ id: "r1", input: "newer" }] }] as never,
+        pendingSavedChanges: { "db-1": { r1: { input: "newer" } } } as never,
+      }),
+    );
 
     await goTo(view, "b-slug");
     await wait();
 
-    expect(mocks.transport).not.toHaveBeenCalled();
+    expect(mocks.transport).toHaveBeenLastCalledWith(
+      "update",
+      expect.objectContaining({ recordId: "r1", updatedRecord: { input: "newer" } }),
+    );
   });
 });

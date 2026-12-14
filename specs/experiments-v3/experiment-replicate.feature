@@ -148,7 +148,7 @@ Feature: Replicating an experiment creates an independent copy
   Scenario: Dataset changes queued when another experiment is opened are still saved
     Given a saved dataset of the editor has a cell edit or a row deletion that has not been sent yet
     When another experiment is opened within the dataset sync delay
-    Then the edit or deletion is sent once, to its own dataset, with the full record for an edit
+    Then the edit or deletion reaches its own dataset, with the full record for an edit
     And nothing of it is kept for the other experiment
 
   @integration
@@ -176,7 +176,8 @@ Feature: Replicating an experiment creates an independent copy
     Then the edits are sent to the first experiment
 
   @integration
-  Scenario: A dataset change already being sent is not sent again when another experiment is opened
-    Given a row deletion whose regular sync is already on its way
+  Scenario: A row edited again while its earlier write is on its way is sent with the newer value
+    Given a row of a saved dataset was edited and its regular write has not been answered
+    And the row is edited again
     When another experiment is opened
-    Then the deletion is not sent a second time
+    Then the newer value of the row reaches its own dataset
