@@ -111,6 +111,13 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the widget's period starts before the floor
     Then the widget shows "Span data from" and the floor's day
 
+  @integration
+  Scenario: The span data notice sits in the card footer, below a chart body that clips
+    Given a widget that reads span_metrics and a recorded span floor
+    When the widget's period starts before the floor
+    Then the "Span data from" notice is in the card's footer row, after the chart's body
+    And the chart's body clips a chart taller than its room, so the chart never covers the notice
+
   @unit @integration
   Scenario: A span widget whose period starts after the floor shows no notice
     Given a widget that reads span_metrics and a recorded span floor
@@ -167,8 +174,48 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
   @integration
   Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
     Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
-    When the gathered form of up-loops daily and steps runs 3 times and the shipped form 5 times
+    When up-loops daily and steps run 5 times in the gathered form and 5 times in the shipped form
     And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
     Then the shipped form answers every run below the cap, each run's peak under it
-    And it returns a row a day, the top 3 steps and repeated's one count, above 0 as every seeded trace loops
+    And the gathered form stops at the memory limit on every run
     And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: up-loops in the shipped form returns the rows the seed expects
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When up-loops daily, steps and repeated run in the shipped form
+    Then they return a row a day, the top 3 steps and repeated's one count
+    And repeated's count is above 0, as every seeded trace loops
+
+  @unit
+  Scenario: The spend comparison and rollout checks keep exact counts in a shape that bounds their memory
+    Given ck-kpis/spend and cost-verdict/spend, which count conversations in both periods
+    And ship-rollout/checks, which counts checks on the traces before and after the newest change
+    Then neither counts with uniq, uniqExact or any other distinct-count state
+    And the spend comparison groups by the conversation key, each trace by its first row, then counts the groups of each period
+    And the checks' evaluation read is bounded below by the period's start less 7 days, beside before_start
+
+  @integration
+  Scenario: The spend comparison and rollout checks return main's rows
+    Given a conversation with a trace in each period, one with two traces and a Langy trace, a trace whose anchor moved and one before both periods
+    And a release with checks in both windows, a trace with a row in each, a check with no trace row and one before before_start
+    And a release an hour into its week, with a check just after before_start and one just before it
+    When the spend comparison and the rollout checks run in main's form, frozen before the rewrite, and in the shipped form under each source list
+    Then both return the same row over each week, an empty one included
+    And a conversation counts once in each period it has a trace in, and a trace with two rows counts its check on each, as main's join did
+
+  @integration
+  Scenario: The spend comparison and rollout checks peak well below their earlier form at a scaled cap
+    Given 2.5M conversations in each period and a release with 3M evaluations months before it, under a 256 MiB cap
+    When ck-kpis/spend and ship-rollout/checks run 5 times in main's form and 5 times in the shipped form
+    Then the shipped form answers every run below the cap
+    And the checks' evaluation read goes to its floored twin, which main's never reached
+    And main's spend stops at the memory limit, and main's checks answers or stops there
+    And each query's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: The spend comparison and rollout checks in the shipped form return the seed's exact counts
+    Given the same seed
+    When ck-kpis/spend and ship-rollout/checks run in the shipped form
+    Then the spend comparison counts each period's 2.5M conversations and its priced cost exactly
+    And the rollout checks count each week's scored checks around the release, three in four passed
