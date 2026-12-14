@@ -15,6 +15,9 @@ import {
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 
+/** A priced fact is written up to three times, with these waits before each retry (ADR-250 9). */
+const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
+
 type SpendLogger = {
   error(fields: Record<string, unknown>, message: string): void;
   warn(fields: Record<string, unknown>, message: string): void;
@@ -45,6 +48,7 @@ type PiiRedactionSpendDeps = Readonly<{
   recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
   log: SpendLogger;
   now: () => number;
+  sleep: (ms: number) => Promise<void>;
 }>;
 
 /** Records a call at the price its routing decided; it reads no flag of its own (ADR-201). */
@@ -54,11 +58,14 @@ export class PiiRedactionSpendService {
     recordSpendPriced: (fact: PiiRedactionSpendPricedEventData) => Promise<void>;
     log?: SpendLogger;
     now?: () => number;
+    /** The wait before a retried write; a test passes one that resolves at once. */
+    sleep?: (ms: number) => Promise<void>;
   }): PiiRedactionSpendService {
     return new PiiRedactionSpendService({
       ...input,
       log: input.log ?? logger,
       now: input.now ?? (() => nowInstant().epochMilliseconds),
+      sleep: input.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     });
   }
 
@@ -93,7 +100,7 @@ export class PiiRedactionSpendService {
     });
 
     try {
-      await this.deps.recordSpendPriced(fact);
+      await this.#write(fact);
     } catch (error) {
       const fields = {
         organizationId: fact.organizationId,
@@ -115,5 +122,22 @@ export class PiiRedactionSpendService {
         "PII redaction model call not billed: its priced fact could not be recorded",
       );
     }
+  }
+
+  /**
+   * Writes the fact; a priced one is written again after a short wait, the same fact under the
+   * same request id, so a write that did land is still one fact downstream. A free one, and a
+   * shutdown's closed staging, which refuses every retry too, are written once.
+   */
+  async #write(fact: PiiRedactionSpendPricedEventData): Promise<void> {
+    for (const waitMs of PRICED_WRITE_RETRY_WAITS_MS) {
+      try {
+        return await this.deps.recordSpendPriced(fact);
+      } catch (error) {
+        if (fact.priceNanoUsd === 0 || isQueueStagingClosed(error)) throw error;
+        await this.deps.sleep(waitMs);
+      }
+    }
+    await this.deps.recordSpendPriced(fact);
   }
 }

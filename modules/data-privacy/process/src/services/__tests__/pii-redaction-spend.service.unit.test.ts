@@ -12,20 +12,31 @@ const NOW = 1_700_000_000_000;
 /** The recorder takes no flag reader: a call is priced as its routing decided (ADR-201). */
 function setup({
   dispatchFails = false,
+  failingWrites = 0,
   stagingClosed = false,
   noKey = false,
 }: {
   dispatchFails?: boolean;
+  /** How many writes fail before one goes through. */
+  failingWrites?: number;
   stagingClosed?: boolean;
   noKey?: boolean;
 } = {}) {
   const facts: PiiRedactionSpendPricedEventData[] = [];
+  const attempts: PiiRedactionSpendPricedEventData[] = [];
+  const waits: number[] = [];
   const errors: { fields: Record<string, unknown>; message: string }[] = [];
   const warnings: { fields: Record<string, unknown>; message: string }[] = [];
+  let failuresLeft = failingWrites;
   const spend = PiiRedactionSpendService.create({
     requestIdKey: noKey ? undefined : piiRedactionRequestIdKey("test-key-pepper"),
     recordSpendPriced: async (fact) => {
+      attempts.push(fact);
       if (dispatchFails) throw new Error("queue unreachable");
+      if (failuresLeft > 0) {
+        failuresLeft -= 1;
+        throw new Error("queue unreachable");
+      }
       if (stagingClosed) {
         throw new QueueStagingClosedError({
           queueName: "{event-sourcing/jobs}",
@@ -39,8 +50,11 @@ function setup({
       warn: (fields, message) => warnings.push({ fields, message }),
     },
     now: () => NOW,
+    sleep: async (ms) => {
+      waits.push(ms);
+    },
   });
-  return { spend, facts, errors, warnings };
+  return { spend, facts, attempts, waits, errors, warnings };
 }
 
 const call = {
@@ -107,10 +121,11 @@ describe("PiiRedactionSpendService", () => {
   describe("when the priced fact cannot be dispatched", () => {
     /** @scenario "A priced fact that cannot be recorded never fails the redaction" */
     it("resolves and logs the organization, the project, the request id and the price", async () => {
-      const { spend, errors } = setup({ dispatchFails: true });
+      const { spend, errors, attempts } = setup({ dispatchFails: true });
 
       await expect(spend.record(call)).resolves.toBeUndefined();
 
+      expect(attempts).toHaveLength(3);
       expect(errors).toHaveLength(1);
       expect(errors[0]?.fields).toEqual({
         organizationId: ORGANIZATION_ID,
@@ -119,6 +134,36 @@ describe("PiiRedactionSpendService", () => {
         priceNanoUsd: 500_000,
         errorName: "Error",
       });
+    });
+  });
+
+  describe("when the first write of a priced fact fails", () => {
+    /** @scenario "A failed priced spend write is retried under the same request id" */
+    it("writes it again after a short wait, the same fact under the same request id", async () => {
+      const { spend, facts, attempts, waits, errors } = setup({ failingWrites: 2 });
+
+      await spend.record(call);
+
+      expect(attempts).toHaveLength(3);
+      expect(new Set(attempts.map(({ requestId }) => requestId)).size).toBe(1);
+      expect(attempts.every((attempt) => attempt === attempts[0])).toBe(true);
+      expect(waits).toEqual([100, 200]);
+      expect(facts).toEqual([attempts[0]]);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  describe("when a free call's spend write fails", () => {
+    /** @scenario "A free call's spend write keeps today's handling" */
+    it("writes it once, waits for nothing, and logs it as before", async () => {
+      const { spend, attempts, waits, errors } = setup({ failingWrites: 1 });
+
+      await spend.record({ ...call, priced: false });
+
+      expect(attempts).toHaveLength(1);
+      expect(waits).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.fields).toMatchObject({ priceNanoUsd: 0, errorName: "Error" });
     });
   });
 
@@ -143,10 +188,12 @@ describe("PiiRedactionSpendService", () => {
   describe("when shutdown closed queue staging before a priced call's fact was sent", () => {
     /** @scenario "A priced call's fact refused at shutdown stays an error" */
     it("still logs the unbilled call at error, since nothing retries it on every path", async () => {
-      const { spend, errors, warnings } = setup({ stagingClosed: true });
+      const { spend, errors, warnings, attempts } = setup({ stagingClosed: true });
 
       await expect(spend.record(call)).resolves.toBeUndefined();
 
+      // A closed staging refuses every further write too, so it is not written again.
+      expect(attempts).toHaveLength(1);
       expect(warnings).toEqual([]);
       expect(errors).toHaveLength(1);
       expect(errors[0]?.fields).toMatchObject({
