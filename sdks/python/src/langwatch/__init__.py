@@ -1,15 +1,11 @@
 from warnings import warn
-from .utils.module import module_property
-from .telemetry.tracing import trace
-from .telemetry.sampling import sampling_rate
-from .telemetry.context import get_current_trace, get_current_span
-from .telemetry.span import span
+from ._lazy import lazy_attribute
+
+# Eager: `login` names both this function and its submodule, and a lazy export would
+# lose to the submodule once anything imported `langwatch.login` first.
 from .login import login
 from .state import get_api_key, get_endpoint
 from .__version__ import __version__
-from .utils.initialization import ensure_setup, setup
-from .prompts.types import FetchPolicy
-from .agent import AgentCall, AgentReply, Message, Param, connect_agent
 
 # Imported eagerly rather than lazily like the facades: a webhook receiver
 # verifies a delivery inside a request handler and never calls setup(), and
@@ -41,6 +37,14 @@ from typing import TYPE_CHECKING
 
 # Type hints for IntelliSense (only imported for typing)
 if TYPE_CHECKING:
+    from .telemetry.tracing import trace
+    from .telemetry.sampling import sampling_rate
+    from .telemetry.context import get_current_trace, get_current_span
+    from .telemetry.span import span
+    from .utils.initialization import ensure_setup, setup
+    from .prompts.types import FetchPolicy
+    from .agent import AgentCall, AgentReply, Message, Param, connect_agent
+    from langwatch import agent
     import langwatch.evaluations as evaluations
     import langwatch.experiment as experiment
     import langwatch.workflow as workflow
@@ -101,15 +105,23 @@ if TYPE_CHECKING:
     projects: ProjectsFacade
 
 
-@module_property
-def _endpoint():
-    return get_endpoint()
-
-
-@module_property
-def _api_key():
-    return get_api_key()
-
+# Resolved on first use, so `import langwatch` stays cheap: the code sandbox imports
+# `langwatch.agent._connector_block` cold for every connector block it runs (ADR-226).
+_LAZY_ATTRIBUTES = {
+    "trace": ".telemetry.tracing",
+    "sampling_rate": ".telemetry.sampling",
+    "get_current_trace": ".telemetry.context",
+    "get_current_span": ".telemetry.context",
+    "span": ".telemetry.span",
+    "ensure_setup": ".utils.initialization",
+    "setup": ".utils.initialization",
+    "FetchPolicy": ".prompts.types",
+    "AgentCall": ".agent",
+    "AgentReply": ".agent",
+    "Message": ".agent",
+    "Param": ".agent",
+    "connect_agent": ".agent",
+}
 
 # Lazy loading configuration
 _LAZY_MODULES = {
@@ -155,6 +167,10 @@ _LAZY_FACADES = {
 
 
 def __getattr__(name: str):
+    if name == "endpoint":
+        return get_endpoint()
+    if name == "api_key":
+        return get_api_key()
     if name in _LAZY_MODULES:
         if name == "dspy":
             return _get_dspy()
@@ -178,7 +194,9 @@ def __getattr__(name: str):
         globals()[name] = svc  # Cache for subsequent access
         return svc
 
-    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+    return lazy_attribute(
+        package=__name__, namespace=globals(), attributes=_LAZY_ATTRIBUTES, name=name
+    )
 
 
 def _get_dspy():

@@ -144,6 +144,12 @@
         "promptFile": "recipes-owasp-red-team.docs.txt"
       },
       {
+        "title": "Set up scenario tests that need seeded test data for each tenant or region",
+        "skill": "langwatch/skills/recipes/scenario-test-data",
+        "slashCommand": "/scenario-test-data",
+        "promptFile": "recipes-scenario-test-data.docs.txt"
+      },
+      {
         "title": "Test my CLI is well usable by AI agents",
         "skill": "langwatch/skills/recipes/test-cli-usability",
         "slashCommand": "/test-cli-usability",

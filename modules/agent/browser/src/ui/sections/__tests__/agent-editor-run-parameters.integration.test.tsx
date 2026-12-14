@@ -195,7 +195,7 @@ describe("the workflow agent editor's run parameters", () => {
 });
 
 describe("the HTTP and code agent editors", () => {
-  /** @scenario "The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show" */
+  /** @scenario "The HTTP, code and workflow editors each save the run parameters they show" */
   it("saves the parameter the user adds in the HTTP editor", async () => {
     const user = userEvent.setup();
     const agent = agentRow({
@@ -232,7 +232,7 @@ describe("the HTTP and code agent editors", () => {
     expect(onUpdate.mock.calls[0]?.[0].config.runParameters).toEqual([world]);
   });
 
-  /** @scenario "The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show" */
+  /** @scenario "The HTTP, code and workflow editors each save the run parameters they show" */
   it("saves the parameter the user adds in the code editor", async () => {
     const user = userEvent.setup();
     const agent = agentRow({

@@ -25,6 +25,7 @@ const unusedAgents: AgentClient = {
   getById: unused("getById"),
   create: unused("create"),
   update: unused("update"),
+  deriveConnectorInputSchema: unused("deriveConnectorInputSchema"),
   relatedEntities: unused("relatedEntities"),
   cascadeArchive: unused("cascadeArchive"),
   archive: unused("archive"),

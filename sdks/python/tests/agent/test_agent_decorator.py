@@ -18,7 +18,11 @@ import langwatch
 from langwatch.agent import AgentCall, AgentReply, ConnectedAgent, connect_agent
 from langwatch.agent import client as client_module
 from langwatch.agent.decorator import coerce_reply
-from langwatch.agent.schema import AgentParameterInvalid, AgentReplyInvalid
+from langwatch.agent.schema import (
+    AgentParameterInvalid,
+    AgentReplyInvalid,
+    input_schema_hash,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -557,17 +561,20 @@ def test_registration_frame_carries_the_agent_options():
         sticky=True,
     )
 
+    schema = {
+        "type": "object",
+        "properties": {"plan": {"type": "string", "default": "free"}},
+    }
     assert connected.registration() == {
         "name": "support-agent",
         "environment": "production",
-        "parameters": {
-            "type": "object",
-            "properties": {"plan": {"type": "string", "default": "free"}},
-        },
+        "parameters": schema,
         "concurrency": 10,
         "timeoutMs": 300000,
         "sticky": True,
         "hooks": {"setup": False, "teardown": False},
+        "inputSchema": schema,
+        "inputSchemaHash": input_schema_hash(schema),
     }
 
 

@@ -24,6 +24,7 @@ export function connectedAgentsOf(items: readonly AgentListItem[]): ConnectedAge
       selectable: agent.selectable,
       notSelectableReason: agent.notSelectableReason,
       parameters: agent.parameters,
+      ...(agent.inputSchema === undefined ? {} : { inputSchema: agent.inputSchema }),
       config: agent.config,
     }));
 }

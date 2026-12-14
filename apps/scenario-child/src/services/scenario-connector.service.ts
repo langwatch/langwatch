@@ -210,7 +210,7 @@ export class ScenarioConnectorService implements ScenarioHookCaller {
       codeTimeoutMs: connectorCodeTimeoutMs(timeoutMs),
     });
     const rawBody = await this.channel.post({ kind, workflow, input, timeoutMs });
-    return connectorBlockOutputs({ kind, rawBody });
+    return connectorBlockOutputs({ kind, rawBody, code: block.code });
   }
 
   /** Errors reach here uncut: a cut before the scrub could leave a secret's first characters. */

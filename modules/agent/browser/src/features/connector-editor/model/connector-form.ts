@@ -7,13 +7,11 @@ import {
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 import {
-  NO_RUN_PARAMETERS,
-  runParameterRowsFrom,
-  runParametersToSave,
-  type RunParameterErrors,
-  type RunParameterRows,
-} from "../../../model/run-parameter-rows.ts";
-import { CALL_STARTER } from "./connector-starters.ts";
+  CALL_STARTER,
+  isUntouchedBlock,
+  SETUP_STARTER,
+  TEARDOWN_STARTER,
+} from "./connector-starters.ts";
 
 /** The release flag the connector card and editor read; runs check the same flag (ADR-194). */
 export const SCENARIO_CONNECTOR_FLAG_KEY = FrontendFlags.release_scenario_connector_steps;
@@ -21,27 +19,27 @@ export const SCENARIO_CONNECTOR_FLAG_KEY = FrontendFlags.release_scenario_connec
 export type ConnectorForm = {
   name: string;
   callCode: string;
-  /** Null while the agent has no setup block. */
-  setupCode: string | null;
-  /** Null while the agent has no teardown block. */
-  teardownCode: string | null;
+  /** The pass-through starter while the agent has no setup block. */
+  setupCode: string;
+  /** The pass-through starter while the agent has no teardown block. */
+  teardownCode: string;
   secretNames: readonly string[];
   /** Seconds as typed; empty keeps the default budget. */
   timeoutSeconds: string;
-  /** Left out of the save while untouched, so the stored list is kept. */
-  runParameters: RunParameterRows;
-  /** Stored config fields this editor does not show, written back unchanged. */
+  /**
+   * Stored config fields this editor does not edit, written back unchanged: the derived input
+   * schema among them. Run parameters and fixture types are not read, carried or saved.
+   */
   kept: Readonly<Record<string, unknown>>;
 };
 
 export const EMPTY_CONNECTOR_FORM: ConnectorForm = {
   name: "",
   callCode: CALL_STARTER,
-  setupCode: null,
-  teardownCode: null,
+  setupCode: SETUP_STARTER,
+  teardownCode: TEARDOWN_STARTER,
   secretNames: [],
   timeoutSeconds: "",
-  runParameters: NO_RUN_PARAMETERS,
   kept: {},
 };
 
@@ -50,15 +48,14 @@ export function formFromAgent(agent: { name?: string | null; config?: unknown })
   const name = agent.name ?? "";
   const parsed = connectorAgentConfigSchema.safeParse(agent.config ?? {});
   if (!parsed.success) return { ...formFromRawConfig({ config: agent.config }), name };
-  const { call, setup, teardown, secretNames, timeoutMs, runParameters, ...kept } = parsed.data;
+  const { call, setup, teardown, secretNames, timeoutMs, ...kept } = parsed.data;
   return {
     name,
     callCode: call.code,
-    setupCode: setup?.code ?? null,
-    teardownCode: teardown?.code ?? null,
+    setupCode: setup?.code ?? SETUP_STARTER,
+    teardownCode: teardown?.code ?? TEARDOWN_STARTER,
     secretNames,
     timeoutSeconds: timeoutMs === undefined ? "" : String(timeoutMs / 1000),
-    runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,
   };
 }
@@ -72,9 +69,7 @@ export type ConnectorFormField =
   | "timeoutMs"
   | "config";
 
-export type ConnectorFormErrors = Partial<Record<ConnectorFormField, string>> & {
-  runParameters?: RunParameterErrors;
-};
+export type ConnectorFormErrors = Partial<Record<ConnectorFormField, string>>;
 
 export type ConnectorFormCheck =
   | { ok: true; config: ConnectorAgentConfig }
@@ -92,17 +87,18 @@ function timeoutMsOf(seconds: string): number | undefined {
   return Math.round(Number(seconds) * 1000);
 }
 
-function candidateConfigOf(
-  form: ConnectorForm,
-  lists: Record<string, unknown>,
-): Record<string, unknown> {
+/** An untouched pass-through is left out, so a run never starts a sandbox for a no-op. */
+function optionalBlock({ kind, code }: { kind: "setup" | "teardown"; code: string }) {
+  return isUntouchedBlock({ kind, code }) ? {} : { [kind]: blockOf(code) };
+}
+
+function candidateConfigOf(form: ConnectorForm): Record<string, unknown> {
   const timeoutMs = timeoutMsOf(form.timeoutSeconds);
   return {
     ...form.kept,
-    ...lists,
     call: blockOf(form.callCode),
-    ...(form.setupCode === null ? {} : { setup: blockOf(form.setupCode) }),
-    ...(form.teardownCode === null ? {} : { teardown: blockOf(form.teardownCode) }),
+    ...optionalBlock({ kind: "setup", code: form.setupCode }),
+    ...optionalBlock({ kind: "teardown", code: form.teardownCode }),
     secretNames: [...form.secretNames],
     ...(timeoutMs === void 0 ? {} : { timeoutMs }),
   };
@@ -120,11 +116,7 @@ const FIELD_BY_KEY: Readonly<Record<string, ConnectorFormField>> = {
 export function checkConnectorForm(form: ConnectorForm): ConnectorFormCheck {
   const errors: ConnectorFormErrors = {};
   if (form.name.trim().length === 0) errors.name = "Name is required";
-  const runParameters = runParametersToSave({ state: form.runParameters });
-  if (!runParameters.ok) errors.runParameters = runParameters.errors;
-  const parsed = connectorAgentConfigSchema.safeParse(
-    candidateConfigOf(form, runParameters.ok ? runParameters.patch : {}),
-  );
+  const parsed = connectorAgentConfigSchema.safeParse(candidateConfigOf(form));
   if (!parsed.success) addConfigIssues({ errors, issues: parsed.error.issues });
   if (!parsed.success || Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, config: parsed.data };
@@ -158,16 +150,24 @@ function blockCode({ block }: { block: unknown }): string | null {
  */
 function formFromRawConfig({ config }: { config: unknown }): Omit<ConnectorForm, "name"> {
   if (!isRecord(config)) return EMPTY_CONNECTOR_FORM;
-  const { call, setup, teardown, secretNames, timeoutMs, runParameters, ...kept } = config;
+  const {
+    call,
+    setup,
+    teardown,
+    secretNames,
+    timeoutMs,
+    runParameters: _dropped,
+    fixtureTypes: _alsoDropped,
+    ...kept
+  } = config;
   return {
     callCode: blockCode({ block: call }) ?? "",
-    setupCode: blockCode({ block: setup }),
-    teardownCode: blockCode({ block: teardown }),
+    setupCode: blockCode({ block: setup }) ?? SETUP_STARTER,
+    teardownCode: blockCode({ block: teardown }) ?? TEARDOWN_STARTER,
     secretNames: Array.isArray(secretNames)
       ? secretNames.filter((secret): secret is string => typeof secret === "string")
       : [],
     timeoutSeconds: typeof timeoutMs === "number" ? String(timeoutMs / 1000) : "",
-    runParameters: runParameterRowsFrom({ stored: runParameters }),
     kept,
   };
 }

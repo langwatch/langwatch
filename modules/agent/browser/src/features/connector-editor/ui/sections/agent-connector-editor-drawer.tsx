@@ -1,6 +1,6 @@
 /**
- * The Scenario Connector editor: the call, setup and teardown code LangWatch stores and runs,
- * and the secrets the blocks may read (ADR-194).
+ * The Scenario Connector editor: the call, setup and teardown code LangWatch stores and runs, the
+ * parameters that code declares (read only, ADR-226) and the secrets the blocks may read (ADR-194).
  * @see modules/agent/specs/scenario-connector-agent.feature
  */
 
@@ -27,7 +27,7 @@ export function AgentConnectorEditorDrawer(props: AgentConnectorEditorDrawerProp
       size="lg"
       resizable
       widthKey={AGENT_EDITOR_WIDTH_KEY}
-      title={editor.agentId ? "Edit Scenario Connector" : "New Scenario Connector"}
+      title={editor.agentId ? "Edit scenario connector" : "New scenario connector"}
       body={editor.isEnabled && !editor.readError ? "flush" : "padded"}
       bodyScroll={editor.isEnabled && !editor.readError ? "content" : "frame"}
       loading={editor.isEnabled && editor.isLoading}
@@ -45,6 +45,9 @@ export function AgentConnectorEditorDrawer(props: AgentConnectorEditorDrawerProp
           form={editor.form}
           errors={editor.errors}
           onChange={editor.change}
+          parameters={editor.parameters}
+          isDerivingParameters={editor.isDerivingParameters}
+          onBlocksSettled={editor.blocksSettled}
           projectId={editor.projectId}
           projectSecretNames={editor.projectSecretNames}
         />
@@ -60,7 +63,7 @@ function footerOf(editor: ConnectorAgentEditor): DrawerFooterProps {
   return {
     cancel,
     primaryAction: {
-      label: editor.agentId ? "Save Changes" : "Create Agent",
+      label: editor.agentId ? "Save connector" : "Create connector",
       onClick: editor.save,
       loading: editor.isSaving,
       "data-testid": "save-agent-button",

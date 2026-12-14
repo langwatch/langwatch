@@ -243,6 +243,24 @@ Feature: The run dialog
     And the values declared on the scenarios are already filled in
     And a name written on that line is sent as the run parameter of that name
 
+  # Parameters come from the agent's code types. Defaults live in the code and are read-only here:
+  # the line holds only overrides, and an empty line sends no parameters.
+  @integration
+  Scenario: The parameters an agent declares in code show their defaults and shapes
+    Given a typed connector whose code takes tier as free or gold with the default free, and region as eu or us with the default eu
+    And a scenario in the run declares a fixture parameter
+    When "Add parameters" is chosen with that connector to be tested
+    Then the line is empty, with "tier=free, region=eu" as its placeholder
+    And under the line tier reads "free or gold, default free" and region reads "eu or us, default eu"
+    And a run started with the line empty sends no parameters, so the code's default applies
+
+  @integration
+  Scenario: An agent that declares no parameters keeps the free-text line
+    Given an agent that declares no parameters
+    When "Add parameters" is chosen with that agent to be tested
+    Then the line is empty with its example placeholder
+    And no declared parameters are listed under it
+
   @integration
   Scenario: The compare chip turns the run into a comparison
     Given the run dialog with one agent chosen

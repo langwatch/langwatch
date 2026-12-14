@@ -44,6 +44,11 @@ export const agentTrpcTransport: TrpcRouterDeclaration<AgentApi, typeof agentTrp
       ),
     )
 
+    // Runs the blocks' code in the sandbox, so it asks what a save asks.
+    .procedure("deriveConnectorInputSchema")
+    .withPermission("evaluations:manage")
+    .handle(({ app, input }) => app.deriveConnectorInputSchema(input))
+
     .procedure("cascadeArchive")
     .withPermission("evaluations:manage")
     .handle(({ app, input, actor }) =>

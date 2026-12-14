@@ -26,6 +26,10 @@ import type {
 } from "./agent.queries.ts";
 import type * as agentQueriesModule from "./agent.queries.ts";
 import type { Agent, AgentWithFields } from "./agent.ts";
+import type {
+  ConnectorInputSchemaDerivation,
+  DeriveConnectorInputSchemaInput,
+} from "./config/connector.ts";
 import type { VoiceTransport } from "./config/voice.ts";
 import type { AgentCallInput, AgentCallContext, AgentCallResult } from "./connected-agent.call.ts";
 import type {
@@ -130,6 +134,10 @@ export interface AgentApi {
   create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields>;
   /** Appends a version authored by `caller`; the row stays the latest. */
   update(input: UpdateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields>;
+  /** A connector's input schema from its blocks' typed code, saved or not; stores nothing. */
+  deriveConnectorInputSchema(
+    input: DeriveConnectorInputSchemaInput,
+  ): Promise<ConnectorInputSchemaDerivation>;
   /** A labelled agent needs `agents:deploy` of `caller`; with no caller it is refused. */
   archive(input: ArchiveAgentCommand & { caller?: AgentCaller }): Promise<Agent>;
   cascadeArchive(

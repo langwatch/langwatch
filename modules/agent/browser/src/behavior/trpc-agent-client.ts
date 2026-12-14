@@ -15,12 +15,14 @@ import {
   agentSchema,
   agentSyncFromSourceSchema,
   agentWithFieldsSchema,
+  connectorInputSchemaDerivationSchema,
   findLinkedWorkflowIds,
   relatedAgentEntitiesSchema,
   type AgentApiAgentInput,
   type AssignAgentLabelInput,
   type RemoveAgentLabelInput,
   type CreateAgentCommand,
+  type DeriveConnectorInputSchemaInput,
   type UpdateAgentCommand,
 } from "@langwatch/agent-contract";
 import type { UiRpc } from "@langwatch/browser-host/capabilities";
@@ -73,6 +75,11 @@ export class TrpcAgentClient implements AgentClient {
   async update(input: UpdateAgentCommand) {
     const output = await this.rpc.mutate("agents.update", input);
     return agentWithFieldsSchema.parse(withDates(output));
+  }
+
+  async deriveConnectorInputSchema(input: DeriveConnectorInputSchemaInput) {
+    const output = await this.rpc.mutate("agents.deriveConnectorInputSchema", input);
+    return connectorInputSchemaDerivationSchema.parse(output);
   }
 
   /** The linked workflow, named by Workflow's own list: archived graphs are absent there. */

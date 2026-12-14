@@ -194,6 +194,13 @@
 		"userPrompt": "Would another provider be cheaper for my usage?"
 	},
 	{
+		"id": "scenario-test-data",
+		"label": "Scenario test data",
+		"description": "Set up scenario tests whose conversations need test data to exist first, run per organisation, tenant or region. The agent declares one parameters schema; each scenario sets only the values that matter; one generic setup keeps them, applies the defaults, generates the rest, creates the records and returns them as state, which LangWatch shows on the run and gives the judge; one teardown deletes them. Covers the three ways to run it, SDK-connected agent hooks, a Scenario Connector and scenarios in code with pytest, plus one run per organisation with `--param`. The user reviews every scenario before it is saved or run. Use when scenarios depend on seeded data, or must run per tenant or region.",
+		"category": "recipe",
+		"userPrompt": "Set up scenario tests that need seeded test data for each tenant or region"
+	},
+	{
 		"id": "scenarios",
 		"label": "Scenarios",
 		"description": "Test your AI agent with simulation-based scenarios. Covers writing scenario test code (Scenario SDK), creating platform scenarios via the `langwatch` CLI against a connected agent, reading the run parameters that agent declares so the scenarios and comparison runs turn its real levers, and red teaming for security vulnerabilities. Auto-detects whether to use code or platform approach based on context.",

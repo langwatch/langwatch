@@ -409,7 +409,7 @@ Feature: Scenario run parameters
   # --- Parameters declared on an authored agent ---
   #
   # A connected agent declares its parameters in its code. Every other agent
-  # but a voice agent (Scenario Connector, HTTP, code, workflow, signature)
+  # but a voice agent or a Scenario Connector (HTTP, code, workflow, signature)
   # declares them in its own config, as "runParameters", in the same shape:
   # name, description, default, type, options and required. Secrets stay
   # scenario-declared. A run reads them the way it reads a connected agent's:
@@ -417,10 +417,10 @@ Feature: Scenario run parameters
   # each target's names are checked against its own agent.
 
   @unit
-  Scenario: A Scenario Connector declares run parameters in its config
-    Given a Scenario Connector whose config declares "world" with the options "no-recent-traces" and "busy-project" and the default "no-recent-traces"
+  Scenario: A Scenario Connector declares no run parameters in its config
+    Given a Scenario Connector whose stored config holds "runParameters" declaring "world"
     When the agent's declared parameters are read
-    Then "world" is declared with its options and its default
+    Then it declares none, since a connector's inputs come from its blocks' typed code
 
   @unit
   Scenario: Every authored agent type but voice reads its declared parameters from its config
@@ -443,13 +443,13 @@ Feature: Scenario run parameters
 
   @unit
   Scenario: A stored declaration the platform cannot read hides only that entry
-    Given an authored agent whose stored "runParameters" hold an entry that no longer parses and "world"
+    Given an HTTP agent whose stored "runParameters" hold an entry that no longer parses and "world"
     When the agent's declared parameters are read
     Then it declares only "world", and its runs go on without the unreadable one
 
   @unit
   Scenario: An authored agent's stored object default is declared with it
-    Given an authored agent whose stored "runParameters" hold "customers" with an object default and "world"
+    Given an HTTP agent whose stored "runParameters" hold "customers" with an object default and "world"
     When the agent's declared parameters are read
     Then it declares "customers" with its object default, and "world"
 
@@ -615,7 +615,7 @@ Feature: Scenario run parameters
     Then the agent is saved declaring "max_items" with the options 5 and 10 and the default 10, as numbers
 
   @integration
-  Scenario: The HTTP, code, workflow and Scenario Connector editors each save the run parameters they show
+  Scenario: The HTTP, code and workflow editors each save the run parameters they show
     Given each of those editors open on an agent
     When the user adds "world" in its run parameters section and saves
     Then each one saves "world" in the agent's config
@@ -728,8 +728,8 @@ Feature: Scenario run parameters
     And the run target carries no override
     And the scenario runs with "world" set to "a"
 
-  # Decision 2026-12-10, drop scenario fixtures: a connector's stored fixture types are kept on its
-  # config but never read, so no schema fills, checks or orders an object value.
+  # Decision 2026-12-10, drop scenario fixtures: a connector's stored fixture types are dropped when
+  # its config is read, so no schema fills, checks or orders an object value.
   Rule: A connector's stored fixture types are not read
 
     @unit

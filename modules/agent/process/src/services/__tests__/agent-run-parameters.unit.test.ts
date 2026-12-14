@@ -12,36 +12,33 @@ const WORLD = {
   options: ["no-recent-traces", "busy-project"],
 };
 
-const CALL_BLOCK = {
-  language: "python",
-  code: "def execute(input):\n    return {'reply': 'hi'}\n",
-} as const;
+const HTTP_URL = "https://shop.test/chat";
 
 async function setup() {
   const fixture = createAgentAppFixture();
   await fixture.repositories.agents.create({
-    id: "agent_connector",
+    id: "agent_http",
     projectId: "project_1",
-    name: "Shop connector",
-    type: "connector",
-    config: { call: CALL_BLOCK, secretNames: [], runParameters: [WORLD] },
+    name: "Shop agent",
+    type: "http",
+    config: { url: HTTP_URL, runParameters: [WORLD] },
   });
 
   return fixture;
 }
 
-describe("given a Scenario Connector declaring world", () => {
+describe("given an HTTP agent declaring world", () => {
   describe("when a run reads the reference state of its target", () => {
     /** @scenario "A run reads what its target agent declares" */
     it("carries the declarations beside the agent's name", async () => {
       const { app } = await setup();
 
       const [state] = await app.getReferenceStates({
-        ids: ["agent_connector"],
+        ids: ["agent_http"],
         projectId: "project_1",
       });
 
-      expect(state).toMatchObject({ id: "agent_connector", name: "Shop connector" });
+      expect(state).toMatchObject({ id: "agent_http", name: "Shop agent" });
       expect(state?.parameters).toEqual([WORLD]);
       expect(state).not.toHaveProperty("config");
     });
@@ -53,12 +50,12 @@ describe("given a Scenario Connector declaring world", () => {
       const { app } = await setup();
 
       const updated = await app.update({
-        id: "agent_connector",
+        id: "agent_http",
         projectId: "project_1",
-        config: { call: CALL_BLOCK, secretNames: ["SHOP_KEY"] },
+        config: { url: HTTP_URL, outputPath: "reply" },
       });
 
-      expect(updated.config).toMatchObject({ secretNames: ["SHOP_KEY"], runParameters: [WORLD] });
+      expect(updated.config).toMatchObject({ outputPath: "reply", runParameters: [WORLD] });
     });
   });
 
@@ -68,13 +65,13 @@ describe("given a Scenario Connector declaring world", () => {
       const { app } = await setup();
 
       await app.update({
-        id: "agent_connector",
+        id: "agent_http",
         projectId: "project_1",
-        config: { call: CALL_BLOCK, secretNames: [], runParameters: [] },
+        config: { url: HTTP_URL, runParameters: [] },
       });
 
       const [state] = await app.getReferenceStates({
-        ids: ["agent_connector"],
+        ids: ["agent_http"],
         projectId: "project_1",
       });
       expect(state?.parameters).toEqual([]);

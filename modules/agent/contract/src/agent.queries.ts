@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { agentResponseSchema } from "./agent-rest.schemas.ts";
 import { agentSchema, agentViewSchema, agentWithFieldsSchema } from "./agent.ts";
-import { agentTypeSchema, connectedParameterDefinitionSchema } from "./config/index.ts";
+import {
+  agentTypeSchema,
+  connectedParameterDefinitionSchema,
+  inputSchemaDocumentSchema,
+} from "./config/index.ts";
 
 const agentPaginationSchemaDefinition = z.object({
   page: z.number().int().positive(),
@@ -65,7 +69,7 @@ const agentReferenceStateSchemaDefinition = z.object({
   lastSeenAt: z.date().nullable().optional(),
   /** The connected agent's environment, so a parameter refusal can name the target. */
   environment: z.string().nullable().optional(),
-  /** The run parameters the agent declares, read the way the agent view reads them. */
+  /** The run parameters as a run reads them: a typed connector's carry no default. */
   parameters: z.array(connectedParameterDefinitionSchema).optional(),
 });
 export interface AgentReferenceStateSchema extends Named<
@@ -170,6 +174,8 @@ const agentOverviewSchemaDefinition = z.intersection(
     ...agentResponseSchema
       .pick({ version: true, labels: true, createdBy: true, updatedBy: true })
       .partial().shape,
+    /** Every input the agent takes, as the drawer lists them (ADR-226); not on the REST API. */
+    inputSchema: inputSchemaDocumentSchema.optional(),
   }),
 );
 export interface AgentOverviewSchema extends Named<typeof agentOverviewSchemaDefinition> {}

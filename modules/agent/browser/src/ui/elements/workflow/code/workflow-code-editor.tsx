@@ -59,6 +59,7 @@ export function WorkflowCodeEditorModal({
   secretNames,
   renderSecretControls,
   renderModal,
+  title = "Code.py",
 }: {
   code: string;
   setCode: (code: string) => void;
@@ -70,6 +71,8 @@ export function WorkflowCodeEditorModal({
   secretNames: readonly string[];
   renderSecretControls?: (input: { onInsertSecret: (secretName: string) => void }) => ReactNode;
   renderModal: WorkflowCodeEditorModalHost;
+  /** The file name on the editor's tab. */
+  title?: string;
 } & WorkflowCodeEditorContractProps) {
   const [localCode, setLocalCode] = useState(code);
   const editorRef = useRef<MonacoEditorInstance | null>(null);
@@ -182,7 +185,7 @@ export function WorkflowCodeEditorModal({
             }}
           >
             <LuFileCode size={14} />
-            <Text textStyle="mono">Code.py</Text>
+            <Text textStyle="mono">{title}</Text>
           </HStack>
           <Box flex={1} />
           {renderSecretControls?.({ onInsertSecret: handleInsertSecret })}

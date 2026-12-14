@@ -13,6 +13,7 @@ import type {
   AgentVersions,
   AgentWithFields,
   AgentOverview,
+  ConnectorInputSchemaDerivation,
   RelatedAgentEntities,
 } from "@langwatch/agent-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
@@ -184,6 +185,9 @@ class TestAgentBrowser implements AgentClient {
   }
   update(): Promise<AgentWithFields> {
     return Promise.resolve(agent);
+  }
+  deriveConnectorInputSchema(): Promise<ConnectorInputSchemaDerivation> {
+    return Promise.reject(new Error("deriveConnectorInputSchema is not used by these tests"));
   }
   relatedEntities(): Promise<RelatedAgentEntities> {
     if (this.relatedError) return Promise.reject(this.relatedError);

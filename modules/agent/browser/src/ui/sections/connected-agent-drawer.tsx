@@ -5,7 +5,6 @@
  */
 
 import { Drawer } from "@langwatch/design-system/drawer";
-import { displayValue, jsonKindOf } from "@langwatch/design-system/json-value-text";
 import { ListTable } from "@langwatch/design-system/list-table";
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { formatDistanceToNow, toEpochMs } from "@langwatch/time";
@@ -13,6 +12,8 @@ import type { ReactNode } from "react";
 
 import type { ConnectedAgentBrowser } from "../../model/agent-client.ts";
 import { presenceLabel, scopeOf, sdkLabel } from "../../model/connected-agent-rows.ts";
+import { InputSchemaParameters } from "../blocks/input-schema-parameters.tsx";
+import { SectionTitle } from "../elements/section-title.tsx";
 import { AgentTestPanel } from "./agent-test-panel.tsx";
 
 export interface ConnectedAgentDrawerProps {
@@ -61,7 +62,7 @@ function AgentBody({
   return (
     <VStack align="stretch" gap={6} paddingBottom={6}>
       {inputs}
-      <ParametersTable agent={agent} />
+      <ParametersSection agent={agent} />
       <InstancesTable agent={agent} />
       <AgentTestPanel
         agentId={agent.id}
@@ -102,53 +103,15 @@ function PresenceLine({ agent }: { agent: ConnectedAgentBrowser }) {
   );
 }
 
-/**
- * The registration types every scalar, so an untyped parameter takes JSON (ADR-230); its default
- * names which kind.
- */
-function typeLabelOf(parameter: ConnectedAgentBrowser["parameters"][number]): string {
-  return parameter.type ?? jsonKindOf(parameter.defaultValue) ?? "JSON";
-}
-
-/** What the agent can be called with. */
-function ParametersTable({ agent }: { agent: ConnectedAgentBrowser }) {
+/** What the agent can be called with, as its code registered it. */
+function ParametersSection({ agent }: { agent: ConnectedAgentBrowser }) {
   return (
     <VStack align="stretch" gap={2} data-testid="connected-agent-parameters">
       <SectionTitle title="Parameters" />
-      {agent.parameters.length === 0 ? (
-        <Text fontSize="sm" color="fg.muted">
-          This agent declares no run parameters.
-        </Text>
-      ) : (
-        <ListTable density="compact" scroll="x" scrollLabel="Parameters">
-          <ListTable.Header>
-            <ListTable.Row>
-              <ListTable.ColumnHeader>Name</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader>Type</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader>Options</ListTable.ColumnHeader>
-              <ListTable.ColumnHeader>Default</ListTable.ColumnHeader>
-            </ListTable.Row>
-          </ListTable.Header>
-          <ListTable.Body>
-            {agent.parameters.map((parameter) => (
-              <ListTable.Row key={parameter.name}>
-                <ListTable.Cell mono>{parameter.name}</ListTable.Cell>
-                <ListTable.Cell>{typeLabelOf(parameter)}</ListTable.Cell>
-                <ListTable.Cell nowrap>
-                  {parameter.options?.length
-                    ? parameter.options.map(String).join(", ")
-                    : "any value"}
-                </ListTable.Cell>
-                <ListTable.Cell mono={typeof parameter.defaultValue === "object"}>
-                  {parameter.defaultValue === undefined
-                    ? "none"
-                    : displayValue(parameter.defaultValue)}
-                </ListTable.Cell>
-              </ListTable.Row>
-            ))}
-          </ListTable.Body>
-        </ListTable>
-      )}
+      <Text fontSize="sm" color="fg.muted">
+        Defaults come from your code; override per scenario.
+      </Text>
+      <InputSchemaParameters schema={agent.inputSchema} />
     </VStack>
   );
 }
@@ -189,13 +152,5 @@ function InstancesTable({ agent }: { agent: ConnectedAgentBrowser }) {
         </ListTable>
       )}
     </VStack>
-  );
-}
-
-function SectionTitle({ title }: { title: string }) {
-  return (
-    <Text fontSize="sm" fontWeight="medium">
-      {title}
-    </Text>
   );
 }

@@ -593,9 +593,16 @@ function useParameterBlockToggle({
   const { setShowParams, setParameterLine } = fields;
   const { setParameterRows, setRowsRequested, setSecretValues } = fields;
 
-  /** Opens the overrides on the values the scenarios declare. */
+  /**
+   * Opens the overrides on the values the scenarios declare. An agent's defaults live in its code
+   * or config and reach the run without the line, so they show as hints, never as values.
+   */
   const showParameters = useCallback(() => {
-    setParameterLine(formatParameterLine(parameterDefinitions));
+    setParameterLine(
+      formatParameterLine(
+        parameterDefinitions.filter((definition) => definition.source === "scenario"),
+      ),
+    );
     setParameterRows(null);
     setRowsRequested(false);
     setShowParams(true);

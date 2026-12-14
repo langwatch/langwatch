@@ -18,10 +18,10 @@ Use [`connectAgent`](/agent-testing/connect-your-agent) when the agent's code, d
 1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**, listed after Code Agent.
 2. Enter a **Name**.
 3. Write the **Call** block. Add a **Setup** or **Teardown** block if the scenario needs test data.
-4. Pick the **Secrets** the blocks may read, and set any **Run parameters** and an optional **Call timeout (seconds)**.
+4. Pick the **Secrets** the blocks may read, and set an optional **Call timeout (seconds)**.
 5. Create the agent, then choose it as the run target of a scenario.
 
-You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames`, `timeoutMs` and `runParameters`. A `fixturesDatasetId` or `fixtureTypes` from an earlier version is still accepted and kept on save, and LangWatch ignores it.
+You can also create a connector with `POST /api/v1/agents` and the agent type `connector`. Its config holds the fields `call`, `setup`, `teardown`, `secretNames` and `timeoutMs`. A `fixturesDatasetId` from an earlier version is still accepted, and LangWatch ignores it.
 
 ## What are the setup, call and teardown blocks
 
@@ -49,34 +49,74 @@ Every block receives its inputs in the `input` dict. The table shows which block
 The editor starts each block with this code:
 
 ```python
-# Call
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class Message(TypedDict):
+    role: str
+    content: Any
+
+
+class CallInput(TypedDict):
+    message: str  # the user's message this turn
+    # the whole conversation, this message included
+    history: list[Message]
+    state: dict  # the run's state
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    # send it so a retried turn is not applied twice
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # input["message"]: the user's message this turn
-        # input["history"]: the whole conversation, this message included, each {"role": ..., "content": ...}
-        # input["state"]: the run's state
-        # input["threadId"]: the scenario's conversation id, the same for every block of the run
-        # input["idempotencyKey"]: send it so a retried turn is not applied twice
+    def __call__(self, input: CallInput):
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later
+        # turns, teardown and the judge.
         return {"reply": f"You said: {input['message']}"}
 ```
 
 ```python
-# Setup
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class SetupInput(TypedDict):
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters; an object or list value arrives as JSON.
-        # Return the state the call and teardown blocks get, and optional run-scoped secrets.
-        return {"state": {"accountId": "acc_1"}}
+    def __call__(self, input: SetupInput):
+        # Runs once before the run. Make the test data it needs, for
+        # example an account in your API, and return it as state:
+        # {"state": {"accountId": ...}}. Call and teardown get that
+        # state.
+        # Run parameters are typed, defaulted arguments after input,
+        # e.g. tier: Literal["free", "gold"] = "free".
+        return {"state": {}}
 ```
 
 ```python
-# Teardown
+# No imports needed for Any, Literal, Optional, TypedDict (typing)
+# or BaseModel, Field (pydantic).
+
+
+class TeardownInput(TypedDict):
+    state: dict  # the run's state: setup's, or a call's update
+    params: dict  # the run's parameter values
+    # the scenario's conversation id, the same for every block
+    threadId: str
+    idempotencyKey: str
+
+
 class Code:
-    def __call__(self, input: dict):
-        # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
+    def __call__(self, input: TeardownInput):
+        # Runs once after the run. Remove what setup made.
         return {}
 ```
 
@@ -127,9 +167,23 @@ For the test data above, setup returns:
 
 Set every field the scenario's criteria depend on, even when it matches setup's default, such as the order's `total`. The [in-the-app cookbook](/cookbooks/scenario-testing-in-the-app) has setup, call and teardown blocks that do this, in full.
 
+### Recommended: one generic setup
+
+One connector serves every scenario that calls the same API. Its setup block creates whatever the scenario sets, for any kind of record it knows: the scenario's values kept, and the fields left out generated. A new scenario is then new values, not a new connector or a new block. Teardown deletes what the state names.
+
 ## How do run parameters work in a Scenario Connector
 
-The connector editor has a run-parameters list. Every block receives the values of a run as `input["params"]`: every value the scenario or the run sets, object and list values included. See [Run parameters](/agent-testing/run-parameters).
+A connector does not declare its parameters in a list. They come from the code: each typed argument after `input` in a block's `__call__` is a parameter, and its default in the code is its default value.
+
+```python
+class Code:
+    def __call__(self, input: SetupInput, tier: Literal["free", "gold"] = "free", org_id: str = "org_sandbox"):
+        ...
+```
+
+`Literal`, `BaseModel` and the other typing names in the starter's header need no import. A `Literal` becomes a closed list of options, and a `BaseModel`, `TypedDict`, `dict` or `list` argument takes a JSON object or list, which the scenario sets as the parameter's value.
+
+The editor's **Parameters** table shows what the code declares, read-only, with each parameter's default and which blocks use it under **Used by**. Each scenario overrides the values it cares about. The block receives them as the arguments, and `input["params"]` still holds every value the scenario or the run sets, object and list values included, as JSON. HTTP, code and workflow agents declare theirs in their config instead: see [Run parameters](/agent-testing/run-parameters).
 
 ## What are the limits
 

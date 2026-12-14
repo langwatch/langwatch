@@ -2,6 +2,7 @@
  * The Scenario Connector agent's config as the agent module reads it (ADR-194).
  * @vitest-environment node
  * @see modules/agent/specs/scenario-connector-agent.feature
+ * @see modules/scenario/specs/scenario-run-hooks.feature
  */
 import { describe, expect, it } from "vitest";
 
@@ -117,6 +118,29 @@ describe("connectorAgentConfigSchema", () => {
       expect(
         connectorAgentConfigSchema.validate({ call: block(), timeoutMs: CONNECTOR_TIMEOUT_MIN_MS }),
       ).toBe(true);
+    });
+  });
+
+  describe("given a config stored with a fixtures dataset", () => {
+    /** @scenario "A stored connector config with a fixtures dataset still parses and keeps it" */
+    it("keeps the fixturesDatasetId", () => {
+      const stored = { call: block(), secretNames: [], fixturesDatasetId: "dataset_1" };
+
+      expect(parseAgentConfig("connector", stored)).toEqual(stored);
+    });
+  });
+
+  describe("given a config stored with run parameters and fixture types", () => {
+    /** @scenario "A connector config declares no run parameters or fixture types" */
+    it("keeps neither", () => {
+      const stored = {
+        call: block(),
+        secretNames: [],
+        runParameters: [{ name: "world" }],
+        fixtureTypes: [{ name: "users", list: true, schema: { type: "object" } }],
+      };
+
+      expect(parseAgentConfig("connector", stored)).toEqual({ call: block(), secretNames: [] });
     });
   });
 });

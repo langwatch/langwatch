@@ -32,7 +32,7 @@ We will have one contract.
 7. **Refusal.** Saved values that fail the live schema refuse the run before setup; the run page names the fields and offers "Re-save inputs". The hash is only a per-(scenario, agent) "schema changed" hint.
 8. **Show everything.** The run page shows the filled input, state and teardown result, and a hosted run links to its code version. Offline, the form reads "schema from <time>".
 9. **The Connector is the same SDK code, hosted by LangWatch**, for teams without a server: no pasted code, no second schema.
-10. **Migration.** Existing connectors' `fixtureTypes` stay readable as a derived schema. Once hosting ships, the fixture-types editor goes, and pasted setup/teardown is frozen: it still runs and carries a "legacy, read-only" badge.
+10. **No migration.** No one uses the connector yet, so its `fixtureTypes` and `runParameters` are removed outright: the config schema drops them, a connector's inputs come only from its blocks' typed code, and the platform fills nothing for it.
 
 The schema also drives the run dialog, run drawer, public API (values in, filled input out) and generated docs.
 
@@ -74,17 +74,17 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 - `sdks/python/src/langwatch/agent/{decorator,schema}.py`, `sdks/typescript/src/agent/{define,schema}.ts`: input model, hash, fill, return `input`.
 - `apps/scenario-child/src/services/scenario-connector.service.ts`: runs hosted SDK code.
 
-**Remove** (once nothing stored needs them):
+**Remove:**
 
 - `connector-fixture-types-editor.tsx`, `model/fixture-type-rows.ts`, `fixtureTypes` editing in `connector-form.ts`;
 - `fillFixture`, `fillDeclaredFixtures`, `assertFixtureReferencesResolve`, `assertScenarioFixturesFitDeclaredTypes`;
-- the preview fill in `scenario-parameter-draft.ts`. (`readConnectorFixtureTypes` stays for migration.)
+- the preview fill in `scenario-parameter-draft.ts`; `readConnectorFixtureTypes`.
 
 ## Slices (one PR each, nothing frozen before its replacement ships)
 
 1. Protocol and storage.
 2. Python and TypeScript SDKs.
-3. Server: validate on save and at run start, record `input`. Send raw values only to agents that declare an input schema in SDK code; legacy connectors keep the platform fill until migrated (slice 6).
+3. Server: validate on save and at run start, record `input`. Send raw values only to agents that declare an input schema in SDK code; a connector is filled only by its code.
 4. UI: Setup inputs form, "Re-save inputs", run page, drawer, API, docs.
 5. Hosted SDK code for the Connector.
 6. Connector migration: remove the editor, freeze pasted setup/teardown with the badge.
@@ -106,7 +106,7 @@ The hook record gains `input`; state stays capped by `STATE_MAX_BYTES` (`connect
 2. How is a secret field marked?
 3. Is the pasted call block frozen too?
 4. Does the Go SDK join?
-5. When are legacy `fixtureTypes` deleted?
+5. (Settled: deleted with the connector's `runParameters`, no migration.)
 
 ## References
 

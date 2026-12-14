@@ -2338,18 +2338,6 @@ export interface operations {
                         isCustom?: boolean;
                         /** @constant */
                         behave_as?: "evaluator";
-                        /** @description The run parameters this agent declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name; a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update keeps the stored list; an empty list clears it. */
-                        runParameters?: {
-                            name: string;
-                            description?: string;
-                            defaultValue?: (string | number | boolean) | ({
-                                [key: string]: components["schemas"]["JsonValue"];
-                            } | components["schemas"]["JsonValue"][]);
-                            /** @enum {string} */
-                            type?: "string" | "number" | "boolean";
-                            options?: (string | number | boolean)[];
-                            required?: boolean;
-                        }[];
                         call: {
                             /** @enum {string} */
                             language: "python";
@@ -2369,8 +2357,21 @@ export interface operations {
                         secretNames?: string[];
                         /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
                         fixturesDatasetId?: string;
-                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
-                        fixtureTypes?: unknown[];
+                        inputSchema?: {
+                            [key: string]: unknown;
+                        };
+                        inputSchemaHash?: string;
+                        inputSchemaUsedBy?: {
+                            [key: string]: ("setup" | "call" | "teardown")[];
+                        };
+                        inputSchemaIssue?: {
+                            /** @enum {string} */
+                            reason: "code_error" | "timed_out" | "unavailable";
+                            /** @enum {string} */
+                            block?: "setup" | "call" | "teardown";
+                            line?: number;
+                            message: string;
+                        };
                         timeoutMs?: number;
                     };
                 };

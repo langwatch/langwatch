@@ -76,6 +76,14 @@ Feature: Parameter autocomplete
     When the parameter line is empty
     Then its placeholder reads "model=gpt-5-mini"
 
+  # An empty line runs on the agent's code defaults, so the example shows exactly those.
+  @unit
+  Scenario: The placeholder reads an agent's code defaults
+    Given a scenario that declares "prompts" with a fixture default
+    And an agent whose code defaults "model" to "gpt-5-mini" and "region" to "eu"
+    When the parameter line is empty
+    Then its placeholder reads "model=gpt-5-mini, region=eu"
+
   # --- Where the field sits ---
 
   @integration

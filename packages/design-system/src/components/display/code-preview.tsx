@@ -47,6 +47,18 @@ interface CodePreviewProps {
    * its own start, so code keeps its shape. Off, the body scrolls sideways.
    */
   wrap?: boolean;
+  /**
+   * The number the first line of `code` carries in the gutter, for a window cut from a longer
+   * file.
+   */
+  firstLine?: number;
+  /**
+   * A gutter number to tint as the line to look at, such as one that failed. Needs
+   * `lineNumbers`.
+   */
+  highlightLine?: number;
+  /** What Copy writes; defaults to `code`. For a preview that shows only a slice of a file. */
+  copyText?: string;
 }
 
 const COMPACT_BODY = {
@@ -84,19 +96,21 @@ function gutters({
   code,
   diff,
   lineNumbers,
+  firstLine,
 }: {
   code: string;
   diff: boolean;
   lineNumbers: boolean;
+  firstLine: number;
 }): { body: string; lines: { kind: DiffLineKind; gutter: string }[] } {
   if (!diff) {
     const count = code.split("\n").length;
-    const width = String(count).length;
+    const width = String(firstLine + count - 1).length;
     return {
       body: code,
       lines: Array.from({ length: count }, (_, index) => ({
         kind: "context",
-        gutter: lineNumbers ? `${String(index + 1).padStart(width)}  ` : "",
+        gutter: lineNumbers ? `${String(firstLine + index).padStart(width)}  ` : "",
       })),
     };
   }
@@ -125,6 +139,7 @@ const GUTTERED = {
     color: "fg.subtle",
     userSelect: "none",
   },
+  "& .line[data-highlight=true]": { background: "red.subtle" },
   "& .line[data-diff=add]": { background: "green.subtle" },
   "& .line[data-diff=add]::before": { color: "green.fg" },
   "& .line[data-diff=remove]": { background: "red.subtle" },
@@ -159,6 +174,30 @@ const bodyCss = ({
   },
 });
 
+/** Per-line Shiki data for a gutter: the diff kind, the gutter text, and the tinted line. */
+function gutterLineData({
+  lines,
+  diff,
+  firstLine,
+  highlightLine,
+}: {
+  lines: { kind: DiffLineKind; gutter: string }[];
+  diff: boolean;
+  firstLine: number;
+  highlightLine: number | undefined;
+}): (line: number) => Record<string, string> | undefined {
+  return (line: number) => {
+    const at = lines[line - 1];
+    if (!at) return undefined;
+    const isHighlighted = !diff && highlightLine === firstLine + line - 1;
+    return {
+      diff: at.kind,
+      gutter: at.gutter,
+      ...(isHighlighted ? { highlight: "true" } : {}),
+    };
+  };
+}
+
 /** One house window for every code sample: title bar, copy button, Shiki body. */
 export function CodePreview({
   code,
@@ -169,22 +208,22 @@ export function CodePreview({
   lineNumbers = false,
   compact = false,
   wrap = compact,
+  firstLine = 1,
+  highlightLine,
+  copyText = code,
 }: CodePreviewProps): React.ReactElement | null {
   const { colorMode } = useColorMode();
   const { copied, copy } = useCopyToClipboard();
   const [highlighted, setHighlighted] = useState<{ key: string; html: string } | null>(null);
   const guttered = diff || lineNumbers;
-  const key = `${colorMode}\u0000${language}\u0000${diff}\u0000${lineNumbers}\u0000${code}`;
+  const key = `${colorMode}\u0000${language}\u0000${diff}\u0000${lineNumbers}\u0000${firstLine}\u0000${highlightLine}\u0000${code}`;
 
   useEffect(() => {
     let cancelled = false;
     const highlight = colorMode === "dark" ? codeToHtmlDark : codeToHtml;
-    const { body, lines } = gutters({ code, diff, lineNumbers });
+    const { body, lines } = gutters({ code, diff, lineNumbers, firstLine });
     const lineData = guttered
-      ? (line: number) => {
-          const at = lines[line - 1];
-          return at ? { diff: at.kind, gutter: at.gutter } : undefined;
-        }
+      ? gutterLineData({ lines, diff, firstLine, highlightLine })
       : undefined;
     void highlight({ code: body, lang: language, lineData }).then((html) => {
       if (!cancelled) setHighlighted({ key, html });
@@ -192,7 +231,7 @@ export function CodePreview({
     return () => {
       cancelled = true;
     };
-  }, [code, language, colorMode, key, diff, lineNumbers, guttered]);
+  }, [code, language, colorMode, key, diff, lineNumbers, guttered, firstLine, highlightLine]);
 
   if (!code) return null;
   const html = highlighted?.key === key ? highlighted.html : null;
@@ -216,7 +255,7 @@ export function CodePreview({
           {...chrome.copy}
           variant="ghost"
           aria-label={copied ? "Copied" : "Copy code"}
-          onClick={() => copy(code)}
+          onClick={() => copy(copyText)}
         >
           {copied ? <Check size={14} /> : <Copy size={14} />}
         </IconButton>

@@ -1,5 +1,7 @@
-import { Field, Input } from "@langwatch/design-system/primitives";
+import { DEFAULT_CALL_TIMEOUT_MS } from "@langwatch/agent-contract";
+import { Field, HStack, Input, Text } from "@langwatch/design-system/primitives";
 
+/** The call block's budget per message, in seconds; empty keeps the platform default. */
 export function ConnectorTimeoutField({
   timeoutSeconds,
   error,
@@ -11,17 +13,28 @@ export function ConnectorTimeoutField({
 }) {
   return (
     <Field.Root invalid={Boolean(error)}>
-      <Field.Label>Call timeout (seconds)</Field.Label>
-      <Input
-        type="number"
-        min={1}
-        value={timeoutSeconds}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="Default"
-        data-testid="connector-timeout-input"
-      />
-      <Field.HelperText>How long the call block may take each turn.</Field.HelperText>
-      {error && <Field.ErrorText>{error}</Field.ErrorText>}
+      <Field.Label>Call timeout</Field.Label>
+      <HStack gap={2}>
+        <Input
+          type="number"
+          min={1}
+          width="120px"
+          value={timeoutSeconds}
+          onChange={(event) => onChange(event.target.value)}
+          placeholder={String(DEFAULT_CALL_TIMEOUT_MS / 1000)}
+          data-testid="connector-timeout-input"
+        />
+        <Text as="span" fontSize="sm" color="fg.muted">
+          seconds per message
+        </Text>
+      </HStack>
+      {error ? (
+        <Field.ErrorText>{error}</Field.ErrorText>
+      ) : (
+        <Field.HelperText>
+          Empty uses the default, {DEFAULT_CALL_TIMEOUT_MS / 1000} seconds.
+        </Field.HelperText>
+      )}
     </Field.Root>
   );
 }

@@ -19,6 +19,7 @@ it("binds every existing tRPC procedure once and preserves its permission", () =
     ["getById", "query", "evaluations:view"],
     ["create", "mutation", "evaluations:manage"],
     ["update", "mutation", "evaluations:manage"],
+    ["deriveConnectorInputSchema", "mutation", "evaluations:manage"],
     ["cascadeArchive", "mutation", "evaluations:manage"],
     ["delete", "mutation", "evaluations:manage"],
     ["getCopies", "query", "evaluations:view"],

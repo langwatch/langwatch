@@ -294,7 +294,8 @@ describe("the connected agent drawer opened by address", () => {
         owner: null,
         selectable: true,
         notSelectableReason: null,
-        parameters: [{ name: "model", type: "string" }],
+        parameters: [],
+        inputSchema: { type: "object", properties: { model: { type: "string" } } },
         config: {},
       },
     ];

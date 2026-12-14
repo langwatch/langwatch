@@ -1,5 +1,9 @@
 /** The connector editor's module doubles, imported by each test's `vi.mock` factory. */
 
+import type {
+  ConnectorInputSchemaDerivation,
+  DeriveConnectorInputSchemaInput,
+} from "@langwatch/agent-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
@@ -18,13 +22,27 @@ export const connectorState: {
   /** A save in flight, as the mutation reports it. */
   savePending: boolean;
   secrets: readonly { name: string }[];
+  /** What the next derive of the unsaved blocks answers. */
+  derivation: ConnectorInputSchemaDerivation;
 } = {
   flagOn: true,
   agentById: void 0,
   agentByIdError: void 0,
   savePending: false,
   secrets: [],
+  derivation: nothingDeclared(),
 };
+
+/** A derive of blocks that take only `input`. */
+export function nothingDeclared(): ConnectorInputSchemaDerivation {
+  return { status: "derived", blocks: {}, inputSchema: null, usedBy: {} };
+}
+
+/** Stands in for the server's derive: answers `connectorState.derivation`. */
+export const deriveMock = vi.fn(
+  async (_input: DeriveConnectorInputSchemaInput): Promise<ConnectorInputSchemaDerivation> =>
+    connectorState.derivation,
+);
 
 /** What a save answers: the stored agent, at once unless a test holds it back. */
 export const createMock = vi.fn(async (input: { name: string }) => ({ id: "agent_new", ...input }));
@@ -81,14 +99,17 @@ export const codeEditorDouble = {
     code,
     setCode,
     onClose,
+    title,
   }: {
     open: boolean;
+    title?: string;
     code: string;
     setCode: (code: string) => void;
     onClose: () => void;
   }) =>
     open ? (
       <div>
+        <span data-testid="code-editor-title">{title}</span>
         <textarea
           aria-label="Block code"
           value={code}
@@ -101,8 +122,16 @@ export const codeEditorDouble = {
     ) : null,
 };
 
+/** The preview's code as plain text, with the Copy button the real one carries. */
 export const codePreviewDouble = {
-  CodePreview: ({ code }: { code: string }) => <pre>{code}</pre>,
+  CodePreview: ({ code, filename }: { code: string; filename?: string }) => (
+    <div>
+      <button type="button" aria-label={`Copy ${filename ?? "code"}`}>
+        Copy
+      </button>
+      <pre>{code}</pre>
+    </div>
+  ),
 };
 
 export const SAVED_CONNECTOR = {

@@ -11,11 +11,14 @@ import type {
   AgentParameterValue,
   CallRun,
   JsonSchemaObject,
+  RegisterAgent,
   ScenarioState,
 } from "./protocol";
 import {
   AgentParameterError,
   createParameterReader,
+  inputSchemaHash,
+  inputSchemaProblem,
   parameterSpecsFromSchema,
   toParameterSchema,
   type InferStandardOutput,
@@ -248,6 +251,26 @@ const clampTimeout = ({
   return Math.floor(timeoutMs);
 };
 
+/**
+ * The setup inputs register sends (ADR-226): the parameter schema, unflattened, and
+ * its hash. One register would refuse is left out with a warning, so the agent still
+ * registers with its `parameters` alone.
+ */
+const registeredInputSchema = ({
+  schema,
+  logger,
+  name,
+}: {
+  schema: JsonSchemaObject;
+  logger: Logger;
+  name: string;
+}): Pick<RegisterAgent, "inputSchema" | "inputSchemaHash"> => {
+  const problem = inputSchemaProblem(schema);
+  if (problem === null) return { inputSchema: schema, inputSchemaHash: inputSchemaHash(schema) };
+  logger.warn(`agent "${name}" registers without an input schema, ${problem}`);
+  return {};
+};
+
 const readApiKey = (explicit: string | undefined): string | undefined => {
   const candidate = explicit ?? process.env.LANGWATCH_API_KEY;
   return typeof candidate === "string" && candidate.trim() !== "" ? candidate.trim() : undefined;
@@ -319,6 +342,7 @@ export function connectAgent(
       name,
       environment,
       parameters,
+      ...registeredInputSchema({ schema: parameters, logger, name }),
       concurrency,
       timeoutMs,
       ...(options.sticky ? { sticky: true } : {}),

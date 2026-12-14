@@ -9,6 +9,11 @@ import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal, toDate } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
+import type {
+  StudioClientEvent,
+  WorkflowApi,
+  WorkflowRunAnswer,
+} from "@langwatch/workflow-contract";
 
 import { MemoryAgentChannels } from "../../channels/memory/memory.agent.channels.ts";
 import type {
@@ -61,6 +66,36 @@ export function secretStoreFixture(initial: Record<string, string> = {}) {
   return { secrets, values };
 }
 
+/** What the derive answers for blocks that take nothing after `input`. */
+export const UNTYPED_DERIVE_OUTPUTS = {
+  blocks: {},
+  inputSchema: { type: "object", properties: {} },
+  usedBy: [],
+};
+
+/**
+ * A code runner that answers every derive with `outputs` (or `answer` whole) and records each run,
+ * standing in for the sandbox, which no unit test reaches.
+ */
+export function codeRunnerFixture(
+  reply: { outputs?: unknown; answer?: WorkflowRunAnswer | Error } = {},
+) {
+  const runs: { projectId: string; event: StudioClientEvent }[] = [];
+  const codeRunner = createApiFixture<WorkflowApi>({
+    executeStudioEventSync: async ({ projectId, event }) => {
+      runs.push({ projectId, event });
+      if (reply.answer instanceof Error) throw reply.answer;
+      return (
+        reply.answer ?? {
+          status: "success",
+          nodes: { connector_derive: { outputs: reply.outputs ?? UNTYPED_DERIVE_OUTPUTS } },
+        }
+      );
+    },
+  });
+  return { codeRunner, runs };
+}
+
 export function createAgentAppFixture(
   options: {
     auditLog?: AuditLogApi;
@@ -71,6 +106,7 @@ export function createAgentAppFixture(
     users?: UserApi;
     repositories?: AgentRepositories;
     config?: AgentServerConfig;
+    codeRunner?: WorkflowApi;
   } = {},
 ) {
   const repositories = options.repositories ?? MemoryAgentRepositories.create();
@@ -92,7 +128,9 @@ export function createAgentAppFixture(
     resources,
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     repositories,
-    channels: MemoryAgentChannels.create(),
+    channels: MemoryAgentChannels.create({
+      bound: { codeRunner: options.codeRunner ?? codeRunnerFixture().codeRunner },
+    }),
   });
   const archivedFacts: RecordAgentArchivedCommandData[] = [];
   const changedFacts: RecordAgentChangedCommandData[] = [];
