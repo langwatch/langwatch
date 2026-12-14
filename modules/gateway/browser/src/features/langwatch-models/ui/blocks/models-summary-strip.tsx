@@ -1,5 +1,5 @@
-import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
-import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
+import { Grid, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
 
 import { freeAllowanceText } from "../../model/free-allowance-text.ts";
 import type { ModelsCreditBalance } from "../../model/models-credit.ts";
@@ -38,7 +38,8 @@ export function ModelsSummaryStrip({
 }) {
   return (
     <VStack align="stretch" gap={2} data-testid="models-summary-strip">
-      <StatTileGrid columns={3}>
+      {/* Wide enough for "1.00 of 1.00 USD left", so a narrow page wraps a tile, not the text. */}
+      <Grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 240px), 1fr))" gap={3}>
         <ModelsCreditSlot credit={credit} />
         {spent.state === "loading" && <FigureSkeleton label="Spent this month" />}
         {spent.state === "read" && (
@@ -52,7 +53,7 @@ export function ModelsSummaryStrip({
             <StatTileFigure>{freeAllowanceText(allowance.value)}</StatTileFigure>
           </StatTile>
         )}
-      </StatTileGrid>
+      </Grid>
       {spent.state === "read" && spent.value.isPartial && (
         <Text fontSize="xs" color="fg.muted" data-testid="models-spend-partial-note">
           Spent this month covers the projects you have access to.
