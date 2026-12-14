@@ -181,6 +181,10 @@ export class NurturingModule implements NurturingApi {
         deliver: (input) => delivery.deliver(input),
         organizationMembers: async (organizationId) =>
           (await dependencies.organizations.getAllMembers({ organizationId })).map(({ id }) => id),
+        projectOrganization: async (projectId) => {
+          const placement = await repositories.projects.getPlacement({ projectId });
+          return placement.outcome === "unknown" ? null : placement.organizationId;
+        },
         guidedTurnFailed: (data) => delivery.deliverGuidedTurnFailed(data),
         usageReportReceived: (input) => delivery.deliverUsageReport(input),
         evaluationsCompleted: (input) => milestones.evaluationsCompleted(input),

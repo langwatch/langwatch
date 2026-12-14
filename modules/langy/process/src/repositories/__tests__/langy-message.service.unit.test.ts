@@ -1,11 +1,10 @@
 import { LangyConversationNotFoundError } from "@langwatch/langy-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { LangyMessageService } from "../../services/langy-message.service.ts";
-import type {
-  LangyConversationRepository,
-  LangyConversationRow,
-} from "../langy-conversation-projection.repository.ts";
+import {
+  LangyMessageService,
+  type LangyReadableConversations,
+} from "../../services/langy-message.service.ts";
 import type { LangyMessageRepository } from "../langy-message.repository.ts";
 
 function makeMessageRepo(overrides?: Partial<LangyMessageRepository>) {
@@ -15,58 +14,8 @@ function makeMessageRepo(overrides?: Partial<LangyMessageRepository>) {
   } as LangyMessageRepository;
 }
 
-function conversationRow(overrides: Partial<LangyConversationRow> = {}): LangyConversationRow {
-  return {
-    id: "conversation-1",
-    userId: "user-1",
-    title: null,
-    isShared: false,
-    status: "idle",
-    currentTurnId: null,
-    lastError: null,
-    lastModel: null,
-    origin: "interactive",
-    messageCount: 0,
-    lastActivityAtMs: 1,
-    createdAtMs: 1,
-    ...overrides,
-  };
-}
-
-function makeConversationRepo(
-  overrides?: Partial<LangyConversationRepository>,
-): LangyConversationRepository {
-  return {
-    countUsage: vi.fn().mockResolvedValue({ turns: 0, activeUsers: 0 }),
-    getVisibleById: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
-    findOwnership: vi.fn().mockResolvedValue("missing"),
-    findAllForUser: vi.fn().mockResolvedValue([]),
-    findActiveOwnedIds: vi.fn().mockResolvedValue([]),
-    getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
-    hasAdmittedTurn: vi.fn().mockResolvedValue(false),
-    turnExists: vi.fn().mockResolvedValue(false),
-    findTurnOutcomeRows: vi
-      .fn()
-      .mockRejectedValue(new Error("findTurnOutcomeRows is not configured")),
-    findConversationTurnFactRows: vi
-      .fn()
-      .mockRejectedValue(new Error("findConversationTurnFactRows is not configured")),
-    conversationExists: vi.fn().mockResolvedValue(false),
-    ...overrides,
-  };
-}
-
 describe("LangyMessageService", () => {
-  describe.each([
-    {
-      visibility: "owned",
-      conversation: conversationRow(),
-    },
-    {
-      visibility: "shared by another user",
-      conversation: conversationRow({ userId: "user-2", isShared: true }),
-    },
-  ])("when the conversation is $visibility", ({ conversation }) => {
+  describe("when the reader may open the conversation", () => {
     it("returns messages after checking project, user, and conversation scope", async () => {
       const rows = [
         {
@@ -78,9 +27,9 @@ describe("LangyMessageService", () => {
       ];
       const findAllByConversation = vi.fn().mockResolvedValue(rows);
       const messages = makeMessageRepo({ findAllByConversation });
-      const getVisibleById = vi.fn().mockResolvedValue(conversation);
-      const conversations = makeConversationRepo({ getVisibleById });
-      const service = LangyMessageService.create(messages, conversations);
+      const assertReadable = vi.fn<LangyReadableConversations["assertReadable"]>();
+      assertReadable.mockResolvedValue(undefined);
+      const service = LangyMessageService.create(messages, { assertReadable });
 
       await expect(
         service.getAllByConversation({
@@ -90,7 +39,7 @@ describe("LangyMessageService", () => {
         }),
       ).resolves.toEqual(rows);
 
-      expect(getVisibleById).toHaveBeenCalledWith({
+      expect(assertReadable).toHaveBeenCalledWith({
         id: "conversation-1",
         projectId: "project-1",
         userId: "user-1",
@@ -102,34 +51,34 @@ describe("LangyMessageService", () => {
     });
   });
 
-  describe.each(["private conversation owned by another user", "missing conversation"])(
-    "when the target is a %s",
-    () => {
-      it("reports the same not-found result without reading its messages", async () => {
-        const findAllByConversation = vi.fn().mockResolvedValue([]);
-        const messages = makeMessageRepo({ findAllByConversation });
-        const conversations = makeConversationRepo({
-          // The visibility repository deliberately collapses private and absent.
-          getVisibleById: vi
-            .fn()
-            .mockRejectedValue(new LangyConversationNotFoundError("conversation-1")),
-        });
-        const service = LangyMessageService.create(messages, conversations);
-
-        await expect(
-          service.getAllByConversation({
-            conversationId: "conversation-1",
-            projectId: "project-1",
-            userId: "user-1",
-          }),
-        ).rejects.toMatchObject({
-          code: "langy_conversation_not_found",
-          meta: { conversationId: "conversation-1" },
-        });
-        expect(findAllByConversation).not.toHaveBeenCalled();
+  describe.each([
+    "private conversation owned by another user",
+    "missing conversation",
+    "team conversation closed to a former member",
+  ])("when the target is a %s", () => {
+    it("reports the same not-found result without reading its messages", async () => {
+      const findAllByConversation = vi.fn().mockResolvedValue([]);
+      const messages = makeMessageRepo({ findAllByConversation });
+      const service = LangyMessageService.create(messages, {
+        // The conversation reads deliberately collapse private, absent and closed.
+        assertReadable: async () => {
+          throw new LangyConversationNotFoundError("conversation-1");
+        },
       });
-    },
-  );
+
+      await expect(
+        service.getAllByConversation({
+          conversationId: "conversation-1",
+          projectId: "project-1",
+          userId: "user-1",
+        }),
+      ).rejects.toMatchObject({
+        code: "langy_conversation_not_found",
+        meta: { conversationId: "conversation-1" },
+      });
+      expect(findAllByConversation).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe("createLangyTrustedMessageReader", () => {

@@ -46,6 +46,7 @@ import {
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
+import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -64,6 +65,7 @@ import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
+import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -74,7 +76,10 @@ import { EvaluatorReplicationService } from "../services/evaluator-replication.s
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
-import { EvaluatorService as EvaluatorRuntimeService } from "../services/evaluator.service.ts";
+import {
+  EvaluatorService as EvaluatorRuntimeService,
+  type EvaluatorServiceCreateInput,
+} from "../services/evaluator.service.ts";
 import type { EvaluatorBrowserApi } from "../transport/evaluator.trpc.ts";
 
 /** The workflow rows an evaluator is entangled with, read through their owner. */
@@ -140,6 +145,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     projects: ProjectApi,
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
+    /** Whether a project's saves record the evaluator engine (online evaluations foundations). */
+    flags: FeatureFlagApi,
   };
 
   static create(setup: EvaluatorSetup): EvaluatorModule {
@@ -171,6 +178,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
+      engines: EvaluatorEngineService.create({
+        flags: dependencies.flags,
+        projects: dependencies.projects,
+      }),
     });
 
     const creationCaps = EvaluatorCreationCapService.create({
@@ -475,7 +486,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** The create guards without the plan's cap, which a copy asks for itself. */
-  async #createGuarded(input: EvaluatorCreateInput): Promise<Evaluator> {
+  async #createGuarded(input: EvaluatorServiceCreateInput): Promise<Evaluator> {
     if (input.type === "code") assertCodeEvaluatorConfig(input.id, input.config);
 
     if (input.workflowId) {
