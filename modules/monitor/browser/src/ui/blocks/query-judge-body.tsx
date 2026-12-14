@@ -25,7 +25,7 @@ import {
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 
 /** One of the two results a Matched or No match column gives; red when it counts as a fail. */
-function ResultChip({ label, isFail }: { label: string; isFail: boolean }) {
+function ResultChip({ label, isFail, testId }: { label: string; isFail: boolean; testId: string }) {
   return (
     <Box
       as="span"
@@ -38,6 +38,8 @@ function ResultChip({ label, isFail }: { label: string; isFail: boolean }) {
       fontWeight="medium"
       bg={isFail ? "red.subtle" : "bg.muted"}
       color={isFail ? "red.fg" : "fg.muted"}
+      data-fail={isFail}
+      data-testid={testId}
     >
       {label}
     </Box>
@@ -94,8 +96,12 @@ export function QueryJudgeBody({
         />
         {judge.resultType === "matched" && (
           <HStack gap={2} flexWrap="wrap">
-            <ResultChip label="Matched" isFail={judge.failOnMatch} />
-            <ResultChip label="No match" isFail={!judge.failOnMatch} />
+            <ResultChip label="Matched" isFail={judge.failOnMatch} testId="query-result-matched" />
+            <ResultChip
+              label="No match"
+              isFail={!judge.failOnMatch}
+              testId="query-result-no-match"
+            />
             <Checkbox
               size="sm"
               checked={judge.failOnMatch}

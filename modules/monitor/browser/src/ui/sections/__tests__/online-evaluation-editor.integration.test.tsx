@@ -1448,7 +1448,15 @@ describe("given the micro-batch is on for the project", () => {
     expect(body).toHaveTextContent("No model is called");
     expect(screen.getByTestId("query-column")).toHaveValue("matched");
     expect(within(body).getByText("Matched or No match", { selector: "span" })).toBeVisible();
-    expect(within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox")).toBeChecked();
+    const failOnMatch = screen.getByTestId("query-fail-on-match");
+    expect(within(failOnMatch).getByRole("checkbox")).toBeChecked();
+    expect(failOnMatch).toHaveTextContent("Matched counts as a fail");
+    expect(screen.getByTestId("query-result-matched")).toHaveAttribute("data-fail", "true");
+    expect(screen.getByTestId("query-result-no-match")).toHaveAttribute("data-fail", "false");
+
+    await user().click(within(failOnMatch).getByRole("checkbox"));
+    expect(screen.getByTestId("query-result-matched")).toHaveAttribute("data-fail", "false");
+    expect(screen.getByTestId("query-result-no-match")).toHaveAttribute("data-fail", "true");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({ engine: { kind: "query" } }),
     );

@@ -43,11 +43,8 @@ import {
   withoutCost,
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
-import {
-  beforeDeadline,
-  failedRun,
-  outOfTimeWhen,
-} from "./evaluation-draft-test-deadline.service.ts";
+import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
+import { failedRun } from "./evaluation-draft-test-failure.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 

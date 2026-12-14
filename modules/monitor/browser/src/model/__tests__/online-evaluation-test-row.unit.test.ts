@@ -13,6 +13,7 @@ describe("testRowLinesOf", () => {
     });
   });
 
+  /** @scenario "A Test it row with no text in its variables is named by its trace" */
   it("reads every value by name, numbers grouped, empty ones as empty", () => {
     expect(
       testRowLinesOf({
@@ -25,18 +26,21 @@ describe("testRowLinesOf", () => {
     });
   });
 
+  /** @scenario "A Test it row with no text in its variables is named by its trace" */
   it("shortens an id past its trace_ prefix, which every id shares", () => {
     expect(
       testRowLinesOf({ traceId: "trace_lK2x9QmZ7f3a91c2", variables: { matched: 1 } }).title,
     ).toBe("trace 7f3a91c2");
   });
 
+  /** @scenario "A Test it row with no text in its variables is named by its trace" */
   it("does not take a number written as text for a headline", () => {
     expect(testRowLinesOf({ traceId: TRACE_ID, variables: { matched: "0" } }).title).toBe(
       "trace 7f3a91c2",
     );
   });
 
+  /** @scenario "A Test it row with no text in its variables is named by its trace" */
   it("reads the first two texts as the trace's lines", () => {
     expect(
       testRowLinesOf({
@@ -46,6 +50,7 @@ describe("testRowLinesOf", () => {
     ).toEqual({ title: "Invoice batch for 31 suppliers", subtitle: "Done" });
   });
 
+  /** @scenario "A Test it row with no text in its variables is named by its trace" */
   it("puts the short id and the other values under a single text", () => {
     expect(
       testRowLinesOf({ traceId: TRACE_ID, variables: { input: "Match PO 4471", tokens: 2804 } }),
