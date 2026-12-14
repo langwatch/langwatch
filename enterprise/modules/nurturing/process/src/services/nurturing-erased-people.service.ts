@@ -29,7 +29,8 @@ export class NurturingErasedPeopleService {
   async withoutErasedPeople(
     signal: NurturingSignal,
   ): Promise<{ signal: NurturingSignal; subjectErased: boolean }> {
-    const subject = "userId" in signal ? [signal.userId] : [];
+    // A credits purchase names its buyer only when a signed-in member bought them.
+    const subject = "userId" in signal && signal.userId ? [signal.userId] : [];
     const members = "memberUserIds" in signal ? signal.memberUserIds : [];
     const named = [...subject, ...members];
     if (named.length === 0) return { signal, subjectErased: false };
