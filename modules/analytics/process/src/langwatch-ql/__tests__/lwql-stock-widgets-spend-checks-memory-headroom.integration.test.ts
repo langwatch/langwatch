@@ -134,7 +134,7 @@ describe("given 2.5M conversations a period and a release with months of evaluat
     await harness?.stop();
   }, 120_000);
 
-  it("runs the restricted identity at the scaled cap", async () => {
+  it("runs the restricted identity at production's cap", async () => {
     const result = await executor.execute({
       sql: "SELECT toString(getSetting('max_memory_usage')) AS cap",
       tenantCapability: SPEND_TENANT.keyHash,
@@ -143,7 +143,7 @@ describe("given 2.5M conversations a period and a release with months of evaluat
     expect(result.rows).toEqual([{ cap: String(MEMORY_CAP_BYTES) }]);
   });
 
-  /** @scenario "The spend comparison and rollout checks peak well below their earlier form at a scaled cap" */
+  /** @scenario "The spend comparison and rollout checks peak well below their earlier form at production's cap" */
   it("sends the checks' evaluation read to its floored twin, which main's never reached", () => {
     const twin = flooredViewName("evaluation_metrics");
     expect(floored({ form: "catalogue", label: CHECKS })).toContain(twin);
@@ -151,7 +151,7 @@ describe("given 2.5M conversations a period and a release with months of evaluat
   });
 
   describe.each(LABELS)("when %s runs in both forms", (label) => {
-    /** @scenario "The spend comparison and rollout checks peak well below their earlier form at a scaled cap" */
+    /** @scenario "The spend comparison and rollout checks peak well below their earlier form at production's cap" */
     it(
       "answers every run of the catalogue's form with that run's peak below the cap",
       async () => {
@@ -165,7 +165,7 @@ describe("given 2.5M conversations a period and a release with months of evaluat
       CASE_TIMEOUT_MS,
     );
 
-    /** @scenario "The spend comparison and rollout checks peak well below their earlier form at a scaled cap" */
+    /** @scenario "The spend comparison and rollout checks peak well below their earlier form at production's cap" */
     it(
       `keeps its median peak at most ${HEADROOM} of main's, a capped run at the cap`,
       async () => {

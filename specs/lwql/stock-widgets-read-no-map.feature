@@ -205,7 +205,7 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     And a conversation counts once in each period it has a trace in, and a trace with two rows counts its check on each, as main's join did
 
   @integration
-  Scenario: The spend comparison and rollout checks peak well below their earlier form at a scaled cap
+  Scenario: The spend comparison and rollout checks peak well below their earlier form at production's cap
     Given 2.5M conversations in each period and a release with 3M evaluations months before it, under production's 1 GB cap
     When ck-kpis/spend and ship-rollout/checks run 5 times in main's form and 5 times in the shipped form
     Then the shipped form answers every run below the cap
