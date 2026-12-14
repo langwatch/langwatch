@@ -8629,16 +8629,6 @@
                               "pattern": "^[A-Z][A-Z0-9_]*$"
                             }
                           },
-                          "fixturesDatasetId": {
-                            "description": "Deprecated and ignored. Kept so stored configs read and save unchanged.",
-                            "type": "string",
-                            "minLength": 1
-                          },
-                          "fixtureTypes": {
-                            "description": "Deprecated and ignored. Kept so stored configs read and save unchanged.",
-                            "type": "array",
-                            "items": {}
-                          },
                           "timeoutMs": {
                             "type": "integer",
                             "minimum": 6000,
