@@ -248,9 +248,22 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Then the table is preceded by "No clear winner: all 3 within noise (gaps inside the 95% interval)."
 
   @integration
-  Scenario: A running row shows how far it is
+  Scenario: A running row says Running only
     Given a workbench experiment whose latest run is running with 1,024 of 1,600 cells done
-    Then its status reads Running with "1,024 of 1,600 cells"
+    Then its status reads Running with no cell count, as nothing refreshes it until the run ends
+    And a stopped run still says how many cells it got through
+
+  @unit
+  Scenario: A first run waits for its results instead of saying there are no evaluators
+    Given a first run that is going and has reported no result yet
+    Then the row and the opened panel say the first results are awaited
+    And "No evaluators in this experiment's runs" is kept for an ended run that has none
+
+  @unit
+  Scenario: The default metric does not depend on the order evaluators come in
+    Given the same evaluators stored in any order, and a live run that reports only some of them
+    Then the list and the fetched runs lead with the same metric, taken from the latest ended run
+    And a pick the person made still wins
 
   @integration
   Scenario: The table keeps its header while loading

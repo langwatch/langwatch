@@ -14,7 +14,7 @@ export type ListMetric = {
 };
 
 export const DEFAULT_METRIC_RULE =
-  "the first evaluator the latest run reports; without that, the first pass/fail evaluator by name, else the first score evaluator by name that is not a plain measurement (latency, duration, response time, tokens or cost)";
+  "the first pass/fail evaluator by name among those the latest ended run reports, else the first score evaluator by name that is not a plain measurement (latency, duration, response time, tokens or cost)";
 
 export const DEFAULT_METRIC_WHY =
   "The list and the open row lead with the same evaluator, so the number does not change when a row is opened.";
@@ -69,7 +69,8 @@ export function metricsOfRuns(runs: ExperimentRun[]): ListMetric[] {
       if (evaluation.averageScore !== null) scored.set(id, evaluation.name);
     }
   }
-  const byName = (a: [string, string], b: [string, string]) => a[1].localeCompare(b[1]);
+  const byName = (a: [string, string], b: [string, string]) =>
+    a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]);
   const all = [
     ...[...passFail]
       .toSorted(byName)
@@ -91,16 +92,23 @@ export function metricsOfRuns(runs: ExperimentRun[]): ListMetric[] {
 export function defaultMetric({
   metrics,
   listPrimary,
+  preferred,
 }: {
   metrics: ListMetric[];
   listPrimary?: ListPrimaryMetric | null;
+  /** Metrics of the latest ended run: the default comes from these when there are any. */
+  preferred?: ListMetric[];
 }): ListMetric | undefined {
   const fromList = listPrimary && metricOfListPrimary(metrics, listPrimary);
+  const kept = preferred?.length
+    ? metrics.filter((metric) => preferred.some((own) => own.key === metric.key))
+    : [];
+  const pool = kept.length > 0 ? kept : metrics;
   return (
     fromList ??
-    metrics.find((metric) => metric.kind === "passRate") ??
-    metrics.find((metric) => !isMeasurementName(metric.label)) ??
-    metrics[0]
+    pool.find((metric) => metric.kind === "passRate") ??
+    pool.find((metric) => !isMeasurementName(metric.label)) ??
+    pool[0]
   );
 }
 
@@ -119,8 +127,8 @@ export function defaultSourceOf({
 }
 
 const SOURCE_SENTENCE: Record<DefaultSource, string> = {
-  "latest-run": "the first evaluator the latest run reports",
-  "pass-fail": "the first pass/fail evaluator by name, as the latest run names none",
+  "latest-run": "the first evaluator, by name, of the latest run that ended",
+  "pass-fail": "the first pass/fail evaluator by name, as the list names none",
   score: "the first score evaluator by name that is not a latency, token or cost measurement",
 };
 
@@ -138,23 +146,30 @@ export function leadMetric({
   metrics,
   chosenKey,
   listPrimary,
+  preferred,
 }: {
   metrics: ListMetric[];
   chosenKey: string | undefined;
   listPrimary?: ListPrimaryMetric | null;
+  preferred?: ListMetric[];
 }): ListMetric | undefined {
   return (
-    metrics.find((metric) => metric.key === chosenKey) ?? defaultMetric({ metrics, listPrimary })
+    metrics.find((metric) => metric.key === chosenKey) ??
+    defaultMetric({ metrics, listPrimary, preferred })
   );
 }
 
 /** What an opened row says when no evaluator has a number: nothing ran, or only categories. */
 export function noMetricNote(runs: ExperimentRun[]): string {
   const reported = runs.some((run) => Object.keys(run.summary.evaluations).length > 0);
-  return reported
-    ? "No numeric results: this experiment's evaluators report categories only."
-    : "No scored runs yet.";
+  if (reported) return "No numeric results: this experiment's evaluators report categories only.";
+  const latest = runs.toSorted((a, b) => a.timestamps.createdAt - b.timestamps.createdAt).at(-1);
+  return latest && !hasEndedRun(latest) ? "Waiting for the first results." : "No scored runs yet.";
 }
+
+/** A run that finished or was stopped. */
+export const hasEndedRun = (run: ExperimentRun): boolean =>
+  run.timestamps.finishedAt != null || run.timestamps.stoppedAt != null;
 
 type ListedTimestamps = {
   createdAt?: number | null;

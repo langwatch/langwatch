@@ -481,6 +481,17 @@ describe("given cached runs and what the list says", () => {
   });
 });
 
+describe("given a first run that is still going with no result yet", () => {
+  /** @scenario A first run waits for its results instead of saying there are no evaluators */
+  it("says results are on their way until the run has ended", () => {
+    const going = run({ id: "a", createdAt: 1, evaluations: {} });
+    expect(noMetricNote([going])).toBe("Waiting for the first results.");
+    expect(noMetricNote([{ ...going, timestamps: { ...going.timestamps, finishedAt: 5 } }])).toBe(
+      "No scored runs yet.",
+    );
+  });
+});
+
 describe("given runs without a numeric evaluator", () => {
   it("says categories only when evaluators reported, else no scored runs", () => {
     const categorical = run({
@@ -489,7 +500,7 @@ describe("given runs without a numeric evaluator", () => {
       evaluations: { k: { name: "label", averageScore: null } },
     });
     expect(noMetricNote([categorical])).toMatch(/No numeric results/);
-    expect(noMetricNote([run({ id: "a", createdAt: 1, evaluations: {} })])).toBe(
+    expect(noMetricNote([run({ id: "a", createdAt: 1, finishedAt: 2, evaluations: {} })])).toBe(
       "No scored runs yet.",
     );
   });
@@ -513,7 +524,9 @@ describe("given the reason for the shown metric", () => {
       source: "latest-run",
     });
     expect(
-      text.startsWith("correct leads by default: the first evaluator the latest run reports."),
+      text.startsWith(
+        "correct leads by default: the first evaluator, by name, of the latest run that ended.",
+      ),
     ).toBe(true);
     expect(text).toContain(DEFAULT_METRIC_RULE);
   });

@@ -6,6 +6,7 @@ import {
   defaultSourceOf,
   type DefaultSource,
   describeChange,
+  hasEndedRun,
   headlineOf,
   leadMetric,
   metricsOfRuns,
@@ -29,7 +30,13 @@ import {
 } from "./experiment-list-row.ts";
 
 /** What a result cell says when it has no headline. */
-export type ResultState = "loading" | "no-runs" | "no-evaluators" | "no-numeric" | "no-result";
+export type ResultState =
+  | "loading"
+  | "no-runs"
+  | "waiting"
+  | "no-evaluators"
+  | "no-numeric"
+  | "no-result";
 
 /** Everything a closed row shows, worked out from the list row and the runs that came for it. */
 export type RowView = {
@@ -77,10 +84,13 @@ function stateOf({
   fresh,
   metrics,
   reported,
+  live,
 }: {
   hasRuns: boolean;
   loading: boolean;
   fresh: boolean;
+  /** The latest run has not ended. */
+  live: boolean;
   /** Evaluators with a number. */
   metrics: number;
   /** Evaluators that reported anything, numbers or not. */
@@ -89,7 +99,8 @@ function stateOf({
   if (!hasRuns) return "no-runs";
   if (loading && !fresh) return "loading";
   if (!fresh || metrics > 0) return "no-result";
-  return reported ? "no-numeric" : "no-evaluators";
+  if (reported) return "no-numeric";
+  return live ? "waiting" : "no-evaluators";
 }
 
 /**
@@ -115,7 +126,9 @@ export function rowViewOf({
   const listPrimary = runsSummary.primaryMetric;
   const fresh = runsAreFresh({ runs, runsSummary });
   const metrics = metricsOfRuns(runs);
-  const metric = leadMetric({ metrics, chosenKey, listPrimary });
+  const latestEnded = runs.filter(hasEndedRun).at(-1);
+  const preferred = latestEnded ? metricsOfRuns([latestEnded]) : undefined;
+  const metric = leadMetric({ metrics, chosenKey, listPrimary, preferred });
   const known = fresh ? runs : [];
   const shown = fresh ? metric : undefined;
   const latest = known.at(-1);
@@ -136,7 +149,7 @@ export function rowViewOf({
     lastStartedAt: latest?.timestamps.createdAt,
     metrics,
     metric,
-    fallback: defaultMetric({ metrics, listPrimary }),
+    fallback: defaultMetric({ metrics, listPrimary, preferred }),
     fallbackSource: defaultSourceOf({ metrics, listPrimary }),
     chosen: !!metric && metric.key === chosenKey,
     headline: headlineOf({ runs: known, metric: shown, listPrimary }),
@@ -146,16 +159,15 @@ export function rowViewOf({
     targetCount,
     cost: latest ? runCost(latest) : undefined,
     status,
-    progress:
-      status === "running" || status === "stopped"
-        ? cellProgressOf({ run: latest, workbench })
-        : undefined,
+    // A running count would stand still until the run ends: only a stopped run says how far it got.
+    progress: status === "stopped" ? cellProgressOf({ run: latest, workbench }) : undefined,
     state: stateOf({
       hasRuns: runsSummary.count > 0,
       loading,
       fresh,
       metrics: metrics.length,
       reported: runs.some((run) => Object.keys(run.summary.evaluations).length > 0),
+      live: !!runs.at(-1) && !hasEndedRun(runs.at(-1)!),
     }),
   };
 }

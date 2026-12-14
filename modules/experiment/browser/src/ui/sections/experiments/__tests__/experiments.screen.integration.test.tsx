@@ -984,8 +984,8 @@ describe("given an opened row with several targets", () => {
 });
 
 describe("given a workbench run that is still going", () => {
-  /** @scenario A running row shows how far it is */
-  it("says Running with the cells done of the cells in total", () => {
+  /** @scenario A running row says Running only */
+  it("says Running and shows no count that cannot move", () => {
     const createdAt = Date.now() - 60_000;
     server.list.data = {
       experiments: [
@@ -1013,7 +1013,7 @@ describe("given a workbench run that is still going", () => {
     renderWithDesignSystem(<ExperimentsPage />);
     const row = screen.getByTestId("experiment-row-e1");
     expect(within(row).getByText("Running")).toBeTruthy();
-    expect(within(row).getByText("1,024 of 1,600 cells")).toBeTruthy();
+    expect(within(row).queryByText(/cells/)).toBeNull();
   });
 });
 

@@ -189,7 +189,8 @@ describe("given a list row", () => {
   });
 
   describe("when the latest run is going", () => {
-    it("carries the cells done of the cells in total", () => {
+    /** @scenario A running row says Running only */
+    it("carries no cell count, as nothing refreshes it between start and finish", () => {
       const latest = {
         ...runs[2]!,
         timestamps: { createdAt: 3000, updatedAt: NOW - 10 },
@@ -205,6 +206,25 @@ describe("given a list row", () => {
       });
       const result = view({ experiment: going, runs: [runs[0]!, runs[1]!, latest] });
       expect(result.status).toBe("running");
+      expect(result.progress).toBeUndefined();
+    });
+
+    /** @scenario A running row says Running only */
+    it("still says how far a stopped run got", () => {
+      const cut = {
+        ...runs[2]!,
+        timestamps: { createdAt: 3000, updatedAt: NOW - 10 * 60_000 },
+        progress: 1024,
+        total: 1600,
+      };
+      const stopped = row({
+        runsSummary: {
+          count: 3,
+          latestRun: { timestamps: { createdAt: 3000, updatedAt: NOW - 10 * 60_000 } },
+        },
+      });
+      const result = view({ experiment: stopped, runs: [runs[0]!, runs[1]!, cut] });
+      expect(result.status).toBe("stopped");
       expect(result.progress).toEqual({ done: 1024, total: 1600 });
     });
   });
@@ -249,5 +269,71 @@ describe("given fetched runs that hold more than the list reports", () => {
   it("keeps the list's count while the runs are behind it", () => {
     const result = view({ runs: [runs[0]!] });
     expect([result.fresh, result.runCount, result.lastStartedAt]).toEqual([false, 3, undefined]);
+  });
+});
+
+describe("given a first run that is going and has reported nothing yet", () => {
+  const first: ExperimentRun = {
+    ...runs[0]!,
+    timestamps: { createdAt: 3000, updatedAt: NOW - 10 },
+    summary: { evaluations: {} },
+  };
+  const listed = (timestamps: object) =>
+    row({ runsSummary: { count: 1, latestRun: { timestamps } } });
+
+  /** @scenario A first run waits for its results instead of saying there are no evaluators */
+  it("says results are on their way, not that there are no evaluators", () => {
+    const result = view({
+      experiment: listed({ createdAt: 3000, updatedAt: NOW - 10 }),
+      runs: [first],
+    });
+    expect(result.state).toBe("waiting");
+  });
+
+  /** @scenario A first run waits for its results instead of saying there are no evaluators */
+  it("keeps saying there are no evaluators once the run has ended with none", () => {
+    const ended = { ...first, timestamps: { ...first.timestamps, finishedAt: NOW - 5 } };
+    const result = view({
+      experiment: listed({ createdAt: 3000, updatedAt: NOW - 10, finishedAt: NOW - 5 }),
+      runs: [ended],
+    });
+    expect(result.state).toBe("no-evaluators");
+  });
+});
+
+describe("given the evaluators of an experiment's runs", () => {
+  const withEvaluations = (
+    n: number,
+    evaluations: ExperimentRun["summary"]["evaluations"],
+    ended = true,
+  ): ExperimentRun => ({
+    ...runOf(n, 0.5),
+    timestamps: ended
+      ? { createdAt: n * 1000, updatedAt: n * 1000, finishedAt: n * 1000 + 1 }
+      : { createdAt: n * 1000, updatedAt: NOW - 10 },
+    summary: { evaluations },
+  });
+  const exact = { name: "Exact match", averageScore: 0.4, averagePassed: 0.4 };
+  const helpful = { name: "Helpfulness", averageScore: 56.73 };
+  const nothingListed = row({
+    runsSummary: { count: 2, latestRun: { timestamps: { createdAt: 2000, updatedAt: NOW - 10 } } },
+  });
+
+  /** @scenario The default metric does not depend on the order evaluators come in */
+  it("leads with the same metric whatever order the evaluators arrive in", () => {
+    const forward = withEvaluations(1, { a: exact, b: helpful });
+    const backward = withEvaluations(1, { b: helpful, a: exact });
+    const lead = (run: ExperimentRun) =>
+      view({ experiment: nothingListed, runs: [run, withEvaluations(2, run.summary.evaluations)] })
+        .metric?.label;
+    expect(lead(forward)).toBe(lead(backward));
+  });
+
+  /** @scenario The default metric does not depend on the order evaluators come in */
+  it("does not flip to an evaluator that only the live run reports so far", () => {
+    const endedRun = withEvaluations(1, { b: helpful });
+    const liveRun = withEvaluations(2, { a: exact }, false);
+    const result = view({ experiment: nothingListed, runs: [endedRun, liveRun] });
+    expect(result.metric?.label).toBe("Helpfulness");
   });
 });

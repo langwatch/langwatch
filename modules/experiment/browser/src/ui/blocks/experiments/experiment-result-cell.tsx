@@ -14,6 +14,7 @@ import { ChangeChip } from "./change-chip.tsx";
 import { RunSparkline } from "./run-sparkline.tsx";
 
 const NO_HEADLINE_TEXT = {
+  waiting: "Waiting for the first results",
   "no-evaluators": "No evaluators in this experiment's runs",
   "no-numeric": "No numeric results",
   "no-result": "No result yet",
