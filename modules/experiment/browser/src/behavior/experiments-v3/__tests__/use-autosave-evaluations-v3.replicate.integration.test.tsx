@@ -327,6 +327,13 @@ describe("opening experiments in the editor through the autosave hook", () => {
     it("forgets the runs started on the first experiment and sends no save on the switch", async () => {
       mocks.rows.set("orig-slug", row("orig-id", "orig-slug", baseState()));
       mocks.rows.set("other-slug", row("other-id", "other-slug", baseState({ name: "Other" })));
+      // A server that keeps the name it was sent, so the first experiment is clean at the switch.
+      mocks.mutateAsync.mockImplementation(async ({ experimentId, state }) => ({
+        id: experimentId,
+        slug: "orig-slug",
+        name: state.name,
+        version: 2,
+      }));
       const view = await open("orig-slug");
       act(() => {
         useEvaluationsV3Store.getState().rememberRunStartedHere("orig-run");

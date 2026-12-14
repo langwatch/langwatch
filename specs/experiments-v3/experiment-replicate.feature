@@ -109,3 +109,30 @@ Feature: Replicating an experiment creates an independent copy
     Given the editor shows an experiment with a scored target
     When another experiment is opened and has not loaded yet
     Then the column headers are placeholders, with no name or score of the first
+
+  @integration
+  Scenario: A run started on one experiment does not write into the next
+    Given a run is streaming on an experiment in the editor
+    When another experiment is opened in the same editor
+    Then the rest of the run's events leave the other experiment's results and runs untouched
+    And the other experiment is not saved with the run's results
+
+  @integration
+  Scenario: A save of the previous experiment that lands after the next one loads is not taken in
+    Given a save of an experiment is still in flight
+    When another experiment is opened and the save is acknowledged afterwards
+    Then the editor keeps the other experiment's id, slug and version
+    And the next save is addressed to the other experiment
+
+  @integration
+  Scenario: A refused save of the previous experiment leaves the next one clean
+    Given a save of an experiment is still in flight
+    When another experiment is opened and the save is refused as out of date
+    Then the other experiment shows no out-of-date notice
+
+  @integration
+  Scenario: Edits made just before opening another experiment are saved to the first
+    Given an experiment was edited and its autosave has not fired yet
+    When another experiment is opened
+    Then the edit is saved with the first experiment's id and version
+    And the other experiment is not saved with it
