@@ -113,10 +113,10 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then it reads the view's floored twin from that bound
 
   @unit
-  Scenario: A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup
-    Given a statement that reads traces bounded below on OccurredAt, evaluations on ScheduledAt or simulations on StartedAt
-    And a newer version of a row in any of them can carry an earlier value of that column than an older one
-    And release_lwql_keyed_floor and release_lwql_keyed_floor_more_views are off for the run
+  Scenario: A read bounded below on evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup
+    Given a statement that reads evaluations bounded below on ScheduledAt or simulations on StartedAt
+    And a newer version of a row in either can carry an earlier value of that column than an older one
+    And release_lwql_keyed_floor_more_views is off for the run
     When the executor sends it, as a stock query or as a saved widget's own read
     Then it reads the view as written, with no floored twin
 
@@ -141,14 +141,14 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the completeness report beside it is read
     Then it reads trace_metrics__floor from the window's start, and keeps the range from start to end
     And when the twin is not provisioned yet it is read as written and still reports
-    And a report over traces, which has no floored twin while the keyed floor is off, is read as written
+    And a report over traces reads traces__floor from the window's start, with no release flag on
 
   @unit
-  Scenario: Every trace_metrics read of the changes and capability-gap stock queries reads its floored twin
+  Scenario: Every trace_metrics and traces read of the changes and capability-gap stock queries reads its floored twin
     Given the stock queries for model and prompt changes and for capability gaps
-    When the executor sends them
+    When the executor sends them, with no release flag on
     Then every read of trace_metrics goes to its floored twin
-    And every read of traces is sent as written
+    And every read of traces goes to traces__floor
 
   @unit
   Scenario: Every deduplicated view floors a bounded read or says why it cannot
@@ -168,9 +168,9 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a keyed floor on a view whose tenant column is not a dedup key is refused at provisioning, naming the view
 
   @unit
-  Scenario: A bounded traces read reads its keyed floored twin when the keyed floor is on
+  Scenario: A bounded traces read reads its keyed floored twin
     Given a statement that reads traces bounded below on OccurredAt
-    And release_lwql_keyed_floor is on for the run
+    And no release flag is on for the run
     When the executor sends it
     Then it reads traces__floor from that bound, each reference of a self-join from its own bound
 
@@ -181,12 +181,11 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then each twin keeps, before LIMIT 1 BY, the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
 
   @unit
-  Scenario: Each keyed floor follows its own release flag
+  Scenario: Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag
     Given bounded reads of traces, evaluations, simulations and coding_sessions on their time columns
-    When only release_lwql_keyed_floor is on, traces alone is sent to its keyed twin and the other three are sent as written
-    And when only release_lwql_keyed_floor_more_views is on, evaluations, simulations and coding_sessions are sent to their keyed twins and traces is sent as written
-    And when both are off, every read is sent as written
-    And a run asks only the flags of the keyed-floor views its statement names, and answers each on its own
+    When release_lwql_keyed_floor_more_views is on, all four are sent to their keyed twins
+    And when it is off, traces alone is sent to its keyed twin and the other three are sent as written
+    And a run asks only the flags of the flagged keyed-floor views its statement names, so a run that names only traces asks none
 
   @integration
   Scenario: The keyed floored twins of evaluations and simulations return the rows each view returns for every window
@@ -198,7 +197,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
 
   @integration
   Scenario: A bounded evaluations or simulations read is sent as written when release_lwql_keyed_floor_more_views is off
-    Given the same runs, with release_lwql_keyed_floor on and release_lwql_keyed_floor_more_views off for the run
+    Given the same runs, with release_lwql_keyed_floor_more_views off for the run
     When a read of each bounded below on its time column is sent
     Then it is sent as written and returns the view's rows
 
@@ -212,8 +211,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
   @unit
   Scenario: A bounded coding_sessions read follows release_lwql_keyed_floor_more_views
     Given a statement that reads coding_sessions bounded below on StartedAt
-    Then the run asks for release_lwql_keyed_floor_more_views, not release_lwql_keyed_floor
-    And with only release_lwql_keyed_floor on the view is not floorable and the read is sent as written
+    Then the run asks for release_lwql_keyed_floor_more_views and no other flag
+    And with it off the view is not floorable and the read is sent as written
     And with release_lwql_keyed_floor_more_views on it is floorable and the read is sent to coding_sessions__floor from that bound
 
   @integration
@@ -221,7 +220,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given sessions whose newest version carries an earlier StartedAt than an older one, whose StartedAt moves forward, and whose only version at or after a floor is the middle one
     When each bounded read is sent, before, between, equal to and after those times, with >= and with >
     Then with release_lwql_keyed_floor_more_views on it reads the keyed twin and returns the view's rows, the expected number and EXCEPT ALL empty both ways
-    And with only release_lwql_keyed_floor on it is sent as written
+    And with it off it is sent as written
     And a session whose newest version is before the bound returns that newest version, never the older one the floor let in
     And for a session id under two tenants, where only tenant B's version reaches the window, tenant A reads nothing from the twin
 
@@ -251,30 +250,36 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And tenant A's read reads no more bytes when tenant B's history grows tenfold
 
   @unit
-  Scenario: The keyed floor follows release_lwql_keyed_floor for every project a run reads
+  Scenario: The keyed floor of traces needs no release flag
     Given a bounded traces read
+    When it runs with no flag lookup wired, with every flag off, or with a lookup that throws
+    Then the read is sent to traces__floor and answers
+    And the run asks the flag store nothing
+
+  @unit
+  Scenario: release_lwql_keyed_floor_more_views follows every project a run reads
+    Given a bounded evaluations read
     When the flag is on for every project the run reads
-    Then the read is sent to traces__floor
+    Then the read is sent to evaluations__floor
     And with no flag lookup wired, with the flag off, or with it off for one project of a fan-out, the read is sent as written
-    And a run that reads no view with a keyed floor never asks for the flag
+    And a run that reads no view behind the flag never asks for it
 
   @unit
   Scenario: A LangWatchQL release flag rolled out to an organisation is on for its projects
-    Given release_lwql_keyed_floor or release_lwql_require_time_bound is on for one organisation only
+    Given release_lwql_keyed_floor_more_views or release_lwql_require_time_bound is on for one organisation only
     When a run reads a project of that organisation
     Then the flag is on for the run, because the lookup names the project's organisation
     And for a project of another organisation it is off
 
   @unit
   Scenario: The completeness read follows the run's keyed floor
-    Given a bounded traces read that follows the board's period, with release_lwql_keyed_floor on
-    When it runs and its completeness report is read
+    Given a bounded traces read that follows the board's period
+    When it runs and its completeness report is read, with no flag lookup wired or with every flag off
     Then both reads are sent to traces__floor, so the report counts the rows the run read
-    And with the flag off both are sent as written
 
   @integration
   Scenario: A bounded traces read on a deployment missing its keyed twin answers as written
-    Given release_lwql_keyed_floor is on and traces__floor is provisioned
+    Given traces__floor is provisioned
     When a bounded traces read runs
     Then it is sent to the keyed twin and no warning is logged
     When the keyed twin is dropped and the read runs again
@@ -282,8 +287,8 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
 
   @unit
   Scenario: A flag lookup that fails leaves the keyed floor off and warns once
-    Given a bounded traces read
-    When the flag lookup throws, or does not answer within one second
+    Given a bounded evaluations read
+    When the lookup for release_lwql_keyed_floor_more_views throws, or does not answer within one second
     Then the read is sent as written and answers
     And one warning is logged
 

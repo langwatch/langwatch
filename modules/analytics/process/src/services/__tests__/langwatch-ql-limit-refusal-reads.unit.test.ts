@@ -117,6 +117,8 @@ async function refusalOf({
 
 const ONE_DAY = "OccurredAt >= now() - INTERVAL 1 DAY";
 const ATTRIBUTE_READ = `SELECT Attributes['laze.agent.name'] AS agent FROM traces WHERE ${ONE_DAY} LIMIT 10`;
+/** A PREWHERE bound never reaches the floor rewrite, so LIMIT 1 BY reads the whole history. */
+const PREWHERE_ATTRIBUTE_READ = ATTRIBUTE_READ.replace("WHERE", "PREWHERE");
 
 const REWRITE =
   "WHERE OccurredAt >= {dashboard_context_period_start:DateTime} for a widget that follows " +
@@ -145,7 +147,7 @@ describe("given a run refused on its memory limit", () => {
       HINTS["not-usable"],
       [],
     ],
-    ["after-dedup", ATTRIBUTE_READ, HINTS.wide, ["Attributes"]],
+    ["after-dedup", PREWHERE_ATTRIBUTE_READ, HINTS.wide, ["Attributes"]],
   ] as const)(
     "reports a %s read and leads with its hint",
     async (window, sql, hint, wideColumns) => {
@@ -164,11 +166,8 @@ describe("given a run refused on its memory limit", () => {
   );
 
   /** @scenario "A memory refusal names the views it read and leads with the hint for their window" */
-  it("reports a keyed-floor read as reaching the scan", async () => {
-    const error = await refusalOf({
-      sql: ATTRIBUTE_READ,
-      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_keyed_floor"),
-    });
+  it("reports a bounded traces read as reaching the scan through its keyed floor", async () => {
+    const error = await refusalOf({ sql: ATTRIBUTE_READ });
 
     expect(error.meta.reads).toEqual([
       {

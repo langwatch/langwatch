@@ -65,19 +65,16 @@ export interface LangWatchQLViewDedup {
    * keeps every version of each key that has any version from it (analytics ADR-006, 2026-12-11).
    */
   readonly floorKind?: "stable" | "keyed";
-  /** The release flag that opens a keyed floor; absent, `release_lwql_keyed_floor`. */
+  /** The release flag that opens a keyed floor; absent, the floor is always open. */
   readonly floorFlag?: LangWatchQLKeyedFloorFlag;
 }
 
-/** The release flags that open keyed floors (analytics ADR-006, amendment 2026-12-11). */
-export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
+/** The release flag that opens the keyed floors still behind one (analytics ADR-006). */
 export const LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG = "release_lwql_keyed_floor_more_views";
-export type LangWatchQLKeyedFloorFlag =
-  | typeof LWQL_KEYED_FLOOR_FLAG
-  | typeof LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG;
+export type LangWatchQLKeyedFloorFlag = typeof LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG;
 
 /**
- * The keyed floors a run reads: the flags on for every project it reads, or every keyed floor
- * (`true`, as provisioning does) or none (`false`).
+ * The flagged keyed floors a run reads: the flags on for every project it reads, every one
+ * (`true`, as provisioning does) or none (`false`). A keyed floor with no flag is always open.
  */
 export type LangWatchQLKeyedFloorGate = boolean | ReadonlySet<LangWatchQLKeyedFloorFlag>;

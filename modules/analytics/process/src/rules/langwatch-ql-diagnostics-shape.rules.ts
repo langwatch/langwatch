@@ -67,7 +67,7 @@ export interface LangWatchQLDiagnosticsInput {
   readonly appFunctions?: LangWatchQLAppFunctionDiagnosticsInput;
   /** What ClickHouse reported, without hydration or judging; absent if it did not run. */
   readonly statistics?: LangWatchQLStatistics;
-  /** The keyed floored twins the run read, by the flags on for it; absent, none. */
+  /** The keyed floored twins the run read, by the flags on for it; absent, the unflagged ones. */
   readonly keyedFloor?: LangWatchQLKeyedFloorGate;
 }
 

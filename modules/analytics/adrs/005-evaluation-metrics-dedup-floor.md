@@ -121,3 +121,5 @@ grain) rather than on the grain and version. Decision 2's monotonicity is not ne
 `traces` is behind `release_lwql_keyed_floor`; the other three are behind
 `release_lwql_keyed_floor_more_views`, off until a memory measurement. Reasoning and
 measurements: ADR-006, amendment 2026-12-11.
+2026-12-14: the owner asked for no switch; `release_lwql_keyed_floor` is deleted and traces' keyed
+floor is always on; `release_lwql_keyed_floor_more_views` still gates the other keyed views.

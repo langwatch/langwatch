@@ -122,8 +122,8 @@ describe("given a statement's view reads", () => {
       "not-usable",
     ],
     [
-      "a bare bound that LIMIT 1 BY keeps out",
-      `SELECT count() FROM traces WHERE OccurredAt >= ${START}`,
+      "a PREWHERE bound that LIMIT 1 BY keeps out",
+      `SELECT count() FROM traces PREWHERE OccurredAt >= ${START}`,
       "after-dedup",
     ],
   ])("reports a traces read with %s", (_case, sql, window) => {
@@ -131,10 +131,10 @@ describe("given a statement's view reads", () => {
   });
 
   /** @scenario "Each view read says whether its window reaches the scan" */
-  it("reports a bounded traces read as reaching the scan once the keyed floor is on", () => {
-    expect(
-      windows(`SELECT count() FROM traces WHERE OccurredAt >= ${START}`, { keyedFloor: true }),
-    ).toEqual([{ view: "traces", window: "reaches-scan", wideColumns: [] }]);
+  it("reports a bounded traces read as reaching the scan through its keyed floor", () => {
+    expect(windows(`SELECT count() FROM traces WHERE OccurredAt >= ${START}`)).toEqual([
+      { view: "traces", window: "reaches-scan", wideColumns: [] },
+    ]);
   });
 
   /** @scenario "Each view read says whether its window reaches the scan" */
@@ -193,7 +193,7 @@ describe("given a statement's view reads", () => {
   it("names only the wide columns the block reads", () => {
     expect(
       windows(`SELECT Attributes['agent.name'] AS agent FROM traces WHERE OccurredAt >= ${START}`),
-    ).toEqual([{ view: "traces", window: "after-dedup", wideColumns: ["Attributes"] }]);
+    ).toEqual([{ view: "traces", window: "reaches-scan", wideColumns: ["Attributes"] }]);
   });
 });
 

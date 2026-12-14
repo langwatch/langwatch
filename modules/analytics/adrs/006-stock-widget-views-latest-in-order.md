@@ -365,3 +365,12 @@ catalogue, not after a measured failure, so they sit on their own flag,
 like the one for `traces`; `traces` stays alone on `release_lwql_keyed_floor`.
 `lwql-keyed-floor-runs` logs each twin's rows read and peak memory beside its view's: the key set
 prunes no part of the outer read, so the saving to look for is memory, not rows read.
+
+## Amendment 2026-12-14: the traces keyed floor has no switch
+
+2026-12-14: the owner asked for no switch; `release_lwql_keyed_floor` is deleted and traces' keyed
+floor is always on; `release_lwql_keyed_floor_more_views` still gates the other keyed views.
+Decision 4 of the 2026-12-11 amendment now holds only for views that declare `dedup.floorFlag`: a
+keyed view without one is floorable on every run, so a run that names only `traces` asks no flag,
+and a missing lookup, a flag off or a lookup that fails still sends a bounded `traces` read to
+`traces__floor`. A deployment whose twin is not readable yet still answers as written.

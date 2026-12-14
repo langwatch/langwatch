@@ -16,7 +16,6 @@ import {
   type LangWatchQLDedupStrategy,
   type LangWatchQLKeyedFloorFlag,
   type LangWatchQLKeyedFloorGate,
-  LWQL_KEYED_FLOOR_FLAG,
 } from "./lwql-view-dedup-shape.rules.ts";
 
 /** The parameter a floored view takes its lower bound in. */
@@ -59,14 +58,9 @@ export function hasFlooredTwin({
   return isFlooredDedup || view.join?.select !== undefined;
 }
 
-/** The release flag that opens a keyed view's floor; callers check `floorKind` first. */
-function keyedFloorFlag(view: LangWatchQLViewDefinition): LangWatchQLKeyedFloorFlag {
-  return view.dedup.floorFlag ?? LWQL_KEYED_FLOOR_FLAG;
-}
-
 /**
  * Whether a bounded read of `view` is sent to its floored twin: it has one, by the strategy its
- * catalog entry pins, and a keyed twin only while the release flag that opens it is on.
+ * catalog entry pins, and a keyed twin behind a release flag only while that flag is on.
  */
 export function isFloorable({
   view,
@@ -75,9 +69,9 @@ export function isFloorable({
   view: LangWatchQLViewDefinition;
   keyedFloor: LangWatchQLKeyedFloorGate;
 }): boolean {
-  if (view.dedup.floorKind === "keyed") {
-    const isOpen =
-      typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(keyedFloorFlag(view));
+  const { floorFlag } = view.dedup;
+  if (view.dedup.floorKind === "keyed" && floorFlag !== undefined) {
+    const isOpen = typeof keyedFloor === "boolean" ? keyedFloor : keyedFloor.has(floorFlag);
     if (!isOpen) return false;
   }
   return hasFlooredTwin({ view, strategy: view.dedup.strategy });
@@ -97,7 +91,7 @@ function floorableViews({
   );
 }
 
-/** The release flags of the keyed-floor views `sql` names: the only ones a run needs to ask. */
+/** The release flags of the flagged keyed-floor views `sql` names: all a run needs to ask. */
 export function keyedFloorFlagsNamed({
   sql,
   views,
@@ -107,15 +101,14 @@ export function keyedFloorFlagsNamed({
 }): Set<LangWatchQLKeyedFloorFlag> {
   const lowered = sql.toLowerCase();
   return new Set(
-    views.flatMap((view) => {
-      const isNamedKeyed =
-        view.dedup.floorKind === "keyed" && lowered.includes(view.name.toLowerCase());
-      return isNamedKeyed ? [keyedFloorFlag(view)] : [];
+    views.flatMap(({ name, dedup }) => {
+      const isNamedKeyed = dedup.floorKind === "keyed" && lowered.includes(name.toLowerCase());
+      return isNamedKeyed && dedup.floorFlag !== undefined ? [dedup.floorFlag] : [];
     }),
   );
 }
 
-/** The floored twins `views` provision, keyed ones included whatever a run's flag says. */
+/** The floored twins `views` provision, keyed ones included whatever a run's flags say. */
 export function flooredViewNames(views: readonly LangWatchQLViewDefinition[]): string[] {
   return floorableViews({ views, keyedFloor: true }).map(({ name }) => flooredViewName(name));
 }
@@ -423,7 +416,7 @@ export function floorLangWatchQLDedup({
   /** Where unqualified view names resolve. */
   database: string;
   views: readonly LangWatchQLViewDefinition[];
-  /** The keyed floors the run reads: the release flags on for every project it reads. */
+  /** The flagged keyed floors the run reads: the release flags on for every project it reads. */
   keyedFloor?: LangWatchQLKeyedFloorGate;
 }): string {
   const candidates = floorableViews({ views, keyedFloor });

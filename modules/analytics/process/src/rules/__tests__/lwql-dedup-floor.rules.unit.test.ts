@@ -24,7 +24,6 @@ import {
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
 import {
   type LangWatchQLKeyedFloorFlag,
-  LWQL_KEYED_FLOOR_FLAG,
   LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
 } from "../lwql-view-dedup-shape.rules.ts";
 
@@ -276,9 +275,8 @@ describe("given a statement that reads a latest-in-order view", () => {
     );
   });
 
-  /** @scenario "A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
+  /** @scenario "A read bounded below on evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
   it.each([
-    ["traces", "OccurredAt"],
     ["evaluations", "ScheduledAt"],
     ["simulations", "StartedAt"],
   ])("sends a %s read bounded on %s as written", (view, column) => {
@@ -287,7 +285,7 @@ describe("given a statement that reads a latest-in-order view", () => {
     expect(send(sql)).toBe(sql);
   });
 
-  /** @scenario "A read bounded below on traces.OccurredAt, evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
+  /** @scenario "A read bounded below on evaluations.ScheduledAt or simulations.StartedAt keeps the whole-history dedup" */
   it("sends a saved widget's aliased evaluations read with a lower date bound as written", () => {
     const sql =
       "SELECT e.EvaluatorName, count() AS runs FROM lwql.evaluations AS e " +
@@ -297,9 +295,9 @@ describe("given a statement that reads a latest-in-order view", () => {
     expect(send(sql)).toBe(sql);
   });
 
-  /** @scenario "Every trace_metrics read of the changes and capability-gap stock queries reads its floored twin" */
+  /** @scenario "Every trace_metrics and traces read of the changes and capability-gap stock queries reads its floored twin" */
   it.each(["ck-trend/changes", "ext-cost-per-doc/changes", "ck-top-ask/gap"])(
-    "sends every trace_metrics read of %s to its floored twin and its traces reads as written",
+    "sends every trace_metrics and traces read of %s to its floored twin",
     (label) => {
       const sql = stock.get(label) ?? "";
       const metricsReads = sql.match(/FROM trace_metrics\b/g) ?? [];
@@ -307,11 +305,13 @@ describe("given a statement that reads a latest-in-order view", () => {
       const sent = send(sql);
 
       expect(metricsReads.length, label).toBeGreaterThan(0);
+      expect(tracesReads.length, label).toBeGreaterThan(0);
       expect(sent.match(/FROM trace_metrics__floor\(lwql_floor = /g), label).toHaveLength(
         metricsReads.length,
       );
-      expect(sent.match(/FROM traces\b/g) ?? [], label).toHaveLength(tracesReads.length);
-      expect(sent, label).not.toContain("traces__floor");
+      expect(sent.match(/FROM traces__floor\(lwql_floor = /g), label).toHaveLength(
+        tracesReads.length,
+      );
     },
   );
 });
@@ -484,26 +484,18 @@ describe("given the stock queries that read the trace evaluations", () => {
 });
 
 describe("given a statement that reads traces bounded below on OccurredAt", () => {
-  const sendKeyed = (sql: string) =>
-    floorLangWatchQLDedup({
-      sql,
-      database: "lwql",
-      views: LWQL_VIEW_CATALOG,
-      keyedFloor: new Set([LWQL_KEYED_FLOOR_FLAG]),
-    });
-
-  /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
-  it("reads traces__floor from the bound on OccurredAt when the keyed floor is on", () => {
+  /** @scenario "A bounded traces read reads its keyed floored twin" */
+  it("reads traces__floor from the bound on OccurredAt with no release flag on", () => {
     const where = `WHERE OccurredAt >= ${START} AND OccurredAt < ${END}`;
 
-    expect(sendKeyed(`SELECT TraceId FROM traces ${where}`)).toBe(
+    expect(send(`SELECT TraceId FROM traces ${where}`)).toBe(
       `SELECT TraceId FROM traces__floor(lwql_floor = ${floorOf(START)}) AS traces ${where}`,
     );
   });
 
-  /** @scenario "A bounded traces read reads its keyed floored twin when the keyed floor is on" */
+  /** @scenario "A bounded traces read reads its keyed floored twin" */
   it("floors each reference of a self-join by its own bound", () => {
-    const sent = sendKeyed(
+    const sent = send(
       `SELECT a.TraceId FROM traces AS a INNER JOIN traces AS b ON b.TraceId = a.TraceId ` +
         `WHERE a.OccurredAt >= ${START} AND b.OccurredAt > subtractDays(${START}, 7)`,
     );
@@ -540,9 +532,19 @@ describe("given bounded reads of every keyed-floor view", () => {
   const sendAll = (flags: LangWatchQLKeyedFloorFlag[]) =>
     Object.fromEntries(BOUNDED.map(([view, column]) => [view, sendWith(view, column, flags)]));
 
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("floors traces alone with only release_lwql_keyed_floor on", () => {
-    expect(sendAll([LWQL_KEYED_FLOOR_FLAG])).toEqual({
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
+  it("floors all four with the more-views flag on", () => {
+    expect(sendAll([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG])).toEqual({
+      traces: "floored",
+      evaluations: "floored",
+      simulations: "floored",
+      coding_sessions: "floored",
+    });
+  });
+
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
+  it("floors traces alone with the more-views flag off", () => {
+    expect(sendAll([])).toEqual({
       traces: "floored",
       evaluations: "as written",
       simulations: "as written",
@@ -550,31 +552,11 @@ describe("given bounded reads of every keyed-floor view", () => {
     });
   });
 
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("floors evaluations, simulations and coding_sessions alone with only the more-views flag on", () => {
-    expect(sendAll([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG])).toEqual({
-      traces: "as written",
-      evaluations: "floored",
-      simulations: "floored",
-      coding_sessions: "floored",
-    });
-  });
-
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("floors none of them with both flags off", () => {
-    expect(sendAll([])).toEqual({
-      traces: "as written",
-      evaluations: "as written",
-      simulations: "as written",
-      coding_sessions: "as written",
-    });
-  });
-
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("asks only the flags of the keyed-floor views a statement names", () => {
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
+  it("asks only the flags of the flagged keyed-floor views a statement names", () => {
     const flagsOf = (sql: string) => [...keyedFloorFlagsNamed({ sql, views: LWQL_VIEW_CATALOG })];
 
-    expect(flagsOf("SELECT count() FROM traces")).toEqual([LWQL_KEYED_FLOOR_FLAG]);
+    expect(flagsOf("SELECT count() FROM traces")).toEqual([]);
     expect(flagsOf("SELECT count() FROM evaluations")).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
     expect(flagsOf("SELECT count() FROM spans")).toEqual([]);
   });
@@ -673,10 +655,10 @@ describe("given a statement that reads coding_sessions bounded below on StartedA
   });
 
   /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor_more_views" */
-  it("is not floorable and is sent as written with only release_lwql_keyed_floor on", () => {
-    const tracesOnly = new Set([LWQL_KEYED_FLOOR_FLAG] as const);
-    expect(isFloorable({ view: sessions, keyedFloor: tracesOnly })).toBe(false);
-    expect(sendWith([LWQL_KEYED_FLOOR_FLAG])).toBe(sql);
+  it("is not floorable and is sent as written with the more-views flag off", () => {
+    expect(isFloorable({ view: sessions, keyedFloor: new Set() })).toBe(false);
+    expect(isFloorable({ view: sessions, keyedFloor: false })).toBe(false);
+    expect(sendWith([])).toBe(sql);
   });
 
   /** @scenario "A bounded coding_sessions read follows release_lwql_keyed_floor_more_views" */
