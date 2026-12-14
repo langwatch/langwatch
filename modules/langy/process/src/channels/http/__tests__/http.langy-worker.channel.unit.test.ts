@@ -169,6 +169,7 @@ describe("HttpLangyWorkerChannel", () => {
       mirrorTier: "warm",
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
+      langwatchKeyRole: "team",
     });
 
     const expectedBody = {
@@ -182,6 +183,7 @@ describe("HttpLangyWorkerChannel", () => {
       mirrorTier: "warm",
       harness: "opencode",
       llmVirtualKeyHash: "vk-hash",
+      langwatchKeyRole: "team",
     };
     expect(fetchMock).toHaveBeenCalledWith(
       "http://agent/worker/probe",

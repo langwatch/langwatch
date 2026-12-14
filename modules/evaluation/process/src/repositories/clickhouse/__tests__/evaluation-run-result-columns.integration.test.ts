@@ -103,6 +103,7 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
     for (const event of [
       reportedEvent({ evaluationId: "eval-with-columns", columns: COLUMNS }),
       reportedEvent({ evaluationId: "eval-without-columns" }),
+      reportedEvent({ evaluationId: "eval-evaluate", columns: { origin: "evaluate" } }),
     ]) {
       await writes.upsert({ data: folded(event), tenantId });
     }
@@ -154,6 +155,13 @@ describe.skipIf(!clickHouseUrl)("the result columns on an evaluation run", () =>
         conversationId: null,
         costUsd: null,
       });
+    });
+  });
+
+  describe("given a reported event of a plain evaluate call", () => {
+    /** @scenario An evaluate run is stored and read back with its origin */
+    it("stores origin evaluate and reads it back", async () => {
+      expect(await storedRun("eval-evaluate")).toMatchObject({ origin: "evaluate" });
     });
   });
 });

@@ -4,6 +4,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { EvaluationModule } from "./app/evaluation.app.ts";
 import { evaluationChannels } from "./channels/evaluation-channels.registry.ts";
 import { evaluationLifecycleEventing } from "./eventing/evaluation-lifecycle.pipeline.ts";
+import { evaluationMicrobatchEventing } from "./eventing/evaluation-microbatch.pipeline.ts";
 import { evaluationProcessingEventing } from "./eventing/evaluation-processing.pipeline.ts";
 import {
   EVALUATION_ID_INDEXES,
@@ -24,6 +25,7 @@ export const evaluationProcessModule: PublishedProcessModule<
   .withTransports(evaluationTrpcTransport, evaluationsLegacyRest)
   .withEventing(evaluationProcessingEventing)
   .withEventing(evaluationLifecycleEventing)
+  .withEventing(evaluationMicrobatchEventing)
   .withIdIndexes(EVALUATION_ID_INDEXES, {
     after: ["trace:fill-id-indexes"],
     description:

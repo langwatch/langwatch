@@ -62,6 +62,7 @@ import {
   type WorkflowReference,
   type WorkflowRelatedEntities,
   type WorkflowRunAnswer,
+  type WorkflowRunOptions,
   type WorkflowRunOrigin,
   type WorkflowRunPrincipal,
   type WorkflowSourceRow,
@@ -986,8 +987,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
   }
 
   /** Runs a workflow synchronously, on its published version unless one is named. */
-  run(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
-    return this.#infrastructure.workflows.run(input);
+  run(input: RunWorkflowCommand, opts?: WorkflowRunOptions): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.workflows.run(input, opts);
   }
 
   async runSynchronous(input: RunWorkflowCommand): Promise<WorkflowRunAnswer> {
@@ -1445,6 +1446,8 @@ export type WorkflowExecutionInput = {
   causalityDepth?: number;
   principal?: WorkflowRunPrincipal | undefined;
   parentTrace?: { traceId: string; parentSpanId: string };
+  /** The caller's cancellation, which stops the engine call. */
+  signal?: AbortSignal | undefined;
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */

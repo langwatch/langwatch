@@ -27,7 +27,7 @@ import {
 } from "./local-control-fixture";
 import { runScenarioAndLog } from "./scenario-logger";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 const LONG_RUN_TIMEOUT_MS = 2_400_000;
 

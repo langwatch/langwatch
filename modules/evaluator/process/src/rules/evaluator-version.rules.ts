@@ -1,6 +1,6 @@
 import type { Evaluator } from "@langwatch/evaluator-contract";
 
-type VersionedFields = Pick<Evaluator, "name" | "type" | "config" | "workflowId">;
+type VersionedFields = Pick<Evaluator, "name" | "type" | "config" | "engine" | "workflowId">;
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -24,6 +24,8 @@ export function evaluatorVersionChanged(input: {
     before.name !== after.name ||
     before.type !== after.type ||
     before.workflowId !== after.workflowId ||
-    JSON.stringify(canonical(before.config)) !== JSON.stringify(canonical(after.config))
+    JSON.stringify(canonical(before.config)) !== JSON.stringify(canonical(after.config)) ||
+    JSON.stringify(canonical(before.engine ?? null)) !==
+      JSON.stringify(canonical(after.engine ?? null))
   );
 }
