@@ -37,6 +37,8 @@ describe.skipIf(!databaseUrl)("Postgres erasure of experiment result feedback", 
   let teamId = "";
   let keptProjectId = "";
   let erasedProjectId = "";
+  let startedAt = new Date();
+  let createdAts: Date[] = [];
 
   const verdictRow = ({
     projectId,
@@ -70,8 +72,12 @@ describe.skipIf(!databaseUrl)("Postgres erasure of experiment result feedback", 
       logger: createLogger("langwatch:user-data-erase:test"),
     }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }));
     const prisma = connection.client;
+    startedAt = new Date();
     ana = (await prisma.user.create({ data: { name: "Ana", email: `ana@${RUN}.test` } })).id;
     ben = (await prisma.user.create({ data: { name: "Ben", email: `ben@${RUN}.test` } })).id;
+    createdAts = (
+      await prisma.user.findMany({ where: { id: { in: [ana, ben] } }, select: { createdAt: true } })
+    ).map((account) => account.createdAt);
     organizationId = (await prisma.organization.create({ data: { name: RUN, slug: RUN } })).id;
     teamId = (await prisma.team.create({ data: { name: RUN, slug: RUN, organizationId } })).id;
     const projects = await Promise.all(
@@ -104,7 +110,13 @@ describe.skipIf(!databaseUrl)("Postgres erasure of experiment result feedback", 
     const projectId = { in: [keptProjectId, erasedProjectId] };
     await prisma.experimentResultFeedback.deleteMany({ where: { projectId } });
     await prisma.processManagerOutbox.deleteMany({ where: { tenantId: { in: [ana, ben] } } });
-    await prisma.userErasure.deleteMany({});
+    // Only the history this suite's erasures wrote: the accounts' creation times, since its start.
+    await prisma.userErasure.deleteMany({
+      where: {
+        erasedAt: { gte: startedAt },
+        accountCreatedAt: { in: createdAts },
+      },
+    });
     await prisma.project.deleteMany({ where: { id: projectId } });
     await prisma.team.deleteMany({ where: { id: teamId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
