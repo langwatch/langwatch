@@ -11,6 +11,9 @@ import pytest
 from langwatch.generated.langwatch_rest_api_client.models.post_api_v1_query_response_200_diagnostics_item import (
     PostApiV1QueryResponse200DiagnosticsItem,
 )
+from langwatch.generated.langwatch_rest_api_client.models.post_api_v1_query_response_400 import (
+    PostApiV1QueryResponse400,
+)
 from langwatch.generated.langwatch_rest_api_client.models.post_api_v1_query_response_200_diagnostics_item_code import (
     PostApiV1QueryResponse200DiagnosticsItemCode,
 )
@@ -32,3 +35,41 @@ class TestQueryDiagnosticCode:
         assert parsed.code == "A_LATER_RELEASE_CODE"
         assert parsed.message == "Something new."
         assert parsed.to_dict()["code"] == "A_LATER_RELEASE_CODE"
+
+    def test_reads_unbounded_time_range_as_the_enum(self) -> None:
+        parsed = PostApiV1QueryResponse200DiagnosticsItem.from_dict(
+            {
+                "code": "UNBOUNDED_TIME_RANGE",
+                "message": "traces was read with no condition on OccurredAt.",
+                "meta": {"view": "traces", "timeColumn": "OccurredAt"},
+            }
+        )
+        assert parsed.code is PostApiV1QueryResponse200DiagnosticsItemCode.UNBOUNDED_TIME_RANGE
+
+
+class TestQueryRefusalViolations:
+    """
+    A refusal's violations ride in its open `meta`: the SDK names the refusal's code and keeps
+    each violation's code as the server sent it, with no enum of violation codes.
+    """
+
+    def test_keeps_a_time_range_required_violation_in_meta(self) -> None:
+        violation = {
+            "code": "TIME_RANGE_REQUIRED",
+            "clause": "filter",
+            "message": "traces reads its whole history unless the SELECT that reads it bounds OccurredAt below.",
+            "hint": "Add a lower bound on traces.OccurredAt: WHERE OccurredAt >= now() - INTERVAL 7 DAY.",
+            "view": "traces",
+            "timeColumn": "OccurredAt",
+        }
+        parsed = PostApiV1QueryResponse400.from_dict(
+            {
+                "type": "bad_request",
+                "code": "lwql_not_permitted",
+                "message": "The submitted SQL is not permitted by the LangWatchQL analytics policy.",
+                "retryable": False,
+                "meta": {"violations": [violation]},
+            }
+        )
+        assert parsed.code == "lwql_not_permitted"
+        assert parsed.meta["violations"] == [violation]

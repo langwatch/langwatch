@@ -1,6 +1,6 @@
 /**
- * Copying an evaluator between projects. Shared by `evaluators.copy`
- * and `monitors.copy`, producing an independent, editable copy.
+ * Copying an evaluator between projects. Shared by `evaluators.copy` and `monitors.copy`,
+ * producing an independent, editable copy that keeps the source's engine (ADR-240).
  * Spec: specs/monitors/replicate-monitor-to-project.feature.
  */
 import {
@@ -42,6 +42,8 @@ type EvaluatorCopyCommand = Readonly<{
       config: Record<string, unknown>;
       workflowId?: string;
       copiedFromEvaluatorId?: string;
+      /** The source, whose engine the copy carries: failing answers, questions and reasons. */
+      engineFrom?: Evaluator;
     }): Promise<Evaluator>;
   };
   evaluatorId: string;
@@ -92,6 +94,7 @@ export class EvaluatorReplicationService {
         config: source.config === null ? {} : (source.config as Record<string, unknown>),
         workflowId: newWorkflowId ?? undefined,
         copiedFromEvaluatorId: source.id,
+        engineFrom: source,
       });
     } catch (createError) {
       if (newWorkflowId) {

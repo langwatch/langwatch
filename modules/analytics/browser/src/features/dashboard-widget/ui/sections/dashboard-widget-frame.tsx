@@ -58,6 +58,7 @@ import {
 import {
   type WidgetLimitAudience,
   isWidgetLimitFailure,
+  widgetFailedMessage,
   widgetLimitWords,
 } from "../../../../model/dashboard-widget/widget-limit-failure.ts";
 import {
@@ -479,9 +480,18 @@ function faceInPlaceOfChart({
     case "no_access":
       return <NoAccessFace missingGates={face.missingGates} />;
     case "failed": {
-      const limit = widgetLimitWords({ code: face.error.code, audience: limitAudience });
+      const limit = widgetLimitWords({
+        code: face.error.code,
+        audience: limitAudience,
+        hint: face.error.hint,
+      });
       if (!limit) {
-        return <WidgetFailedFace message={face.error.message} onRetry={onRetry} />;
+        return (
+          <WidgetFailedFace
+            message={widgetFailedMessage({ error: face.error, audience: limitAudience })}
+            onRetry={onRetry}
+          />
+        );
       }
       const editable = limitAudience?.kind === "editable" ? limitAudience : undefined;
       return (

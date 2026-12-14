@@ -35,6 +35,8 @@ import {
   type LangWatchQLService,
   type LangWatchQLKeyStatementRequest,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
+  type LangWatchQLStatementDescription,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -195,8 +197,10 @@ import {
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
+import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
+import { LangWatchQLStatementDescriptionService } from "../services/langwatch-ql-statement-description.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
 import {
   DEFAULT_LWQL_DATABASE,
@@ -797,6 +801,10 @@ export class AnalyticsModule
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(
@@ -875,6 +883,7 @@ export class AnalyticsModule
   #aggregateScope: LangWatchQLAggregateScopeService;
   #runScope: LangWatchQLRunScopeService;
   #protections: WorkbenchProtectionsService;
+  readonly #statementDescription = LangWatchQLStatementDescriptionService.create();
   #validationReport: LangWatchQLValidationReportService;
   #spanAnalyticsFloor: SpanAnalyticsFloorReadService;
 
@@ -1367,6 +1376,10 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  }
+
   /**
    * Whether a member's own statement may call an eval function: Instant Evals' answer, so an own
    * decision model or an opted-in organization counts, not the release flag alone.
@@ -1410,14 +1423,55 @@ export class AnalyticsModule
     return this.#hydration.hydrateTexts(input);
   }
 
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    return this.#hydration.hydrateTextPage(input);
+  }
+
   validateLangWatchQL(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement {
     return this.#dependencies.langWatchQL.validate(input);
+  }
+
+  /** Judged with the project's own protections, as the job that runs the statement is. */
+  async describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string }>,
+  ): Promise<LangWatchQLStatementDescription> {
+    const { projectId, sql } = input;
+    const protections = await this.resolveProjectProtections({ projectId });
+    const isInstantEvalsEnabled =
+      statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
+    return this.#statementDescription.describe({
+      sql,
+      validate: ({ timeWindow }) =>
+        this.#dependencies.langWatchQL.validate({
+          projectId,
+          protections,
+          sql,
+          timeWindow,
+          isInstantEvalsEnabled,
+        }),
+    });
   }
 
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
     return this.#dependencies.langWatchQL.validateForRun(input);
+  }
+
+  async assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void> {
+    const protections =
+      input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
+    await this.#dependencies.langWatchQL.assertSavedTimeBound({
+      projectId: input.projectId,
+      projects: input.projects,
+      sql: input.sql,
+      protections,
+    });
   }
 
   /** Where span_metrics' history starts, from trace's span_analytics replay (ADR-006). */
