@@ -329,7 +329,7 @@ describe("ScenarioConnectorService", () => {
         status: "failed",
         error: expect.stringContaining("64 KiB"),
       });
-      expect(recorded.setup).not.toHaveProperty("state");
+      expect(recorded.setup?.state).toMatchObject({ accountId: "acc_1", echoed: "[redacted]" });
       expect(JSON.stringify(recorded.setup)).not.toContain(token);
       expect(teardownPost(posts).state).toMatchObject({ accountId: "acc_1", echoed: "[redacted]" });
       expect(teardownPost(posts).secrets).toEqual({
@@ -566,25 +566,6 @@ describe("ScenarioConnectorService", () => {
         status: "failed",
         changes: ["Created account acc_1"],
       });
-    });
-
-    /** @scenario "A connector setup that fails another check keeps the changes it reported on its record" */
-    it("records a failed setup's changes as marked when they break a limit", async () => {
-      const { hooks } = connectorWith(
-        {},
-        {
-          setup: {
-            state: { accountId: "acc_1" },
-            changes: Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`),
-            secrets: secretsOf(51),
-          },
-        },
-      );
-
-      const recorded = await recordedHooks(hooks.around(async () => "turns"));
-
-      expect(recorded.setup).toMatchObject({ status: "failed", changesTooLarge: true });
-      expect(recorded.setup).not.toHaveProperty("changes");
     });
 
     /** @scenario "A connector setup that returns more than 50 secrets, or over 64 KiB of them, fails setup" */

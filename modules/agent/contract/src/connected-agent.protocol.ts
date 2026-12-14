@@ -130,8 +130,8 @@ export function checkChangesLimits({
 }
 
 /**
- * Changes as they travel: their limits are judged where the run uses the answer, so a setup that
- * breaks one fails with its state kept, and teardown can still clean up what it made.
+ * Changes as they travel: their limits are judged where the run uses the answer, and a hook over
+ * one still succeeds, with its changes dropped and marked.
  */
 const changeListSchemaDefinition = z.array(z.string()).optional();
 export interface ChangeListSchema extends Named<typeof changeListSchemaDefinition> {}

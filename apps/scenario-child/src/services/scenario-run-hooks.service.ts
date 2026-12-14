@@ -15,8 +15,6 @@ import {
 import { nowInstant } from "@langwatch/time";
 import { isSpanContextValid, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
 
-import { isStateOverCap } from "../rules/connector-block.rules.ts";
-
 type HookKind = "setup" | "teardown";
 type RunState = Record<string, unknown>;
 
@@ -109,15 +107,15 @@ function answeredResult({
 }
 
 /**
- * What a failed setup's record keeps of what its caller holds: the state, within the cap, and the
- * changes, within their limits or marked as over one (ADR-237).
+ * The state and changes a failed setup's caller holds, unchecked: the run record drops and marks
+ * any over a limit, as it does for every hook result (ADR-237).
  */
 function failedSetupKept({ caller }: { caller: ScenarioHookCaller }): Partial<ScenarioHookResult> {
   const { runState, setupChanges } = caller;
-  const state = runState && !isStateOverCap(runState) ? { state: runState } : {};
-  if (!setupChanges) return state;
-  const fits = checkChangesLimits({ subject: "setup hook", changes: setupChanges }).ok;
-  return { ...state, ...(fits ? { changes: [...setupChanges] } : { changesTooLarge: true }) };
+  return {
+    ...(runState ? { state: runState } : {}),
+    ...(setupChanges ? { changes: [...setupChanges] } : {}),
+  };
 }
 
 /** A hook that threw: its span marked failed, its status read from the error's code. */

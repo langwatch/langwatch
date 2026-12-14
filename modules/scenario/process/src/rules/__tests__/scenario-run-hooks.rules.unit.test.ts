@@ -40,6 +40,32 @@ describe("capRunHooks()", () => {
       });
     });
   });
+
+  describe("when a failed setup carries a state over 64 KiB and changes over a limit", () => {
+    /**
+     * @scenario "A connector setup that fails on its state still lets teardown remove its data"
+     * @scenario "A connector setup that fails another check keeps the changes it reported on its record"
+     */
+    it("drops both and marks each, keeping the error", () => {
+      const capped = capRunHooks({
+        setup: {
+          status: "failed",
+          durationMs: 5,
+          error: "The setup block's state is over the 64 KiB a run keeps.",
+          state: { blob: "x".repeat(65 * 1024) },
+          changes: Array.from({ length: 51 }, (_, line) => `Created order ord_${line}`),
+        },
+      });
+
+      expect(capped.setup).toEqual({
+        status: "failed",
+        durationMs: 5,
+        error: "The setup block's state is over the 64 KiB a run keeps.",
+        stateTooLarge: true,
+        changesTooLarge: true,
+      });
+    });
+  });
 });
 
 describe("capRunHooks() with reported changes", () => {

@@ -794,7 +794,7 @@ Feature: Scenario run hooks: setup and teardown
     Scenario: A connector setup that fails on its state still lets teardown remove its data
       Given a setup block that makes test data, returns the run-scoped secret ACCOUNT_TOKEN and a state over 64 KiB or not an object
       When a scenario runs against the agent
-      Then setup records "failed" with no state and no secret value
+      Then setup records "failed" with no secret value, and a state over 64 KiB marked too large and kept in no copy
       And the teardown block can read ACCOUNT_TOKEN
       And it receives the state setup returned, scrubbed, when that state is an object
 

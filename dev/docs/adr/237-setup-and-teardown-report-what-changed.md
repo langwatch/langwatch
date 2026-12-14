@@ -102,9 +102,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   is the returned object.
 - A change that is not a string makes the SDK send an error result that still carries the state.
   A failed hook's state is handed back in the relay's error only for a failed setup, so teardown
-  can still run, and the run record keeps it on the failed setup, when it is within the 64 KiB
-  cap. A connector setup that fails another check also keeps its changes there, within their
-  limits or marked over one; the relay's error carries no changes. The state is kept out of logs.
+  can still run, and the run record keeps it on the failed setup, or drops it and flags
+  `stateTooLarge` when it is over the 64 KiB cap. A connector setup that fails another check also
+  keeps its changes there, within their limits or marked over one; the relay's error carries no
+  changes. The state is kept out of logs.
   The gap for other serialisers is tracked in langwatch/tasks#1326.
 - The run record caps call-block changes at 64 KiB in all and flags `callsTooLarge` when it drops
   turns.
