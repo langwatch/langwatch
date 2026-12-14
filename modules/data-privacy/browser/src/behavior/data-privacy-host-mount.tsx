@@ -30,6 +30,7 @@ import {
 import { billingCurrencyOf, mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
 import { licenceOf, mayReadPlan } from "../model/privacy-licence.ts";
 import {
+  FAILED_CREDITS,
   NOT_SHOWN_CREDITS,
   type PrivacyStrictCredits,
   strictCreditsOf,
@@ -44,6 +45,7 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
       navigation: UiNavigation;
       feedback: UiFeedback;
       strictCredits: PrivacyStrictCredits;
+      readCreditsAgain: () => Promise<unknown>;
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency: PrivacyBillingCurrencyReading;
@@ -100,18 +102,30 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
   override strictCredits(): PrivacyStrictCredits {
     return this.deps.strictCredits;
   }
+
+  override async refreshStrictCredits(): Promise<void> {
+    await this.deps.readCreditsAgain();
+  }
 }
 
-/** Billing answers who pays for Strict through its client, while it is shown. */
-function useStrictCredits({ organizationId }: { organizationId: string }): PrivacyStrictCredits {
+type CreditsReading = { strictCredits: PrivacyStrictCredits; readAgain: () => Promise<unknown> };
+
+const NOT_READ: CreditsReading = { strictCredits: NOT_SHOWN_CREDITS, readAgain: async () => {} };
+
+/** Who pays for Strict, from billing's client while it is shown; a failed read says so. */
+function useStrictCredits({ organizationId }: { organizationId: string }): CreditsReading {
   const summary = creditsClient.credits.summary.useQuery({ organizationId }, { retry: false });
-  if (!summary.data) return NOT_SHOWN_CREDITS;
-  return strictCreditsOf({
+  const readAgain = () => summary.refetch();
+  if (!summary.data) {
+    return { strictCredits: summary.isError ? FAILED_CREDITS : NOT_SHOWN_CREDITS, readAgain };
+  }
+  const strictCredits = strictCreditsOf({
     available: summary.data.available,
     payer: summary.data.payer,
     balanceUsd: summary.data.balanceUsd,
     usageBilled: summary.data.planLabel === "pay_as_you_go",
   });
+  return { strictCredits, readAgain };
 }
 
 /** The host with billing's answer on who pays for Strict, read only while credits show. */
@@ -122,8 +136,8 @@ function CreditsReadingMount({
   organizationId: string;
   children?: ReactNode;
 }) {
-  const strictCredits = useStrictCredits({ organizationId });
-  return <PrivacyHostMount strictCredits={strictCredits}>{children}</PrivacyHostMount>;
+  const credits = useStrictCredits({ organizationId });
+  return <PrivacyHostMount credits={credits}>{children}</PrivacyHostMount>;
 }
 
 /**
@@ -144,14 +158,14 @@ export default function DataPrivacyHostMount({ children }: { children?: ReactNod
   if (released && mayRead && organizationId) {
     return <CreditsReadingMount organizationId={organizationId}>{children}</CreditsReadingMount>;
   }
-  return <PrivacyHostMount strictCredits={NOT_SHOWN_CREDITS}>{children}</PrivacyHostMount>;
+  return <PrivacyHostMount credits={NOT_READ}>{children}</PrivacyHostMount>;
 }
 
 function PrivacyHostMount({
-  strictCredits,
+  credits,
   children,
 }: {
-  strictCredits: PrivacyStrictCredits;
+  credits: CreditsReading;
   children?: ReactNode;
 }) {
   const { feedback, route, session, navigation } = useUiHostServices();
@@ -180,7 +194,8 @@ function PrivacyHostMount({
     route,
     navigation,
     feedback,
-    strictCredits,
+    strictCredits: credits.strictCredits,
+    readCreditsAgain: credits.readAgain,
     licence,
     mayManageLicence,
     billingCurrency,

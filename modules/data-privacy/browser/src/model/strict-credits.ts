@@ -5,16 +5,19 @@
  */
 
 /**
- * `not-shown`: release flag off, not Cloud, not read yet or unreadable, so today's words.
- * `monthly-bill`: usage-billed at $0, today's pay-as-you-go words too.
+ * `not-shown`: release flag off, not Cloud, not read yet, or billing's payer unknown: today's
+ * words. `monthly-bill`: usage-billed at $0, today's words too. `failed`: the summary read
+ * failed, so Strict waits and the page says so.
  */
 export type PrivacyStrictCredits =
   | { kind: "not-shown" }
   | { kind: "monthly-bill" }
   | { kind: "credits"; balanceUsd: number; usageBilled: boolean }
-  | { kind: "empty" };
+  | { kind: "empty" }
+  | { kind: "failed" };
 
 export const NOT_SHOWN_CREDITS: PrivacyStrictCredits = { kind: "not-shown" };
+export const FAILED_CREDITS: PrivacyStrictCredits = { kind: "failed" };
 
 /** Billing's payer and balance, as its credits summary answers them. */
 export function strictCreditsOf({
@@ -61,6 +64,7 @@ export function strictPayerSentence(credits: PrivacyStrictCredits): string | nul
       return `It is paid from your credits, and your balance is ${formatBalanceUsd(0)}.`;
     case "monthly-bill":
     case "not-shown":
+    case "failed":
       return null;
   }
 }
@@ -72,5 +76,9 @@ export function strictCreditsChip(credits: PrivacyStrictCredits): string | null 
 }
 
 export const CREDITS_RAN_OUT = "Credits ran out. Strict is back on the basic check.";
+export const CREDITS_UNREADABLE =
+  "We couldn't read your credit balance, so Strict stays as it is. Try again in a moment.";
+export const CREDITS_LANDING =
+  "Payment received. Your credits will appear shortly; check again in a moment.";
 export const CREDITS_CHECKOUT_CANCELLED = "Checkout cancelled. Nothing was charged.";
 export const STRICT_ON_FROM_CREDITS = "Strict is on, paid from credits";

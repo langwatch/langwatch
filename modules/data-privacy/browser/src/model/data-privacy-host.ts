@@ -87,6 +87,9 @@ export abstract class DataPrivacyHostApi {
   strictCredits(): PrivacyStrictCredits {
     return NOT_SHOWN_CREDITS;
   }
+
+  /** Asks billing for the balance again; settles when the read does. */
+  async refreshStrictCredits(): Promise<void> {}
 }
 
 const DataPrivacyHostContext = createContext<DataPrivacyHostApi | undefined>(void 0);

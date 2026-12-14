@@ -1,19 +1,23 @@
 /**
- * The mount reads the subscription's currency off the organization's active plan.
- * Spec: modules/data-privacy/specs/pii-redaction-level-picker.feature
+ * The mount reads the plan's currency, and who pays for Strict off billing's credits summary.
+ * Specs: modules/data-privacy/specs/pii-redaction-level-picker.feature and
+ * modules/data-privacy/specs/strict-credits-screens.feature
  */
 import {
   UiHostServicesContextProvider,
   UiScope,
   UiSession,
   type UiActiveScope,
+  UiHostServiceProvider,
   type UiHostServices,
 } from "@langwatch/browser-host/capabilities";
+import { UiFlagsService } from "@langwatch/browser-host/feature-flag";
 import type { UiSessionSnapshot } from "@langwatch/browser-host/session";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDataPrivacyHost } from "../../model/data-privacy-host.ts";
 import { api } from "../../ui/sections/__tests__/data-privacy-screen.pii-level.fixture.tsx";
@@ -24,6 +28,13 @@ vi.mock("../data-privacy-api.ts", async () => {
     await import("../../ui/sections/__tests__/data-privacy-screen.pii-level.fixture.tsx");
   return { dataPrivacyApi: fakeDataPrivacyApi() };
 });
+
+const credits = vi.hoisted(() => ({ summary: vi.fn() }));
+
+vi.mock("@langwatch/enterprise-billing-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  creditsClient: { credits: { summary: { useQuery: credits.summary } } },
+}));
 
 const noRefetch = async () => ({});
 
@@ -72,7 +83,22 @@ function CurrencyReader() {
   );
 }
 
-function renderOnCloud() {
+function CreditsReader() {
+  const host = useDataPrivacyHost();
+  return (
+    <>
+      <span data-testid="credits">{JSON.stringify(host.strictCredits())}</span>
+      <button type="button" onClick={() => void host.refreshStrictCredits()}>
+        Read the balance again
+      </button>
+    </>
+  );
+}
+
+function renderOnCloud({
+  strictCreditsReleased = false,
+  reader = <CurrencyReader />,
+}: { strictCreditsReleased?: boolean; reader?: ReactElement } = {}) {
   const services: UiHostServices = {
     ...createUiHostServicesFromHost(
       { route: () => ({ params: {}, query: {} }), navigate: () => void 0 },
@@ -89,14 +115,31 @@ function renderOnCloud() {
       hasCloudOps: false,
     },
   };
+  const flags = {
+    flag: ({ name }: { name: string }) =>
+      name === "release_strict_credits" ? strictCreditsReleased : false,
+  };
   render(
     <UiHostServicesContextProvider value={services}>
-      <DataPrivacyHostMount>
-        <CurrencyReader />
-      </DataPrivacyHostMount>
+      <UiHostServiceProvider value={new Map([[UiFlagsService.name, flags]])}>
+        <DataPrivacyHostMount>{reader}</DataPrivacyHostMount>
+      </UiHostServiceProvider>
     </UiHostServicesContextProvider>,
   );
 }
+
+const summaryOf = (answer: Record<string, unknown>) => ({
+  available: true,
+  balanceUsd: 0,
+  runningLow: false,
+  payer: "none",
+  planLabel: "free",
+  currency: "USD",
+  spentFromCreditsThisMonthUsd: 0,
+  expiringIn30DaysUsd: 0,
+  purchases: [],
+  ...answer,
+});
 
 describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
   describe("when the organization's active plan is a euro Growth seat plan", () => {
@@ -152,6 +195,65 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: "Read the plan again" }));
 
       await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+    });
+  });
+});
+
+describe("given the Data Privacy host mounted on LangWatch Cloud with prepaid credits", () => {
+  beforeEach(() => {
+    credits.summary.mockReset();
+    api.activePlan.mockReturnValue({ isLoading: false, isError: false, refetch: noRefetch });
+  });
+
+  /** @scenario "The host turns billing's answer into what the page says" */
+  it.each([
+    {
+      answer: { payer: "credits", balanceUsd: 25, planLabel: "free" },
+      kind: { kind: "credits", balanceUsd: 25, usageBilled: false },
+    },
+    {
+      answer: { payer: "credits", balanceUsd: 25, planLabel: "pay_as_you_go" },
+      kind: { kind: "credits", balanceUsd: 25, usageBilled: true },
+    },
+    {
+      answer: { payer: "monthly_bill", planLabel: "pay_as_you_go" },
+      kind: { kind: "monthly-bill" },
+    },
+    { answer: { payer: "none" }, kind: { kind: "empty" } },
+    { answer: { payer: "unknown" }, kind: { kind: "not-shown" } },
+    { answer: { payer: "none", available: false }, kind: { kind: "not-shown" } },
+  ])("reads $kind.kind when billing answers $answer.payer", ({ answer, kind }) => {
+    credits.summary.mockReturnValue({
+      data: summaryOf(answer),
+      isError: false,
+      refetch: noRefetch,
+    });
+
+    renderOnCloud({ strictCreditsReleased: true, reader: <CreditsReader /> });
+
+    expect(JSON.parse(screen.getByTestId("credits").textContent ?? "")).toEqual(kind);
+    expect(credits.summary).toHaveBeenCalledWith({ organizationId: "org-1" }, expect.anything());
+  });
+
+  /** @scenario "The host turns billing's answer into what the page says" */
+  it("reads failed when the summary read fails, and reads it again when asked", async () => {
+    const refetch = vi.fn(async () => ({}));
+    credits.summary.mockReturnValue({ data: undefined, isError: true, refetch });
+
+    renderOnCloud({ strictCreditsReleased: true, reader: <CreditsReader /> });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Read the balance again" }));
+
+    expect(JSON.parse(screen.getByTestId("credits").textContent ?? "")).toEqual({ kind: "failed" });
+    await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
+  });
+
+  /** @scenario "With the release flag off, billing is not asked" */
+  it("never reads the summary when release_strict_credits is off", () => {
+    renderOnCloud({ strictCreditsReleased: false, reader: <CreditsReader /> });
+
+    expect(credits.summary).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId("credits").textContent ?? "")).toEqual({
+      kind: "not-shown",
     });
   });
 });

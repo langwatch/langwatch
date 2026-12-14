@@ -43,10 +43,25 @@ Feature: Turning Strict on says who pays for it
   Rule: Back from checkout, Strict follows the payment
 
     @integration
-    Scenario: A paid checkout from the dialog turns Strict on
+    Scenario: Back from a paid checkout, the Turn on Strict dialog asks again
       Given an admin bought credits from the Turn on Strict dialog
       When checkout returns to Data privacy as paid
-      Then Strict is turned on and the page says it is paid from credits
+      Then the Turn on Strict dialog opens again with the price and what credits have left
+      And nothing is accepted or saved until the admin confirms
+      And confirming turns Strict on and says it is paid from credits
+
+    @integration
+    Scenario: A paid address alone never turns Strict on
+      Given an admin opens Data privacy from a link marked as paid
+      When the admin closes the Turn on Strict dialog
+      Then no price is accepted and the organisation stays on its level
+
+    @integration
+    Scenario: Credits that have not landed yet are waited for, never bought again
+      Given checkout returned to Data privacy as paid and the balance still reads rush-script.00
+      When the Turn on Strict dialog opens again
+      Then it says the payment was received and the credits will appear shortly
+      And its button is Check again, which reads the balance again, never Add credits
 
     @integration
     Scenario: A cancelled checkout leaves Strict off
@@ -69,3 +84,37 @@ Feature: Turning Strict on says who pays for it
       When an admin opens Data privacy
       Then a banner says credits ran out and Strict is back on the basic check, with Add credits
       And the Strict card says it is on the rule-based check
+
+  Rule: A balance billing could not read is said, never hidden
+
+    @integration
+    Scenario: A failed credits read keeps Strict waiting
+      Given billing's credits read fails for a free organisation
+      When an admin opens Data privacy and picks Strict
+      Then a banner says the balance could not be read, with Try again
+      And the dialog says the same with Try again, which reads the balance again
+      And Strict is not turned on
+
+  Rule: The page reads who pays from billing's credits summary
+
+    @integration
+    Scenario Outline: The host turns billing's answer into what the page says
+      Given release_strict_credits is on for a Cloud organisation the reader may view
+      When billing's credits summary answers <answer>
+      Then the page reads the credits as <kind>
+
+      Examples:
+        | answer                                 | kind         |
+        | credits with $25.00, not usage-billed | credits      |
+        | credits with $25.00, pay as you go    | credits      |
+        | the monthly bill                       | monthly-bill |
+        | nobody                                 | empty        |
+        | unknown                                | not-shown    |
+        | not available                          | not-shown    |
+        | a failed read                          | failed       |
+
+    @integration
+    Scenario: With the release flag off, billing is not asked
+      Given release_strict_credits is off for the organisation
+      When the Data privacy host mounts
+      Then billing's credits summary is never read and the page reads the credits as not shown

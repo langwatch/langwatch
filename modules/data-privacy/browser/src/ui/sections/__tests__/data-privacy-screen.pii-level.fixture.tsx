@@ -195,6 +195,13 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
     this.refreshes += 1;
   }
 
+  /** How many times the page asked billing for the balance again. */
+  creditRefreshes = 0;
+
+  override async refreshStrictCredits(): Promise<void> {
+    this.creditRefreshes += 1;
+  }
+
   licence(): PrivacyLicence {
     return this.plan.licence;
   }

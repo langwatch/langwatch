@@ -31,6 +31,7 @@ import {
 import {
   CREDITS_CHECKOUT_CANCELLED,
   CREDITS_RAN_OUT,
+  CREDITS_UNREADABLE,
   type PrivacyStrictCredits,
   STRICT_ON_FROM_CREDITS,
   strictCreditsChip,
@@ -68,18 +69,31 @@ async function saveOrganizationLevel({
   }
 }
 
-/** Checkout cancelled from the Turn on Strict dialog, or Strict back on the basic check at $0. */
+/** Checkout cancelled, Strict at $0 on the basic check, or a balance billing could not read. */
 function StrictCreditsNotices({
   cancelled,
   ranOut,
+  unreadable,
   onAddCredits,
+  onReadAgain,
 }: {
   cancelled: boolean;
   ranOut: boolean;
+  unreadable: boolean;
   onAddCredits: () => void;
+  onReadAgain: () => void;
 }) {
   return (
     <>
+      {unreadable && (
+        <Banner
+          status="error"
+          data-testid="strict-credits-unreadable"
+          action={<BannerAction onClick={onReadAgain}>Try again</BannerAction>}
+        >
+          {CREDITS_UNREADABLE}
+        </Banner>
+      )}
       {cancelled && (
         <Banner status="info" data-testid="strict-credits-cancelled">
           {CREDITS_CHECKOUT_CANCELLED}
@@ -123,7 +137,7 @@ type Pick = {
 
 /** What the price prompt is open for, and for which organization: a level picked, or the switch. */
 type Asking = { organizationId: string } & (
-  | { kind: "level"; level: OrganizationPiiLevel }
+  | { kind: "level"; level: OrganizationPiiLevel; afterPayment?: boolean }
   | { kind: "switch" }
 );
 
@@ -181,6 +195,53 @@ function useOptimisticPick({
   };
 }
 
+/**
+ * The prompt's confirm: a wait reads the price again, an unread balance reads it again, and
+ * anything else closes the prompt and adds credits or runs the choice.
+ */
+function confirmAsked({
+  step,
+  asking,
+  readPrice,
+  readCreditsAgain,
+  close,
+  addCredits,
+  run,
+}: {
+  step: PiiLevelStep | null;
+  asking: Asking | null;
+  readPrice: () => void;
+  readCreditsAgain: () => void;
+  close: () => void;
+  addCredits: () => void;
+  run: (choice: Asking) => void;
+}): void {
+  if (step?.kind === "wait") return readPrice();
+  const confirmation = piiLevelStepDialog(step);
+  if (confirmation?.checksCredits) return readCreditsAgain();
+  close();
+  if (!asking) return;
+  if (confirmation?.addsCredits) return addCredits();
+  run(asking);
+}
+
+/** Strict asked again on the way back from a paid checkout. */
+function strictAfterPayment(organizationId: string): Asking {
+  return { organizationId, kind: "level", level: "strict", afterPayment: true };
+}
+
+/** A Strict turned on after payment and paid from credits says so; anything else, the default. */
+function successTitleOf({
+  choice,
+  credits,
+}: {
+  choice: Asking;
+  credits: PrivacyStrictCredits;
+}): string | undefined {
+  const afterPayment = choice.kind === "level" && choice.afterPayment === true;
+  return afterPayment && credits.kind === "credits" ? STRICT_ON_FROM_CREDITS : undefined;
+}
+
 /** What the prompt does next for a choice: a level change's step, or the switch's. */
 function stepOfChoice({
   choice,
@@ -196,26 +257,33 @@ function stepOfChoice({
   credits: PrivacyStrictCredits;
 }): PiiLevelStep {
   if (choice.kind === "switch") return switchToModelStep(model);
-  return levelChangeStep({ from, to: choice.level, model, acceptance, credits });
+  return levelChangeStep({
+    from,
+    to: choice.level,
+    model,
+    acceptance,
+    credits,
+    afterPayment: choice.afterPayment === true,
+  });
 }
 
 /**
- * Back from a paid checkout started in the Turn on Strict dialog: the choice made there is
- * applied once the page is ready, and the address forgets it so it applies once.
+ * Back from a paid checkout started in the Turn on Strict dialog: the dialog asks again once the
+ * page is ready, and the address forgets it. The address alone never accepts or saves anything.
  */
 function useStrictAfterPayment({
   host,
   ready,
-  apply,
+  askAgain,
 }: {
   host: DataPrivacyHostApi;
   ready: boolean;
-  apply: () => void;
+  askAgain: () => void;
 }) {
   const paid = host.route().query[CREDITS_QUERY_KEY] === "paid";
   const run = useEffectEvent(() => {
     host.setQuery({ ...host.route().query, [CREDITS_QUERY_KEY]: undefined }, { replace: true });
-    apply();
+    askAgain();
   });
   useEffect(() => {
     if (paid && ready) run();
@@ -313,7 +381,7 @@ export function OrganizationPiiLevelSection({
       settle(choice);
     },
   });
-  useStrictAfterPayment({ host, ready, apply: () => turnOnAfterPayment() });
+  useStrictAfterPayment({ host, ready, askAgain: () => askAfterPayment() });
   if (!organizationId || !snapshot.effectiveOrganization) return null;
 
   const storedPii = snapshot.effectiveOrganization.pii;
@@ -360,12 +428,11 @@ export function OrganizationPiiLevelSection({
       confirmChoice({ choice, acceptance, accept, save, host, successTitle }),
     );
   };
-  const turnOnAfterPayment = () => {
-    if (stored !== "strict") {
-      run({ organizationId, kind: "level", level: "strict" }, STRICT_ON_FROM_CREDITS);
-    }
+  const askAfterPayment = () => {
+    if (stored !== "strict") choose(strictAfterPayment(organizationId));
   };
   const addCredits = () => host.navigate(addCreditsFromDataPrivacyAddress());
+  const readCreditsAgain = () => void host.refreshStrictCredits();
   const ranOut = strictCreditsRanOut({ stored, credits, acceptance });
 
   return (
@@ -373,7 +440,9 @@ export function OrganizationPiiLevelSection({
       <StrictCreditsNotices
         cancelled={cancelledCheckout}
         ranOut={ranOut}
+        unreadable={credits.kind === "failed"}
         onAddCredits={addCredits}
+        onReadAgain={readCreditsAgain}
       />
       <OrganizationPiiLevelPicker
         level={shown}
@@ -397,14 +466,17 @@ export function OrganizationPiiLevelSection({
       <ConfirmDialog
         open={confirmation !== null}
         onClose={() => setAsking(null)}
-        onConfirm={() => {
-          if (step?.kind === "wait") return void readPrice();
-          const choice = asking;
-          setAsking(null);
-          if (!choice) return;
-          if (confirmation?.addsCredits) return addCredits();
-          run(choice);
-        }}
+        onConfirm={() =>
+          confirmAsked({
+            step,
+            asking,
+            readPrice: () => void readPrice(),
+            readCreditsAgain,
+            close: () => setAsking(null),
+            addCredits,
+            run: (choice) => run(choice, successTitleOf({ choice, credits })),
+          })
+        }
         title={confirmation?.title ?? ""}
         description={confirmation?.description ?? ""}
         confirmLabel={confirmation?.confirmLabel}

@@ -126,13 +126,22 @@ describe("given a Cloud organisation with prepaid credits released", () => {
   });
 
   describe("when checkout returns to Data privacy as paid", () => {
-    /** @scenario A paid checkout from the dialog turns Strict on */
-    it("turns Strict on once, says it is paid from credits and forgets the answer", async () => {
+    /** @scenario Back from a paid checkout, the Turn on Strict dialog asks again */
+    it("asks again with the price and the balance, and turns Strict on only once confirmed", async () => {
       const { host } = page({
         strictCredits: { kind: "credits", balanceUsd: 25, usageBilled: false },
         query: { credits: "paid" },
       });
 
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(dialog.textContent).toContain(
+        `${PRICE} Paid from your credits ($25.00 left). Turn it on?`,
+      );
+      expect(api.setForScope).not.toHaveBeenCalled();
+      expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+      expect(host.route().query.credits).toBeUndefined();
+
+      await confirmStrict();
       await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
       expect(api.setForScope.mock.calls[0]?.[0]).toMatchObject({
         config: { pii: { level: "strict" } },
@@ -142,7 +151,55 @@ describe("given a Cloud organisation with prepaid credits released", () => {
           "Strict is on, paid from credits",
         ]),
       );
-      expect(host.route().query.credits).toBeUndefined();
+    });
+
+    /** @scenario A paid address alone never turns Strict on */
+    it("accepts and saves nothing when the admin closes the dialog", async () => {
+      page({
+        strictCredits: { kind: "credits", balanceUsd: 25, usageBilled: false },
+        query: { credits: "paid" },
+      });
+
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(api.setForScope).not.toHaveBeenCalled();
+      expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+    });
+
+    /** @scenario Credits that have not landed yet are waited for, never bought again */
+    it("says the credits will appear shortly and checks again, never offering Add credits", async () => {
+      const { host } = page({ strictCredits: { kind: "empty" }, query: { credits: "paid" } });
+
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(dialog.textContent).toContain(
+        "Payment received. Your credits will appear shortly; check again in a moment.",
+      );
+      expect(within(dialog).queryByRole("button", { name: "Add credits" })).toBeNull();
+      await userEvent.setup().click(within(dialog).getByRole("button", { name: "Check again" }));
+
+      expect(host.creditRefreshes).toBe(1);
+      expect(host.navigations).toEqual([]);
+      expect(api.setForScope).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when billing's credits read failed", () => {
+    /** @scenario A failed credits read keeps Strict waiting */
+    it("says so in a banner and in the dialog, reads again on Try again, and saves nothing", async () => {
+      const { host } = page({ strictCredits: { kind: "failed" } });
+
+      const banner = screen.getByTestId("strict-credits-unreadable");
+      expect(banner.textContent).toContain("We couldn't read your credit balance");
+      await userEvent.setup().click(within(banner).getByRole("button", { name: "Try again" }));
+      const dialog = await openTurnOnStrict();
+      expect(dialog.textContent).toContain("We couldn't read your credit balance");
+      await userEvent.setup().click(within(dialog).getByRole("button", { name: "Try again" }));
+
+      expect(host.creditRefreshes).toBe(2);
+      expect(api.setForScope).not.toHaveBeenCalled();
+      expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
     });
   });
 
