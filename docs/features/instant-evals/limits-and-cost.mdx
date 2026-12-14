@@ -34,9 +34,17 @@ For example, the first run on the [overview](/features/instant-evals/overview) j
 
 ### Routed search
 
-LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above.
+LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above unless routed Instant is on (below).
 
 Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
+
+### Routed Instant
+
+LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
+
+Only calls whose questions are all yes or no, at most 20 of them, are routed. A score, a category, a mix of kinds, or a call on your own decision model keeps the single call and the rate above.
+
+A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more. Most runs cost less. When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them. Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget, and a routed single call needs its own most it can cost, otherwise they are refused with `instant_eval_free_budget_exhausted`.
 
 ## Reading the cost before you start
 
