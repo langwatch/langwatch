@@ -17,6 +17,7 @@ import {
   normaliseResultsView,
   visibleRowIndices,
 } from "../../model/experiments-v3/results-view-order.ts";
+import { failedRowRuns } from "../../model/experiments-v3/results-view-rerun.ts";
 import {
   summariseResults,
   type ResultsSummary,
@@ -32,7 +33,7 @@ import type {
   EvaluatorConfig,
   TargetConfig,
 } from "../../model/experiments-v3/types.ts";
-import { failedRowRuns, runAndReport, type ExecuteFailedRows } from "./rerun-failed-rows.ts";
+import { runAndReport, type ExecuteFailedRows } from "./rerun-failed-rows.ts";
 import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
 
 export type ResultsViewApi = {
@@ -204,17 +205,23 @@ const useRerunFailed = ({
   evaluators: EvaluatorConfig[];
   results: EvaluationResults;
   rowCount: number;
-}) =>
-  useCallback(
+}) => {
+  // Every run of a chain calls the latest `execute`, so it sends what the board holds by then.
+  const executeRef = useRef(execute);
+  executeRef.current = execute;
+  return useCallback(
     ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
       const runs = failedRowRuns({ targets, evaluators, results, rowCount, targetId, evaluatorId });
       if (runs.length === 0) return;
       // The chain counts as running between two of its runs too.
       setIsChaining(true);
-      void runAndReport({ execute, runs, evaluatorId }).finally(() => setIsChaining(false));
+      void runAndReport({ getExecute: () => executeRef.current, runs, evaluatorId }).finally(() =>
+        setIsChaining(false),
+      );
     },
-    [execute, targets, evaluators, results, rowCount, setIsChaining],
+    [targets, evaluators, results, rowCount, setIsChaining],
   );
+};
 
 export const useResultsView = ({
   targets,

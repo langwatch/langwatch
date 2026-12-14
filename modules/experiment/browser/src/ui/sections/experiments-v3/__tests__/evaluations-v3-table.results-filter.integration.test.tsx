@@ -5,7 +5,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
-import { extractPersistedState } from "@langwatch/experiment-contract";
+import { extractPersistedState, type ExecutionRequest } from "@langwatch/experiment-contract";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,8 +20,8 @@ import type {
 import { EvaluationsV3Table } from "../evaluations-v3-table.tsx";
 
 const sse = vi.hoisted(() => ({
-  requests: [] as { scope: unknown }[],
-  respond: undefined as undefined | ((payload: { scope: unknown }) => unknown[]),
+  requests: [] as ExecutionRequest[],
+  respond: undefined as undefined | ((payload: ExecutionRequest) => unknown[]),
 }));
 const errors = vi.hoisted(() => ({ showErrorToast: vi.fn() }));
 
@@ -34,7 +34,7 @@ vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
     shouldStopProcessing,
     onError,
   }: {
-    payload: { scope: unknown };
+    payload: ExecutionRequest;
     onEvent: (event: unknown) => void;
     shouldStopProcessing?: (event: unknown) => boolean;
     onError?: (error: unknown) => void;
@@ -545,6 +545,53 @@ describe("Workbench results filter", () => {
 
       expect(sse.requests).toHaveLength(1);
       expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A later run of a chain sends what the board holds then" */
+    it("sends a target edited during the first run with the second run", async () => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      sse.respond = () => {
+        if (sse.requests.length === 1) {
+          useEvaluationsV3Store.setState((state) => ({
+            targets: state.targets.map((t) =>
+              t.id === "target-b" ? { ...t, dbAgentId: "agent-edited" } : t,
+            ),
+          }));
+        }
+        return [STARTED, DONE];
+      };
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      await waitFor(() => expect(sse.requests).toHaveLength(2));
+      const second = sse.requests[1];
+      expect(second?.targets.find((t) => t.id === "target-b")?.dbAgentId).toBe("agent-edited");
+    });
+
+    /** @scenario "A later run of a chain sends what the board holds then" */
+    it("sends a dataset cell edited during the first run with the second run", async () => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      sse.respond = () => {
+        if (sse.requests.length === 1) {
+          useEvaluationsV3Store.setState((state) => {
+            const [first, ...rest] = state.datasets;
+            const question = [...first!.inline!.records.question!];
+            question[7] = "edited mid-run";
+            const inline = { ...first!.inline!, records: { question } };
+            return { datasets: [{ ...first!, inline }, ...rest] };
+          });
+        }
+        return [STARTED, DONE];
+      };
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      await waitFor(() => expect(sse.requests).toHaveLength(2));
+      expect(sse.requests[1]?.dataset.inline?.records.question?.[7]).toBe("edited mid-run");
     });
 
     /** @scenario "A chain of reruns stops when the board changes between two runs" */

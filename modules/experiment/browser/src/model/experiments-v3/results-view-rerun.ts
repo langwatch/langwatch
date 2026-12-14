@@ -4,6 +4,20 @@
 import { combineVerdicts, failedRowIndices, rowVerdict } from "./results-view-verdict.ts";
 import { targetsInScope, type ResultsContext, type Scope } from "./results-view.ts";
 
+export type FailedRowRun = { targetIds: string[]; rows: number[] };
+
+/**
+ * One run per set of failed rows, each only on the targets that failed them: a target that
+ * passed a row is not paid for again and its passing result is left alone.
+ */
+export const failedRowRuns = (
+  args: ResultsContext & { rowCount: number } & Scope,
+): FailedRowRun[] =>
+  groupTargetsByRows(failedRowsByTarget(args)).map(({ targetIds, rowIndices }) => ({
+    targetIds,
+    rows: rowIndices,
+  }));
+
 /** The failed rows of each target with any, over the whole dataset. */
 export const failedRowsByTarget = ({
   rowCount,
@@ -38,10 +52,7 @@ export const rerunOutcomeOf = ({
   runs,
   evaluatorId,
   ...context
-}: ResultsContext & { runs: { targetIds: string[]; rows: number[] }[] } & Pick<
-    Scope,
-    "evaluatorId"
-  >):
+}: ResultsContext & { runs: FailedRowRun[] } & Pick<Scope, "evaluatorId">):
   | {
       title: string;
       description?: string;

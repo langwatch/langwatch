@@ -6,44 +6,13 @@ import { toaster } from "@langwatch/design-system/toaster";
 import type { ExecutionScope } from "@langwatch/experiment-contract";
 
 import {
-  failedRowsByTarget,
-  groupTargetsByRows,
   rerunOutcomeOf,
+  type FailedRowRun,
 } from "../../model/experiments-v3/results-view-rerun.ts";
-import type {
-  EvaluationResults,
-  EvaluatorConfig,
-  TargetConfig,
-} from "../../model/experiments-v3/types.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 import type { ExecutionOutcome } from "./use-execute-evaluation.ts";
 
 export type ExecuteFailedRows = (scope: ExecutionScope) => Promise<ExecutionOutcome | undefined>;
-
-type Run = { targetIds: string[]; rows: number[] };
-
-/**
- * One run per set of failed rows, each only on the targets that failed them: a target that
- * passed a row is not paid for again and its passing result is left alone.
- */
-export const failedRowRuns = ({
-  targets,
-  evaluators,
-  results,
-  rowCount,
-  targetId,
-  evaluatorId,
-}: {
-  targets: TargetConfig[];
-  evaluators: EvaluatorConfig[];
-  results: EvaluationResults;
-  rowCount: number;
-  targetId?: string;
-  evaluatorId?: string;
-}): Run[] =>
-  groupTargetsByRows(
-    failedRowsByTarget({ targets, evaluators, results, rowCount, targetId, evaluatorId }),
-  ).map(({ targetIds, rowIndices }) => ({ targetIds, rows: rowIndices }));
 
 /** What the runs were planned against: the board, its targets and the dataset's rows. */
 const boardOf = (): string => {
@@ -54,24 +23,24 @@ const boardOf = (): string => {
 };
 
 /**
- * Runs each group in turn and reports once all reached `done`. Silent otherwise. The board must
- * match the plan before every run: `execute` reads the store when called, so a later run would
- * go to the wrong board. Only the rows a run covered count (a blank row is skipped).
+ * Runs each group in turn and reports once all reached `done`. Silent otherwise. Each run calls
+ * the current `execute`, so it sends the board as it is then; the check before every run stops
+ * the chain if the experiment, dataset, targets or row count changed. A blank row is skipped.
  */
 export const runAndReport = async ({
-  execute,
+  getExecute,
   runs,
   evaluatorId,
 }: {
-  execute: ExecuteFailedRows;
-  runs: Run[];
+  getExecute: () => ExecuteFailedRows;
+  runs: FailedRowRun[];
   evaluatorId?: string;
 }): Promise<void> => {
   const planned = boardOf();
-  const ran: Run[] = [];
+  const ran: FailedRowRun[] = [];
   for (const run of runs) {
     if (boardOf() !== planned) return;
-    const outcome = await execute({
+    const outcome = await getExecute()({
       type: "target-rows",
       targetIds: run.targetIds,
       rowIndices: run.rows,

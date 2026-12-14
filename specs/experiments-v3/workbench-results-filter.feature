@@ -179,6 +179,12 @@ Feature: Workbench results filter, sort and rerun failed
     When the experiment, dataset, targets or rows change, or the first run is stopped
     Then no second run starts and no message is shown
 
+  @integration
+  Scenario: A later run of a chain sends what the board holds then
+    Given failed rows that need two runs, one per target
+    When a target or a dataset cell is edited while the first run streams
+    Then the second run is sent with the edited target and cell
+
   @unit
   @integration
   Scenario: A rerun counts only the rows that ran
