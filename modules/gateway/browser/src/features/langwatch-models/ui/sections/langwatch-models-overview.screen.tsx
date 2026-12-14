@@ -2,12 +2,14 @@ import { PageLayout } from "@langwatch/design-system/page-layout";
 import { SimpleGrid, Spacer, VStack } from "@langwatch/design-system/primitives";
 import { LANGWATCH_MODELS_DOCS_URL } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { BookOpen } from "lucide-react";
 
 import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
 import { useFreeAllowance } from "../../behavior/use-free-allowance.ts";
 import { useLangWatchModelsUsage } from "../../behavior/use-langwatch-models-usage.ts";
 import { useModelsApiAvailability } from "../../behavior/use-models-api-enabled.ts";
+import { usageWindowOf } from "../../model/usage-range.ts";
 import { ModelsQuickstart } from "../blocks/models-quickstart.tsx";
 import {
   ModelsSummaryStrip,
@@ -44,7 +46,9 @@ function allowanceFigureOf({
 
 /** The Models overview: what is spent, the four hosted models, and the first call. */
 export default function LangWatchModelsOverviewScreen() {
-  const usage = useLangWatchModelsUsage({ range: "mtd" });
+  const usage = useLangWatchModelsUsage({
+    window: usageWindowOf({ range: "mtd", nowMs: nowEpochMs() }),
+  });
   const allowance = useFreeAllowance();
   const availability = useModelsApiAvailability();
 

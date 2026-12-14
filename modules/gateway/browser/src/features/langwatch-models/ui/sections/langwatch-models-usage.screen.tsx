@@ -31,8 +31,9 @@ const FOOTNOTE =
 export default function LangWatchModelsUsageScreen() {
   const router = useGatewayRouter();
   const range = usageRangeOf({ value: router.query.range });
-  const query = useLangWatchModelsUsage({ range });
-  const days = usageDaysOf({ window: usageWindowOf({ range, nowMs: nowEpochMs() }) });
+  const window = usageWindowOf({ range, nowMs: nowEpochMs() });
+  const query = useLangWatchModelsUsage({ window });
+  const days = usageDaysOf({ window });
   // A failed refetch replaces the figures, so old numbers never sit beside the error.
   const usage = query.isError ? void 0 : query.data;
 
