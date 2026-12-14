@@ -44944,7 +44944,7 @@ A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a
 
 On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
 
-A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that gives the view, the column and both rewrites.
+A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. A read without one can also be refused with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that gives the view, the column and both rewrites: add a lower bound in `WHERE`.
 
 A read whose only bound applies after the whole-history read is refused the same way, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
 
