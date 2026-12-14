@@ -87,6 +87,33 @@ describe("connectorRunThreadId", () => {
 });
 
 describe("ScenarioConnectorService", () => {
+  describe("when a red team run's turns throw after a call reported changes", () => {
+    /** @scenario "A red team run that errors still shows its call block's changes after the conversation" */
+    it("records the calls' changes on a hooks record marked as one whose turns may roll back", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", changes: ["Opened ticket tk_9"] } },
+      );
+      const hooks = ScenarioRunHooksService.create({
+        caller: connector,
+        declared: connector.declared,
+        turnsRollBack: true,
+      });
+
+      const recorded = await recordedHooks(
+        hooks.around(async () => {
+          await connector.callTurn(turn);
+          throw new Error("attacker crashed");
+        }),
+      );
+
+      expect(recorded).toMatchObject({
+        calls: [{ turn: 0, changes: ["Opened ticket tk_9"] }],
+        turnsRollBack: true,
+      });
+    });
+  });
+
   describe("when setup, a call and teardown run", () => {
     /** @scenario "Every connector block gets the run, the parameters and its idempotency key" */
     it("sends each block the run, the parameters and its own key", async () => {

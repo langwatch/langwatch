@@ -129,8 +129,10 @@ Setup and teardown will **report what changed** as a short list of plain sentenc
   agent's side effects, which the judge scores from the conversation, not from the test's account.
   A call's place is its position among the agent's replies: the child cannot know the id the
   scenario library gives a reply. A red team attacker may roll a refused turn back, which removes
-  its reply and shifts the later ones, so a red team run (one with a red team report) shows every
-  call's changes after the conversation, under the turn they were reported on.
+  its reply and shifts the later ones, so a red team run shows every call's changes after the
+  conversation, under the turn they were reported on. A red team run is one whose hooks record
+  carries `turnsRollBack: true`, which the child sets on every outcome, errors included; a record
+  from before the mark falls back to the run's red team report.
 - **The call block** sees parameters, state, the message and the history.
 - **Teardown** is given state and parameters. Its `changes` reach the run page only; the score
   never sees them, as before (ADR-180).

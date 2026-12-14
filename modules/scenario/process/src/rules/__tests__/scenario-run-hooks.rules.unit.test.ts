@@ -175,6 +175,23 @@ describe("capRunHooks() with a call block's changes near their limits", () => {
   });
 });
 
+describe("capRunHooks() on a red team run", () => {
+  describe("when the record is marked as one whose turns may roll back", () => {
+    /** @scenario "A red team run that errors still shows its call block's changes after the conversation" */
+    it("keeps the mark beside the calls", () => {
+      const capped = capRunHooks({
+        calls: [{ turn: 0, changes: ["Looked up order ord_3"] }],
+        turnsRollBack: true,
+      });
+
+      expect(capped).toEqual({
+        calls: [{ turn: 0, changes: ["Looked up order ord_3"] }],
+        turnsRollBack: true,
+      });
+    });
+  });
+});
+
 describe("capRunHooks() on a long error", () => {
   describe("when a hook's error is longer than the record keeps", () => {
     /** @scenario "A hook's error is cut to the length the record keeps" */

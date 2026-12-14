@@ -71,6 +71,8 @@ const scenarioRunHooksSchemaDefinition = z.object({
   calls: z.array(scenarioCallChangesSchema).optional(),
   /** The calls' changes were over the cap, so the turns past it were dropped. */
   callsTooLarge: z.boolean().optional(),
+  /** A red team run: its attacker may roll a turn back, so no call maps to a reply by position. */
+  turnsRollBack: z.boolean().optional(),
 });
 export interface ScenarioRunHooksSchema extends Named<typeof scenarioRunHooksSchemaDefinition> {}
 export const scenarioRunHooksSchema: ScenarioRunHooksSchema = scenarioRunHooksSchemaDefinition;

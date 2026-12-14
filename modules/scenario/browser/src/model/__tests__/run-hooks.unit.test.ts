@@ -132,6 +132,27 @@ describe("runHooksViewOf()", () => {
       expect(view.turnsRollBack).toBe(true);
     });
   });
+
+  describe("given a red team run that errored, so it has a marked hooks record and no report", () => {
+    /** @scenario "A red team run that errors still shows its call block's changes after the conversation" */
+    it("marks that its turns may roll back", () => {
+      const view = runHooksViewOf({
+        metadata: {
+          langwatch: {
+            targetReferenceId: "agent_shop",
+            targetType: "connector",
+            hooks: {
+              calls: [{ turn: 0, changes: ["Looked up order ord_3"] }],
+              turnsRollBack: true,
+            },
+          },
+        },
+        status: ScenarioRunStatus.ERROR,
+      });
+
+      expect(view.turnsRollBack).toBe(true);
+    });
+  });
 });
 
 describe("placeCallChanges()", () => {

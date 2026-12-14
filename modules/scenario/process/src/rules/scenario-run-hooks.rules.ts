@@ -91,6 +91,7 @@ export function capRunHooks(hooks: ScenarioRunHooks): ScenarioRunHooks {
     ...(hooks.setup ? { setup: capHookResult(hooks.setup) } : {}),
     ...(hooks.teardown ? { teardown: capHookResult(hooks.teardown) } : {}),
     ...capCalls(hooks.calls ?? []),
+    ...(hooks.turnsRollBack ? { turnsRollBack: true } : {}),
   };
 }
 

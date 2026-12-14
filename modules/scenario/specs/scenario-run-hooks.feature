@@ -618,6 +618,13 @@ Feature: Scenario run hooks: setup and teardown
       And each turn's changes show after the conversation, under the turn they were reported on
 
     @unit
+    Scenario: A red team run that errors still shows its call block's changes after the conversation
+      Given a red team run whose call block reported changes before the run threw
+      When the child reports the failed run
+      Then the run's hooks record is marked as one whose turns may roll back, and the mark is kept on the run
+      And when the run is opened, each turn's changes show after the conversation, with no red team report needed
+
+    @unit
     Scenario: A teardown's changes are shown on the run
       Given a teardown that returned the changes "Deleted account acct_42"
       When the run is opened

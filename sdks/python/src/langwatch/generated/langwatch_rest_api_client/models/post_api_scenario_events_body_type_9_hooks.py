@@ -27,12 +27,14 @@ class PostApiScenarioEventsBodyType9Hooks:
         teardown (PostApiScenarioEventsBodyType9HooksTeardown | Unset):
         calls (list[PostApiScenarioEventsBodyType9HooksCallsItem] | Unset):
         calls_too_large (bool | Unset):
+        turns_roll_back (bool | Unset):
     """
 
     setup: PostApiScenarioEventsBodyType9HooksSetup | Unset = UNSET
     teardown: PostApiScenarioEventsBodyType9HooksTeardown | Unset = UNSET
     calls: list[PostApiScenarioEventsBodyType9HooksCallsItem] | Unset = UNSET
     calls_too_large: bool | Unset = UNSET
+    turns_roll_back: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -53,6 +55,8 @@ class PostApiScenarioEventsBodyType9Hooks:
 
         calls_too_large = self.calls_too_large
 
+        turns_roll_back = self.turns_roll_back
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -64,6 +68,8 @@ class PostApiScenarioEventsBodyType9Hooks:
             field_dict["calls"] = calls
         if calls_too_large is not UNSET:
             field_dict["callsTooLarge"] = calls_too_large
+        if turns_roll_back is not UNSET:
+            field_dict["turnsRollBack"] = turns_roll_back
 
         return field_dict
 
@@ -103,11 +109,14 @@ class PostApiScenarioEventsBodyType9Hooks:
 
         calls_too_large = d.pop("callsTooLarge", UNSET)
 
+        turns_roll_back = d.pop("turnsRollBack", UNSET)
+
         post_api_scenario_events_body_type_9_hooks = cls(
             setup=setup,
             teardown=teardown,
             calls=calls,
             calls_too_large=calls_too_large,
+            turns_roll_back=turns_roll_back,
         )
 
         post_api_scenario_events_body_type_9_hooks.additional_properties = d

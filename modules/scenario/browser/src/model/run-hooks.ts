@@ -100,7 +100,8 @@ export function runHooksViewOf({
     asksForChanges: setupAsksForChanges(setup),
     calls: hooks?.calls ?? NO_CALLS,
     callsTooLarge: hooks?.callsTooLarge ?? false,
-    turnsRollBack: extractRedTeamRunReport(metadata) !== undefined,
+    // A record from before the mark has only the report, which an errored run lacks.
+    turnsRollBack: hooks?.turnsRollBack === true || extractRedTeamRunReport(metadata) !== undefined,
   };
 }
 

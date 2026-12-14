@@ -153,6 +153,8 @@ export class ScenarioRunHooksService {
     /** Skip teardown so the run's test data stays. */
     keepData?: boolean;
     timeoutMs?: number;
+    /** A red team run: the record says so on every outcome, so the run page places no call. */
+    turnsRollBack?: boolean;
   }): ScenarioRunHooksService {
     return new ScenarioRunHooksService(options);
   }
@@ -163,6 +165,7 @@ export class ScenarioRunHooksService {
       declared: AgentHooks;
       keepData?: boolean;
       timeoutMs?: number;
+      turnsRollBack?: boolean;
     },
   ) {}
 
@@ -174,7 +177,7 @@ export class ScenarioRunHooksService {
   async around<T>(turns: () => Promise<T>): Promise<{ value: T; hooks: ScenarioRunHooks }> {
     const { declared } = this.options;
     // One record, filled by the finally after the return value or the error already holds it.
-    const hooks: ScenarioRunHooks = {};
+    const hooks: ScenarioRunHooks = this.options.turnsRollBack ? { turnsRollBack: true } : {};
     try {
       if (declared.setup) {
         hooks.setup = await this.call("setup");

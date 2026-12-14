@@ -415,15 +415,19 @@ type HookTarget = ReturnType<typeof hookTargetOf>;
 export async function runAroundHooks<T>({
   hookTarget,
   keepData,
+  turnsRollBack,
   runTurns,
 }: {
   hookTarget: HookTarget;
   keepData?: boolean;
+  turnsRollBack?: boolean;
   runTurns: () => Promise<T>;
 }): Promise<{ value: T; hooks?: ScenarioRunHooks }> {
   if (!hookTarget) return { value: await runTurns() };
   ScenarioRunner.setupScenarioTracing();
-  return ScenarioRunHooksService.create({ ...hookTarget, keepData }).around(runTurns);
+  return ScenarioRunHooksService.create({ ...hookTarget, keepData, turnsRollBack }).around(
+    runTurns,
+  );
 }
 
 /**
@@ -575,7 +579,12 @@ async function executeScenarioChildValue({
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };
   try {
-    ran = await runAroundHooks({ hookTarget, keepData: jobData.keepData, runTurns });
+    ran = await runAroundHooks({
+      hookTarget,
+      keepData: jobData.keepData,
+      turnsRollBack: cast.redTeam !== undefined,
+      runTurns,
+    });
   } finally {
     callLimitTimer?.clear();
   }
