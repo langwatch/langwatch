@@ -137,7 +137,9 @@ describe("given the quickstart", () => {
       "href",
       "/settings/api-keys",
     );
-    expect(screen.getByText(/made for one project, with permission to call models/)).toBeVisible();
+    expect(
+      screen.getByText(/made for one project, with the LangWatch models permission/),
+    ).toBeVisible();
   });
 
   /** @scenario "The quickstart says so when the models API is not enabled" */

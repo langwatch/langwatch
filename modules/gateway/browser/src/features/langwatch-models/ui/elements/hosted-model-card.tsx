@@ -20,7 +20,7 @@ export function HostedModelCard({ model }: { model: LangWatchHostedModel }) {
     >
       <VStack align="stretch" gap={2}>
         <HStack gap={1} justify="space-between">
-          <InlineCode whiteSpace="normal" overflowWrap="anywhere" textOverflow="clip">
+          <InlineCode fontSize="xs" whiteSpace="normal" overflowWrap="anywhere" textOverflow="clip">
             {model.id}
           </InlineCode>
           {model.offeredOnGateway && (

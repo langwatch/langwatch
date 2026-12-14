@@ -28,7 +28,7 @@ export function dayTickText({ day }: { day: string }): string {
 const SMALLEST_SHOWN_USD = 0.000001;
 
 const SMALL_AMOUNT = new Intl.NumberFormat("en-GB", {
-  minimumFractionDigits: 2,
+  minimumFractionDigits: 6,
   maximumFractionDigits: 6,
 });
 const LARGE_AMOUNT = new Intl.NumberFormat("en-GB", {
@@ -36,9 +36,9 @@ const LARGE_AMOUNT = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 2,
 });
 
-// From a cent up, exactly two decimals; below a cent up to six keep small spends readable.
+// From a cent up, exactly two decimals; below a cent six keep small spends comparable.
 function amountFormatOf({ usd }: { usd: number }): Intl.NumberFormat {
-  return Math.abs(usd) >= 0.01 ? LARGE_AMOUNT : SMALL_AMOUNT;
+  return usd === 0 || Math.abs(usd) >= 0.01 ? LARGE_AMOUNT : SMALL_AMOUNT;
 }
 
 /** A dollar amount without its currency, for a column or axis that names USD once. */
@@ -50,7 +50,7 @@ export function usdAmountText({ usd }: { usd: number }): string {
 }
 
 /** A dollar amount in the one written form of both pages: "0.62 USD".
- * Amounts below a cent keep up to six digits. */
+ * Amounts below a cent show six digits. */
 export function usdText({ usd }: { usd: number }): string {
   return `${usdAmountText({ usd })} USD`;
 }

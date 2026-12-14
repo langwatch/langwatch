@@ -25,7 +25,7 @@ function Snippets({ gatewayBaseUrl }: { gatewayBaseUrl: string }) {
         testId="models-quickstart-tabs"
       />
       <Text fontSize="sm" color="fg.muted">
-        Use a LangWatch API key made for one project, with permission to call models.{" "}
+        Use a LangWatch API key made for one project, with the LangWatch models permission.{" "}
         <Link
           href={LANGWATCH_MODELS_API_KEYS_PATH}
           color="fg"
