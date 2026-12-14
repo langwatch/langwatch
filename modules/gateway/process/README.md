@@ -1868,7 +1868,7 @@ type Output = z.infer<typeof gatewaySpendEventPageSchema>; // ../contract/src/ga
 
 ### `gatewayUsage`
 
-Contract `../contract/src/gateway-usage.trpc.ts:53`, router `src/transport/gateway-usage.trpc.ts:22`.
+Contract `../contract/src/gateway-usage.trpc.ts:47`, router `src/transport/gateway-usage.trpc.ts:22`.
 
 | Procedure                           | Kind  | Gate                                                                                                                                                                                                                                                | Input                                  | Output                                |
 | ----------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------- |

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalApi`)
 
-Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:146`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval.api.ts:147`; nothing else in this package is public.
 
 #### `isEnabled`
 
@@ -43,7 +43,7 @@ getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEva
 What is left of the organization's free allowance; null where none bounds it.
 
 ```typescript
-getFreeAllowance(input: { organizationId: string; }): Promise<{ allowance: { budgetUsd: number; remainingUsd: number } | null }>;
+getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
 ```
 
 #### `optIn`
@@ -384,7 +384,7 @@ type Output = z.infer<typeof explorerInstantEvalProgressSchema>; // ../contract/
 interface Input {
   projectId: string;
 }
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:634
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:635
 
 // instantEval.freeAllowance
 // Input: inline, ../contract/src/instant-eval.trpc.ts:53
@@ -401,7 +401,7 @@ interface Output {
 
 // instantEval.enable
 type Input = z.infer<typeof explorerInstantEvalProjectSchema>; // ../contract/src/instant-eval-explorer.schemas.ts:49
-type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:634
+type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:635
 
 // instantEval.classifySearch
 // Input: explorerSearchClassificationInputSchema, ../contract/src/instant-eval-explorer.schemas.ts:107
