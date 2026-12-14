@@ -133,7 +133,7 @@ export class LangWatchQLRunTelemetryService {
     const outcome = langWatchQLFailureOutcome(error);
     this.runs.inc({ caller: langWatchQLTelemetryCaller(telemetry), outcome });
     const widgetFailure = langWatchQLWidgetFailureLabels({ telemetry, outcome });
-    if (widgetFailure !== undefined) this.widgetFailures.inc(widgetFailure);
+    if (widgetFailure.kind === "widget_failure") this.widgetFailures.inc(widgetFailure.labels);
     const fields = langWatchQLTelemetryFields({
       telemetry,
       sql,

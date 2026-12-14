@@ -101,8 +101,8 @@ export const LWQL_CUSTOM_WIDGET_TEMPLATE = "custom";
 const STOCK_WIDGETS: ReadonlySet<string> = new Set(STOCK_WIDGET_IDS);
 
 /**
- * The labels a failed run is counted under as a widget failure, or none for a run that is not
- * a dashboard widget's or that the reader cancelled. The browser sends `templateId`, so only a
+ * Whether a failed run is a widget failure, and if so its labels. A run that is not a dashboard
+ * widget's, or that the reader cancelled, is not one. The browser sends `templateId`, so only a
  * known stock id passes through; anything else is `custom`, and the series stay few.
  */
 export function langWatchQLWidgetFailureLabels({
@@ -111,14 +111,18 @@ export function langWatchQLWidgetFailureLabels({
 }: {
   telemetry: LangWatchQLRunTelemetry | undefined;
   outcome: LangWatchQLRunOutcome;
-}): Readonly<{ template: string; outcome: string }> | undefined {
-  if (telemetry?.caller !== "dashboard_widget" || outcome === "aborted") return void 0;
+}):
+  | Readonly<{ kind: "widget_failure"; labels: Readonly<{ template: string; outcome: string }> }>
+  | Readonly<{ kind: "not_a_widget_failure" }> {
+  if (telemetry?.caller !== "dashboard_widget" || outcome === "aborted") {
+    return { kind: "not_a_widget_failure" };
+  }
   const { templateId } = telemetry;
   const template =
     templateId !== undefined && STOCK_WIDGETS.has(templateId)
       ? templateId
       : LWQL_CUSTOM_WIDGET_TEMPLATE;
-  return { template, outcome };
+  return { kind: "widget_failure", labels: { template, outcome } };
 }
 
 /** The caller a run is counted under. */

@@ -461,7 +461,7 @@ describe("LangWatchQL run telemetry", () => {
     const widgetFailures = () =>
       metrics.recorded
         .filter(({ instrument }) => instrument === "lwql_dashboard_widget_failures_total")
-        .map(({ attributes, value }) => ({ ...attributes, value }));
+        .map(({ attributes, value }) => ({ attributes, value }));
     const failWidget = ({ templateId }: { templateId?: string }) =>
       telemetry.recordFailed({
         telemetry: {
@@ -479,7 +479,7 @@ describe("LangWatchQL run telemetry", () => {
       failWidget({ templateId: "spend" });
 
       expect(widgetFailures()).toEqual([
-        { template: "spend", outcome: "query_memory_exceeded", value: 1 },
+        { attributes: { template: "spend", outcome: "query_memory_exceeded" }, value: 1 },
       ]);
     });
 
@@ -500,7 +500,7 @@ describe("LangWatchQL run telemetry", () => {
       failWidget({});
 
       expect(widgetFailures()).toEqual([
-        { template: "custom", outcome: "query_memory_exceeded", value: 1 },
+        { attributes: { template: "custom", outcome: "query_memory_exceeded" }, value: 1 },
       ]);
     });
 
@@ -510,7 +510,8 @@ describe("LangWatchQL run telemetry", () => {
         failWidget({ templateId });
       }
 
-      expect(widgetFailures().map(({ template }) => template)).toEqual([
+      // The fake records one entry per write, so four failures are four entries.
+      expect(widgetFailures().map(({ attributes }) => attributes.template)).toEqual([
         "custom",
         "custom",
         "custom",
