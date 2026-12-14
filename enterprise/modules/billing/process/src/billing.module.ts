@@ -19,7 +19,6 @@ import { seatLineRepairEventing } from "./eventing/seat-line-repair.pipeline.ts"
 import { SeatChangeOrganizationBackfillService } from "./features/connected-billing/services/seat-change-organization-backfill.service.ts";
 import type { BillingOrganizationCacheRepository } from "./repositories/billing-organization-cache.repository.ts";
 import { billingRepositories } from "./repositories/billing-repositories.registry.ts";
-import type { BillingRepositories } from "./repositories/billing.repositories.ts";
 import {
   RedisBillingOrganizationCacheRepository,
   type BillingOrganizationCacheRedis,
@@ -41,43 +40,6 @@ import { subscriptionTrpcTransport } from "./transport/subscription.trpc.ts";
  * Billing as an installed module: the connected-billing, currency and subscription
  * doors and the Stripe callback; the factories below serve today's callers.
  */
-/** Billing's usage-billing catch-up as a background step under `id`, resumable by organization. */
-function usageBillingCatchUpStep({
-  id,
-  description,
-  app,
-  repositories,
-}: {
-  id: string;
-  description: string;
-  app: Pick<BillingModule, "catchUpUsageBilling">;
-  repositories: Pick<BillingRepositories, "organizations">;
-}) {
-  return defineMigrationStep({
-    id,
-    kind: "data",
-    mode: "background",
-    description,
-    needsOldWritersGone: true,
-    run: async ({ checkpoint, dryRun, signal }) => {
-      const resumed = checkpoint.resumeFrom?.afterOrganizationId;
-      const backfill = UsageBillingBackfillService.create({
-        peers: {
-          organizations: repositories.organizations,
-          catchUp: (input) => app.catchUpUsageBilling(input),
-        },
-      });
-      const report = await backfill.backfill({
-        after: typeof resumed === "string" ? resumed : undefined,
-        dryRun,
-        signal,
-        onPage: (page) => checkpoint.save({ report: page }),
-      });
-      return { ...report, dryRun };
-    },
-  });
-}
-
 export const billingProcessModule: PublishedProcessModule<
   "billing",
   BillingApi,
@@ -100,20 +62,54 @@ export const billingProcessModule: PublishedProcessModule<
   .withEventing(paymentRecoveryEventing)
   // Background, after old writers are gone: an older image records no usage-billed fact.
   .withMigrations(({ app, repositories }) => [
-    usageBillingCatchUpStep({
+    defineMigrationStep({
       id: "billing:record-usage-billing-catch-up",
+      kind: "data",
+      mode: "background",
       description:
         "Records whether the meter bills each organisation, the fact the Instant Evals judge folds.",
-      app,
-      repositories,
+      needsOldWritersGone: true,
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterOrganizationId;
+        const backfill = UsageBillingBackfillService.create({
+          peers: {
+            organizations: repositories.organizations,
+            catchUp: (input) => app.catchUpUsageBilling(input),
+          },
+        });
+        const report = await backfill.backfill({
+          after: typeof resumed === "string" ? resumed : undefined,
+          dryRun,
+          signal,
+          onPage: (page) => checkpoint.save({ report: page }),
+        });
+        return { ...report, dryRun };
+      },
     }),
     // The same catch-up again: data-privacy folds the fact since the first ran (its ADR 002).
-    usageBillingCatchUpStep({
+    defineMigrationStep({
       id: "billing:record-usage-billing-catch-up-for-pii",
+      kind: "data",
+      mode: "background",
       description:
         "Records again whether the meter bills each organisation, with its paid plan, for the Strict free allowance.",
-      app,
-      repositories,
+      needsOldWritersGone: true,
+      run: async ({ checkpoint, dryRun, signal }) => {
+        const resumed = checkpoint.resumeFrom?.afterOrganizationId;
+        const backfill = UsageBillingBackfillService.create({
+          peers: {
+            organizations: repositories.organizations,
+            catchUp: (input) => app.catchUpUsageBilling(input),
+          },
+        });
+        const report = await backfill.backfill({
+          after: typeof resumed === "string" ? resumed : undefined,
+          dryRun,
+          signal,
+          onPage: (page) => checkpoint.save({ report: page }),
+        });
+        return { ...report, dryRun };
+      },
     }),
     // After old writers are gone: an older image stores seat changes with no organization.
     defineMigrationStep({
