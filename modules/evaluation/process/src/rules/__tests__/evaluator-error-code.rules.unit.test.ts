@@ -19,6 +19,11 @@ describe("evaluatorErrorCodeOf", () => {
       "Evaluator input is too large, shorten the text sent to this evaluator",
       "answer is required for ragas/faithfulness evaluator",
       "Service Unavailable (503)",
+      "500 Internal Server Error",
+      "Judge failed: no verdict could be read from the `evaluation` function call",
+      "litellm.NotFoundError: model gpt-nonexistent does not exist",
+      "Unexpected response: invalid results",
+      "Workflow execution failed",
     ];
     const codes = messages.map((message) => evaluatorErrorCodeOf(message));
 
@@ -30,6 +35,11 @@ describe("evaluatorErrorCodeOf", () => {
       "evaluator_input_too_large",
       "evaluator_missing_field",
       "evaluator_unavailable",
+      "evaluator_internal_error",
+      "judge_no_verdict",
+      "provider_invalid_model",
+      "evaluator_internal_error",
+      "workflow_execution_failed",
     ]);
     for (const [index, code] of codes.entries()) {
       expect(closedSet.has(code)).toBe(true);

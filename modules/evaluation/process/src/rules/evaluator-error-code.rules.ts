@@ -24,6 +24,22 @@ export const EVALUATOR_ERROR_CODE_PATTERNS: readonly (readonly [code: string, pa
       "evaluator_unavailable",
       "\\b50[234]\\b|service unavailable|bad gateway|connection refused|econnrefused|econnreset|socket hang up",
     ],
+    [
+      "evaluator_internal_error",
+      "\\b500\\b|internal server error|unexpected response: invalid results",
+    ],
+    [
+      "judge_no_verdict",
+      "no verdict could be read|did not return a verdict",
+    ],
+    [
+      "provider_invalid_model",
+      "notfounderror|badrequesterror|does not support tools",
+    ],
+    [
+      "workflow_execution_failed",
+      "workflow execution failed",
+    ],
   ];
 
 /** A message that is already one plain lowercase word or snake_case code, kept as it is. */
