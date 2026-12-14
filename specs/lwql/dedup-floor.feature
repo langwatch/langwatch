@@ -193,12 +193,19 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And the twin keeps only the versions from the bound, then the latest of each
 
   @unit @integration
-  Scenario: The floored twin of coding_tool_results reads request bodies from a week before its bound
+  Scenario: The floored twin of coding_tool_results joins every request body of the traces with a tool call from its bound
     Given coding_tool_results, tool-call spans joined to the request bodies of their traces
     When a statement reads it bounded below on StartTime
     Then it reads coding_tool_results__floor from the bound
-    And the twin joins only request bodies written at most 7 days before the bound
-    And a body within those 7 days still gives its tool call's printed text, and an older one does not
+    And the twin joins every request body of each trace with a tool call from the bound, with no cut on the bodies' time
+    And a trace whose tool calls all precede the bound gets no body
+
+  @integration
+  Scenario: A tool result's twin returns every request body the view does, however long before the window the trace began
+    Given a trace whose request body was written a month before its tool call
+    When the twin and the view are read from a bound a day before the call
+    Then both return the same rows, EXCEPT ALL empty both ways, and the twin returns some
+    And the call's printed text comes from the month-old body
 
   @unit
   Scenario: A twin over a coarser time column truncates the floor down to that column's type
@@ -233,6 +240,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     And a debt that waives rows read waives both slopes, its bytes following the rows its twin keeps
     And that twin reads no more bytes than its plain view, for either project, and still bounds memory
     And a debt that waives all is unchecked; any other view is refused for neither project
+    And coding_session_events is read with its declarations copy marked, as reconvergence leaves it
 
   @integration
   Scenario: The plain view of every floored view reads the longer history
@@ -450,6 +458,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Then each read reports none, not-usable, after-dedup or reaches-scan, and the wide columns its block references
     And a bound on another table's column of the same name does not bound the read
     And an equality of coding_session_events' SessionId with a constant reaches the scan, as ADR-006 2026-12-11 amendment (d) measured, while a TraceId equality on traces does not
+
+  @unit
+  Scenario: A rollup read bounded below on its partition month reads only the partitions from that month
+    Given simulation_metric_rollups, an aggregating rollup partitioned by a YYYYMM month
+    When a read bounds PartitionMonth below
+    Then the rewrite sends the bound month's first day to its floored twin
+    And the twin reads only the partitions from that month, before its GROUP BY merges the states
 
   @unit
   Scenario: A whole-history view's bound reaches the scan only on a read the floor rewrite floors

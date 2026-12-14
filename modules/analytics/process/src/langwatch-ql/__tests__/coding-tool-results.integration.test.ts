@@ -24,6 +24,13 @@ const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const SESSION_ID = "coding-session-1";
 const STRING_RESULT = "total 8\ndrwxr-xr-x  2 user user 4096 src";
 const BLOCK_RESULT_PARTS = ["first block. ", "second block."];
+/** What a tool call printed into a body its trace sent long before the call. */
+const LONG_RESULT = "written a month before the call";
+const DAY_MS = 86_400_000;
+
+/** `days` from now, as ClickHouse reads a DateTime64(3) literal. */
+const at = (days: number) =>
+  new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 23).replace("T", " ");
 
 interface ToolResultRow {
   ToolUseId: string;
@@ -64,7 +71,7 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
     });
     database = harness.names.database;
     const facts = harness.factDatabase;
-    const now = new Date().toISOString().slice(0, 23).replace("T", " ");
+    const now = at(0);
 
     const toolSpan = ({
       tenantId,
@@ -97,15 +104,17 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
       tenantId,
       traceId,
       body,
+      time = now,
     }: {
       tenantId: string;
       traceId: string;
       body: string;
+      time?: string;
     }) => ({
       TenantId: tenantId,
       RecordId: `${tenantId}-${traceId}`.padEnd(64, "0"),
       CorrelationTraceId: traceId,
-      TimeUnixMs: now,
+      TimeUnixMs: time,
       EventName: "api_request_body",
       ProviderSessionId: SESSION_ID,
       AttributesJson: JSON.stringify({ body }),
@@ -142,6 +151,14 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
           statusCode: 1,
         }),
         toolSpan({
+          tenantId: a,
+          traceId: "trace-long",
+          spanId: "span-long",
+          toolUseId: "toolu_long",
+          toolName: "Edit",
+          statusCode: 1,
+        }),
+        toolSpan({
           tenantId: b,
           traceId: "trace-a",
           spanId: "span-other-tenant",
@@ -165,6 +182,13 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
               content: BLOCK_RESULT_PARTS.map((text) => ({ type: "text", text })),
             },
           ]),
+        }),
+        // A trace whose body predates its tool call by a month, far past any slack on the floor.
+        capturedBody({
+          tenantId: a,
+          traceId: "trace-long",
+          body: requestBody([{ toolUseId: "toolu_long", content: LONG_RESULT }]),
+          time: at(-30),
         }),
         capturedBody({
           tenantId: b,
@@ -211,6 +235,13 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
           OutputText: BLOCK_RESULT_PARTS.join(""),
         },
         {
+          ToolUseId: "toolu_long",
+          ToolName: "Edit",
+          Success: 1,
+          SessionId: SESSION_ID,
+          OutputText: LONG_RESULT,
+        },
+        {
           ToolUseId: "toolu_string",
           ToolName: "Bash",
           Success: 1,
@@ -239,28 +270,48 @@ describe("given the coding_tool_results view provisioned over the shipped fact t
   });
 
   describe("when a bounded read goes to its floored twin", () => {
+    const twin = (floor: string) =>
+      `${database}.coding_tool_results__floor(lwql_floor = toDateTime64('${floor}', 3))`;
+    const count = async (sql: string) => {
+      const [row] = await selectRows<{ n: string }>(tenantA, `SELECT count() AS n FROM (${sql})`);
+      return Number(row?.n);
+    };
+
     /** The Bash call's printed text, read through the twin floored `days` from now. */
     const printedWithFloorIn = async (days: number): Promise<string | undefined> => {
-      const floor = new Date(Date.now() + days * 86_400_000)
-        .toISOString()
-        .slice(0, 23)
-        .replace("T", " ");
       const rows = await selectRows<{ OutputText: string }>(
         tenantA,
-        `SELECT OutputText FROM ${database}.coding_tool_results__floor(` +
-          `lwql_floor = toDateTime64('${floor}', 3)) WHERE ToolUseId = 'toolu_string'`,
+        `SELECT OutputText FROM ${twin(at(days))} WHERE ToolUseId = 'toolu_string'`,
       );
       return rows[0]?.OutputText;
     };
 
-    /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
-    it("still joins a request body written within 7 days before the bound", async () => {
-      expect(await printedWithFloorIn(6)).toBe(STRING_RESULT);
+    /** @scenario "The floored twin of coding_tool_results joins every request body of the traces with a tool call from its bound" */
+    it("joins the request body of a trace with a tool call from the bound", async () => {
+      expect(await printedWithFloorIn(-1)).toBe(STRING_RESULT);
     });
 
-    /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
-    it("leaves out a request body written more than 7 days before the bound", async () => {
-      expect(await printedWithFloorIn(8)).toBe("");
+    /** @scenario "The floored twin of coding_tool_results joins every request body of the traces with a tool call from its bound" */
+    it("joins no request body of a trace whose tool calls all precede the bound", async () => {
+      expect(await printedWithFloorIn(1)).toBe("");
+    });
+
+    /** @scenario "A tool result's twin returns every request body the view does, however long before the window the trace began" */
+    it("returns the view's rows from the bound, a month-old body included", async () => {
+      const floor = at(-1);
+      const fromFloor = (relation: string) =>
+        `SELECT cityHash64(*) AS h FROM ${relation} WHERE StartTime >= toDateTime64('${floor}', 3)`;
+      const twinRows = fromFloor(twin(floor));
+      const plainRows = fromFloor(`${database}.coding_tool_results`);
+      const printed = await selectRows<{ OutputText: string }>(
+        tenantA,
+        `SELECT OutputText FROM ${twin(floor)} WHERE ToolUseId = 'toolu_long'`,
+      );
+
+      expect(await count(twinRows)).toBeGreaterThan(0);
+      expect(await count(`${twinRows} EXCEPT ALL ${plainRows}`)).toBe(0);
+      expect(await count(`${plainRows} EXCEPT ALL ${twinRows}`)).toBe(0);
+      expect(printed).toEqual([{ OutputText: LONG_RESULT }]);
     });
   });
 });

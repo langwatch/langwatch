@@ -80,16 +80,18 @@ function joinedRelation({
 }): string {
   const database = sqlText.assertIdentifier(sourceDatabase, "sourceDatabase");
   const table = `${database}.${sqlText.assertIdentifier(join.table, "join table")}`;
+  const source = `${database}.${sqlText.assertIdentifier(view.sourceTable, "source table")}`;
+  const floored = floor === undefined ? {} : { floor };
   const { filled } = join;
   if (filled !== undefined && filledTables.has(filled.table)) {
     const copy = filled.select({
       table: `${database}.${sqlText.assertIdentifier(filled.table, "filled table")}`,
-      source: `${database}.${sqlText.assertIdentifier(view.sourceTable, "source table")}`,
-      ...(floor === undefined ? {} : { floor }),
+      source,
+      ...floored,
     });
     return `(\n${copy}\n)`;
   }
 
-  const derived = join.select?.(table, floor);
+  const derived = join.select?.({ table, source, ...floored });
   return derived === undefined ? table : `(\n${derived}\n)`;
 }

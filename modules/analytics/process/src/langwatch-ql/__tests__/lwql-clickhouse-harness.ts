@@ -1208,6 +1208,9 @@ export async function seedEveryCatalogSource({
           } else if (column.type === "Date" || column.type === "Date32") {
             // Left at its default, 1970-01-01, a day column sits below every twin's floor.
             row[column.name] = now.slice(0, 10);
+          } else if (column.name === view.dedup.floorColumn && /U?Int32\)?$/.test(column.type)) {
+            // A YYYYMM month floor, as a rollup's partition month is: left at 0, below every floor.
+            row[column.name] = Number(now.slice(0, 7).replace("-", ""));
           } else if (sortKey.has(column.name) && SEEDABLE_KEY_TYPE.test(column.type)) {
             row[column.name] = `${tenant.tenantId}-${column.name}`;
           }

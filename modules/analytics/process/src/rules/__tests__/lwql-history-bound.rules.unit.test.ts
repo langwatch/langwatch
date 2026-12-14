@@ -40,7 +40,10 @@ describe("given every catalog view", () => {
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("owes rows read on exactly the keyed floors", () => {
+  it("owes rows read on exactly the keyed floors and two named others", () => {
+    // Floored but not keyed: restatements' Day prunes no granule of a table ordered by key, and
+    // the tool results' twin joins every body of its traces, however early.
+    const named = ["coding_tool_results", "governance_cost_restatements"];
     const keyed = LWQL_VIEW_CATALOG.filter((view) => view.dedup.floorKind === "keyed")
       .map(({ name }) => name)
       .toSorted();
@@ -48,15 +51,17 @@ describe("given every catalog view", () => {
       (exemption) => exemption.kind === "debt" && exemption.waives === "rowsRead",
     );
 
-    expect(owing).toEqual(keyed);
+    expect(owing).toEqual([...keyed, ...named].toSorted());
     expect(owing).toEqual([
       "billing_events",
       "coding_sessions",
+      "coding_tool_results",
       "coding_trace_sessions",
       "dspy_optimizer_steps",
       "evaluations",
       "experiment_run_results",
       "gateway_request_spend",
+      "governance_cost_restatements",
       "governance_security_events",
       "langy_conversation_messages",
       "legacy_log_records",
@@ -76,7 +81,6 @@ describe("given every catalog view", () => {
       "gateway_budget_totals",
       "judgments",
       "model_usage_by_minute",
-      "simulation_metric_rollups",
       "trace_metrics_by_minute",
     ]);
   });
@@ -132,7 +136,10 @@ describe("given a view that breaks one clause of the rule", () => {
     [
       "join-select",
       "a join whose select ignores the floor",
-      { ...base, join: { ...join, select: (table: string) => `SELECT * FROM ${table}` } },
+      {
+        ...base,
+        join: { ...join, select: ({ table }: { table: string }) => `SELECT * FROM ${table}` },
+      },
     ],
     ["time-column", "no time column and no exemption", { ...base, timeColumn: undefined }],
     ["time-column-type", "a String time column", { ...base, timeColumn: "TraceId" }],

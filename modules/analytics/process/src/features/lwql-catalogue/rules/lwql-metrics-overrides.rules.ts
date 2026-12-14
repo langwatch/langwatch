@@ -80,8 +80,9 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       "Per-trace simulation cost and latency, merged from the aggregating rollup: total cost and per-role cost and latency maps.",
     // AggregatingMergeTree: each measure is an AggregateFunction state the
     // builder finalises with its merge combinator (argMaxMerge, maxMerge) under
-    // a GROUP BY the engine key.
-    dedup: { aggregating: true },
+    // a GROUP BY the engine key. Its twin reads only the partitions from the
+    // bound's month: a key's newest state sits in its newest partition.
+    dedup: { aggregating: true, floorColumn: "PartitionMonth" },
     // The source partitions by PartitionMonth (a plain YYYYMM anchor), not by
     // OccurredAt — OccurredAt is the merged AggregateFunction state exposed
     // for reading, but it prunes nothing. PartitionMonth is the column a

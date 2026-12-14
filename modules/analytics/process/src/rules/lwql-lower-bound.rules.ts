@@ -36,6 +36,7 @@ const QUERY_CONSTANT_FUNCTIONS: ReadonlySet<string> = new Set([
   "greatest",
   "fromunixtimestamp",
   "fromunixtimestamp64milli",
+  "toyyyymm",
   ...["second", "minute", "hour", "day", "week", "month", "quarter", "year"].flatMap((unit) => [
     `tointerval${unit}`,
     `add${unit}s`,

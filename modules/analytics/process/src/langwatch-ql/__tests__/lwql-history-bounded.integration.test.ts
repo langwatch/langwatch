@@ -68,6 +68,8 @@ const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 /** The PostgreSQL views take one class exemption, so only ClickHouse's are measured here. */
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => !catalogShapes.isPostgresResident(view));
+const SESSION_EVENTS = VIEWS.find((view) => view.name === "coding_session_events");
+if (SESSION_EVENTS === undefined) throw new Error("the catalog has no coding_session_events");
 
 const MEMORY_RUNS = 3;
 const WIDE_WINDOW_DAYS = 90;
@@ -150,7 +152,7 @@ class HistoryReader {
     return { ...run, ...(refusal === undefined ? {} : { refusal }), answer };
   }
 
-  /** One read as the administrator, who has no cap: the reference a twin is held to. */
+  /** One read as the administrator, who has no cap and no row policy. */
   async asAdmin({ tenant, sql }: { tenant: HistoryTenant; sql: string }): Promise<Read> {
     const comment = lwqlLogComment({ projectIds: this.projectIds({ tenant, kind: "reference" }) });
     const [row] = await selectRows<Record<string, unknown>>(
@@ -165,15 +167,11 @@ class HistoryReader {
     return { short: await read(SHORT_HISTORY), long: await read(LONG_HISTORY) };
   }
 
-  /** The plain view's own rows over the hour for `tenant`, read as the administrator. */
-  private reference({ view, tenant }: { view: LangWatchQLViewDefinition; tenant: HistoryTenant }) {
-    const { database } = this;
-    const tenantId = tenant.fixture.tenantId;
-    const sql = answered({ view, sql: windowed({ view, from: HOUR_FROM, database, tenantId }) });
-    return this.asAdmin({ tenant, sql });
-  }
-
-  /** `view` over the hour for both tenants: as sent, and as written for a floored one. */
+  /**
+   * `view` over the hour for both tenants: as sent, and as written for a floored one. Both as the
+   * caller: a view runs as its invoker, so only the row policy scopes its source read to the
+   * tenant; an administrator's tenant filter stops at the view's dedup and reads both tenants.
+   */
   async measure({
     view,
     source,
@@ -187,8 +185,9 @@ class HistoryReader {
     const statement = isFloored ? this.sent(written) : written;
     const sql = answered({ view, sql: statement });
     const served = await this.byTenant((tenant) => this.asCaller({ tenant, sql }));
+    const plain = answered({ view, sql: written });
     const reference = isFloored
-      ? await this.byTenant((tenant) => this.reference({ view, tenant }))
+      ? await this.byTenant((tenant) => this.asCaller({ tenant, sql: plain }))
       : served;
     const isRewritten = statement.includes(`${flooredViewName(view.name)}(`);
     return { view, isFloored, isRewritten, served, reference, source };
@@ -292,15 +291,32 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   const phases = new Map<string, Promise<unknown>>();
   const report: Report = {};
 
+  /** coding_session_events over the hour for the longer history, before its copy is marked. */
+  const unmarked = () =>
+    onceIn({
+      phases,
+      name: "unmarked",
+      measure: () => {
+        const view = SESSION_EVENTS;
+        const database = harness.names.database;
+        const tenantId = LONG_HISTORY.fixture.tenantId;
+        const sql = windowed({ view, database, tenantId, from: HOUR_FROM });
+        return reader.longAnswer({ view, sql });
+      },
+    });
   const measured = () =>
     onceIn({
       phases,
       name: "hour",
-      measure: () =>
-        mapConcurrently({
+      measure: async () => {
+        // Every view as shipped settles: the declarations copy marked, as reconvergence leaves it.
+        await unmarked();
+        await reader.markCopy(SESSION_EVENTS);
+        return mapConcurrently({
           items: VIEWS,
           run: (view) => reader.measure({ view, source: sources.get(view.name) }),
-        }),
+        });
+      },
     });
   const floored = async () => (await measured()).filter((entry) => entry.isFloored);
 
@@ -457,10 +473,9 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "returns the session events' rows through the marked copy, as view and as twin",
     async () => {
-      const entry = (await measured()).find(({ view }) => view.name === "coding_session_events");
-      if (entry === undefined) throw new Error("coding_session_events was not measured");
-      const { view } = entry;
-      await reader.markCopy(view);
+      await measured();
+      const view = SESSION_EVENTS;
+      const before = await unmarked();
       const plain = windowed({
         view,
         database: harness.names.database,
@@ -473,11 +488,9 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
         true,
         true,
       ]);
-      expect(entry.reference.long.answer?.rows).toBeGreaterThan(0);
-      expect(await reader.longAnswer({ view, sql: plain })).toEqual(entry.reference.long.answer);
-      expect(await reader.longAnswer({ view, sql: reader.sent(plain) })).toEqual(
-        entry.reference.long.answer,
-      );
+      expect(before?.rows).toBeGreaterThan(0);
+      expect(await reader.longAnswer({ view, sql: plain })).toEqual(before);
+      expect(await reader.longAnswer({ view, sql: reader.sent(plain) })).toEqual(before);
     },
     CASE_TIMEOUT_MS,
   );

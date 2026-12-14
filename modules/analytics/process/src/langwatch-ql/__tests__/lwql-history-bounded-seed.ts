@@ -71,6 +71,11 @@ const ENTITY_OR_ROW =
   `concat('entity-', toString(intDiv(seed_t, 2) % ${ENTITIES})))`;
 /** Every key column, in every table, from one expression: a join's two sides always match. */
 const KEY = `lower(hex(MD5(concat({tenant:String}, '-', ${ENTITY_OR_ROW}))))`;
+/**
+ * A sort-key column ahead of the tenant's, such as an organisation: one value per tenant, as in
+ * production. A value per row would keep the tenant's own index from pruning the other's rows.
+ */
+const TENANT_KEY = "lower(hex(MD5(concat({tenant:String}, '-tenant'))))";
 
 /**
  * Ten events a session, oldest last: a prompt, three declarations, then six model calls the
@@ -109,6 +114,9 @@ const SEED_SETTINGS = {
   min_insert_block_size_bytes: "0",
   // A daily-partitioned source spans 300 partitions in one insert.
   max_partitions_per_insert_block: "1000",
+  // Left on, a replacing source keeps one row per key of each block: the long-lived keys would
+  // lose every version but a block's last, and with it the history a keyed twin must read.
+  optimize_on_insert: 0,
 } as const;
 
 /** `type` without the wrappers that do not change what its value is. */
@@ -156,12 +164,12 @@ function versionValue({ type, version }: { type: string; version: number }): str
   return undefined;
 }
 
-function keyValue(type: string): string | undefined {
+function keyValue({ type, key }: { type: string; key: string }): string | undefined {
   const base = baseType(type);
-  if (base === "String") return KEY;
+  if (base === "String") return key;
   const fixed = /^FixedString\((\d+)\)$/.exec(base);
-  if (fixed) return `substring(${KEY}, 1, ${fixed[1]})`;
-  return isInteger(type) ? `cityHash64(${KEY})` : undefined;
+  if (fixed) return `substring(${key}, 1, ${fixed[1]})`;
+  return isInteger(type) ? `cityHash64(${key})` : undefined;
 }
 
 function payloadValue(type: string): string | undefined {
@@ -267,7 +275,8 @@ function valueOf({
 }: {
   column: ColumnsManifestColumn;
   roles: Roles;
-  sortKey: ReadonlySet<string>;
+  /** The table's sorting key, in order. */
+  sortKey: readonly string[];
   version: number;
 }): string | undefined {
   const { name, type } = column;
@@ -278,7 +287,9 @@ function valueOf({
   // A nullable time is left NULL unless a view reads it: a set DeletedAt would hide the row.
   const isTime = roles.time.has(name) || (isDateLike(type) && !type.startsWith("Nullable"));
   if (isTime) return instantAs({ type, instant: "seed_time" });
-  return sortKey.has(name) ? keyValue(type) : undefined;
+  if (!sortKey.includes(name)) return undefined;
+  const isAheadOfTenant = sortKey.indexOf(name) < sortKey.indexOf(roles.tenant);
+  return keyValue({ type, key: isAheadOfTenant ? TENANT_KEY : KEY });
 }
 
 /** One version's insert into `table`, for one tenant's history: one INSERT ... SELECT. */
@@ -298,7 +309,7 @@ function insertStatement({
   rows: number;
 }): string {
   const manifest = columnsManifestTable(LWQL_COLUMNS_MANIFEST, table);
-  const sortKey = new Set(manifest.sortingKey.split(",").map((column) => column.trim()));
+  const sortKey = manifest.sortingKey.split(",").map((column) => column.trim());
   const hints = HINTS[table] ?? {};
   const insertable = manifest.columns.filter((column) => !computed.has(`${table}.${column.name}`));
   const entries = insertable.flatMap((column): [string, string][] => {
@@ -308,7 +319,7 @@ function insertStatement({
   const assigned = new Set(entries.map(([name]) => name));
   const wide = insertable.find(
     (column) =>
-      !assigned.has(column.name) && !sortKey.has(column.name) && payloadValue(column.type),
+      !assigned.has(column.name) && !sortKey.includes(column.name) && payloadValue(column.type),
   );
   const payload = wide ? payloadValue(wide.type) : undefined;
   if (wide && payload) entries.push([wide.name, payload]);

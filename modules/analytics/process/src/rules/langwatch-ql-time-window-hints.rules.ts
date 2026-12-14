@@ -9,6 +9,7 @@ import {
   LWQL_PERIOD_START_PARAMETER,
 } from "@langwatch/analytics-contract";
 
+import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   hasHistoryFloor,
   isUnboundedWindow,
@@ -16,6 +17,7 @@ import {
   type TimeWindowRead,
 } from "./langwatch-ql-diagnostics-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS } from "./langwatch-ql-violations.rules.ts";
+import { isMonthFloorType } from "./lwql-dedup-floor.rules.ts";
 
 /**
  * One view read as a refusal reports it: catalog names only, never SQL or a twin's name, and the
@@ -33,17 +35,37 @@ export function bareViewName(viewName: string): string {
   return viewName.slice(viewName.lastIndexOf(".") + 1);
 }
 
+/** A view's time column as a bound is written on it: its name, and whether it holds a month. */
+export interface LangWatchQLBoundColumn {
+  readonly timeColumn: string;
+  /** A YYYYMM month, as a rollup's partition month is: its bound is the month of an instant. */
+  readonly isMonth?: boolean;
+}
+
+/** Whether `view`'s time column holds a YYYYMM month rather than a time. */
+export function isMonthTimeColumn(view: LangWatchQLViewDefinition): boolean {
+  const type = view.columns.find(({ name }) => name === view.timeColumn)?.type ?? "";
+  return isMonthFloorType(type);
+}
+
+/** A lower bound on the column from `instant`, as the column's month when it holds one. */
+function boundFrom({
+  timeColumn,
+  isMonth = false,
+  instant,
+}: LangWatchQLBoundColumn & { instant: string }): string {
+  return `WHERE ${timeColumn} >= ${isMonth ? `toYYYYMM(${instant})` : instant}`;
+}
+
 /** The lower bound that follows the board's period, with no number in it. */
-export function periodLowerBound(timeColumn: string): string {
-  return `WHERE ${timeColumn} >= {${LWQL_PERIOD_START_PARAMETER}:DateTime}`;
+export function periodLowerBound(column: LangWatchQLBoundColumn): string {
+  return boundFrom({ ...column, instant: `{${LWQL_PERIOD_START_PARAMETER}:DateTime}` });
 }
 
 /** The two lower bounds a caller can paste: the board's period, or a fixed week. */
-export function lowerBoundRewrite(timeColumn: string): string {
-  return (
-    `${periodLowerBound(timeColumn)} for a widget that ` +
-    `follows the dashboard's period, or WHERE ${timeColumn} >= now() - INTERVAL 7 DAY`
-  );
+export function lowerBoundRewrite(column: LangWatchQLBoundColumn): string {
+  const week = boundFrom({ ...column, instant: "now() - INTERVAL 7 DAY" });
+  return `${periodLowerBound(column)} for a widget that follows the dashboard's period, or ${week}`;
 }
 
 /** Whether the caller may see `column`: not one of the columns withheld from them. */
@@ -83,7 +105,7 @@ export function readHints(read: LangWatchQLReadReport): string[] {
       `${view} was read with no lower bound on ${column}, so it read the project's whole ` +
         `history. ` +
         (timeColumn
-          ? `Add one in the SELECT that reads it: ${lowerBoundRewrite(timeColumn)}.`
+          ? `Add one in the SELECT that reads it: ${lowerBoundRewrite({ timeColumn })}.`
           : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }
@@ -92,7 +114,7 @@ export function readHints(read: LangWatchQLReadReport): string[] {
       `${view}'s condition on ${column} is one the scan cannot use, so it read the ` +
         `project's whole history. ` +
         (timeColumn
-          ? `Write a bare lower bound: ${lowerBoundRewrite(timeColumn)}.`
+          ? `Write a bare lower bound: ${lowerBoundRewrite({ timeColumn })}.`
           : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED),
     ];
   }
@@ -120,22 +142,23 @@ export function hintsByLikelihood(reports: readonly LangWatchQLReadReport[]): st
 function refusalText({
   view,
   timeColumn,
+  isMonth,
   window,
   isVisible,
-}: {
+}: LangWatchQLBoundColumn & {
   view: string;
-  timeColumn: string;
   window: LangWatchQLTimeWindowReach;
   isVisible: boolean;
 }): { message: string; hint: string } {
   const column = isVisible ? timeColumn : "its time column";
+  const rewrite = lowerBoundRewrite({ timeColumn, isMonth });
   if (window !== "after-dedup") {
     return {
       message:
         `${view} reads its whole history unless the SELECT that reads it bounds ` +
         `${column} below.`,
       hint: isVisible
-        ? `Add a lower bound on ${view}.${timeColumn}: ${lowerBoundRewrite(timeColumn)}.`
+        ? `Add a lower bound on ${view}.${timeColumn}: ${rewrite}.`
         : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED,
     };
   }
@@ -143,7 +166,7 @@ function refusalText({
     message: `${view} applies the bound on ${column} only after reading its whole history.`,
     hint: isVisible
       ? `Move it into WHERE of the SELECT that reads ${view}, not PREWHERE or the right side of ` +
-        `a LEFT JOIN, qualified by the view's alias only: ${lowerBoundRewrite(timeColumn)}.`
+        `a LEFT JOIN, qualified by the view's alias only: ${rewrite}.`
       : DEFAULT_VIOLATION_HINTS.TIME_RANGE_REQUIRED,
   };
 }
@@ -165,13 +188,14 @@ export function timeRangeRequiredViolations({
       (read) =>
         hasHistoryFloor(read.view) && (isUnboundedWindow(read) || read.window === "after-dedup"),
     )
-    .map(({ viewName, timeColumn, window }) => {
+    .map(({ viewName, view: definition, timeColumn, window }) => {
       const view = bareViewName(viewName);
       const isVisible = isVisibleColumn({ column: timeColumn, gatedColumns });
+      const isMonth = isMonthTimeColumn(definition);
       return {
         code: "TIME_RANGE_REQUIRED",
         clause: "filter",
-        ...refusalText({ view, timeColumn, window, isVisible }),
+        ...refusalText({ view, timeColumn, isMonth, window, isVisible }),
         view,
         ...(isVisible ? { timeColumn } : {}),
       };

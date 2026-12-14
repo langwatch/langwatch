@@ -382,6 +382,27 @@ describe("given release_lwql_require_time_bound is on", () => {
     ]);
   });
 
+  /** @scenario "A refused read of a view whose time column is a month is shown a month bound" */
+  it("hints a month bound on the rollup's PartitionMonth, which then runs", async () => {
+    const month = "WHERE PartitionMonth >= toYYYYMM(now() - INTERVAL 7 DAY)";
+    const read = "SELECT count() AS n FROM simulation_metric_rollups";
+    const { error } = await run({ sql: read });
+    const [violation] = violationsOf(error);
+    const hinted = await run({ sql: `${read} ${month}` });
+
+    expect(violation).toMatchObject({
+      code: "TIME_RANGE_REQUIRED",
+      view: "simulation_metric_rollups",
+      timeColumn: "PartitionMonth",
+    });
+    expect(violation?.hint).toContain(
+      "WHERE PartitionMonth >= toYYYYMM({dashboard_context_period_start:DateTime})",
+    );
+    expect(violation?.hint).toContain(month);
+    expect(hinted.error).toBeUndefined();
+    expect(hinted.sent.length).toBeGreaterThan(0);
+  });
+
   /** @scenario "Reads with a lower bound the scan can use run as before" */
   it.each(ACCEPTED)("runs $name", async ({ sql, parameters }) => {
     const { error, sent } = await run({ sql, ...(parameters ? { parameters } : {}) });

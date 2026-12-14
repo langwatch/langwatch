@@ -150,9 +150,9 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
-   * A FINAL twin's bound, as a PREWHERE: ClickHouse filters before FINAL merges, so only versions
-   * from the bound take part. Exact while the floor column never falls between versions; always
-   * for spans, whose floor is the version itself (analytics ADR-005, amendment 2026-12-14).
+   * A FINAL or rollup twin's bound, as a PREWHERE before the merge or GROUP BY. Exact while the
+   * floor never falls between versions: for spans its floor is the version, for a rollup the
+   * month its newest state is in (analytics ADR-005, amendment 2026-12-14).
    */
   finalFloorClause({
     view,
@@ -167,7 +167,11 @@ export class LangWatchQLViewDedupService {
     floor?: string;
   }): string {
     // A PREWHERE beside a join is not the same filter on every join kind; no such view floors.
-    if (strategy !== "final" || !engineDedup || view.join) return "";
+    if (view.join) return "";
+    const isMerged = strategy === "final" && engineDedup;
+    const isRollup =
+      view.dedup.aggregating === true && strategy !== "settled" && !view.postgres;
+    if (!isMerged && !isRollup) return "";
     const condition = this.floorCondition({ view, floor, column: sourceColumn });
     return condition === undefined ? "" : `\nPREWHERE ${condition}`;
   }

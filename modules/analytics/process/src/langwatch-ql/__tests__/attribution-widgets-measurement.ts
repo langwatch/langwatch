@@ -60,6 +60,9 @@ export type Run = {
   rowsRead: number;
   /** Uncompressed bytes the read took from storage, from `system.query_log.read_bytes`. */
   bytesRead: number;
+  /** Parts and marks the read selected: a merge in order opens a stream per part. */
+  selectedParts: number;
+  selectedMarks: number;
   refusal?: string;
 };
 
@@ -117,9 +120,13 @@ export async function readQueryLogRun({
         query_duration_ms: string;
         read_rows: string;
         read_bytes: string;
+        selected_parts: string;
+        selected_marks: string;
       }>(
         harness.admin,
-        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes ` +
+        `SELECT type, memory_usage, exception_code, query_duration_ms, read_rows, read_bytes, ` +
+          `ProfileEvents['SelectedParts'] AS selected_parts, ` +
+          `ProfileEvents['SelectedMarks'] AS selected_marks ` +
           `FROM system.query_log ` +
           `WHERE log_comment = '${comment}' AND type != 'QueryStart' ` +
           `ORDER BY event_time_microseconds DESC LIMIT 1`,
@@ -134,6 +141,8 @@ export async function readQueryLogRun({
         durationMs: Number(entry.query_duration_ms),
         rowsRead: Number(entry.read_rows),
         bytesRead: Number(entry.read_bytes),
+        selectedParts: Number(entry.selected_parts),
+        selectedMarks: Number(entry.selected_marks),
       };
     },
     { timeout: 15_000, interval: 250 },

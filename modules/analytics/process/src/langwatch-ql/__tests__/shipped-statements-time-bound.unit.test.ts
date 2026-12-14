@@ -171,6 +171,7 @@ describe("given the catalogue", () => {
       "metric_series_definitions",
       "objects",
       "session_metrics",
+      "simulation_metric_rollups",
       "simulation_trace_metrics",
       "simulations",
       "spans",

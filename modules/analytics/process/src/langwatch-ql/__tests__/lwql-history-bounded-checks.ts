@@ -29,7 +29,7 @@ export type Read = Run & { answer?: Answer };
 type ByTenant<T> = { short: T; long: T };
 export type Report = Record<string, Record<string, unknown>>;
 
-/** One view's reads over the hour: as a caller sends it, and as written for the reference. */
+/** One view's reads over the hour as the caller: as sent, and as written for the reference. */
 export interface Measured {
   readonly view: LangWatchQLViewDefinition;
   readonly isFloored: boolean;
@@ -147,11 +147,13 @@ function controlFailure(entry: Measured): string[] {
   // FINAL keeps the caller's bound at the partitions, so its plain read cannot grow.
   const strategy = entry.view.dedup.strategy ?? LWQL_DEFAULT_DEDUP_STRATEGY;
   if (strategy === "final" && entry.view.join === undefined) return [];
+  const refusal = entry.reference.long.refusal ?? entry.reference.short.refusal;
+  if (refusal !== undefined) return [`${entry.view.name}: plain read refused (${refusal})`];
   const { control } = slopes(entry);
   return control < MIN_CONTROL_SLOPE ? [`${entry.view.name}: ${control.toFixed(3)}`] : [];
 }
 
-/** Each floored view whose plain read does not grow with the seed's history. */
+/** Each floored view whose plain read is refused or does not grow with the seed's history. */
 export const controlFailures = (floored: readonly Measured[]) => floored.flatMap(controlFailure);
 
 /** Each twin that was not sent, returned nothing, or differs from its plain view. */
@@ -170,10 +172,21 @@ export const joinFailures = (joined: readonly Measured[]) =>
       : [],
   );
 
+const medianOf = (values: readonly number[]) =>
+  values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
+
 function memoryFailure({ peaks, report }: { peaks: HistoryPeaks; report: Report }): string[] {
   const { name, short, long } = peaks;
   const [shortPeak, longPeak] = [median(short), median(long)];
-  report[name] = { ...report[name], shortMiB: mib(shortPeak), longMiB: mib(longPeak) };
+  report[name] = {
+    ...report[name],
+    shortMiB: mib(shortPeak),
+    longMiB: mib(longPeak),
+    shortParts: medianOf(short.map((run) => run.selectedParts)),
+    longParts: medianOf(long.map((run) => run.selectedParts)),
+    shortMarks: medianOf(short.map((run) => run.selectedMarks)),
+    longMarks: medianOf(long.map((run) => run.selectedMarks)),
+  };
   const refused = [...short, ...long].some((run) => run.refusal !== undefined);
   const grows = longPeak > MEMORY_FLOOR_BYTES && longPeak > MAX_MEMORY_RATIO * shortPeak;
   return refused || grows ? [`${name}: ${mib(shortPeak)} → ${mib(longPeak)} MiB`] : [];
@@ -232,6 +245,10 @@ export function recordSlopes({
 }): void {
   for (const entry of entries) {
     const { rows, bytes, control } = slopes(entry);
+    const overPlain = (name: "short" | "long") => {
+      const ratio = entry.served[name].bytesRead / Math.max(entry.reference[name].bytesRead, 1);
+      return Number(ratio.toFixed(3));
+    };
     report[entry.view.name] = {
       ...report[entry.view.name],
       floored: entry.isFloored,
@@ -239,6 +256,8 @@ export function recordSlopes({
       rowsSlope: Number(rows.toFixed(3)),
       bytesSlope: Number(bytes.toFixed(3)),
       controlSlope: Number(control.toFixed(3)),
+      shortBytesOverPlain: overPlain("short"),
+      longBytesOverPlain: overPlain("long"),
       longRowsRead: entry.served.long.rowsRead,
       refusal: entry.served.long.refusal ?? "",
     };

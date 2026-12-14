@@ -4,6 +4,7 @@
  * `governance_*` from the materialised-view internals).
  */
 
+import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 
 export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
@@ -32,6 +33,14 @@ export const GOVERNANCE_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
       // Stable: written once per key, whose hash holds the period start
       // (clickhouse.governance-cost-rollup.repository.ts, recordRestatementKeys).
       floorKind: "stable",
+      historyExemption: {
+        kind: "debt",
+        reason:
+          "ordered by restatement key and unpartitioned: a bound on Day prunes no granule, so " +
+          "the floor bounds the dedup's memory only",
+        issue: LWQL_HISTORY_DEBT_ISSUE,
+        waives: "rowsRead",
+      },
     },
   },
   governance_kpis: {

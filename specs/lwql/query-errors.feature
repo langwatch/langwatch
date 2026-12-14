@@ -92,6 +92,13 @@ Feature: A query error tells the caller how to fix it
       And each entry's hint holds "WHERE <col> >= {dashboard_context_period_start:DateTime}" and "WHERE <col> >= now() - INTERVAL 7 DAY" with the column filled in
 
     @unit
+    Scenario: A refused read of a view whose time column is a month is shown a month bound
+      Given release_lwql_require_time_bound is on
+      When a statement reads simulation_metric_rollups, whose PartitionMonth is a YYYYMM month, with no lower bound
+      Then its hint holds "WHERE PartitionMonth >= toYYYYMM({dashboard_context_period_start:DateTime})" and "WHERE PartitionMonth >= toYYYYMM(now() - INTERVAL 7 DAY)"
+      And the statement with that bound runs
+
+    @unit
     Scenario: Reads with a lower bound the scan can use run as before
       Given release_lwql_require_time_bound is on
       When the bound is a literal, a parameter, now() minus an interval, subtractDays(now(), N), > or >=, written either way round, in WHERE, in a CTE body, or BETWEEN

@@ -448,6 +448,7 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
       "metric_series_definitions__floor",
       "objects__floor",
       "session_metrics__floor",
+      "simulation_metric_rollups__floor",
       "simulation_trace_metrics__floor",
       "test_suite_runs__floor",
     ]);

@@ -34,6 +34,14 @@ export function isFlooredViewName(relation: string): boolean {
   return relation.endsWith(FLOOR_SUFFIX);
 }
 
+/**
+ * Whether a floor column of `type` holds a YYYYMM month rather than a time, as a rollup's
+ * partition month does: its twin compares the month of its bound, and a bound is a month.
+ */
+export function isMonthFloorType(type: string): boolean {
+  return /^U?Int32$/.test(type);
+}
+
 /** The view a floored twin is cut from (whose columns it carries), else `relation` itself. */
 export function baseViewName(relation: string): string {
   return isFlooredViewName(relation) ? relation.slice(0, -FLOOR_SUFFIX.length) : relation;
@@ -41,8 +49,8 @@ export function baseViewName(relation: string): string {
 
 /**
  * Whether a view read under `strategy` gets a floored twin: it declares a floor column, and its
- * dedup (FINAL only without a join), or its join's derived relation reads the bound (ADR-005 and
- * its amendments); a keyed one only under latest-in-order or in-tuple (ADR-006, 2026-12-11).
+ * dedup (FINAL only without a join), join's derived relation or rollup GROUP BY reads the bound
+ * (ADR-005); a keyed one only under latest-in-order or in-tuple (ADR-006, 2026-12-11).
  */
 export function hasFlooredTwin({
   view,
@@ -58,7 +66,10 @@ export function hasFlooredTwin({
   const isFlooredDedup = strategy !== undefined && FLOORED_DEDUP_STRATEGIES.has(strategy);
   const isFlooredFinal =
     strategy === "final" && !view.join && !view.dedup.aggregating && !view.postgres;
-  return isFlooredDedup || isFlooredFinal || view.join?.select !== undefined;
+  // A rollup's partitions hold each key's newest state last, so cutting older ones changes none.
+  const isFlooredRollup =
+    view.dedup.aggregating === true && strategy !== "settled" && !view.join && !view.postgres;
+  return isFlooredDedup || isFlooredFinal || isFlooredRollup || view.join?.select !== undefined;
 }
 
 /**
@@ -88,12 +99,13 @@ function floorableViews({
 }: {
   views: readonly LangWatchQLViewDefinition[];
   keyedFloor: LangWatchQLKeyedFloorGate;
-}): { name: string; floorColumn: string }[] {
-  return views.flatMap((view) =>
-    view.dedup.floorColumn !== undefined && isFloorable({ view, keyedFloor })
-      ? [{ name: view.name, floorColumn: view.dedup.floorColumn }]
-      : [],
-  );
+}): FloorableView[] {
+  return views.flatMap((view) => {
+    const { floorColumn } = view.dedup;
+    if (floorColumn === undefined || !isFloorable({ view, keyedFloor })) return [];
+    const type = view.columns.find(({ name }) => name === floorColumn)?.type ?? "";
+    return [{ name: view.name, floorColumn, isMonth: isMonthFloorType(type) }];
+  });
 }
 
 /** The release flags of the flagged keyed-floor views `sql` names: all a run needs to ask. */
@@ -124,7 +136,12 @@ const INNER_JOINS = ["INNER", "COMMA", "CROSS"];
 const LEFT_PRESERVING_JOINS = [...INNER_JOINS, "LEFT"];
 
 type Span = { readonly start: number; readonly end: number };
-type FloorableView = { readonly name: string; readonly floorColumn: string };
+type FloorableView = {
+  readonly name: string;
+  readonly floorColumn: string;
+  /** Whether the floor column is a YYYYMM month, so the bound is one too. */
+  readonly isMonth: boolean;
+};
 type Replacement = Span & { readonly text: string };
 /** The column sets a `database.view` qualifier can own. */
 const COLUMN_SETS = ["QualifiedAsterisk", "QualifiedColumnsRegexpMatcher"];
@@ -412,8 +429,13 @@ function replacementFor({
   const span = getSpan(table);
   const text = sql.slice(span.start, span.end);
   const boundSpan = getSpan(bound);
+  const written = sql.slice(boundSpan.start, boundSpan.end);
+  // A month bound starts the parameter at its first day, whose month the twin compares.
+  const instant = view.isMonth
+    ? `makeDate(intDiv((${written}), 100), (${written}) % 100, 1)`
+    : `(${written})`;
   // The parameter is read as server-local time: a bound in another zone is moved into it first.
-  const floor = `toTimeZone(toDateTime64((${sql.slice(boundSpan.start, boundSpan.end)}), 3), timezone())`;
+  const floor = `toTimeZone(toDateTime64(${instant}, 3), timezone())`;
   const call =
     `${text.slice(0, text.length - name.length)}${flooredViewName(name)}` +
     `(${LWQL_FLOOR_PARAMETER} = ${floor})`;

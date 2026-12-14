@@ -687,13 +687,32 @@ describe("given the derived views' floors", () => {
       new Set(["{lwql_floor:DateTime64(3)}"]),
     );
   });
+
+  /** @scenario "A rollup read bounded below on its partition month reads only the partitions from that month" */
+  it("sends a month's first day to the rollup's twin, which reads from that month", () => {
+    const month = "toYYYYMM(subtractDays(now(), 30))";
+    const instant = `makeDate(intDiv((${month}), 100), (${month}) % 100, 1)`;
+    const where = `WHERE PartitionMonth >= ${month}`;
+    const { view, statement } = twinOf("simulation_metric_rollups");
+
+    const floor = `toTimeZone(toDateTime64(${instant}, 3), timezone())`;
+    expect(send(`SELECT TraceId FROM simulation_metric_rollups ${where}`)).toBe(
+      `SELECT TraceId FROM simulation_metric_rollups__floor(lwql_floor = ${floor}) ` +
+        `AS simulation_metric_rollups ${where}`,
+    );
+    expect(statement).toContain(
+      "\nPREWHERE src.`PartitionMonth` >= toYYYYMM({lwql_floor:DateTime64(3)})\n",
+    );
+    expect(statement.indexOf("PREWHERE")).toBeLessThan(statement.indexOf("GROUP BY"));
+    expect(view.dedup.historyExemption).toBeUndefined();
+  });
 });
 
 describe("given coding_tool_results' floored twin", () => {
   const view = LWQL_VIEW_CATALOG.find(({ name }) => name === "coding_tool_results");
   if (!view) throw new Error("the catalog has no coding_tool_results view");
 
-  /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
+  /** @scenario "The floored twin of coding_tool_results joins every request body of the traces with a tool call from its bound" */
   it("reads coding_tool_results__floor from the bound on StartTime", () => {
     const where = `WHERE StartTime >= ${START}`;
 
@@ -703,8 +722,8 @@ describe("given coding_tool_results' floored twin", () => {
     );
   });
 
-  /** @scenario "The floored twin of coding_tool_results reads request bodies from a week before its bound" */
-  it("joins only the request bodies from 7 days before the bound", () => {
+  /** @scenario "The floored twin of coding_tool_results joins every request body of the traces with a tool call from its bound" */
+  it("joins every request body of the traces with a tool call from the bound", () => {
     const [statement = ""] = LangWatchQLViewTwinStatementsService.create().flooredViewStatements({
       names: NAMES,
       sourceDatabase: "langwatch",
@@ -712,13 +731,17 @@ describe("given coding_tool_results' floored twin", () => {
       dedup: SHIPPED_LWQL_DEDUP,
     });
 
+    expect(statement).not.toContain("INTERVAL 7 DAY");
     expect(statement).toContain(
       "LEFT JOIN (\n" +
         "  SELECT TenantId, CorrelationTraceId, EventName, ProviderSessionId, AttributesJson, " +
         "TimeUnixMs\n" +
         "  FROM langwatch.log_records\n" +
         "  WHERE EventName = 'api_request_body'\n" +
-        "    AND TimeUnixMs >= {lwql_floor:DateTime64(3)} - INTERVAL 7 DAY\n" +
+        "    AND (TenantId, CorrelationTraceId) IN (\n" +
+        "      SELECT TenantId, TraceId FROM langwatch.stored_spans\n" +
+        "      WHERE StartTime >= {lwql_floor:DateTime64(3)} AND SpanName = 'claude_code.tool'\n" +
+        "    )\n" +
         ") AS l ON ",
     );
   });

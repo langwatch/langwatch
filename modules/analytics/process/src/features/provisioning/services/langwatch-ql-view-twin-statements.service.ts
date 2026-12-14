@@ -5,7 +5,11 @@
  * @see specs/lwql/dedup-trace-ids.feature
  */
 
-import { hasFlooredTwin, LWQL_FLOOR_PARAMETER } from "../../../rules/lwql-dedup-floor.rules.ts";
+import {
+  hasFlooredTwin,
+  isMonthFloorType,
+  LWQL_FLOOR_PARAMETER,
+} from "../../../rules/lwql-dedup-floor.rules.ts";
 import {
   hasTraceIdsTwin,
   LWQL_TRACE_IDS_PARAMETER,
@@ -21,11 +25,12 @@ const viewStatements = LangWatchQLViewStatementsService.create();
 
 /**
  * A twin's bound on a floor column of `type`. The rewrite always passes a `DateTime64(3)`, so the
- * parameter is typed that way and cast inside the twin to a coarser column's type: each cast
- * truncates towards the past, so the floor is never after the caller's bound.
+ * parameter is typed that way and cast inside the twin to a coarser column's type, a YYYYMM
+ * month included: each cast truncates towards the past, so the floor is never after the bound.
  */
 function floorBound(type: string): string {
   const parameter = `{${LWQL_FLOOR_PARAMETER}:DateTime64(3)}`;
+  if (isMonthFloorType(type)) return `toYYYYMM(${parameter})`;
   const coarser = type.startsWith("DateTime64") ? undefined : /^(Date32|DateTime|Date)/.exec(type);
   return coarser ? `to${coarser[1]}(${parameter})` : parameter;
 }

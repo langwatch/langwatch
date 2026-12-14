@@ -136,6 +136,7 @@ session_metrics
 session_metrics__floor
 share_links
 simulation_metric_rollups
+simulation_metric_rollups__floor
 simulation_suites
 simulation_trace_metrics
 simulation_trace_metrics__floor

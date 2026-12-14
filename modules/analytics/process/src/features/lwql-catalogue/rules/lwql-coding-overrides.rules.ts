@@ -4,6 +4,7 @@
  */
 
 import type { UngatedViewDefinition } from "../../../rules/lwql-gate.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type { DatasetOverride } from "./lwql-dataset-derivation.rules.ts";
 import { LWQL_SOURCE_ALIAS } from "./lwql-source-alias.rules.ts";
 
@@ -40,15 +41,28 @@ export const CODING_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
 };
 
 /**
- * The request bodies `coding_tool_results` joins; a twin reads them from a week before its floor.
- * A tool's result rides the agent's next request, sent after the tool ran, so only clock skew
- * puts it before the span's StartTime: a week covers that, for two more weekly partitions at most.
+ * The request bodies `coding_tool_results` joins. A twin reads every body of each trace with a
+ * tool call from its floor, however early, as the view joins them: a time cut on the bodies
+ * would drop a long trace's older ones. log_records is ordered by trace, so the set prunes it.
  */
-function requestBodiesSql(table: string, floor?: string): string {
-  const window = floor === undefined ? "" : `\n    AND TimeUnixMs >= ${floor} - INTERVAL 7 DAY`;
+function requestBodiesSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  const traces =
+    floor === undefined
+      ? ""
+      : `\n    AND (TenantId, CorrelationTraceId) IN (\n` +
+        `      SELECT TenantId, TraceId FROM ${source}\n` +
+        `      WHERE StartTime >= ${floor} AND SpanName = 'claude_code.tool'\n    )`;
   return (
     `  SELECT TenantId, CorrelationTraceId, EventName, ProviderSessionId, AttributesJson, ` +
-    `TimeUnixMs\n  FROM ${table}\n  WHERE EventName = 'api_request_body'${window}`
+    `TimeUnixMs\n  FROM ${table}\n  WHERE EventName = 'api_request_body'${traces}`
   );
 }
 
@@ -101,6 +115,14 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
     versionColumn: "StartTime",
     // FINAL keeps the caller's bound on the span read; the twin bounds the joined bodies.
     floorColumn: "StartTime",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the twin joins every request body of the window's traces, so its reads grow with how " +
+        "long before the window those traces began",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsRead",
+    },
   },
   columns: [
     {

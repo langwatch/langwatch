@@ -55,13 +55,17 @@ export function historyBoundOf(view: LangWatchQLViewDefinition): LangWatchQLHist
     source: view.sourceTable,
     floor: FLOOR_SENTINEL,
   });
+  const joinedSql =
+    view.join === undefined
+      ? undefined
+      : select?.({ table: view.join.table, source: view.sourceTable, floor: FLOOR_SENTINEL });
   const timeType = view.columns.find(({ name }) => name === view.timeColumn)?.type ?? "";
   const breaks: Record<LangWatchQLHistoryBoundClause, boolean> = {
     "floor-or-exemption": strategy !== "none" && !floored && exemption === undefined,
     "keyed-floor-debt": floored && view.dedup.floorKind === "keyed" && exemption?.kind !== "debt",
     "join-select":
       view.join !== undefined &&
-      (!(select?.(view.join.table, FLOOR_SENTINEL).includes(FLOOR_SENTINEL) ?? false) ||
+      (!(joinedSql?.includes(FLOOR_SENTINEL) ?? false) ||
         !(filledSql?.includes(FLOOR_SENTINEL) ?? true)),
     "time-column": !view.timeColumn && exemption === undefined,
     "time-column-type": !!view.timeColumn && !view.dedup.aggregating && !TIME_TYPE.test(timeType),

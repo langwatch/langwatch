@@ -607,8 +607,8 @@ function defaultDedup({
 
 /**
  * A derived table's floor on its time column: keyed, which is exact whatever its writer does and
- * owes rows read, unless the override says `stable`. A rollup takes none, and neither does a table
- * whose override states its own exemption (analytics ADR-006).
+ * owes rows read, unless the override says `stable`. A rollup takes none unless its override names
+ * one, nor does a keyed table whose override states its own exemption (analytics ADR-006).
  */
 function defaultFloor({
   timeColumn,
@@ -617,9 +617,14 @@ function defaultFloor({
   timeColumn: string;
   override?: DerivedDatasetDedup;
 }): DerivedDatasetDedup {
-  if (override?.aggregating === true) return { historyExemption: AGGREGATING_ROLLUP_EXEMPTION };
-  if (override?.historyExemption !== undefined) return {};
+  if (override?.aggregating === true) {
+    // A rollup that names a floor column is floored on it, so owes no exemption.
+    return override.floorColumn === undefined
+      ? { historyExemption: AGGREGATING_ROLLUP_EXEMPTION }
+      : {};
+  }
   if (override?.floorKind === "stable") return { floorColumn: timeColumn };
+  if (override?.historyExemption !== undefined) return {};
   return { floorColumn: timeColumn, floorKind: "keyed", historyExemption: LWQL_KEYED_FLOOR_DEBT };
 }
 
