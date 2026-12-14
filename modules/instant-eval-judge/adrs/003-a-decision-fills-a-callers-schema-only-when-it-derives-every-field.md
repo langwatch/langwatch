@@ -27,7 +27,7 @@ catches, while a refusal costs one LLM call.
 3. **Names are used for one thing: whether a number is the probability of yes.** `{"passed": true,
 "score": 0.94}` qualifies when the verdict is a boolean named `passed`, `pass` or `success`,
    the number is `score` between 0 and 1 with no other constraint, and the caller wrote no
-   description on the root or on any property, no other constant or list of choices sits beside the score,
+   description or examples on the root or on any property, no other constant or list of choices sits beside the score,
    no title says more than its property's name, and the root title is a single word. `is_toxic` with `score`, `confidence`,
    `probability` or a described score can each mean something else, so they are refused.
 4. **Null is never filled.** A nullable verdict is a third answer the model cannot give, and null on

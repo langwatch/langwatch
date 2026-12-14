@@ -657,4 +657,17 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     expected: { outcome: "refused", reason: "free_text" },
     examples: [{ json: { answer: "yes" } }],
   },
+  {
+    ...base,
+    id: "hand-made/unsafe-integer-const",
+    family: "const",
+    // The text is parsed so the 64-bit integer is rounded exactly as a caller's request would be.
+    schema: JSON.parse(
+      '{"type":"object","properties":{"passed":{"type":"boolean"},' +
+        '"dataset_id":{"const":1234567890123456789}},' +
+        '"required":["passed","dataset_id"],"additionalProperties":false}',
+    ) as Record<string, unknown>,
+    expected: { outcome: "refused", reason: "unsupported_keyword" },
+    examples: [{ json: { passed: true, dataset_id: 1234567890123456800 } }],
+  },
 ];

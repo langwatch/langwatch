@@ -328,8 +328,13 @@ function onlyAnnotated({
   return isKnown ? shape : unfillable("unsupported_keyword");
 }
 
+/** JSON.parse has already rounded such an integer, so writing it back would change it. */
+const isUnsafeInteger = (value: unknown): boolean =>
+  typeof value === "number" && Number.isInteger(value) && !Number.isSafeInteger(value);
+
 function constantOf({ schema, value }: { schema: Json; value: unknown }): Shape {
   if (!isScalar(value)) return unfillable("nested_value");
+  if (isUnsafeInteger(value)) return unfillable("unsupported_keyword");
   return onlyAnnotated({ schema, allowed: ["type", "const"], shape: { kind: "constant", value } });
 }
 
@@ -339,6 +344,7 @@ function shapeOfEnum({ schema, type }: { schema: Json; type: string | undefined 
   const values = list as Scalar[];
   if (values.length === 1) {
     const [value] = values;
+    if (isUnsafeInteger(value)) return unfillable("unsupported_keyword");
     if (value !== undefined && (type === undefined || isOfType({ value, type }))) {
       return onlyAnnotated({
         schema,
@@ -423,7 +429,7 @@ function findScoreField({
   if (!score || verdict.shape.kind !== "boolean") return undefined;
   if (!VERDICT_NAMES.includes(verdict.name.toLowerCase())) return undefined;
   const isDescribed = [root.schema, ...fields.map((f) => f.schema)].some((schema) =>
-    ["description", "$comment"].some((key) => has({ record: schema, key })),
+    ["description", "$comment", "examples"].some((key) => has({ record: schema, key })),
   );
   const isAlone = fields.every((f) => f === verdict || f === score || f.shape.kind !== "constant");
   if (isDescribed || !isAlone || !isOwnTitle({ field: verdict })) return undefined;
@@ -443,7 +449,7 @@ function hasOtherMeaning({
   score: Field;
 }): boolean {
   const rootTitle = own({ record: root.schema, key: "title" });
-  if (typeof rootTitle === "string" && /\s/.test(rootTitle.trim())) return true;
+  if (typeof rootTitle === "string" && /[\s_-]/.test(rootTitle.trim())) return true;
   return fields.some(
     (f) => f !== score && (f.shape.kind === "choices" || !isOwnTitle({ field: f })),
   );

@@ -80,9 +80,11 @@ the probability of yes (`{"passed": true, "score": 0.94}`). It uses names for no
 refuses nullable fields, reasoning text, nested values, references and unions. It never throws on
 anything that parses as JSON and does no IO. It does not fully validate the schema: it reads
 only what it needs, though a title or description that is not text, or a `$defs` that is not an
-object, is `invalid_schema`. A `score` is written only when no property carries a description, no
+object, is `invalid_schema`. A `score` is written only when no property carries a description or examples, no
 other constant or list of choices sits beside it, no other property or the verdict has a title
-beyond its own name, and the root title is a single word.
+beyond its own name, and the root title is a single word (underscores and hyphens count as spaces).
+A required constant or one-value enum holding an integer beyond 2^53 is refused as
+`unsupported_keyword`: `JSON.parse` has already rounded it, so writing it back would change it.
 
 What the endpoint's author must do:
 
@@ -95,6 +97,8 @@ What the endpoint's author must do:
 - **The verdict must carry the same `questionId`** as the one given to the rule, or nothing is
   written (`no_answer`). A verdict that is inconclusive, out of range or not offered is never
   written either; each is named in `fill`'s `not_filled` reason.
+- **Big integer constants are the endpoint's own.** The LLM leg receives the same rounded number,
+  so a schema refused for one cannot simply be forwarded; the endpoint must handle it itself.
 - **A refusal means LLM.** A schema whose root is not an object, or that is not a valid schema,
   cannot go to an LLM backend either: that 400 is the endpoint's.
 - **Check an LLM's answer against the caller's original schema.** The Gemini wire drops some

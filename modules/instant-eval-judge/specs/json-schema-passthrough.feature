@@ -35,7 +35,7 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
   Scenario: A number whose meaning is not certain is sent to an LLM
     Given a schema with a boolean and a number named confidence, or a described score
     Or a score on another range, or a boolean that is not named passed
-    Or any property with a description, or a constant beside the score
+    Or any property with a description or examples, or a constant beside the score
     Or a verdict whose title is not its own name
     When the rule reads it
     Then it is refused as number_meaning_unknown

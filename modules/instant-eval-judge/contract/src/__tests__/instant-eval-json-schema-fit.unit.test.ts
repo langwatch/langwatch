@@ -223,6 +223,30 @@ describe("fitInstantEvalJsonSchema", () => {
   });
 
   it.each([
+    ["a const", '{"const":1234567890123456789}'],
+    ["a one-value enum", '{"enum":[1234567890123456789]}'],
+    ["a typed const", '{"type":"integer","const":-9007199254740993}'],
+  ])("refuses %s holding an integer JSON.parse has rounded", (_name, text) => {
+    const field = JSON.parse(text) as unknown;
+    const schema = object({ passed: { type: "boolean" }, dataset_id: field }, [
+      "passed",
+      "dataset_id",
+    ]);
+    expect(reasonOf(schema)).toBe("unsupported_keyword");
+  });
+
+  it("still fills a safe integer constant", () => {
+    const schema = object({ passed: { type: "boolean" }, id: { const: 9007199254740991 } }, [
+      "passed",
+      "id",
+    ]);
+    expect(filled(fit(schema), { probability: 0.9 })).toEqual({
+      passed: true,
+      id: 9007199254740991,
+    });
+  });
+
+  it.each([
     ["a const", { const: Number.POSITIVE_INFINITY }],
     ["a one-value enum", { enum: [Number.POSITIVE_INFINITY] }],
     ["a typed const", { type: "number", const: Number.POSITIVE_INFINITY }],
@@ -417,6 +441,18 @@ describe("fitInstantEvalJsonSchema", () => {
     [
       "another property with its own words as title",
       scoreShape({ note: { type: "string", title: "Why the toxicity score is high" } }),
+    ],
+    ["a root title joined by underscores", { ...scoreShape(), title: "share_of_toxic_sentences" }],
+    ["a root title joined by hyphens", { ...scoreShape(), title: "share-of-toxic" }],
+    [
+      "root examples",
+      {
+        ...scoreShape(),
+        examples: [
+          { passed: true, score: 0.02 },
+          { passed: false, score: 0.97 },
+        ],
+      },
     ],
     ["an optional list of metrics", scoreShape({ metric: { enum: ["toxicity", "bias"] } })],
   ])("does not write a score beside %s", (_name, schema) => {
