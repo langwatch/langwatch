@@ -58,9 +58,19 @@ const fit = fitInstantEvalJsonSchema({
 if (fit.outcome === "refused") {
   // Not an error: send the caller's schema to an LLM backend. fit.reason names why.
 } else {
-  // Ask fit.question of a decision backend, then write its verdict as the message content.
-  const filling = fit.fill(verdict);
-  if (filling.outcome === "filled") reply(filling.content); // JSON text valid in the schema
+  // `verdicts` is what a decision backend answered to fit.question. It may be empty (a missing or
+  // unreadable answer gives an empty list), so check before filling.
+  const [verdict] = verdicts;
+  if (!verdict) {
+    // No verdict: send the caller's schema to an LLM backend.
+  } else {
+    const filling = fit.fill(verdict);
+    if (filling.outcome === "not_filled") {
+      // Nothing can be written from this verdict: send the caller's schema to an LLM backend.
+    } else {
+      reply(filling.content); // JSON text valid in the schema
+    }
+  }
 }
 ```
 
@@ -68,7 +78,10 @@ The rule fills a schema only when exactly one property is the verdict (a boolean
 two or more distinct strings) and every other required property is a constant or a `score` that is
 the probability of yes (`{"passed": true, "score": 0.94}`). It uses names for nothing else, and
 refuses nullable fields, reasoning text, nested values, references and unions. It never throws on
-anything that parses as JSON and does no IO.
+anything that parses as JSON and does no IO. It does not fully validate the schema: it reads
+only what it needs, though a title or description that is not text, or a `$defs` that is not an
+object, is `invalid_schema`. A `score` is written only when no property carries a description, no
+other required constant sits beside it and the verdict's title is its own name.
 
 What the endpoint's author must do:
 

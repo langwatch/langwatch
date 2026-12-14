@@ -129,6 +129,37 @@ describe("fitInstantEvalJsonSchema", () => {
         score: { type: "number", minimum: 0, maximum: 1, title: "Faithfulness" },
       },
     ],
+    [
+      "a described constant beside it",
+      {
+        metric: { const: "toxicity", description: "score is the share of toxic sentences" },
+        passed: { type: "boolean" },
+        score: { type: "number", minimum: 0, maximum: 1 },
+      },
+    ],
+    [
+      "a metric constant beside it",
+      {
+        metric: { const: "toxicity" },
+        passed: { type: "boolean" },
+        score: { type: "number", minimum: 0, maximum: 1 },
+      },
+    ],
+    [
+      "a threshold constant beside it",
+      {
+        passed: { type: "boolean" },
+        score: { type: "number", minimum: 0, maximum: 1 },
+        threshold: { const: 0.7 },
+      },
+    ],
+    [
+      "a verdict with a telling title",
+      {
+        passed: { type: "boolean", title: "Failed the toxicity check" },
+        score: { type: "number", minimum: 0, maximum: 1 },
+      },
+    ],
   ])("refuses %s as number_meaning_unknown when it is required", (_name, properties) => {
     const result = fit(object(properties, Object.keys(properties)));
     expect(result).toEqual({ outcome: "refused", reason: "number_meaning_unknown" });
@@ -446,5 +477,45 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(reasons.every((reason) => INSTANT_EVAL_JSON_SCHEMA_REFUSALS.includes(reason))).toBe(
       true,
     );
+  });
+});
+
+describe("fitInstantEvalJsonSchema words on other properties", () => {
+  /** @scenario "A number whose meaning is not certain is sent to an LLM" */
+  it("leaves an optional score out when another property speaks about it", () => {
+    const result = fit(
+      object(
+        {
+          passed: { type: "boolean" },
+          score: { type: "number", minimum: 0, maximum: 1 },
+          reason: { type: "string", description: "why the severity score is high" },
+        },
+        ["passed"],
+      ),
+    );
+    expect(result).toMatchObject({ outcome: "fits" });
+    expect(result).not.toHaveProperty("scoreField");
+    expect(filled(result, { probability: 0.6 })).toEqual({ passed: true });
+  });
+
+  /** @scenario "A hostile schema is refused and never throws" */
+  it.each([
+    ["a root title that is a number", { ...object({ ok: { type: "boolean" } }, ["ok"]), title: 5 }],
+    [
+      "a root description that is a number",
+      { ...object({ ok: { type: "boolean" } }, ["ok"]), description: 5 },
+    ],
+    ["a $defs that is a number", { ...object({ ok: { type: "boolean" } }, ["ok"]), $defs: 5 }],
+    ["a field title that is a number", object({ ok: { type: "boolean", title: 5 } }, ["ok"])],
+    [
+      "a field description that is a number",
+      object({ ok: { type: "boolean", description: 5 } }, ["ok"]),
+    ],
+    [
+      "an optional field description that is a number",
+      object({ ok: { type: "boolean" }, note: { type: "string", description: 5 } }, ["ok"]),
+    ],
+  ])("refuses %s as invalid_schema", (_name, schema) => {
+    expect(reasonOf(schema)).toBe("invalid_schema");
   });
 });

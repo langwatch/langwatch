@@ -72,8 +72,13 @@ export function readLiveSwitches({
 }): LiveRefusal | Readonly<{ outcome: "ok"; maxUsd: number }> {
   if (env.CI !== undefined) return refuse("CI is set: the live run never runs in CI");
   if (!argv.includes("--live")) return refuse("the live run needs the --live switch");
-  const at = argv.findIndex((arg) => arg === "--max-usd" || arg.startsWith("--max-usd="));
-  const raw = at < 0 ? undefined : (argv[at]?.split("=")[1] ?? argv[at + 1]);
+  const isCap = (arg: string): boolean => arg === "--max-usd" || arg.startsWith("--max-usd=");
+  if (argv.filter(isCap).length > 1) return refuse("--max-usd is given more than once");
+  const at = argv.findIndex(isCap);
+  const inline = argv[at]?.startsWith("--max-usd=")
+    ? argv[at].slice("--max-usd=".length)
+    : undefined;
+  const raw = at < 0 ? undefined : (inline ?? argv[at + 1]);
   if (raw === undefined || !/^\d+(\.\d+)?$/.test(raw)) {
     return refuse("the live run needs --max-usd with a number above 0");
   }

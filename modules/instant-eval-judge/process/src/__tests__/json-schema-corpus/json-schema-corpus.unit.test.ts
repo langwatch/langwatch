@@ -73,7 +73,7 @@ describe("the corpus itself", () => {
   it("has unique ids and a pinned size and shape", () => {
     const ids = CORPUS.map((fixture) => fixture.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(HAND_MADE_FIXTURES.length).toBe(65);
+    expect(HAND_MADE_FIXTURES.length).toBe(73);
     expect(HAND_MADE_FIXTURES.every((fixture) => fixture.source === "hand-made")).toBe(true);
     expect(REAL_FIXTURES.every((fixture) => fixture.source !== "hand-made")).toBe(true);
   });

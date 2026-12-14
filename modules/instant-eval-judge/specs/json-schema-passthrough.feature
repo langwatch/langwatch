@@ -35,6 +35,8 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
   Scenario: A number whose meaning is not certain is sent to an LLM
     Given a schema with a boolean and a number named confidence, or a described score
     Or a score on another range, or a boolean that is not named passed
+    Or any property with a description, or a required constant beside the score
+    Or a verdict whose title is not its own name
     When the rule reads it
     Then it is refused as number_meaning_unknown
 
@@ -93,6 +95,7 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     Given anything that parses as JSON, however deep, wide or self-referring
     When the rule reads it
     Then it answers with a fit or a named refusal
+    And a title or description that is not text, or a $defs that is not an object, is invalid_schema
 
   @unit
   Scenario: Every corpus schema gets the decision written beside it

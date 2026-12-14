@@ -9,7 +9,11 @@ import Ajv from "ajv";
 import Ajv2019 from "ajv/dist/2019.js";
 import Ajv2020 from "ajv/dist/2020.js";
 
-export type AnswerFailure = "no_answer" | "not_json" | "does_not_match_schema";
+export type AnswerFailure =
+  | "no_answer"
+  | "not_json"
+  | "schema_not_checkable"
+  | "does_not_match_schema";
 
 export type AnswerCheck =
   | Readonly<{ outcome: "valid"; json: unknown }>
@@ -60,8 +64,12 @@ export function checkAnswerText({
   } catch {
     return { outcome: "failed", failure: "not_json" };
   }
-  if (!isValidAgainst({ schema, json })) {
-    return { outcome: "failed", failure: "does_not_match_schema" };
+  try {
+    if (!isValidAgainst({ schema, json })) {
+      return { outcome: "failed", failure: "does_not_match_schema" };
+    }
+  } catch {
+    return { outcome: "failed", failure: "schema_not_checkable" };
   }
   return { outcome: "valid", json };
 }

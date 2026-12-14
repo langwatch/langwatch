@@ -14,7 +14,7 @@ export const OPENAI_FIXTURES: readonly SchemaFixture[] = [
       name: "OpenAI Cookbook",
       url: "https://github.com/openai/openai-cookbook/blob/70ddb44b10ae224e8ae03e4c8a046c41957a7462/examples/Structured_Outputs_Intro.ipynb",
       commit: "70ddb44b10ae224e8ae03e4c8a046c41957a7462",
-      path: "examples/Structured_Outputs_Intro.ipynb (code cell 6)",
+      path: "examples/Structured_Outputs_Intro.ipynb (notebook cell 6, counting all cells from 0)",
       licence: "MIT",
       derivedBy: "dict literal of the response_format read with ast.literal_eval",
     },
@@ -62,7 +62,7 @@ export const OPENAI_FIXTURES: readonly SchemaFixture[] = [
       name: "OpenAI Cookbook",
       url: "https://github.com/openai/openai-cookbook/blob/70ddb44b10ae224e8ae03e4c8a046c41957a7462/examples/Structured_Outputs_Intro.ipynb",
       commit: "70ddb44b10ae224e8ae03e4c8a046c41957a7462",
-      path: "examples/Structured_Outputs_Intro.ipynb (code cell 11)::MathReasoning",
+      path: "examples/Structured_Outputs_Intro.ipynb (notebook cell 11, counting all cells from 0)::MathReasoning",
       licence: "MIT",
       derivedBy:
         "pydantic 2.12.5 model_json_schema(), Python 3.12, uv isolated environment, python -I; only the class definition run, by ast",
@@ -120,7 +120,7 @@ export const OPENAI_FIXTURES: readonly SchemaFixture[] = [
       name: "OpenAI Cookbook",
       url: "https://github.com/openai/openai-cookbook/blob/70ddb44b10ae224e8ae03e4c8a046c41957a7462/examples/Structured_Outputs_Intro.ipynb",
       commit: "70ddb44b10ae224e8ae03e4c8a046c41957a7462",
-      path: "examples/Structured_Outputs_Intro.ipynb (code cell 20)::ArticleSummary",
+      path: "examples/Structured_Outputs_Intro.ipynb (notebook cell 20, counting all cells from 0)::ArticleSummary",
       licence: "MIT",
       derivedBy:
         "pydantic 2.12.5 model_json_schema(), Python 3.12, uv isolated environment, python -I; only the class definition run, by ast",
@@ -196,7 +196,7 @@ export const OPENAI_FIXTURES: readonly SchemaFixture[] = [
       name: "OpenAI Cookbook",
       url: "https://github.com/openai/openai-cookbook/blob/70ddb44b10ae224e8ae03e4c8a046c41957a7462/examples/Structured_Outputs_Intro.ipynb",
       commit: "70ddb44b10ae224e8ae03e4c8a046c41957a7462",
-      path: "examples/Structured_Outputs_Intro.ipynb (code cell 25)::ProductSearchParameters",
+      path: "examples/Structured_Outputs_Intro.ipynb (notebook cell 25, counting all cells from 0)::ProductSearchParameters",
       licence: "MIT",
       derivedBy:
         "pydantic 2.12.5 model_json_schema(), Python 3.12, uv isolated environment, python -I; only the class definitions of Category and ProductSearchParameters run, by ast",

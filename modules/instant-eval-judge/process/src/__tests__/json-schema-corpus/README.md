@@ -21,17 +21,17 @@ Streaming is not covered: no judge backend streams. `format` is an annotation he
 
 ## Files
 
-| File                                                                  | What it holds                                                                                                          |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `fixture-types.ts`                                                    | The fixture type: schema, source, expected decision, hand-written examples                                             |
-| `hand-made-*.fixtures.ts`                                             | 65 hand-made schemas: 20 that fit, 45 that are refused, 9 no tool call can take                                        |
-| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | 23 real schemas, pinned                                                                                                |
-| `corpus.ts`                                                           | The joined list. Tests pin its size and the ids of each source                                                         |
-| `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one |
-| `answer-check.ts`                                                     | Text, parsed JSON, ajv, then a named failure: `no_answer`, `not_json` or `does_not_match_schema`                       |
-| `run-fixture.ts`                                                      | Runs a fixture on a kind through the real channel                                                                      |
-| `live-run.ts`, `run-live.ts`                                          | The opt-in live mode                                                                                                   |
-| `THIRD-PARTY-NOTICES.md`                                              | Licences of the real sources                                                                                           |
+| File                                                                  | What it holds                                                                                                            |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `fixture-types.ts`                                                    | The fixture type: schema, source, expected decision, hand-written examples                                               |
+| `hand-made-*.fixtures.ts`                                             | 73 hand-made schemas: 20 that fit, 53 that are refused, 12 no tool call can take                                         |
+| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | 23 real schemas, pinned                                                                                                  |
+| `corpus.ts`                                                           | The joined list. Tests pin its size and the ids of each source                                                           |
+| `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one   |
+| `answer-check.ts`                                                     | Text, parsed JSON, ajv, then a named failure: `no_answer`, `not_json`, `schema_not_checkable` or `does_not_match_schema` |
+| `run-fixture.ts`                                                      | Runs a fixture on a kind through the real channel                                                                        |
+| `live-run.ts`, `run-live.ts`                                          | The opt-in live mode                                                                                                     |
+| `THIRD-PARTY-NOTICES.md`                                              | Licences of the real sources                                                                                             |
 
 ## Real schemas
 

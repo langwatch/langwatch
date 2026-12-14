@@ -116,6 +116,8 @@ describe("the live run refuses before it sends", () => {
     ["a cap of Infinity", { argv: ["--live", "--max-usd", "Infinity"] }],
     ["a cap past the ceiling", { argv: ["--live", `--max-usd=${LIVE_CEILING_USD + 0.01}`] }],
     ["a cap with no value", { argv: ["--live", "--max-usd="] }],
+    ["a malformed cap", { argv: ["--live", "--max-usd=2=3"] }],
+    ["a cap given twice", { argv: ["--live", "--max-usd", "1.5", "--max-usd", "5"] }],
     ["a cap in exponent form", { argv: ["--live", "--max-usd", "1e1"] }],
     ["no route table", { env: withoutRoutes }],
     ["no prices", { env: withoutPricing }],

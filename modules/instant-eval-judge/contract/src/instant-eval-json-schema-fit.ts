@@ -157,6 +157,9 @@ function readRoot(schema: unknown): Root | InstantEvalJsonSchemaRefusal {
   const additional = own({ record: schema, key: "additionalProperties" });
   if (keys.some((key) => !ROOT_KEYWORDS.includes(key))) return "unsupported_keyword";
   if (additional !== undefined && typeof additional !== "boolean") return "unsupported_keyword";
+  if (hasInvalidText(schema)) return "invalid_schema";
+  const definitions = ["$defs", "definitions"].map((key) => own({ record: schema, key }));
+  if (definitions.some((one) => one !== undefined && !isRecord(one))) return "invalid_schema";
   const declared = own({ record: schema, key: "properties" });
   const properties = declared === undefined ? {} : declared;
   if (!isRecord(properties)) return "invalid_schema";
@@ -217,6 +220,7 @@ const unfillable = (reason: InstantEvalJsonSchemaRefusal): Shape => ({
 function shapeOf(schema: Json): Shape {
   const keys = Object.keys(schema);
   const types = readTypes(schema);
+  if (hasInvalidText(schema)) return unfillable("invalid_schema");
   if (types === "invalid" || hasInvalidEnum(schema) || hasInvalidConst({ schema, types })) {
     return unfillable("invalid_schema");
   }
@@ -225,6 +229,14 @@ function shapeOf(schema: Json): Shape {
   if (isNullable({ schema, types })) return unfillable("nullable");
   if (types.length > 1) return unfillable("union");
   return shapeOfSingleType({ schema, type: types[0] });
+}
+
+/** A title or description that is not a string is not a valid schema. */
+function hasInvalidText(schema: Json): boolean {
+  return ["title", "description"].some((key) => {
+    const text = own({ record: schema, key });
+    return text !== undefined && typeof text !== "string";
+  });
 }
 
 /** The declared types, an empty list when none are declared, or "invalid". */
@@ -401,11 +413,24 @@ function findScoreField({
   const score = fields.find((f) => f.name === SCORE_NAME && f.shape.kind === "number");
   if (!score || verdict.shape.kind !== "boolean") return undefined;
   if (!VERDICT_NAMES.includes(verdict.name.toLowerCase())) return undefined;
-  const isDescribed = [root.schema, verdict.schema, score.schema].some((schema) =>
+  const isDescribed = [root.schema, ...fields.map((f) => f.schema)].some((schema) =>
     ["description", "$comment"].some((key) => has({ record: schema, key })),
   );
-  if (isDescribed || !isPlainUnitScore(score.schema)) return undefined;
+  const isAlone = fields.every(
+    (f) => f === verdict || f === score || !f.isRequired || f.shape.kind !== "constant",
+  );
+  if (isDescribed || !isAlone || !isOwnTitle({ field: verdict })) return undefined;
+  if (!isPlainUnitScore(score.schema)) return undefined;
   return score.name;
+}
+
+/** A title that says more than the property's own name may carry a meaning for the number. */
+function isOwnTitle({ field }: { field: Field }): boolean {
+  const title = own({ record: field.schema, key: "title" });
+  return (
+    title === undefined ||
+    (typeof title === "string" && title.toLowerCase() === field.name.toLowerCase())
+  );
 }
 
 function isPlainUnitScore(schema: Json): boolean {

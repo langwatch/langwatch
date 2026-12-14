@@ -37,6 +37,7 @@ import { INSTRUCTIONS, QUESTION_ID, TOOL } from "./run-constants.ts";
 export type RunFailure =
   | "no_answer"
   | "not_json"
+  | "schema_not_checkable"
   | "does_not_match_schema"
   | "choice_not_offered"
   | "probability_out_of_range"

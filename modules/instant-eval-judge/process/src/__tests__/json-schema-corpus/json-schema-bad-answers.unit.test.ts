@@ -215,6 +215,11 @@ describe("the controls", () => {
       outcome: "failed",
       failure: "no_answer",
     });
+    const draft4 = { ...BOOLEAN_SCHEMA, $schema: "http://json-schema.org/draft-04/schema#" };
+    expect(checkAnswerText({ schema: draft4, text: '{"ok":true}' })).toEqual({
+      outcome: "failed",
+      failure: "schema_not_checkable",
+    });
   });
 });
 
