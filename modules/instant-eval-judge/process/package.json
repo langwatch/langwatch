@@ -18,7 +18,7 @@
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
     "test": "vitest run",
-    "corpus:live": "node src/__tests__/json-schema-corpus/run-live.ts",
+    "corpus:live": "node --experimental-transform-types src/__tests__/json-schema-corpus/run-live.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
