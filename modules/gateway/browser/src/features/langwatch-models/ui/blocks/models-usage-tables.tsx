@@ -10,10 +10,8 @@ import { hostedModelLabel } from "../../model/hosted-model-look.ts";
 import { callsText, volumeText } from "../../model/usage-figures.ts";
 import { HostedModelIcon } from "../elements/hosted-model-icon.tsx";
 
-type ReadUsage = Extract<GatewayLangWatchModelsUsage, { outcome: "read" }>;
-
 /** Spend by model, then by project: the same total cut two ways. */
-export function ModelsUsageTables({ usage }: { usage: ReadUsage }) {
+export function ModelsUsageTables({ usage }: { usage: GatewayLangWatchModelsUsage }) {
   return (
     <VStack align="stretch" gap={6}>
       <VStack align="stretch" gap={2}>
@@ -32,7 +30,7 @@ export function ModelsUsageTables({ usage }: { usage: ReadUsage }) {
               {usage.byModel.map((row) => {
                 const model = findLangWatchHostedModel(row.model);
                 return (
-                  <ListTable.Row key={row.model}>
+                  <ListTable.Row key={`${row.model}/${row.volume.unit}`}>
                     <ListTable.Cell>
                       <HStack gap={2}>
                         {model && <HostedModelIcon model={model} />}

@@ -11,6 +11,7 @@ import { ModelsQuickstart } from "../blocks/models-quickstart.tsx";
 import {
   ModelsSummaryStrip,
   type FreeAllowanceFigure,
+  type SpentFigure,
   type StripFigure,
 } from "../blocks/models-summary-strip.tsx";
 import { HostedModelCard } from "../elements/hosted-model-card.tsx";
@@ -21,10 +22,13 @@ function spentFigureOf({
   query,
 }: {
   query: ReturnType<typeof useLangWatchModelsUsage>;
-}): StripFigure<string> {
-  if (query.isLoading) return { state: "loading" };
-  if (query.data?.outcome !== "read") return { state: "unavailable" };
-  return { state: "read", value: query.data.totalUsd };
+}): StripFigure<SpentFigure> {
+  if (query.isPending) return { state: "loading" };
+  if (query.data === void 0) return { state: "unavailable" };
+  return {
+    state: "read",
+    value: { totalUsd: query.data.totalUsd, isPartial: query.data.coverage === "visible_projects" },
+  };
 }
 
 function allowanceFigureOf({
@@ -32,7 +36,7 @@ function allowanceFigureOf({
 }: {
   query: ReturnType<typeof useFreeAllowance>;
 }): StripFigure<FreeAllowanceFigure> {
-  if (query.isLoading) return { state: "loading" };
+  if (query.isPending) return { state: "loading" };
   if (query.isError || query.data === void 0) return { state: "unavailable" };
   if (query.data.allowance === null) return { state: "none" };
   return { state: "read", value: query.data.allowance };

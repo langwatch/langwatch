@@ -44,7 +44,6 @@ const fold = (groups: LangWatchModelsSpendGroup[]) => {
     coverage: "organization",
     projectNames: new Map([["project-a", "Alpha"]]),
   });
-  if (read.outcome !== "read") throw new Error("expected a read");
   return read;
 };
 
@@ -158,9 +157,8 @@ describe("foldLangWatchModelsSpend", () => {
   });
 
   /** @scenario An organization without projects reads empty */
-  it("reads empty, not unavailable, when nothing was recorded", () => {
+  it("reads empty when nothing was recorded", () => {
     expect(fold([])).toEqual({
-      outcome: "read",
       coverage: "organization",
       totalUsd: "0",
       totalCalls: 0,

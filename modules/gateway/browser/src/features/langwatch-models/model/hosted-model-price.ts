@@ -1,6 +1,6 @@
 import type { LangWatchHostedModel } from "@langwatch/model-provider-contract";
 
-/** Two decimals at least, more where the price needs them: 0.50, 0.055, 0.13. */
+/** Two decimals at least, more where the price needs them: 0.50, 0.0546, 0.13. */
 function amountText(value: number): string {
   const decimals = String(value).split(".")[1]?.length ?? 0;
   return value.toFixed(Math.max(2, decimals));

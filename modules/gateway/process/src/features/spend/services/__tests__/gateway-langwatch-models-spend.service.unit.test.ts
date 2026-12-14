@@ -73,8 +73,7 @@ describe("GatewayLangWatchModelsSpendService", () => {
       const usage = await read(subject);
 
       expect(canBatchByIds).not.toHaveBeenCalled();
-      expect(usage).toMatchObject({ outcome: "read", coverage: "organization", totalCalls: 54 });
-      if (usage.outcome !== "read") return;
+      expect(usage).toMatchObject({ coverage: "organization", totalCalls: 54 });
       expect(usage.byProject.map((row) => row.name)).toEqual(["Beta", "Alpha"]);
     });
   });
@@ -86,8 +85,7 @@ describe("GatewayLangWatchModelsSpendService", () => {
 
       const usage = await read(subject);
 
-      expect(usage).toMatchObject({ outcome: "read", coverage: "visible_projects" });
-      if (usage.outcome !== "read") return;
+      expect(usage).toMatchObject({ coverage: "visible_projects" });
       expect(usage.byProject.map((row) => row.projectId)).toEqual([ids.projectA]);
       expect(usage.totalCalls).toBe(51);
     });
@@ -115,7 +113,6 @@ describe("GatewayLangWatchModelsSpendService", () => {
       const { service: subject } = await service({ role: "MEMBER", projectIds: [] });
 
       expect(await read(subject)).toMatchObject({
-        outcome: "read",
         totalUsd: "0",
         totalCalls: 0,
         byDay: [],
@@ -138,6 +135,16 @@ describe("GatewayLangWatchModelsSpendService", () => {
           toDay: "2026-09-14",
         }),
       ).rejects.toMatchObject({ code: "validation_error" });
+    });
+
+    /** @scenario The window is whole UTC days, in order, and at most 400 of them */
+    it("refuses a window of 401 days and reads one of 400", async () => {
+      const { service: subject } = await service({ role: "ADMIN" });
+      const window = (toDay: string) =>
+        subject.read({ organizationId: ORG, userId: "u", fromDay: "2025-01-01", toDay });
+
+      await expect(window("2026-02-05")).rejects.toMatchObject({ code: "validation_error" });
+      await expect(window("2026-02-04")).resolves.toMatchObject({ totalCalls: expect.any(Number) });
     });
   });
 });

@@ -10,7 +10,7 @@ import {
   StatTileSkeleton,
 } from "@langwatch/design-system/stat-tile";
 import { nowEpochMs } from "@langwatch/time";
-import { BarChart3, ServerOff } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 
 import { useGatewayRouter } from "../../../../behavior/gateway-router.ts";
 import { GatewayErrorPanel } from "../../../../ui/elements/gateway-error-panel.tsx";
@@ -54,33 +54,27 @@ export default function LangWatchModelsUsageScreen() {
               items={RANGE_CHIPS}
               onChange={setRange}
             />
-            {query.isLoading && (
+            {query.isPending && (
               <>
                 <StatTileSkeleton columns={3} count={2} />
                 <ListSkeleton />
               </>
             )}
-            {!query.isLoading && query.isError && (
+            {query.isError && (
               <GatewayErrorPanel
                 title="Failed to load usage"
                 error={query.error}
                 onRetry={() => query.refetch()}
               />
             )}
-            {usage?.outcome === "unavailable" && (
-              <NoDataInfoBlock
-                title="Usage is not recorded on this installation."
-                icon={<ServerOff size={32} />}
-              />
-            )}
-            {usage?.outcome === "read" && usage.totalCalls === 0 && (
+            {usage !== void 0 && usage.totalCalls === 0 && (
               <NoDataInfoBlock
                 title="No usage in this period"
                 description="Spend shows up here after the first call to one of LangWatch's models."
                 icon={<BarChart3 size={32} />}
               />
             )}
-            {usage?.outcome === "read" && usage.totalCalls > 0 && (
+            {usage !== void 0 && usage.totalCalls > 0 && (
               <>
                 <StatTileGrid columns={3}>
                   <StatTile variant="showcase" label="Spend">
@@ -97,7 +91,7 @@ export default function LangWatchModelsUsageScreen() {
                 <ModelsUsageTables usage={usage} />
               </>
             )}
-            {usage?.outcome === "read" && (
+            {usage !== void 0 && (
               <Text fontSize="xs" color="fg.muted" data-testid="models-usage-footnote">
                 {FOOTNOTE}
                 {usage.coverage === "visible_projects" &&

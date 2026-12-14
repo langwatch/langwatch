@@ -1,9 +1,11 @@
+import type { GatewayLangWatchModelsUsage } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 
 import { hostedModelLabel } from "./hosted-model-look.ts";
 import { usdText } from "./usage-figures.ts";
 
-type DayRow = Readonly<{ day: string; model: string; usd: string; calls: number }>;
+/** One model's spend on one day, as the read carries it. */
+export type DayRow = GatewayLangWatchModelsUsage["byDay"][number];
 
 /** One bar of the chart: a day, and what each model cost that day. A day with no usage has none. */
 export type UsageChartRow = { day: string } & Record<string, number | string>;

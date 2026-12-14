@@ -208,7 +208,6 @@ export function foldLangWatchModelsSpend({
   }
 
   return {
-    outcome: "read",
     coverage,
     totalUsd: nanoUsdToDecimalString(totalNanoUsd),
     totalCalls,

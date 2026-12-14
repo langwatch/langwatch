@@ -61,7 +61,7 @@ export type RenderedModelsScreen = ReturnType<typeof renderWithGatewayHost> & {
   calls: ProcedureCall[];
 };
 
-/** Mounts a Models screen. A flag not named reads off; a procedure not answered fails. */
+/** Mounts a Models screen. A flag not named is still loading; a procedure not answered fails. */
 export function renderModelsScreen({
   screen,
   answer,
@@ -70,7 +70,7 @@ export function renderModelsScreen({
 }: {
   screen: ReactElement;
   answer: ProcedureAnswer;
-  flags?: Readonly<Record<string, boolean>>;
+  flags?: Readonly<Record<string, boolean | undefined>>;
   host?: FakeGatewayHost;
 }): RenderedModelsScreen {
   const calls: ProcedureCall[] = [];
@@ -79,7 +79,7 @@ export function renderModelsScreen({
     links: [httpLink({ url: ENDPOINT, fetch: answeringFetch({ answer, calls }) })],
   });
   const services = new Map([
-    [UiFlagsService.name, { flag: ({ name }: { name: string }) => flags[name] ?? false }],
+    [UiFlagsService.name, { flag: ({ name }: { name: string }) => flags[name] }],
   ]);
   const rendered = renderWithGatewayHost(
     <UiHostServiceProvider value={services}>

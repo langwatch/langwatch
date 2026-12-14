@@ -90,3 +90,30 @@ Feature: LangWatch Models overview
     Scenario: No credit balance is shown anywhere
       Given an administrator opens the Models overview
       Then no credit balance, top-up or zero balance is shown
+
+    @unit
+    Scenario: A member's month spend says it covers their projects
+      Given a member who may see only some projects
+      When the member opens the Models overview
+      Then "Spent this month" is followed by a note that it covers the projects they have access to
+
+    @unit
+    Scenario: A small or barely used allowance is not rounded into a false figure
+      Given an allowance with less than a cent left, or a little used
+      When an administrator opens the Models overview
+      Then it does not read as 0.00 left and does not read as untouched
+
+  Rule: Nothing is claimed before it is known
+
+    @unit
+    Scenario: The quickstart shows a skeleton while the models API flag is unknown
+      Given the models API flag has not answered
+      When an administrator opens the Models overview
+      Then a skeleton is shown in the quickstart, not the snippets and not the not-enabled line
+
+    @unit
+    Scenario: With no organization yet the strip shows skeletons, not failures
+      Given the organization has not settled
+      When an administrator opens the Models overview
+      Then the summary strip shows skeletons
+      And no "could not be read" line is shown

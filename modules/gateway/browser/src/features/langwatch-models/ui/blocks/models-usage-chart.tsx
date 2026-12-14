@@ -12,10 +12,13 @@ import {
 } from "recharts";
 
 import { hostedModelColourVar, hostedModelLabel } from "../../model/hosted-model-look.ts";
-import { chartModelsOf, chartRowsOf, chartSummaryOf } from "../../model/usage-chart-data.ts";
+import {
+  chartModelsOf,
+  chartRowsOf,
+  chartSummaryOf,
+  type DayRow,
+} from "../../model/usage-chart-data.ts";
 import { dayTickText, usdText } from "../../model/usage-figures.ts";
-
-type DayRow = Readonly<{ day: string; model: string; usd: string; calls: number }>;
 
 const MUTED = "var(--chakra-colors-fg-muted)";
 const TICK = { fontSize: TYPE_SCALE_PX.micro, fill: MUTED } as const;

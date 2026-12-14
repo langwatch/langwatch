@@ -84,13 +84,7 @@ Feature: LangWatch Models usage
       When the usage is read
       Then the total is zero and every table is empty
 
-  Rule: The read has limits and an honest absence
-
-    @unit
-    Scenario: A deployment without a ledger says so
-      Given a deployment with no spend ledger
-      When the usage is read
-      Then the answer is unavailable and carries no zero
+  Rule: The read has limits
 
     @unit
     Scenario: The window is whole UTC days, in order, and at most 400 of them
@@ -124,10 +118,11 @@ Feature: LangWatch Models usage
       And retrying reads it again
 
     @unit
-    Scenario: The page says so when usage is not recorded
-      Given the deployment has no spend ledger
+    Scenario: With no organization yet the page shows skeletons, not an empty or failed state
+      Given the organization has not settled
       When an administrator opens Models usage
-      Then the page says usage is not recorded on this installation
+      Then skeletons are shown
+      And neither "No usage in this period" nor a failure is shown
 
     @unit
     Scenario: While the read is on its way the page shows skeletons

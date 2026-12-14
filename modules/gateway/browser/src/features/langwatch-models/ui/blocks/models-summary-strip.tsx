@@ -2,6 +2,7 @@ import { Money } from "@langwatch/design-system/money";
 import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure, StatTileGrid } from "@langwatch/design-system/stat-tile";
 
+import { freeAllowanceText } from "../../model/free-allowance-text.ts";
 import type { ModelsCreditBalance } from "../../model/models-credit.ts";
 import { ModelsCreditSlot } from "../elements/models-credit-slot.tsx";
 
@@ -11,6 +12,9 @@ export type StripFigure<Value> =
   | Readonly<{ state: "unavailable" }>
   | Readonly<{ state: "none" }>
   | Readonly<{ state: "read"; value: Value }>;
+
+/** The month's spend, and whether it covers only the projects the reader may see. */
+export type SpentFigure = Readonly<{ totalUsd: string; isPartial: boolean }>;
 
 export type FreeAllowanceFigure = Readonly<{ budgetUsd: number; remainingUsd: number }>;
 
@@ -22,17 +26,13 @@ function FigureSkeleton({ label }: { label: string }) {
   );
 }
 
-function freeAllowanceText({ allowance }: { allowance: FreeAllowanceFigure }): string {
-  return `${allowance.remainingUsd.toFixed(2)} of ${allowance.budgetUsd.toFixed(2)} USD left`;
-}
-
 /** Spend this month, what is left of the free allowance, and where a credit balance will sit. */
 export function ModelsSummaryStrip({
   spent,
   allowance,
   credit,
 }: {
-  spent: StripFigure<string>;
+  spent: StripFigure<SpentFigure>;
   allowance: StripFigure<FreeAllowanceFigure>;
   credit?: ModelsCreditBalance | undefined;
 }) {
@@ -44,17 +44,22 @@ export function ModelsSummaryStrip({
         {spent.state === "read" && (
           <StatTile variant="showcase" label="Spent this month">
             <StatTileFigure>
-              <Money amount={Number(spent.value)} currency="USD" />
+              <Money amount={Number(spent.value.totalUsd)} currency="USD" />
             </StatTileFigure>
           </StatTile>
         )}
         {allowance.state === "loading" && <FigureSkeleton label="Free for evals" />}
         {allowance.state === "read" && (
           <StatTile variant="showcase" label="Free for evals">
-            <StatTileFigure>{freeAllowanceText({ allowance: allowance.value })}</StatTileFigure>
+            <StatTileFigure>{freeAllowanceText(allowance.value)}</StatTileFigure>
           </StatTile>
         )}
       </StatTileGrid>
+      {spent.state === "read" && spent.value.isPartial && (
+        <Text fontSize="xs" color="fg.muted" data-testid="models-spend-partial-note">
+          Spent this month covers the projects you have access to.
+        </Text>
+      )}
       {spent.state === "unavailable" && (
         <Text fontSize="sm" color="fg.muted">
           Spend this month could not be read just now.

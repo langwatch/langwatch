@@ -9,12 +9,12 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fakeGatewayHost } from "../../../testing.tsx";
+import { hostedModelPriceText } from "../model/hosted-model-price.ts";
 import { QUICKSTART_BODY_TEXT, quickstartSnippetsOf } from "../model/quickstart-snippets.ts";
 import LangWatchModelsOverviewScreen from "../ui/sections/langwatch-models-overview.screen.tsx";
 import { type ProcedureAnswer, renderModelsScreen } from "./support/models-test-providers.tsx";
 
 const READ = {
-  outcome: "read",
   coverage: "organization",
   totalUsd: "12.5",
   totalCalls: 10,
@@ -36,6 +36,7 @@ function answers({
 function open({
   answer = answers(),
   flags = { release_langwatch_models_api: true },
+  organization,
   deployment = {
     isSaas: true,
     appBaseUrl: "https://app.example",
@@ -43,14 +44,19 @@ function open({
   },
 }: {
   answer?: ProcedureAnswer;
-  flags?: Record<string, boolean>;
+  flags?: Record<string, boolean | undefined>;
+  organization?: null;
   deployment?: { isSaas: boolean; appBaseUrl: string; gatewayBaseUrl?: string };
 } = {}) {
   return renderModelsScreen({
     screen: <LangWatchModelsOverviewScreen />,
     answer,
     flags,
-    host: fakeGatewayHost({ permissions: ["gatewayUsage:view"], deployment }),
+    host: fakeGatewayHost({
+      permissions: ["gatewayUsage:view"],
+      deployment,
+      ...(organization === void 0 ? {} : { organization }),
+    }),
   });
 }
 
@@ -76,10 +82,11 @@ describe("given an administrator opens the Models overview", () => {
     open();
 
     const text = (job: string) => screen.getByTestId(`hosted-model-${job}`).textContent;
-    expect(text("evals")).toContain("About 0.13 / 0.65 USD, average per 1M input / output tokens");
+    for (const model of LANGWATCH_HOSTED_MODELS) {
+      expect(text(model.job)).toContain(hostedModelPriceText({ model }));
+    }
+    expect(text("evals")).toContain("average per 1M input / output tokens");
     expect(text("judge")).toContain("average per 1M input / output tokens");
-    expect(text("instant")).toContain("0.055 USD per 1M input tokens, output free");
-    expect(text("pii")).toContain("0.50 USD per 1M characters");
   });
 
   /** @scenario "Judge has no API affordance" */
@@ -135,7 +142,7 @@ describe("given the quickstart", () => {
 
   /** @scenario "The quickstart says so when the models API is not enabled" */
   it("says the API is not enabled and shows neither snippet nor key link", async () => {
-    open({ flags: {} });
+    open({ flags: { release_langwatch_models_api: false } });
 
     expect(
       await screen.findByText("The models API is not enabled for this organization yet."),
@@ -151,6 +158,16 @@ describe("given the quickstart", () => {
     expect(
       await screen.findByText("The models API is not enabled for this organization yet."),
     ).toBeVisible();
+    expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
+  });
+
+  /** @scenario "The quickstart shows a skeleton while the models API flag is unknown" */
+  it("shows a skeleton, not either state, while the flag has not answered", async () => {
+    open({ flags: {} });
+
+    const card = screen.getByTestId("models-quickstart");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(within(card).queryByText(/not enabled/)).toBeNull();
     expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
   });
 
@@ -224,5 +241,38 @@ describe("given the summary strip", () => {
     expect(input.organizationId).toBe("org-1");
     expect(input.fromDay).toMatch(/^\d{4}-\d{2}-01$/);
     expect(input.toDay >= input.fromDay).toBe(true);
+  });
+});
+
+describe("given a state that is not known yet", () => {
+  /** @scenario "With no organization yet the strip shows skeletons, not failures" */
+  it("shows skeletons and no could-not-be-read line before the organization is known", async () => {
+    const rendered = open({ organization: null });
+
+    expect(screen.getAllByText(/Spent this month|Free for evals/)).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
+  });
+
+  /** @scenario "A member's month spend says it covers their projects" */
+  it("tells a member the month's spend covers their projects only", async () => {
+    open({
+      answer: (call) =>
+        call.path === "gatewayUsage.langwatchModels"
+          ? { ...READ, coverage: "visible_projects" }
+          : answers()(call),
+    });
+
+    expect(await screen.findByTestId("models-spend-partial-note")).toHaveTextContent(
+      "covers the projects you have access to",
+    );
+  });
+
+  it("says nothing of coverage to an administrator", async () => {
+    open();
+
+    await screen.findByText("Spent this month");
+    expect(screen.queryByTestId("models-spend-partial-note")).toBeNull();
   });
 });

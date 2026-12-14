@@ -12,7 +12,6 @@ import LangWatchModelsUsageScreen from "../ui/sections/langwatch-models-usage.sc
 import { type ProcedureAnswer, renderModelsScreen } from "./support/models-test-providers.tsx";
 
 const READ = {
-  outcome: "read",
   coverage: "organization",
   totalUsd: "0.875",
   totalCalls: 42,
@@ -59,11 +58,20 @@ function answering(data: unknown): ProcedureAnswer {
 function open({
   answer = answering(READ),
   query = {},
-}: { answer?: ProcedureAnswer; query?: Record<string, string> } = {}) {
+  organization,
+}: {
+  answer?: ProcedureAnswer;
+  query?: Record<string, string>;
+  organization?: null;
+} = {}) {
   return renderModelsScreen({
     screen: <LangWatchModelsUsageScreen />,
     answer,
-    host: fakeGatewayHost({ permissions: ["gatewayUsage:view"], query }),
+    host: fakeGatewayHost({
+      permissions: ["gatewayUsage:view"],
+      query,
+      ...(organization === void 0 ? {} : { organization }),
+    }),
   });
 }
 
@@ -139,12 +147,15 @@ describe("given an administrator opens Models usage", () => {
     expect(screen.queryByTestId("models-usage-chart")).toBeNull();
   });
 
-  /** @scenario "The page says so when usage is not recorded" */
-  it("says usage is not recorded on this installation", async () => {
-    open({ answer: answering({ outcome: "unavailable" }) });
+  /** @scenario "With no organization yet the page shows skeletons, not an empty or failed state" */
+  it("shows skeletons, and no empty or failed state, before the organization is known", async () => {
+    const rendered = open({ organization: null });
 
-    expect(await screen.findByText("Usage is not recorded on this installation.")).toBeVisible();
-    expect(screen.queryByText("Spend")).toBeNull();
+    expect(screen.getByTestId("gateway-list-skeleton")).toBeVisible();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText("No usage in this period")).toBeNull();
+    expect(screen.queryByText("Failed to load usage")).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
   });
 
   /** @scenario "While the read is on its way the page shows skeletons" */

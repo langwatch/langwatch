@@ -342,49 +342,35 @@ export const gatewayUsageSummarySchema: GatewayUsageSummarySchema =
   gatewayUsageSummarySchemaDefinition;
 export type GatewayUsageSummary = z.infer<typeof gatewayUsageSummarySchema>;
 
-/**
- * The Models Usage page's read over the ledger: a union, so a deployment without a ledger is an
- * answer of its own and never a zero. Our own cost is not on the wire.
- */
-const langwatchModelsUsageSchemaDefinition = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("unavailable") }).strict(),
-  z
-    .object({
-      outcome: z.literal("read"),
-      /** Every project of the organization, or only the ones the caller may see. */
-      coverage: z.enum(["organization", "visible_projects"]),
-      totalUsd: z.string(),
-      totalCalls: z.number(),
-      byDay: z.array(
-        z
-          .object({ day: z.string(), model: z.string(), usd: z.string(), calls: z.number() })
-          .strict(),
-      ),
-      byModel: z.array(
-        z
-          .object({
-            model: z.string(),
-            calls: z.number(),
-            volume: z
-              .object({ unit: z.enum(["input_tokens", "characters"]), amount: z.number() })
-              .strict(),
-            usd: z.string(),
-          })
-          .strict(),
-      ),
-      byProject: z.array(
-        z
-          .object({
-            projectId: z.string(),
-            name: z.string(),
-            calls: z.number(),
-            usd: z.string(),
-          })
-          .strict(),
-      ),
-    })
-    .strict(),
-]);
+/** The Models Usage page's read over the ledger. Our own cost is not on the wire. */
+const langwatchModelsUsageSchemaDefinition = z
+  .object({
+    /** Every project of the organization, or only the ones the caller may see. */
+    coverage: z.enum(["organization", "visible_projects"]),
+    totalUsd: z.string(),
+    totalCalls: z.number(),
+    byDay: z.array(
+      z.object({ day: z.string(), model: z.string(), usd: z.string(), calls: z.number() }).strict(),
+    ),
+    byModel: z.array(
+      z
+        .object({
+          model: z.string(),
+          calls: z.number(),
+          volume: z
+            .object({ unit: z.enum(["input_tokens", "characters"]), amount: z.number() })
+            .strict(),
+          usd: z.string(),
+        })
+        .strict(),
+    ),
+    byProject: z.array(
+      z
+        .object({ projectId: z.string(), name: z.string(), calls: z.number(), usd: z.string() })
+        .strict(),
+    ),
+  })
+  .strict();
 export interface GatewayLangWatchModelsUsageSchema extends Named<
   typeof langwatchModelsUsageSchemaDefinition
 > {}
