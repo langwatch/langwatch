@@ -400,7 +400,8 @@ describe.skipIf(!stores)("given a LangWatch key on the live api's gateway doors"
       await api?.close();
     });
 
-    // supports: "A detect call from a free organisation past its allowance is refused before the model runs"
+    // supports: "A detect call from a free organisation past its allowance is refused before
+    // the model runs"
     it.each(["pii-detect", "pii-redact"])(
       "answers %s with 402 pii_free_allowance_used and charges nothing",
       async (door) => {
