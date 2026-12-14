@@ -253,6 +253,21 @@ describe("leaving an experiment with a save in flight or edits pending", () => {
     });
   });
 
+  describe("when the save of the first experiment failed before the switch", () => {
+    /** @scenario "Edits of a failed save are sent again when the experiment is left" */
+    it("sends its edits again, as the experiment is left", async () => {
+      const view = await openAWithSaveInFlight();
+      await answer(0, "reject", new Error("network down"));
+      expect(saves).toHaveLength(1);
+
+      await goTo(view, "b-slug");
+
+      expect(saves).toHaveLength(2);
+      expect(saves[1]!.input.experimentId).toBe("a-id");
+      expect(saves[1]!.input.state.name).toBe("A edited");
+    });
+  });
+
   describe("when edits were made in the last debounce window before opening another experiment", () => {
     /** @scenario "Edits made just before opening another experiment are saved to the first" */
     it("saves them with the first experiment's id and version, and leaves the next alone", async () => {

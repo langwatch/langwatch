@@ -229,4 +229,37 @@ describe("returning to an experiment after opening another", () => {
     expect(mocks.saves.at(-1)).toEqual({ experimentId: "a", expectedVersion: 4 });
     expect(store().staleWorkbench).toBeUndefined();
   });
+
+  /** @scenario "A saved experiment opened again waits for the saves queued for it" */
+  it("keeps the edits of an experiment left while a slower save of another was in flight", async () => {
+    const view = await openA();
+    seed("c", 2);
+    mocks.hold.on = true;
+    act(() => store().setName("A edited"));
+    await wait();
+    expect(mocks.saves).toHaveLength(1);
+    mocks.hold.on = false;
+
+    await goTo(view, "b-slug");
+    expect(store().experimentId).toBe("b");
+    act(() => store().setName("B edited"));
+    await act(async () => void vi.advanceTimersByTime(300));
+    await goTo(view, "c-slug");
+    expect(store().experimentId).toBe("c");
+    await goTo(view, "b-slug");
+    // B's save is still queued behind A's: its old copy is not taken in meanwhile.
+    expect(store().experimentId).toBe("c");
+
+    await act(async () => mocks.hold.release.splice(0).forEach((release) => release()));
+    await settleWell();
+    expect(store().experimentId).toBe("b");
+    expect(store().name).toBe("B edited");
+    expect(store().workbenchVersion).toBe(8);
+
+    await wait();
+    await settleWell();
+    expect(mocks.saves.map((save) => save.experimentId)).toEqual(["a", "b"]);
+    expect(mocks.rows.get("b")!.version).toBe(8);
+    expect((mocks.rows.get("b")!.workbenchState as { name: string }).name).toBe("B edited");
+  });
 });

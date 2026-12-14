@@ -270,6 +270,12 @@ const settleFailedSave = ({
 
 type SavedExperiment = { id: string; slug: string; version: number; name?: string | null };
 
+/** An experiment's store as it was left, and how many loads the store had had by then. */
+type PinnedStore = { store: EvaluationsV3Store; loads: number };
+
+/** Loads taken into the store so far: an answer to a save pinned before a load is not for it. */
+let storeLoads = 0;
+
 /** The last save sent for an experiment and the version it was acknowledged at, if it was. */
 type LastSent = { id: string; version: number; snapshot: string };
 
@@ -279,6 +285,24 @@ type SaveWorkbench = (input: {
   expectedVersion: number | undefined;
   state: PersistedEvaluationsV3State;
 }) => Promise<SavedExperiment>;
+
+/** Whether a save's experiment is still the open one, and for a pinned save, not reloaded. */
+const stillOpen = (sentFor: string, pinned: PinnedStore | undefined) => (): boolean =>
+  useEvaluationsV3Store.getState().experimentId === sentFor &&
+  (!pinned || pinned.loads === storeLoads);
+
+/** A refused or lost save is not on the server: what it carried is still to be sent. */
+const forgetUnsent = ({
+  lastSentRef,
+  snapshot,
+  previous,
+}: {
+  lastSentRef: { current: LastSent | null };
+  snapshot: string;
+  previous: LastSent | null;
+}): void => {
+  if (lastSentRef.current?.snapshot === snapshot) lastSentRef.current = previous;
+};
 
 /**
  * One save of what the store holds now. Skipped with no experiment yet, refused
@@ -303,13 +327,13 @@ const attemptSave = async ({
   markSaved: () => void;
   isRetry: boolean;
   /** The store as it was when its experiment was left: saved as it stands, for that one. */
-  pinned?: EvaluationsV3Store;
+  pinned?: PinnedStore;
 }): Promise<AutosaveOutcome> => {
-  const state = pinned ?? useEvaluationsV3Store.getState();
+  const state = pinned?.store ?? useEvaluationsV3Store.getState();
   if (!projectId || !state.experimentId || !state.name) return "unchanged";
   const sentFor = state.experimentId;
   // The store may hold another experiment by the time the server answers.
-  const isOpen = () => useEvaluationsV3Store.getState().experimentId === sentFor;
+  const isOpen = stillOpen(sentFor, pinned);
   // Read when the save starts, so a save queued behind a role refusal sends nothing.
   if (!readWorkbenchAccess().maySave) return "failed";
   if (state.staleWorkbench) return "refused";
@@ -342,6 +366,7 @@ const attemptSave = async ({
     }
     return "saved";
   } catch (error) {
+    forgetUnsent({ lastSentRef, snapshot, previous });
     return settleFailedSave({
       failure: { analytics, error, snapshot, projectId, visit },
       open: isOpen(),
@@ -366,6 +391,17 @@ const withoutFirst = (items: string[], item: string): string[] => {
   return at < 0 ? items : items.filter((_, index) => index !== at);
 };
 
+/** The experiments with a save queued or running, and how to count one until it settles. */
+const useSavingIds = () => {
+  const [savingIds, setSavingIds] = useState<string[]>([]);
+  const holdSaving = useCallback((id: string | undefined): (() => void) => {
+    if (!id) return () => undefined;
+    setSavingIds((ids) => [...ids, id]);
+    return () => setSavingIds((ids) => withoutFirst(ids, id));
+  }, []);
+  return { savingIds, holdSaving };
+};
+
 /** Cancel a pending timeout and forget it. */
 const clearTimer = (ref: { current: ReturnType<typeof setTimeout> | null }): void => {
   if (ref.current) clearTimeout(ref.current);
@@ -383,6 +419,7 @@ const loadExperimentIntoStore = (data: {
   version: number;
   workbenchState?: unknown;
 }): void => {
+  storeLoads += 1;
   const store = useEvaluationsV3Store.getState();
   if (store.experimentId !== data.id) {
     store.reset();
@@ -601,7 +638,10 @@ export const useAutosaveEvaluationsV3 = () => {
   // a dirty workbench; the update listener reads it through `isDirty` below.
   const lastSavedRef = useRef<string | null>(null);
   const lastSentRef = useRef<LastSent | null>(null);
-  const [savingIds, setSavingIds] = useState<string[]>([]);
+  // Rule: a save counts against its experiment from queued to settled, and that experiment
+  // loads only after. Its answer reaches the store only while its experiment is still the
+  // one open and, for a save pinned on leaving, no load has happened since.
+  const { savingIds, holdSaving } = useSavingIds();
   const justLoadedRef = useRef(false);
 
   /**
@@ -632,22 +672,18 @@ export const useAutosaveEvaluationsV3 = () => {
    */
   const inFlightRef = useRef<Promise<AutosaveOutcome>>(Promise.resolve("unchanged"));
   const queueSave = useCallback(
-    (pinned?: EvaluationsV3Store): Promise<AutosaveOutcome> => {
+    (pinned?: PinnedStore): Promise<AutosaveOutcome> => {
       clearTimer(debounceTimeoutRef);
-      const save: SaveWorkbench = async (input) => {
-        setSavingIds((ids) => [...ids, input.experimentId]);
-        try {
-          return await saveExperiment.mutateAsync({
-            ...input,
-            // The schema is lenient for storage; the live types are richer than it.
-            state: input.state as Parameters<typeof saveExperiment.mutateAsync>[0]["state"],
-          });
-        } finally {
-          // The cached copy of what was just saved is old, whichever experiment is open now.
-          void queryClient.invalidateQueries({ predicate: isEvaluationsV3BySlugQuery });
-          setSavingIds((ids) => withoutFirst(ids, input.experimentId));
-        }
-      };
+      const save: SaveWorkbench = (input) =>
+        saveExperiment.mutateAsync({
+          ...input,
+          // The schema is lenient for storage; the live types are richer than it.
+          state: input.state as Parameters<typeof saveExperiment.mutateAsync>[0]["state"],
+        });
+      // A save counts against its experiment from the moment it is queued until it settles.
+      const release = holdSaving(
+        pinned?.store.experimentId ?? useEvaluationsV3Store.getState().experimentId,
+      );
       const link = inFlightRef.current
         .then(() =>
           attemptSave({
@@ -666,6 +702,11 @@ export const useAutosaveEvaluationsV3 = () => {
           // written, and the next change gets a fresh attempt.
           reportUnexpectedSaveFailure(error);
           return "failed" as const;
+        })
+        .finally(() => {
+          // The cached copy of what was just saved is old, whichever experiment is open now.
+          void queryClient.invalidateQueries({ predicate: isEvaluationsV3BySlugQuery });
+          release();
         });
       inFlightRef.current = link;
       return link;
@@ -683,7 +724,7 @@ export const useAutosaveEvaluationsV3 = () => {
       const snapshot = JSON.stringify(buildPersistedState(left));
       // Not what the server has, and not what a save already on its way carries.
       const known = [lastSavedRef.current, lastSentRef.current?.snapshot];
-      if (!known.includes(snapshot)) void queueSave(left);
+      if (!known.includes(snapshot)) void queueSave({ store: left, loads: storeLoads });
     },
     [queueSave, project?.id],
   );

@@ -162,3 +162,21 @@ Feature: Replicating an experiment creates an independent copy
     Given a row deletion is queued
     When another experiment is opened and the deletion is refused
     Then an error is shown
+
+  @integration
+  Scenario: A saved experiment opened again waits for the saves queued for it
+    Given an experiment was left with edits while an earlier save was still in flight
+    When it is opened again before that queue has run
+    Then it opens with its edits at the version they were saved at, and they are not saved over
+
+  @integration
+  Scenario: Edits of a failed save are sent again when the experiment is left
+    Given an autosave of an experiment failed
+    When another experiment is opened
+    Then the edits are sent to the first experiment
+
+  @integration
+  Scenario: A dataset change already being sent is not sent again when another experiment is opened
+    Given a row deletion whose regular sync is already on its way
+    When another experiment is opened
+    Then the deletion is not sent a second time

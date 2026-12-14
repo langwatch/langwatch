@@ -10,7 +10,6 @@ import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { registerDatasetWrites } from "../send-left-dataset-changes.ts";
 import { useEvaluationsV3Store } from "../use-evaluations-v3-store.ts";
 import { useWorkbenchAccessRefusal } from "../use-workbench-access.ts";
 
@@ -29,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
   route: { slug: "" },
   toast: vi.fn(),
+  transport: vi.fn(),
   replace: vi.fn(),
 }));
 
@@ -57,6 +57,28 @@ vi.mock("../../experiment-api.ts", () => ({
   },
 }));
 
+// The dataset client, stubbed at its transport: what the real mutations would send.
+vi.mock("@langwatch/dataset-client", () => {
+  const mutation = (name: string) => ({
+    useMutation: () => ({
+      mutate: (
+        input: unknown,
+        handlers?: { onSuccess?: () => void; onError?: (error: Error) => void },
+      ) =>
+        void mocks.transport(name, input).then(
+          () => handlers?.onSuccess?.(),
+          (error: Error) => handlers?.onError?.(error),
+        ),
+      mutateAsync: (input: unknown) => mocks.transport(name, input),
+    }),
+  });
+  return {
+    datasetClient: {
+      datasetRecord: { update: mutation("update"), deleteMany: mutation("deleteMany") },
+    },
+  };
+});
+
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: { slug: mocks.route.slug }, push: vi.fn(), replace: mocks.replace }),
 }));
@@ -72,10 +94,14 @@ vi.mock("../../../model/posthog-error-capture.ts", () => ({
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { useAutosaveEvaluationsV3 } from "../use-autosave-evaluations-v3.ts";
+import { useDatasetSyncProps } from "../use-dataset-sync.ts";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+let syncProps: ReturnType<typeof useDatasetSyncProps> | undefined;
 const Harness = () => {
   useAutosaveEvaluationsV3();
+  // What the workbench table hands dataset's lent record sync.
+  syncProps = useDatasetSyncProps();
   return <div />;
 };
 // A fresh element each time: rerendering an identical element would bail out.
@@ -121,7 +147,6 @@ const open = async (slug: string) => {
 };
 
 const store = () => useEvaluationsV3Store.getState();
-const writes = { updateRecord: vi.fn(), deleteRecords: vi.fn() };
 const goTo = async (view: { rerender: (ui: React.ReactElement) => void }, slug: string) => {
   mocks.route.slug = slug;
   view.rerender(tree());
@@ -166,9 +191,7 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
       version: 4,
       name: "A",
     }));
-    writes.updateRecord.mockResolvedValue({});
-    writes.deleteRecords.mockResolvedValue({});
-    registerDatasetWrites(writes);
+    mocks.transport.mockResolvedValue({});
     store().reset();
     useWorkbenchAccessRefusal.getState().reset();
   });
@@ -184,15 +207,14 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
     await wait();
 
     expect(store().experimentId).toBe("b-id");
-    expect(writes.updateRecord).toHaveBeenCalledTimes(1);
-    expect(writes.updateRecord).toHaveBeenCalledWith({
+    expect(mocks.transport).toHaveBeenCalledTimes(1);
+    expect(mocks.transport).toHaveBeenCalledWith("update", {
       projectId: "project-1",
       datasetId: "db-1",
       recordId: "r1",
       updatedRecord: { input: "edited" },
       columns: ["input"],
     });
-    expect(writes.deleteRecords).not.toHaveBeenCalled();
     expect(store().pendingSavedChanges).toEqual({});
   });
 
@@ -202,21 +224,19 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
     await goTo(view, "b-slug");
     await wait();
 
-    expect(writes.deleteRecords).toHaveBeenCalledTimes(1);
-    expect(writes.deleteRecords).toHaveBeenCalledWith({
+    expect(mocks.transport).toHaveBeenCalledTimes(1);
+    expect(mocks.transport).toHaveBeenCalledWith("deleteMany", {
       projectId: "project-1",
       datasetId: "db-1",
       recordIds: ["r2"],
     });
-    expect(writes.updateRecord).not.toHaveBeenCalled();
   });
 
   /** @scenario "Dataset changes queued when another experiment is opened are still saved" */
   it("sends nothing when nothing is queued", async () => {
     const view = await openAWithQueued({});
     await goTo(view, "b-slug");
-    expect(writes.updateRecord).not.toHaveBeenCalled();
-    expect(writes.deleteRecords).not.toHaveBeenCalled();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   /** @scenario "A view-only reader sends no dataset changes when another experiment is opened" */
@@ -226,16 +246,28 @@ describe("leaving an experiment with saved-dataset changes still queued", () => 
       visit: useWorkbenchAccessRefusal.getState().visit,
     });
     await goTo(view, "b-slug");
-    expect(writes.updateRecord).not.toHaveBeenCalled();
-    expect(writes.deleteRecords).not.toHaveBeenCalled();
+    await wait();
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 
   /** @scenario "A dataset change that cannot be sent when another experiment is opened is told" */
   it("tells the user when a write fails", async () => {
-    writes.deleteRecords.mockRejectedValue(new Error("server said no"));
+    mocks.transport.mockRejectedValue(new Error("server said no"));
     const view = await openAWithQueued({ r2: { _delete: true } });
     await goTo(view, "b-slug");
     await settle();
     expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+  });
+
+  /** @scenario "A dataset change already being sent is not sent again when another experiment is opened" */
+  it("does not send a deletion whose regular sync says it is on its way", async () => {
+    const view = await openAWithQueued({ r2: { _delete: true } });
+    // The record sync marks what it sends before its write, as its own tests prove.
+    syncProps!.markInFlight!("db-1", ["r2"], true);
+
+    await goTo(view, "b-slug");
+    await wait();
+
+    expect(mocks.transport).not.toHaveBeenCalled();
   });
 });

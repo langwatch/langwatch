@@ -21,6 +21,23 @@ export type DatasetWrites = {
   }) => Promise<unknown>;
 };
 
+const inFlight = new Map<string, number>();
+const keyOf = (datasetId: string, recordId: string) => `${datasetId}\u0000${recordId}`;
+
+/** The dataset's record sync says which records it has a write on its way for. */
+export const markDatasetRecordsInFlight = (
+  datasetId: string,
+  recordIds: string[],
+  sending: boolean,
+): void => {
+  for (const recordId of recordIds) {
+    const key = keyOf(datasetId, recordId);
+    const count = Math.max(0, (inFlight.get(key) ?? 0) + (sending ? 1 : -1));
+    if (count === 0) inFlight.delete(key);
+    else inFlight.set(key, count);
+  }
+};
+
 type Changes = EvaluationsV3Store["pendingSavedChanges"][string];
 
 /** The writes one saved dataset's queued changes come to, from the store as it was left. */
@@ -40,10 +57,12 @@ const writesFor = ({
   const dataset = left.datasets.find((d) => d.type === "saved" && d.datasetId === datasetId);
   const columns = dataset?.columns.map((column) => column.name);
   const sends: Promise<unknown>[] = [];
-  const deleted = Object.keys(changes).filter((id) => changes[id]?._delete);
+  // A record whose regular sync is already on its way is not sent a second time.
+  const queued = Object.keys(changes).filter((id) => !inFlight.has(keyOf(datasetId, id)));
+  const deleted = queued.filter((id) => changes[id]?._delete);
   if (deleted.length > 0)
     sends.push(writes.deleteRecords({ projectId, datasetId, recordIds: deleted }));
-  const edited = Object.keys(changes).filter((id) => !deleted.includes(id) && changes[id]);
+  const edited = queued.filter((id) => !deleted.includes(id) && changes[id]);
   for (const recordId of edited) {
     const full = dataset?.savedRecords?.find((record) => record.id === recordId);
     if (!full) continue;
