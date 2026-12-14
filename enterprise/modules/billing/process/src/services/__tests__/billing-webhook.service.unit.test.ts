@@ -111,7 +111,7 @@ function recordingAnnouncer(refuse?: OrganizationRowCommand) {
     recordSeatCheckoutsAbandoned: rowSender("recordSeatCheckoutsAbandoned"),
     recordOverPlanChanged: rowSender("recordOverPlanChanged"),
     recordSeatInvoicePaid: rowSender("recordSeatInvoicePaid"),
-    recordCreditsPurchased: rowSender("recordCreditsPurchased"),
+    recordCreditsPurchased: quiet,
   });
   return { announcer, sent };
 }
