@@ -29,8 +29,8 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
         verdict (GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict):
         comment (None | str):
         author (GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0 | None):
-        created_at (float): Epoch milliseconds
-        updated_at (float): Epoch milliseconds
+        created_at (int): Epoch milliseconds
+        updated_at (int): Epoch milliseconds
     """
 
     id: str
@@ -40,8 +40,8 @@ class GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItem:
     verdict: GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemVerdict
     comment: None | str
     author: GetApiExperimentsBySlugRunsByRunIdFeedbackResponse200FeedbackItemAuthorType0 | None
-    created_at: float
-    updated_at: float
+    created_at: int
+    updated_at: int
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_experiments_by_slug_runs_by_run_id_feedback_response_200_feedback_item_author_type_0 import (

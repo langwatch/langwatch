@@ -196143,14 +196143,14 @@ type GetApiExperimentsBySlugRunsByRunIdFeedbackResponse struct {
 			Comment *string `json:"comment"`
 
 			// CreatedAt Epoch milliseconds
-			CreatedAt float32 `json:"createdAt"`
+			CreatedAt int     `json:"createdAt"`
 			Id        string  `json:"id"`
 			RowIndex  int     `json:"rowIndex"`
 			TargetId  string  `json:"targetId"`
 			TraceId   *string `json:"traceId"`
 
 			// UpdatedAt Epoch milliseconds
-			UpdatedAt float32                                                                      `json:"updatedAt"`
+			UpdatedAt int                                                                          `json:"updatedAt"`
 			Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
 		} `json:"feedback"`
 
@@ -235502,14 +235502,14 @@ func ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp *http.Response)
 				Comment *string `json:"comment"`
 
 				// CreatedAt Epoch milliseconds
-				CreatedAt float32 `json:"createdAt"`
+				CreatedAt int     `json:"createdAt"`
 				Id        string  `json:"id"`
 				RowIndex  int     `json:"rowIndex"`
 				TargetId  string  `json:"targetId"`
 				TraceId   *string `json:"traceId"`
 
 				// UpdatedAt Epoch milliseconds
-				UpdatedAt float32                                                                      `json:"updatedAt"`
+				UpdatedAt int                                                                          `json:"updatedAt"`
 				Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
 			} `json:"feedback"`
 

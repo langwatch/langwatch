@@ -55924,11 +55924,15 @@
                             ]
                           },
                           "createdAt": {
-                            "type": "number",
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
                             "description": "Epoch milliseconds"
                           },
                           "updatedAt": {
-                            "type": "number",
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
                             "description": "Epoch milliseconds"
                           }
                         },

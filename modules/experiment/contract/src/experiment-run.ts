@@ -484,8 +484,8 @@ const resultFeedbackEntrySchemaDefinition = z.object({
   comment: z.string().nullable(),
   /** Null once the author's account is erased. */
   author: resultFeedbackAuthorSchema.nullable(),
-  createdAt: z.number(),
-  updatedAt: z.number(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
   /** False while the run has not stored the cell yet; only a traced cell is then returned. */
   isStoredInRun: z.boolean(),
 });
