@@ -19,12 +19,13 @@ watching. Those runs reach Grafana and the logs only, never PostHog.
 
 ### Query runs (server, every run)
 
-| Signal                                     | Where   | How                                                                                                | Why                                          |
-| ------------------------------------------ | ------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `lwql_queries_total{caller,outcome}`       | Grafana | `LangWatchQLRunTelemetryService`, after each run ends                                              | how many runs, from where, and how many fail |
-| `lwql_query_duration_seconds{caller}`      | Grafana | same                                                                                               | which callers are slow                       |
-| `lwql_rows_read{caller}`                   | Grafana | same                                                                                               | which callers read the most data             |
-| "LangWatchQL executed" / "failed" log line | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code | find the run behind a slow or failing number |
+| Signal                                                   | Where   | How                                                                                                | Why                                          |
+| -------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `lwql_queries_total{caller,outcome}`                     | Grafana | `LangWatchQLRunTelemetryService`, after each run ends                                              | how many runs, from where, and how many fail |
+| `lwql_query_duration_seconds{caller}`                    | Grafana | same                                                                                               | which callers are slow                       |
+| `lwql_rows_read{caller}`                                 | Grafana | same                                                                                               | which callers read the most data             |
+| `lwql_dashboard_widget_failures_total{template,outcome}` | Grafana | same, for a failed dashboard widget run that was not cancelled                                     | which stock widget keeps failing, and how    |
+| "LangWatchQL executed" / "failed" log line               | logs    | same; carries `caller`, `outcome`, `queryHash`, board, widget and template ids, and the error code | find the run behind a slow or failing number |
 
 The Grafana board is `docs/langwatchql-queries-dashboard.json`. Its "Failed
 widget queries" tables list failed widget runs by project, newest first.
@@ -134,7 +135,8 @@ link does not send it again.
 - `dashboards.viewed.widget` also counts a card that is half visible only while
   the board lays out. If it looks high, require 500 ms on screen.
 - No sampling. Metrics add a fixed set of series per process (about 6 callers
-  times their outcomes and buckets). Log and PostHog volume grow with runs and
+  times their outcomes and buckets, plus at most one widget-failure series per
+  stock widget and `custom`, times the outcomes). Log and PostHog volume grow with runs and
   board views; measure after the first production week.
 
 ## Memory limit hits
@@ -149,11 +151,54 @@ A run over the profile's memory cap fails with code 241, counted as
   series at 0 when its query telemetry starts, so the first hit shows as an
   increase. A first hit landing before the first scrape shows no `increase()`,
   because the scraper never saw the 0.
-- **The daily count (planned, not built yet).** A daily count of failed widget
-  runs over 24 hours by `templateId` and `widgetId`, from the "LangWatchQL
-  failed" lines (logger `langwatch:analytics:lwql`, `caller="dashboard_widget"`,
-  `outcome` not `aborted`), to be sent to the alert's contact point and shown on
-  the LangWatchQL Grafana board (see "Not done yet" below).
+- **The daily count.** `lwql_dashboard_widget_failures_total{template,outcome}`
+  counts every failed dashboard widget run, memory limit or any other code.
+  `template` is the stock widget's catalogue id, or `custom` for any other
+  widget (a custom one, or an id the catalogue does not know), so the series
+  stay at most one per stock widget plus one, times the outcomes. A cancelled
+  run (`aborted`) and other callers' failures are not counted here. The daily
+  count per stock widget:
+
+  ```promql
+  sum by (template, outcome) (increase(lwql_dashboard_widget_failures_total[1d]))
+  ```
+
+  A series first written at 1 shows no `increase()` for that first failure, so
+  a widget's first failure in a process can be missed. The server's list of
+  stock ids is a copy of the catalogue's
+  (`modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json`),
+  kept equal by the catalogue's `stock-widget-ids-copy` test. The Grafana panel
+  and the daily rule live with the alert rules, in the separate alerting change
+  (see "Not done yet").
+
+- **Drilling down to the card.** The metric never names a board or a card; the
+  "LangWatchQL failed" line does. CloudWatch Logs Insights, over the day in
+  question:
+
+  ```
+  fields @timestamp, projectId, dashboardId, widgetId, templateId, outcome, queryHash
+  | filter name = "langwatch:analytics:lwql" and msg = "LangWatchQL failed"
+  | filter caller = "dashboard_widget" and outcome != "aborted"
+  | stats count(*) as failures by templateId, dashboardId, widgetId, outcome
+  | sort failures desc
+  ```
+
+  The same in LogQL (Grafana, Loki), counted with `count_over_time` over `[1d]`
+  if wanted:
+
+  ```logql
+  {service_name=~"langwatch.*"}
+    |= "LangWatchQL failed"
+    | json
+    | name = "langwatch:analytics:lwql"
+    | caller = "dashboard_widget"
+    | outcome != "aborted"
+  ```
+
+  Add `templateId = "<the template label>"` to narrow to one stock widget; a
+  `custom` count matches lines with no `templateId` or one the catalogue does
+  not know.
+
 - **Finding the widget.** `templateId` names the stock widget (empty for a
   custom one) and `widgetId` the card on the board. `queryHash` groups the runs
   of one statement. `projectId` finds the project, and the run's query_log
@@ -165,11 +210,12 @@ A run over the profile's memory cap fails with code 241, counted as
   `langwatch-ql-access-model-definition.service.ts`. The restricted identity
   runs up to 10 queries at once (`maxConcurrentQueriesForUser`), so 2 GB each is
   20 GB against 22 GiB per pod. Raising it is the owner's call; fix the query
-  first (analytics ADR-009 is how up-loops was fixed).
+  first (see analytics ADR-009 for the pattern).
 
 ## Not done yet
 
-- The memory alert and the daily count: a separate pull request, waiting on
-  production reads of the metric and the log fields (tasks#1187).
+- The memory alert, and the daily count's Grafana panel and rule: a separate
+  alerting pull request, waiting on production reads of the metrics and the
+  log fields (tasks#1187). The daily count's metric itself is built.
 - The CloudWatch log group and a check of the production numbers after deploy:
   https://github.com/langwatch/tasks/issues/1040.

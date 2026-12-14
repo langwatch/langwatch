@@ -10,6 +10,7 @@ import type { LangWatchQLRunTelemetry } from "@langwatch/analytics-contract";
 import { HandledError } from "@langwatch/handled-error";
 
 import { selectNamedProjects } from "./langwatch-ql-project-selection.rules.ts";
+import STOCK_WIDGET_IDS from "./lwql-stock-widget-ids.generated.json" with { type: "json" };
 
 /** The caller a run that names none is counted under, so no run goes uncounted. */
 export const LWQL_UNNAMED_CALLER = "unnamed";
@@ -88,6 +89,36 @@ export function langWatchQLRunProjectIds({
   const listed = selectNamedProjects({ projects: named }).named ?? [];
   const ids = [...own, ...listed].filter((id): id is string => typeof id === "string" && id !== "");
   return [...new Set(ids)];
+}
+
+/** The `template` a widget not built from a known stock widget is counted under. */
+export const LWQL_CUSTOM_WIDGET_TEMPLATE = "custom";
+
+/**
+ * The catalogue's widgets with code, copied here because this package cannot import the
+ * catalogue; the catalogue's `stock-widget-ids-copy` test keeps the copy equal to it.
+ */
+const STOCK_WIDGETS: ReadonlySet<string> = new Set(STOCK_WIDGET_IDS);
+
+/**
+ * The labels a failed run is counted under as a widget failure, or none for a run that is not
+ * a dashboard widget's or that the reader cancelled. The browser sends `templateId`, so only a
+ * known stock id passes through; anything else is `custom`, and the series stay few.
+ */
+export function langWatchQLWidgetFailureLabels({
+  telemetry,
+  outcome,
+}: {
+  telemetry: LangWatchQLRunTelemetry | undefined;
+  outcome: LangWatchQLRunOutcome;
+}): Readonly<{ template: string; outcome: string }> | undefined {
+  if (telemetry?.caller !== "dashboard_widget" || outcome === "aborted") return void 0;
+  const { templateId } = telemetry;
+  const template =
+    templateId !== undefined && STOCK_WIDGETS.has(templateId)
+      ? templateId
+      : LWQL_CUSTOM_WIDGET_TEMPLATE;
+  return { template, outcome };
 }
 
 /** The caller a run is counted under. */

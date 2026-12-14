@@ -456,6 +456,95 @@ describe("LangWatchQL run telemetry", () => {
     });
   });
 
+  describe("given a dashboard widget's run that fails", () => {
+    const telemetry = LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+    const widgetFailures = () =>
+      metrics.recorded
+        .filter(({ instrument }) => instrument === "lwql_dashboard_widget_failures_total")
+        .map(({ attributes, value }) => ({ ...attributes, value }));
+    const failWidget = ({ templateId }: { templateId?: string }) =>
+      telemetry.recordFailed({
+        telemetry: {
+          caller: "dashboard_widget",
+          dashboardId: "dashboard-1",
+          widgetId: "widget-1",
+          ...(templateId === undefined ? {} : { templateId }),
+        },
+        sql: SQL,
+        error: new QueryMemoryExceededError(),
+      });
+
+    /** @scenario "Telemetry: a dashboard widget's failed runs are counted by stock widget and outcome" */
+    it("counts a stock widget's failure under its id and the error code, and nothing else", () => {
+      failWidget({ templateId: "spend" });
+
+      expect(widgetFailures()).toEqual([
+        { template: "spend", outcome: "query_memory_exceeded", value: 1 },
+      ]);
+    });
+
+    /** @scenario "Telemetry: a dashboard widget's failed runs are counted by stock widget and outcome" */
+    it("keeps the card's own ids on the failure line, not on the metric", () => {
+      failWidget({ templateId: "spend" });
+
+      expect(lineNamed("LangWatchQL failed")).toMatchObject({
+        dashboardId: "dashboard-1",
+        widgetId: "widget-1",
+        templateId: "spend",
+        outcome: "query_memory_exceeded",
+      });
+    });
+
+    /** @scenario "Telemetry: a widget not built from a stock widget counts its failures as custom" */
+    it("counts a widget with no stock widget behind it as custom", () => {
+      failWidget({});
+
+      expect(widgetFailures()).toEqual([
+        { template: "custom", outcome: "query_memory_exceeded", value: 1 },
+      ]);
+    });
+
+    /** @scenario "Telemetry: a widget not built from a stock widget counts its failures as custom" */
+    it("counts a templateId the catalogue does not know as custom, never as its own label", () => {
+      for (const templateId of ["llm-cost", "__proto__", "x".repeat(200), "spend' OR 1=1"]) {
+        failWidget({ templateId });
+      }
+
+      expect(widgetFailures().map(({ template }) => template)).toEqual([
+        "custom",
+        "custom",
+        "custom",
+        "custom",
+      ]);
+    });
+
+    /** @scenario "Telemetry: a cancelled widget run, or another caller's failure, is no widget failure" */
+    it("does not count a widget run the reader cancelled", () => {
+      telemetry.recordFailed({
+        telemetry: { ...WIDGET_RUN, templateId: "spend" },
+        sql: SQL,
+        error: new DOMException("The run was cancelled", "AbortError"),
+      });
+
+      expect(widgetFailures()).toEqual([]);
+    });
+
+    /** @scenario "Telemetry: a cancelled widget run, or another caller's failure, is no widget failure" */
+    it("does not count another caller's failure, which lwql_queries_total still counts", () => {
+      for (const caller of ["workbench", "rest_api", "langy"] as const) {
+        telemetry.recordFailed({
+          telemetry: { caller, templateId: "spend" },
+          sql: SQL,
+          error: new QueryMemoryExceededError(),
+        });
+      }
+      telemetry.recordFailed({ telemetry: undefined, sql: SQL, error: new QueryTimeoutError(1) });
+
+      expect(widgetFailures()).toEqual([]);
+      expect(metrics.valueOf("lwql_queries_total", { outcome: "query_memory_exceeded" })).toBe(3);
+    });
+  });
+
   describe("given a process that has run no query yet", () => {
     const memoryHits = (caller?: string) =>
       metrics.recorded.filter(
