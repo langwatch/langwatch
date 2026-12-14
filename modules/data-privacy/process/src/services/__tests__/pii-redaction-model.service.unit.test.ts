@@ -777,7 +777,8 @@ describe("PiiRedactionModelService", () => {
         try {
           const { analysis, presidio, memoryModel, sent, fallbacks, usage, priced, payerReads } =
             setup({ accepted: true, creditsReleased: true, payer: "none" });
-          for (let batch = 0; batch < 2; batch++) presidio.answerWith(anonymized("call <PERSON>"));
+          presidio.answerWith(anonymized("call <PERSON>"));
+          presidio.answerWith(anonymized("call <PERSON>"));
 
           await analysis.clearPresidio(strictBatch());
           await vi.advanceTimersByTimeAsync(59_999);

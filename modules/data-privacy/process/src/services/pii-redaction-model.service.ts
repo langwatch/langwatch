@@ -85,31 +85,34 @@ type ModelClearInput = {
   recordKey?: string | undefined;
 };
 
+/** What the model service is built from; `log` and `now` default in `create`. */
+type ModelServiceInput = {
+  model: PresidioRedactionService;
+  /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
+  splitSlots?: ConcurrencyLimiter | undefined;
+  featureFlags: FeatureFlagApi;
+  /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
+  organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
+  scopes: DataPrivacyProjectScopeService;
+  /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
+  selfHosted: boolean;
+  entitlements: Pick<EntitlementApi, "getActivePlan">;
+  /** Who pays for a priced Strict batch once credits are released (ADR-250). */
+  payers: Pick<PiiRedactionPayerService, "paymentOf">;
+  spend: PiiRedactionSpendService;
+  metrics: PiiModelMetrics;
+  pieceAnswers?: PiiPieceAnswersService | undefined;
+};
+
 /**
  * The PII redaction model, for allowlisted organizations; on Cloud only for the free list or once
  * an admin accepted its price. Every other batch, and every failed one, is left to Presidio then
  * DLP: this never answers a failure with unredacted text or an empty result.
  */
 export class PiiRedactionModelService {
-  static create(input: {
-    model: PresidioRedactionService;
-    /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
-    splitSlots?: ConcurrencyLimiter | undefined;
-    featureFlags: FeatureFlagApi;
-    /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
-    organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
-    scopes: DataPrivacyProjectScopeService;
-    /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
-    selfHosted: boolean;
-    entitlements: Pick<EntitlementApi, "getActivePlan">;
-    /** Who pays for a priced Strict batch once credits are released (ADR-250). */
-    payers: Pick<PiiRedactionPayerService, "paymentOf">;
-    spend: PiiRedactionSpendService;
-    metrics: PiiModelMetrics;
-    pieceAnswers?: PiiPieceAnswersService | undefined;
-    log?: UsageLogger;
-    now?: () => number;
-  }): PiiRedactionModelService {
+  static create(
+    input: ModelServiceInput & { log?: UsageLogger; now?: () => number },
+  ): PiiRedactionModelService {
     return new PiiRedactionModelService({
       ...input,
       log: input.log ?? logger,
@@ -137,21 +140,7 @@ export class PiiRedactionModelService {
   /** Every fallback's count and usage line. */
   private readonly usage: PiiRedactionModelUsageService;
 
-  private constructor(input: {
-    model: PresidioRedactionService;
-    splitSlots?: ConcurrencyLimiter | undefined;
-    featureFlags: FeatureFlagApi;
-    organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
-    scopes: DataPrivacyProjectScopeService;
-    selfHosted: boolean;
-    entitlements: Pick<EntitlementApi, "getActivePlan">;
-    payers: Pick<PiiRedactionPayerService, "paymentOf">;
-    spend: PiiRedactionSpendService;
-    metrics: PiiModelMetrics;
-    pieceAnswers?: PiiPieceAnswersService | undefined;
-    log: UsageLogger;
-    now: () => number;
-  }) {
+  private constructor(input: ModelServiceInput & { log: UsageLogger; now: () => number }) {
     this.model = input.model;
     this.breakers = PiiRedactionModelBreakersService.create({ now: input.now });
     this.splitCalls = PiiRedactionSplitCallsService.create({
