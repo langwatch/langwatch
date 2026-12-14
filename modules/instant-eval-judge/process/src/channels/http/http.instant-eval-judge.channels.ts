@@ -43,8 +43,13 @@ export class HttpInstantEvalJudgeChannels {
     const isCloud = isLangWatchJudgeHost(config);
     const cloudKey = (apiKey: string | undefined) => cloudClassifierKeyOf({ isCloud, apiKey });
     /** The router's own key when set, else the platform's key for the same provider. */
-    const routerKey = (own: SecretHandle<string | undefined>, platform: typeof openAiApiKey) =>
-      secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
+    const routerKey = ({
+      own,
+      platform,
+    }: {
+      own: SecretHandle<string | undefined>;
+      platform: typeof openAiApiKey;
+    }) => secrets.into(own, (key) => (key ? cloudKey(key) : secrets.into(platform, cloudKey)));
     const classifier = await secrets.into(classifierApiKey, (secretKey) => {
       const key = cloudKey(secretKey);
       if (!key.available) return void 0;
@@ -55,13 +60,13 @@ export class HttpInstantEvalJudgeChannels {
       });
     });
     const decisionModels = HttpInstantEvalDecisionModelChannel.create();
-    const decisionsKey = await routerKey(hostedDecisionsApiKey, openAiApiKey);
+    const decisionsKey = await routerKey({ own: hostedDecisionsApiKey, platform: openAiApiKey });
     const hostedDecisions = decisionsKey.available
       ? HttpInstantEvalHostedDecisionsChannel.create({ apiKey: decisionsKey.apiKey })
       : void 0;
-    const anthropic = await routerKey(llmJudgeAnthropicApiKey, anthropicApiKey);
-    const openAi = await routerKey(llmJudgeOpenAiApiKey, openAiApiKey);
-    const gemini = await routerKey(llmJudgeGeminiApiKey, geminiApiKey);
+    const anthropic = await routerKey({ own: llmJudgeAnthropicApiKey, platform: anthropicApiKey });
+    const openAi = await routerKey({ own: llmJudgeOpenAiApiKey, platform: openAiApiKey });
+    const gemini = await routerKey({ own: llmJudgeGeminiApiKey, platform: geminiApiKey });
     const llmJudge = HttpInstantEvalLlmJudgeChannel.create({
       keys: {
         ...(anthropic.available ? { anthropic_messages: anthropic.apiKey } : {}),

@@ -27,7 +27,13 @@ const ROUTER_KEYS = {
 };
 
 /** The keys the channels were built with: the LLM legs' per wire, and the Decisions leg's. */
-async function keysBuiltFrom(environment: Record<string, string>) {
+async function keysBuiltFrom(
+  environment: Record<string, string>,
+  {
+    isSaas = true,
+    nodeEnvironment = "production",
+  }: { isSaas?: boolean; nodeEnvironment?: string } = {},
+) {
   const llmJudge = vi.spyOn(HttpInstantEvalLlmJudgeChannel, "create");
   const decisions = vi.spyOn(HttpInstantEvalHostedDecisionsChannel, "create");
   const secrets = SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
@@ -42,8 +48,8 @@ async function keysBuiltFrom(environment: Record<string, string>) {
       tenantTokensPerSecond: 150_000,
       judgeRoutes: undefined,
       judgeRoutePricing: undefined,
-      isSaas: true,
-      nodeEnvironment: "production",
+      isSaas,
+      nodeEnvironment,
     },
     secrets,
     bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
@@ -91,6 +97,19 @@ describe("HttpInstantEvalJudgeChannels.create on LangWatch Cloud", () => {
     /** @scenario "A router key falls back to the platform's key for its provider" */
     it("builds no Decisions leg and no LLM leg", async () => {
       const built = await keysBuiltFrom({});
+
+      expect(built.decisions).toBeUndefined();
+      expect(built.llm).toEqual({});
+    });
+  });
+
+  describe("when the install is self-hosted and the platform's keys are set", () => {
+    /** @scenario "A router key falls back to the platform's key for its provider" */
+    it("builds no Decisions leg and no LLM leg", async () => {
+      const built = await keysBuiltFrom(PLATFORM_KEYS, {
+        isSaas: false,
+        nodeEnvironment: "production",
+      });
 
       expect(built.decisions).toBeUndefined();
       expect(built.llm).toEqual({});

@@ -71,6 +71,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the router's legs for that provider call with the platform's key
     And a router key of its own, when set, wins over the platform's key
     And with neither key set, that provider's legs stay unconfigured
+    And a self-hosted install in production builds no leg, even with the platform's keys set
 
   @unit
   Scenario: A pair names decision models only
