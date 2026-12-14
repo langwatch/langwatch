@@ -23,12 +23,9 @@ function seedDraft({
 }): SeededDraft | null {
   const langy = useLangyStore.getState();
   if (!draft || !maySeed({ composer: langy.draft, seeded })) return seeded;
-  // A seed replacing an untouched one keeps the pick from before the first.
-  const inherited = seeded !== null && langy.draft === seeded.text;
+  // A seed following one of this chat's keeps the pick from before the first.
   const visibilityBefore =
-    inherited && seeded.visibilityBefore !== void 0
-      ? seeded.visibilityBefore
-      : langy.draftVisibility;
+    seeded?.visibilityBefore === void 0 ? langy.draftVisibility : seeded.visibilityBefore;
   langy.setDraft(draft);
   // A new chat this page seeds is started from the page; an open conversation ignores the pick.
   const startsChat = langy.activeConversationId === null;
@@ -77,11 +74,22 @@ function current(seeded: SeededDraft | null): SeededDraft | null {
   return seeded?.epoch === useLangyStore.getState().conversationEpoch ? seeded : null;
 }
 
-/** The person emptied the composer themselves: nothing was sent, and nothing waits to be. */
+/** A fresh ask empties the composer for its question, so no seed is left in it. */
+function keptAfterQuestion(seeded: SeededDraft | null): SeededDraft | null {
+  return useLangyStore.getState().pendingPromptContinues ? seeded : null;
+}
+
+/** The person emptied the composer of a chat that has not started yet. */
 function clearedByHand(): boolean {
-  const { draft, activeConversationId, turnPhase } = useLangyStore.getState();
-  if (draft.trim() !== "" || activeConversationId !== null || turnPhase !== "idle") return false;
-  return !selectHasQueuedForNewChat(useLangyMessageQueue.getState());
+  const { draft, activeConversationId } = useLangyStore.getState();
+  return draft.trim() === "" && activeConversationId === null;
+}
+
+/** Nothing waits to start the new chat: no held question, kickoff, opening, turn or queue. */
+function nothingWaits(): boolean {
+  const { pendingPrompt, pendingKickoff, chatStart, turnPhase } = useLangyStore.getState();
+  if (pendingPrompt !== null || pendingKickoff !== null || chatStart !== null) return false;
+  return turnPhase === "idle" && !selectHasQueuedForNewChat(useLangyMessageQueue.getState());
 }
 
 /** Takes off the chips a dropped seed chose, leaving the rest as the reader set them. */
@@ -103,7 +111,7 @@ function letSeedGo({ seed, drop }: { seed: SeededDraft; drop: boolean }): void {
     unchooseChips(seed.chipIds ?? []);
   } else if (!clearedByHand()) return;
   // The person's own next question starts as they or the default would have started it.
-  if (seed.visibilityBefore !== void 0) {
+  if (seed.visibilityBefore !== void 0 && nothingWaits()) {
     useLangyStore.setState({ draftVisibility: seed.visibilityBefore });
   }
 }
@@ -125,6 +133,7 @@ export function createLangyAsk(): LangyAsk {
       const before = seeded;
       if (prompt) {
         langy.askLangy(prompt, request.askedFrom);
+        seeded = keptAfterQuestion(seeded);
       } else {
         langy.openPanel();
         // Opened from another page to be written in: the cursor waits in the composer.

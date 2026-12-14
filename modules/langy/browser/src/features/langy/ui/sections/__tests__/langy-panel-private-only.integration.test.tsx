@@ -74,8 +74,9 @@ const teamAccess = vi.hoisted(() => {
     membersTruncated: boolean;
     latestTeamConversationId: string | null;
   };
-  type Read = { data: Answer | undefined; isSuccess: boolean; isError: boolean };
+  type Read = { data: Answer | undefined; isSuccess: boolean; isError: boolean; isLoading?: true };
   const UNANSWERED: Read = { data: undefined, isSuccess: false, isError: false };
+  const LOADING: Read = { ...UNANSWERED, isLoading: true };
   const NO_TEAM_ANSWER: Answer = {
     canTeam: false,
     members: [],
@@ -113,6 +114,7 @@ const teamAccess = vi.hoisted(() => {
       };
     },
     unanswered: () => set(UNANSWERED),
+    loading: () => set(LOADING),
     answerNoTeam: () => set(NO_TEAM),
     answerTeam: () => set(TEAM),
     answerTeamWithNoChat: () => set(TEAM_NO_CHAT),
@@ -386,6 +388,9 @@ beforeEach(() => {
     historyLoadConversationId: null,
     awaitingOpeningChoice: true,
     draftVisibility: null,
+    pendingPrompt: null,
+    pendingKickoff: null,
+    chatStart: null,
     unconfirmedConversations: {},
     startedVisibility: {},
     turnPhase: "idle",
@@ -592,7 +597,7 @@ describe("given team is on offer in the project", () => {
    * Asks the question as `askedFrom` would, then returns what its new conversation was
    * created as.
    */
-  async function askAndCreate({ askedFrom }: { askedFrom: string | undefined }) {
+  function sendThroughTransport() {
     // The engine hands the question to the panel's real transport, as it does on a send.
     chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
       await transportRef.current!.sendMessages({
@@ -603,6 +608,10 @@ describe("given team is on offer in the project", () => {
         messages: [{ id: "message-1", role: "user", parts: message.parts as never }],
       });
     });
+  }
+
+  async function askAndCreate({ askedFrom }: { askedFrom: string | undefined }) {
+    sendThroughTransport();
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
 
@@ -784,6 +793,72 @@ describe("given team is on offer in the project", () => {
     expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
     await sendFirstMessage();
     expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
+  /** @scenario "A page draft cleared by hand does not keep the new conversation private" */
+  it("goes back to team once a draft seeded after a cleared one is dropped", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const costs = { ref: "board-costs" };
+    const latency = { ref: "board-latency" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about: costs });
+      ask.onScreen(costs);
+    });
+    act(() => useLangyStore.getState().setDraft(""));
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Latency rose": ', about: latency });
+      ask.onScreen(latency);
+    });
+    expect(teamMarker()).toBeNull();
+
+    act(() => ask.onScreen({ ref: "board-errors" }));
+
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    await sendFirstMessage();
+    expect(createInput()).toMatchObject({ visibility: "team" });
+  });
+
+  /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
+  it("keeps a page question private while it waits to be sent", async () => {
+    sendThroughTransport();
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const about = { ref: "board-costs" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
+      ask.onScreen(about);
+    });
+    act(() => teamAccess.loading());
+    act(() => ask.ask({ question: "Why did costs double?" }));
+
+    act(() => ask.onScreen({ ref: "board-latency" }));
+    expect(mutation).not.toHaveBeenCalledWith("langy.createConversation", expect.anything());
+    act(() => teamAccess.answerTeamWithNoChat());
+
+    await waitFor(() =>
+      expect(mutation).toHaveBeenCalledWith("langy.createConversation", expect.anything()),
+    );
+    expect(createInput()).toMatchObject({ visibility: "private" });
+  });
+
+  /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
+  it("keeps a sent page draft private when the screen changes after", async () => {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    const ask = createLangyAsk();
+    const about = { ref: "board-costs" };
+    act(() => {
+      ask.ask({ draft: 'Follow up on the insight "Costs doubled": ', about });
+      ask.onScreen(about);
+    });
+
+    await sendFirstMessage();
+    act(() => ask.onScreen({ ref: "board-latency" }));
+
+    expect(createInput()).toMatchObject({ visibility: "private" });
   });
 
   /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
