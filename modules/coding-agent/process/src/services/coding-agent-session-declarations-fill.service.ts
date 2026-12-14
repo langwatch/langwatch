@@ -1,6 +1,7 @@
 import { setTimeout as wait } from "node:timers/promises";
 
 import { createLogger } from "@langwatch/observability";
+import { z } from "zod";
 
 import type {
   CodingAgentSessionDeclarationsRepository,
@@ -144,7 +145,7 @@ export class CodingAgentSessionDeclarationsFillService {
   }): Promise<void> {
     let slices = 1;
     let failures = 0;
-    for (let slice = 0; slice < slices; ) {
+    for (let slice = 0; slice < slices;) {
       const result = await this.declarations.copy({ target, partition, slice, slices });
       if (result.ok) {
         slice += 1;
@@ -163,21 +164,13 @@ export class CodingAgentSessionDeclarationsFillService {
 }
 
 /** A saved progress read back defensively: anything unreadable starts from nothing. */
-function progressOf(value: unknown): Pick<SessionDeclarationsFillProgress, "done" | "copied"> {
-  const saved = typeof value === "object" && value !== null ? value : {};
-  const done = Reflect.get(saved, "done");
-  const copied = Reflect.get(saved, "copied");
-  return {
-    done: stringsOf(done),
-    copied:
-      typeof copied === "object" && copied !== null && !Array.isArray(copied)
-        ? Object.fromEntries(
-            Object.entries(copied).map(([key, partitions]) => [key, stringsOf(partitions)]),
-          )
-        : {},
-  };
-}
+const resumedProgressSchema = z
+  .object({
+    done: z.array(z.string()).catch([]),
+    copied: z.record(z.string(), z.array(z.string())).catch({}),
+  })
+  .catch({ done: [], copied: {} });
 
-function stringsOf(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((each) => typeof each === "string") : [];
+function progressOf(value: unknown): Pick<SessionDeclarationsFillProgress, "done" | "copied"> {
+  return resumedProgressSchema.parse(value);
 }

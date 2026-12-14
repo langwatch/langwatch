@@ -24,11 +24,13 @@ import { LWQL_SOURCE_ALIAS } from "../../lwql-catalogue/rules/lwql-source-alias.
 import { postgresEngineColumnType } from "../rules/lwql-postgres-engine-type.rules.ts";
 import { LangWatchQLRemovedTracesService } from "./langwatch-ql-removed-traces.service.ts";
 import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
+import { LangWatchQLViewJoinService } from "./langwatch-ql-view-join.service.ts";
 
 const catalogShapes = LangWatchQLCatalogShapesService.create();
 const sqlText = LangWatchQLSqlTextService.create();
 const removedTraces = LangWatchQLRemovedTracesService.create();
 const viewDedup = LangWatchQLViewDedupService.create();
+const viewJoin = LangWatchQLViewJoinService.create();
 
 /**
  * The strategy the shipped views use where a catalog entry pins none of its own
@@ -176,7 +178,7 @@ function groupedColumnExpression(
     return catalogShapes.columnExpression({
       column,
       source: sourceColumn,
-      joined: deriveJoinedColumnQualifier(view),
+      joined: viewJoin.deriveJoinedColumnQualifier(view),
     });
   }
 
@@ -224,79 +226,6 @@ function projectedExpression({
 }
 
 /**
- * Qualifies a joined-table column, passed to a column's expression as its
- * `joined` argument. `undefined` for a single-table view, so a column there
- * cannot reference a table the view does not read.
- */
-function deriveJoinedColumnQualifier(
-  view: LangWatchQLViewDefinition,
-): ((name: string) => string) | undefined {
-  const { join } = view;
-  if (!join) {
-    return undefined;
-  }
-
-  return (name: string) =>
-    `${sqlText.assertIdentifier(join.alias, "join alias")}.${sqlText.quotedColumn(name)}`;
-}
-
-/**
- * The `<kind> JOIN <table> AS <alias> ON <predicate>` clause, or `""` for a
- * single-table view — which is what keeps every existing view's SQL identical.
- * The joined table lives in the same source database as the primary.
- */
-function joinRelationClause({
-  view,
-  sourceDatabase,
-  floor,
-  filledTables,
-}: {
-  view: LangWatchQLViewDefinition;
-  sourceDatabase: string;
-  /** The floored twin's lower bound, handed to a derived relation. */
-  floor: string | undefined;
-  /** The filled copies marked on this target, which a join reads in its table's place. */
-  filledTables: ReadonlySet<string>;
-}): string {
-  const { join } = view;
-  if (!join) {
-    return "";
-  }
-
-  const database = sqlText.assertIdentifier(sourceDatabase, "sourceDatabase");
-  const table = `${database}.${sqlText.assertIdentifier(join.table, "join table")}`;
-  const derived =
-    filledRelation({ view, database, floor, filledTables }) ?? join.select?.(table, floor);
-  const relation = derived === undefined ? table : `(\n${derived}\n)`;
-
-  return (
-    `\n${join.kind ?? "INNER"} JOIN ${relation} ` +
-    `AS ${sqlText.assertIdentifier(join.alias, "join alias")} ON ${join.on}`
-  );
-}
-
-/** The copy a join reads in its table's place, once marked filled on this target; else none. */
-function filledRelation({
-  view,
-  database,
-  floor,
-  filledTables,
-}: {
-  view: LangWatchQLViewDefinition;
-  database: string;
-  floor: string | undefined;
-  filledTables: ReadonlySet<string>;
-}): string | undefined {
-  const filled = view.join?.filled;
-  if (filled === undefined || !filledTables.has(filled.table)) return undefined;
-  return filled.select({
-    table: `${database}.${sqlText.assertIdentifier(filled.table, "filled table")}`,
-    source: `${database}.${sqlText.assertIdentifier(view.sourceTable, "source table")}`,
-    ...(floor === undefined ? {} : { floor }),
-  });
-}
-
-/**
  * The pre-filter clause: ANDed onto whatever `where` the dedup or postgres shape
  * already emitted, and opening the clause itself when there is none.
  */
@@ -333,12 +262,6 @@ function assertPredicateColumnsDeclared(view: LangWatchQLViewDefinition): void {
     );
   }
 }
-
-/**
- * Column-scoped `SELECT` on a view's source table. The catalog's source columns and nothing
- * else, so an off-catalog column is refused by the database with ACCESS_DENIED rather than by
- * the gateway.
- */
 
 /** The `analytics.*` views, as the ClickHouse statements that create them. */
 export class LangWatchQLViewStatementsService {
@@ -401,7 +324,7 @@ export class LangWatchQLViewStatementsService {
     }
 
     assertPredicateColumnsDeclared(view);
-    const joinedColumn = deriveJoinedColumnQualifier(view);
+    const joinedColumn = viewJoin.deriveJoinedColumnQualifier(view);
     const strategy = viewDedup.strategyFor({ view, dedup });
     // Any aggregating source renders as a `GROUP BY`, whether its published grain
     // is narrower than the engine key (a rollup that groups away a breakdown
@@ -432,7 +355,7 @@ export class LangWatchQLViewStatementsService {
           ...floored,
           ...(traceIds === undefined ? {} : { traceIds }),
         });
-    const joinClause = joinRelationClause({ view, sourceDatabase, floor, filledTables });
+    const joinClause = viewJoin.relationClause({ view, sourceDatabase, floor, filledTables });
     const preMergeFloor = viewDedup.finalFloorClause({ view, strategy, engineDedup, ...floored });
     const enginePredicate =
       strategy === "in-tuple" ? `\n${viewDedup.predicate({ view, relation, ...floored })}` : "";
