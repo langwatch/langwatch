@@ -279,7 +279,7 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call, or criteria about tool calls and lookups come back inconclusive.
+This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call. If the server does not adopt it, criteria about tool calls and lookups come back inconclusive.
 
 Also check: [Linking your traces](https://langwatch.ai/docs/agent-testing/linking-your-traces).
 
