@@ -97,7 +97,7 @@ const userRecord = {
   createdBy: null,
 };
 
-function membership(userId: string, user: typeof userRecord | null) {
+function membership({ userId, user }: { userId: string; user: typeof userRecord | null }) {
   return {
     userId,
     organizationId: "organization_1",
@@ -119,10 +119,14 @@ function membership(userId: string, user: typeof userRecord | null) {
 
 describe("PrismaOrganizationMembershipRepository.findOrganizationWithMembers", () => {
   describe("given a membership row whose user was deleted", () => {
+    /** @scenario "A member listing skips a membership whose user was deleted" */
     it("lists the members that still have a user and drops the orphan", async () => {
       const findFirst = vi.fn().mockResolvedValue({
         ...organizationRecord,
-        members: [membership("user_1", userRecord), membership("user_deleted", null)],
+        members: [
+          membership({ userId: "user_1", user: userRecord }),
+          membership({ userId: "user_deleted", user: null }),
+        ],
       });
       const repository = PrismaOrganizationMembershipRepository.create({
         database: prismaDouble({ organization: { findFirst } }),

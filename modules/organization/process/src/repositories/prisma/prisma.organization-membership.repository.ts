@@ -2777,13 +2777,16 @@ type MemberWithUserRecord = Prisma.OrganizationUserGetPayload<{
   };
 }>;
 
+type MemberWithNullableUserRecord = Omit<MemberWithUserRecord, "user"> & {
+  user: MemberWithUserRecord["user"] | null;
+};
 /**
  * `relationMode = "prisma"` keeps no foreign key, so deleting a user leaves its
  * membership rows behind and the include reads their user as null. Such a row
  * names nobody to list, so it is dropped rather than crash every reader.
  */
-function hasUser(member: MemberWithUserRecord): boolean {
-  return (member as { user: MemberWithUserRecord["user"] | null }).user !== null;
+function hasUser(member: MemberWithNullableUserRecord): member is MemberWithUserRecord {
+  return member.user !== null;
 }
 
 function memberWithUserFromRecord({
