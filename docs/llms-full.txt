@@ -382,11 +382,11 @@ Each page takes the story one step further:
 
 ## Which path fits your team
 
-The practices are the same on every path. What changes is where the scenario, the test data and the run live. Each cookbook builds Anna's scenario end to end.
+The practices are the same on every path. What changes is where you keep the scenario and the test data, and where the run happens. Each cookbook builds Anna's scenario end to end.
 
-| You want | Path | Scenario lives in | Test data is made by | What you need | Start with |
+| You want | Path | Scenario is stored in | Test data is made by | What you need | Start with |
 |---|---|---|---|---|---|
-| Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and a Scenario SDK release that is not out yet (Python and TypeScript) | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
+| Tests in your repository, run by pytest or vitest | Code | Your test files | The pytest test itself, or vitest `beforeEach` and `afterEach` | A developer who writes the tests, and the Scenario SDK: `langwatch-scenario` in Python, or `@langwatch/scenario` with vitest 4.1 or later in TypeScript | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
 | Engineers own the agent and its data, product owns the scenarios | Hybrid | The platform | Setup and teardown hooks on a connected agent, in your process | A developer who connects the agent with the LangWatch SDK and keeps its process running, and the `langwatch` SDK: Python 2.2.0 or later, or the TypeScript release after 3.1.0 | [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid) |
 | No process of your own running, the agent reachable through an API | App | The platform | The setup and teardown blocks of a Scenario Connector | An API LangWatch can reach, and a developer to paste the blocks: about half an hour if your API matches the example. Ask your developer early whether it does, with [the hand-off message](/cookbooks/scenario-testing-in-the-app#if-your-api-differs-from-the-example) | [Test an agent in the app](/cookbooks/scenario-testing-in-the-app) |
 
@@ -395,7 +395,7 @@ Pick the code path when every scenario change goes through code review anyway. P
 On every path, test data is plain JSON: in the test file on the code path, and in the scenario's parameters, set in the scenario editor or the API, on the other two.
 
 <Note>
-  The code path needs a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. No published version runs it today. The hybrid path needs `langwatch` 2.2.0 or later in Python, which is published, so it runs today. In TypeScript it needs the release after 3.1.0. Until that release ships, only the app path runs on published TypeScript versions.
+  **Not yet available:** the code path needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so no published version runs it. The hybrid path in TypeScript needs the `langwatch` release after 3.1.0, which is not published yet either, so on published TypeScript versions only the app path runs. In Python, the hybrid path runs on `langwatch` 2.2.0 or later, which is published.
 </Note>
 
 ## Why test data makes results repeatable
@@ -606,7 +606,9 @@ The judge reads the conversation, the test state and, when you turn it on, the a
 
 The judge and the simulated user receive the run's state, so they know Anna's real order id and total. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
-On the code path, passing the state to `scenario.run` needs a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`. Until it ships, this does not run on a published version.
+<Note>
+  **Not yet available:** on the code path, passing the state to `scenario.run` needs a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so it does not run on a published version.
+</Note>
 
 ## Judge from traces, not from claims
 
@@ -875,7 +877,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans are stored in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -1026,7 +1028,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can point at the spans that decided it.
+With a connected agent, the run page shows the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can cite the spans behind its verdict.
 
 ## Plan Limits
 
@@ -1064,10 +1066,12 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call, or criteria about tool calls and lookups come back inconclusive.
+
+Also check: [Linking your traces](https://langwatch.ai/docs/agent-testing/linking-your-traces).
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
-- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
+- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans are stored in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
 
 **Python (ASGI middleware, e.g. FastAPI):**
 
@@ -1538,7 +1542,7 @@ During a rolling deploy the platform closes the connections after the request dr
 
 ## Tracing
 
-The platform passes the run's trace context in the call, and the SDK adopts it before it calls the function. The spans your agent produces land in the run's trace, and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
+The platform passes the run's trace context in the call, and the SDK adopts it before it calls the function, so the spans your agent produces are stored in the run's trace and the judge reads them before its verdict: tool calls, database writes, retrievals. A criterion such as "the agent looked up the order before answering" then passes on evidence instead of on the reply's wording.
 
 There is no middleware to add, and the SDK does this for a synchronous function and an asynchronous one alike.
 
@@ -1636,7 +1640,7 @@ Environment variables, read by both SDKs:
 
 ## Read the first run
 
-Open the run in **Agent Testing > Results**. A connected setup shows the conversation transcript, a link to the run's trace, and judge reasoning that can point at what the agent did.
+Open the run in **Agent Testing > Results**. With a connected agent, the run page shows the conversation transcript, a link to the run's trace, and the judge's reasoning, which can refer to what the agent did.
 
 <Frame>
 <img className="block" src="/images/agent-testing/run-detail-conversation.png" alt="The run detail with the conversation transcript and a View trace link on the turn" />
@@ -2003,7 +2007,7 @@ A required input has no mapping. The chip shows an amber alert, and **Run** open
 
 Check that the traces reach the project and join the run, see [Linking your traces](/agent-testing/linking-your-traces), and that the tool name in the mapping is the span name the agent reports.
 
-For what the evaluators can read when content is restricted, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators).
+For what the evaluators can read when content is restricted, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content).
 
 ## From the CLI and the API
 
@@ -2068,7 +2072,7 @@ For example, a support agent replies "your order ships Tuesday". The reply alone
 
 ## Trace context on every turn
 
-The platform passes the run's W3C trace context on every call, and the spans the agent produces during a turn land in that run's trace, in the same project.
+The platform passes the run's W3C trace context on every call, so the spans the agent produces during a turn are stored in that run's trace, in the same project.
 
 A [connected agent](/agent-testing/connect-your-agent) adopts the context inside the SDK, before it calls the decorated function, so your code adds no step. An HTTP agent receives the context as a `traceparent` header and its server adopts it, which is no change at all when the server runs OpenTelemetry HTTP auto-instrumentation and one middleware otherwise. The snippets are in [Other ways to connect](/agent-testing/other-ways-to-connect#4-adopt-the-trace-context).
 
@@ -2100,13 +2104,13 @@ From its trace, the judge reads:
 - each tool call, with its input and its output,
 - the agent's inner model calls, retrievals and writes.
 
-The fetch filters out infrastructure spans from the call plumbing itself. The judge's reasoning can point at the spans that decided it, and the run detail links the run to its trace, so you can open what the judge read.
+The fetch filters out infrastructure spans from the call plumbing itself. The judge's reasoning can cite the spans behind its verdict, and the run detail links the run to its trace, so you can open what the judge read.
 
-## Privacy for the judge and evaluators
+## Can the judge and evaluators read restricted content
 
 **Judge.** On platform runs against HTTP and connected agents, the judge reads its run's trace as the project's Admins see it. It sees content restricted to Admins or to all members. Content whose audience is no one, other roles or groups, or a custom attribute rule stays hidden. If system or tool content is hidden, the judge's whole view of the conversation is hidden, input and output included.
 
-If the judge cannot get the run's trace, it reads no trace. Some platform runs give the judge no trace from LangWatch; the judge then reads the conversation alone. On HTTP and connected agent runs, the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. A verdict can quote Admin-only content, and anyone who can open that run's results can read it.
+If the judge cannot get the run's trace, it reads no trace. Some platform runs give the judge no trace from LangWatch; the judge then reads the conversation alone. On HTTP and connected agent runs, the judge's read uses no API key, so naming a key in a privacy rule does not change what the judge sees. The judge's verdict can quote Admin-only content, and anyone who can open that run's results can read it.
 
 **Evaluators.** The evaluators attached to the scenario's test suite, and to the run plan when the run belongs to one, grade the run after it ends. They read the run's traces as the person or credential that reported the run sees them. A trace the reporter did not name, or a run with no single reporter, is read as the public sees it.
 
@@ -2128,13 +2132,13 @@ For the conversation stored on the scenario run itself, see [Boundaries](/platfo
 | A call a member makes in the browser (**Call it myself**) | No judge | The member who finishes the call |
 | SDK run in your own process | Its local spans as recorded, unredacted; fetched traces as the SDK's LangWatch API key reads them, when trace fetching is on | Your key; a CLI access token reads as its person |
 
-**Run keys.** A platform run, other than **Call it myself**, reports with a run key LangWatch manages. Runs with the same starter (a person, an API key or the system), project and permissions can share one.
+**Run keys.** Every platform run except **Call it myself** reports with a run key that LangWatch manages, and runs with the same starter (a person, an API key or the system), project and permissions can share one.
 
-Sharing a key does not widen grading: every trace a run's evaluators read, its own or another's, reads as the public. A privacy rule cannot name a key LangWatch manages, so a run key always reads as the public. The judge does not use this key, so on HTTP and connected agents it can see more than the evaluators.
+You cannot put a key LangWatch manages in a privacy rule, so a run key always reads as the public, and sharing one does not widen grading: every trace a run's evaluators read, its own or another's, reads as the public. The judge does not use this key, which is why on HTTP and connected agents it can see more than the evaluators.
 
 A call a member makes in the browser with **Call it myself** reports as the member who finishes the call, so its evaluators read the traces as that member sees them, restricted content that member may read included. No judge scores it. A platform voice test, with a simulated caller, reports with its run key like any other platform run.
 
-**Your own keys.** An SDK run that reports with an API key reads as the public through that key, unless it is a live service key your organisation created and a privacy rule names it. A named key reads the content that rule restricts, and only that rule's. A rule cannot name a personal key or a key LangWatch manages. An SDK run that reports with a CLI access token reads as the person the token belongs to.
+**Your own keys.** When you report an SDK run with an API key, it reads as the public through that key, unless it is a live service key your organisation created and you add it to a privacy rule; then it reads the content that rule restricts, and only that rule's. You cannot add a personal key or a key LangWatch manages to a rule. With a CLI access token, the run reads as the person the token belongs to.
 
 See [Data privacy](/platform/data-privacy) for how to restrict content.
 
@@ -2346,11 +2350,13 @@ An object or a list goes in the body without quotes. Give it a JSON value for th
 
 ### 4. Adopt the trace context
 
-The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
+Adopt the `traceparent` header the platform sends on every call, so your agent's spans are stored in the run's trace and the judge can read them.
+
+Also check: [Linking your traces](/agent-testing/linking-your-traces).
 
 This step belongs to HTTP agents only. A connected agent adopts the context inside the SDK, with no middleware.
 
-With standard OpenTelemetry HTTP auto-instrumentation, adoption already happens and you keep the code unchanged. Without it, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there comes too late and the agent's spans land in a separate trace.
+With standard OpenTelemetry HTTP auto-instrumentation, adoption already happens and you keep the code unchanged. Without it, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there comes too late and the agent's spans are stored in a separate trace.
 
 
   ### Python
@@ -2569,7 +2575,7 @@ keywords: langwatch, agent testing, agent simulations, scenarios, test suites, r
 description: Test your agents through multi-turn conversations with a simulated user to capture issues before production and prevent regressions.
 ---
 
-LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning.
+Each test is a scenario: a situation and the criteria your agent must meet. Your agent runs as it does in production, in your own code or behind your API, while a model plays the user and a judge model grades each criterion from the conversation and the agent's traces.
 
 There are three ways to work. **Code**: write scenarios with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI. **Hybrid**: keep scenarios in the platform and run setup and teardown hooks in your own process. **App**: write, run and read scenarios in the LangWatch interface.
 
@@ -2606,14 +2612,14 @@ A scenario is one situation and its criteria. A [test suite](/agent-testing/test
 
 ## Choose your path
 
-Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where you keep the scenario and the test data and where the run happens, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
 
 <CardGroup cols={3}>
   <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
-    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI.
+    You write scenarios and test data in your test files, and pytest or vitest runs them, locally and in CI.
   </Card>
   <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
-    Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
+    Scenarios are stored in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
   </Card>
   <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
     Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector.
@@ -4612,13 +4618,15 @@ When a scenario needs data to exist first, such as a customer with an order to r
 
 Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, which setup counts is [described below](#how-pytest-and-vitest-report-setup-and-teardown). [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
-`state` and the reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. Until it ships, they do not run on a published version.
+<Note>
+  **Not yet available:** `state` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so they do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later.
+</Note>
 
 ### How pytest and vitest report setup and teardown
 
 The SDK never runs setup or teardown itself: your test code or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
 
-In Python, the Scenario pytest plugin reports every per-test setup defined in your project: one the test asks for by name, one that runs automatically (autouse), or one another setup pulls in. One that yields reports setup and teardown; one that returns reports setup only. Setup from pytest itself or installed plugins, and setup shared across tests, is left out. Data created inline in the test body is part of the test, not setup.
+In Python, the Scenario pytest plugin reports every per-test setup defined in your project: one the test asks for by name, one that runs automatically (autouse), or one another setup pulls in. One that yields reports setup and teardown; one that returns reports setup only. Setup from pytest itself or installed plugins, and setup shared across tests, is left out. Data created inline in the test body counts as part of the test, so the plugin does not report it.
 
 Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
 
@@ -4878,7 +4886,11 @@ The hook arguments:
 | `params` | The [run parameters](/agent-testing/run-parameters) of the run: text, numbers, booleans, and JSON objects and lists, with the same values the agent and the scenario read. In TypeScript, setup gets `params` as its second argument and teardown as its third. In Python, declare the parameters a hook uses as keyword arguments with defaults. |
 
 <Note>
-  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first. The Python SDK needs 2.2.0 or later, which is published.
+  **Upgrading from an older SDK:** a hook that read its test data from the `run` argument now gets none there. Read the test data from `params`, which carries JSON object and list values from Python `langwatch` 2.2.0 and from the TypeScript release after 3.1.0. The TypeScript SDK up to 3.1.0 drops object values from `params`, so upgrade the SDK first.
+</Note>
+
+<Note>
+  **Not yet available:** the TypeScript `langwatch` release after 3.1.0 is not published yet, so on a published TypeScript version, hooks get no object or list values in `params`. Python `langwatch` 2.2.0 is published.
 </Note>
 
 Pass what a turn needs from setup through the state: setup returns the created records, and the agent reads their ids from `state`, as in the example.
@@ -4963,7 +4975,7 @@ This page is the pytest and vitest tutorial, with `langwatch-scenario` for Pytho
 
 ## Why use a simulated user
 
-A conversation you write out and replay passes because you wrote the user's lines to fit your agent. Your customers word things in ways no scripted conversation holds.
+If you write out a conversation and replay it, the test passes because you wrote the user's lines to fit your agent. Your customers word things in ways no scripted conversation holds.
 
 A simulated user gets the situation instead of lines, and words it differently on every run. So a pass means the agent handles the situation, and the judge checks the outcome instead of an exact reply.
 
@@ -26313,7 +26325,7 @@ This event marks the end of a scenario run and includes the final results.
 
 ### 4. `SCENARIO_HOOKS_RECORDED`
 
-A test runner sends this event to report the setup and teardown it ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own setup and teardown code creates and deletes the test data, and this event shows what they did on the run page.
+Send this event to report the setup and teardown your test runner ran for a scenario run. LangWatch never runs these hooks for a run you send yourself: your own setup and teardown code creates and deletes the test data, and this event shows what they did on the run page.
 
 - **`hooks`**: An object with an optional `setup` and an optional `teardown`. A hook you did not run is absent. Each one has:
   - `status`: How the hook ended: `ok`, `failed`, `timed_out`, `skipped` or `not_run`.
@@ -33848,14 +33860,14 @@ description: Connect a refund-support agent with the SDK, create Anna's test dat
 
 This cookbook splits the work the way many teams do. Engineers own the agent and the code that makes data: the agent connects to LangWatch from their process, and its setup and teardown hooks create and delete records through the app's own API.
 
-Product owns the scenarios: the situation, the criteria, the test data and the test suite live in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
+Product owns the scenarios: the situation, the criteria, the test data and the test suite are kept in the platform, where anyone on the project can read and run them. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the hybrid path.
 
 The running example is the same: Anna, a gold customer with a delivered order of 49.90, asks a refund-support agent for her money back.
 
 ## Before you start
 
 <Note>
-  Object and list values in `params` need `langwatch` 2.2.0 or later in Python, which is published, so the Python examples run today. In TypeScript they need the release after 3.1.0, because the TypeScript SDK up to 3.1.0 drops them and setup receives no test data. Until that release ships, the TypeScript examples do not run on a published version.
+  **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
 </Note>
 
 `SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
@@ -34165,7 +34177,7 @@ description: Create Anna's customer and order in a pytest test or vitest hooks, 
 ---
 
 <Note>
-  `state=` and the setup and teardown reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript). Until it ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, install the latest version with:
+  **Not yet available:** `state=` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript) that is not published yet, so these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. To get the release, install the latest version with:
 
   ```bash
   uv add langwatch-scenario                            # Python
@@ -34265,7 +34277,7 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 
 ## How do I create the data in pytest
 
-The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id.
+The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker sets the scenario's name, its set and its id.
 
 Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into per-test setup defined in your project, as [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown) describes.
 
@@ -34329,8 +34341,6 @@ Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 uv run --with pytest --with pytest-asyncio --with langwatch-scenario pytest
 ```
 
-This installs the latest published Scenario SDK, so it runs only once the release with `state=` is out.
-
 ## How do I create the data in vitest
 
 On a first run, install the packages the test uses:
@@ -34338,8 +34348,6 @@ On a first run, install the packages the test uses:
 ```bash
 npm install --save-dev @langwatch/scenario "vitest@>=4.1" @ai-sdk/openai ai
 ```
-
-This installs the latest published Scenario SDK, so the reporting works only once the release that carries it is out.
 
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 
@@ -72391,7 +72399,7 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
-**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Privacy for the judge and evaluators](/agent-testing/linking-your-traces#privacy-for-the-judge-and-evaluators). A public share link shows captured content only.
+**Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
 **Dropped** and both redactions apply to new traces only. A trace stored before the rule keeps its content. **Restricted** applies to stored traces too, because it is checked at read time.
 
@@ -89229,7 +89237,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, write the identifiers the run needs into `--situation` (the colleague, the order, the ticket, the account) as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -89674,7 +89682,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans land in the run's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans are stored in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -89825,7 +89833,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can point at the spans that decided it.
+With a connected agent, the run page shows the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can cite the spans behind its verdict.
 
 ## Plan Limits
 
@@ -89863,10 +89871,12 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call, or criteria about tool calls and lookups come back inconclusive.
+
+Also check: [Linking your traces](https://langwatch.ai/docs/agent-testing/linking-your-traces).
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
-- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
+- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans are stored in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
 
 **Python (ASGI middleware, e.g. FastAPI):**
 
@@ -92790,7 +92800,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, write the identifiers the run needs into `--situation` (the colleague, the order, the ticket, the account) as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -96887,7 +96897,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, write the identifiers the run needs into `--situation` (the colleague, the order, the ticket, the account) as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 

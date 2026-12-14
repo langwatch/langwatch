@@ -87,11 +87,13 @@ An object or a list goes in the body without quotes. Give it a JSON value for th
 
 ### 4. Adopt the trace context
 
-The platform sends a W3C `traceparent` header on every call, carrying the run's trace context, one trace per run. When your server adopts it, the spans your agent produces land in that same trace, and the judge reads them before its verdict: tool calls, database writes, retrievals.
+Adopt the `traceparent` header the platform sends on every call, so your agent's spans are stored in the run's trace and the judge can read them.
+
+Also check: [Linking your traces](/agent-testing/linking-your-traces).
 
 This step belongs to HTTP agents only. A connected agent adopts the context inside the SDK, with no middleware.
 
-With standard OpenTelemetry HTTP auto-instrumentation, adoption already happens and you keep the code unchanged. Without it, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there comes too late and the agent's spans land in a separate trace.
+With standard OpenTelemetry HTTP auto-instrumentation, adoption already happens and you keep the code unchanged. Without it, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there comes too late and the agent's spans are stored in a separate trace.
 
 <Tabs>
   <Tab title="Python">

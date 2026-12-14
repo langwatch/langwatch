@@ -6,7 +6,7 @@ description: Create Anna's customer and order in a pytest test or vitest hooks, 
 ---
 
 <Note>
-  `state=` and the setup and teardown reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript). Until it ships, these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. Once it ships, install the latest version with:
+  **Not yet available:** `state=` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` (Python) and `@langwatch/scenario` (TypeScript) that is not published yet, so these examples do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later. To get the release, install the latest version with:
 
   ```bash
   uv add langwatch-scenario                            # Python
@@ -106,7 +106,7 @@ export async function supportAgent({ customerId }: { customerId: string }): Prom
 
 ## How do I create the data in pytest
 
-The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker names the scenario, its set and its id.
+The test calls a plain helper that creates Anna, then her order, passes both to the scenario as the state, and deletes them in reverse in a `finally` block, whether the test passes or fails. If the order's create fails, the `finally` block still deletes Anna. The `scenario` marker sets the scenario's name, its set and its id.
 
 Setup written in the test like this is not reported to LangWatch as setup and teardown. To see them on the run, with a failed setup shown as **Not scored**, move them into per-test setup defined in your project, as [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown) describes.
 
@@ -170,8 +170,6 @@ Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 uv run --with pytest --with pytest-asyncio --with langwatch-scenario pytest
 ```
 
-This installs the latest published Scenario SDK, so it runs only once the release with `state=` is out.
-
 ## How do I create the data in vitest
 
 On a first run, install the packages the test uses:
@@ -179,8 +177,6 @@ On a first run, install the packages the test uses:
 ```bash
 npm install --save-dev @langwatch/scenario "vitest@>=4.1" @ai-sdk/openai ai
 ```
-
-This installs the latest published Scenario SDK, so the reporting works only once the release that carries it is out.
 
 Wrap your vitest config with `withScenario`. It installs the Scenario runner, which reports `beforeEach` as setup and `afterEach` as teardown for every test marked with `meta.scenario`.
 

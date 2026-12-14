@@ -5,7 +5,7 @@ keywords: langwatch, agent testing, agent simulations, scenarios, test suites, r
 description: Test your agents through multi-turn conversations with a simulated user to capture issues before production and prevent regressions.
 ---
 
-LangWatch tests AI agents with simulated users. A simulated user talks to your agent over a multi-turn conversation, then a judge reads the conversation and the agent's traces and passes or fails each of your criteria, with its reasoning.
+Each test is a scenario: a situation and the criteria your agent must meet. Your agent runs as it does in production, in your own code or behind your API, while a model plays the user and a judge model grades each criterion from the conversation and the agent's traces.
 
 There are three ways to work. **Code**: write scenarios with [Scenario](https://langwatch.ai/scenario/), LangWatch's open-source testing library, as pytest or vitest tests that run in CI. **Hybrid**: keep scenarios in the platform and run setup and teardown hooks in your own process. **App**: write, run and read scenarios in the LangWatch interface.
 
@@ -42,14 +42,14 @@ A scenario is one situation and its criteria. A [test suite](/agent-testing/test
 
 ## Choose your path
 
-Every path uses the same simulated user, the same judge and the same results pages. They differ in where the scenario, the test data and the run live, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
+Every path uses the same simulated user, the same judge and the same results pages. They differ in where you keep the scenario and the test data and where the run happens, and [Which path fits your team](/agent-testing/best-practices/overview#which-path-fits-your-team) compares them in a table, with the SDK versions each path needs.
 
 <CardGroup cols={3}>
   <Card title="Code" icon="code" href="/cookbooks/scenario-testing-in-code">
-    Scenarios, test data and runs live in your test files, run by pytest or vitest and in CI.
+    You write scenarios and test data in your test files, and pytest or vitest runs them, locally and in CI.
   </Card>
   <Card title="Hybrid" icon="code-merge" href="/cookbooks/scenario-testing-hybrid">
-    Scenarios live in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
+    Scenarios are stored in the platform. Setup and teardown hooks run in your own process, next to your database, private network and secrets.
   </Card>
   <Card title="App" icon="globe" href="/cookbooks/scenario-testing-in-the-app">
     Write, run and read scenarios in the LangWatch interface, with setup and teardown blocks on a Scenario Connector.

@@ -275,13 +275,15 @@ When a scenario needs data to exist first, such as a customer with an order to r
 
 Mark the test as a scenario test, and LangWatch shows its setup and teardown on the run, with a failed setup shown as **Not scored**. In Python, which setup counts is [described below](#how-pytest-and-vitest-report-setup-and-teardown). [Test an agent fully in code](/cookbooks/scenario-testing-in-code) builds this end to end in Python and TypeScript, and [Test data](/agent-testing/best-practices/test-data) covers the practices behind it.
 
-`state` and the reporting need a Scenario SDK release that is not out yet, for `langwatch-scenario` and `@langwatch/scenario`, with vitest 4.1 or later. Until it ships, they do not run on a published version.
+<Note>
+  **Not yet available:** `state` and the setup and teardown reporting need a Scenario SDK release of `langwatch-scenario` and `@langwatch/scenario` that is not published yet, so they do not run on a published version. The TypeScript reporting also needs vitest 4.1 or later.
+</Note>
 
 ### How pytest and vitest report setup and teardown
 
 The SDK never runs setup or teardown itself: your test code or hooks create and delete the data. You pass the state to `scenario.run`, and the Scenario pytest plugin or vitest runner reports what your setup and teardown did to LangWatch once the test finishes. The run page shows setup and teardown with their status and duration, any error, and the state.
 
-In Python, the Scenario pytest plugin reports every per-test setup defined in your project: one the test asks for by name, one that runs automatically (autouse), or one another setup pulls in. One that yields reports setup and teardown; one that returns reports setup only. Setup from pytest itself or installed plugins, and setup shared across tests, is left out. Data created inline in the test body is part of the test, not setup.
+In Python, the Scenario pytest plugin reports every per-test setup defined in your project: one the test asks for by name, one that runs automatically (autouse), or one another setup pulls in. One that yields reports setup and teardown; one that returns reports setup only. Setup from pytest itself or installed plugins, and setup shared across tests, is left out. Data created inline in the test body counts as part of the test, so the plugin does not report it.
 
 Unlike a setup hook or a Scenario Connector, pytest and vitest do not report what teardown returns. What your teardown returns stays in your test process, for your own assertions.
 
