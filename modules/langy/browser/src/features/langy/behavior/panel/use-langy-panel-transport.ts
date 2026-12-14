@@ -237,6 +237,35 @@ export function langyTurnContext({
   };
 }
 
+/** Where a send left from, read in `onIds` to tell whether the panel is still there. */
+interface LangySentFrom {
+  scope: LangyScope | null;
+  conversationId: string | null;
+  newChatStarts: number;
+  /** What a create asked to be: a later pick changes the turn context, not this send. */
+  visibility: LangyConversationVisibility | undefined;
+}
+
+/**
+ * Where a send's ids belong: `elsewhere` when the panel moved to another scope, `left` when a new
+ * chat's first send outlived the panel starting over (a page's own chat, New chat), else `here`.
+ */
+function sendLanding({
+  sent,
+  scope,
+  newChatStarts,
+  projectId,
+}: {
+  sent: LangySentFrom | null;
+  scope: LangyScope | null;
+  newChatStarts: number;
+  projectId: string;
+}): "elsewhere" | "left" | "here" {
+  if (!isTurnInPanelScope({ sentScope: sent?.scope ?? null, scope, projectId })) return "elsewhere";
+  const startedOver = sent?.conversationId === null && sent.newChatStarts !== newChatStarts;
+  return startedOver ? "left" : "here";
+}
+
 /** The per-turn bookkeeping the transport and the panel share. */
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
@@ -270,7 +299,7 @@ export function useLangyPanelTransport({
   const router = useRouter();
   const turnContextRef = useRef<LangyTurnRequestContext | null>(null);
   const lastSentTextRef = useRef<string | null>(null);
-  const sentScopeRef = useRef<LangyScope | null>(null);
+  const sentFromRef = useRef<LangySentFrom | null>(null);
   const sendStrandedRef = useRef<(() => void) | null>(null);
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
@@ -305,7 +334,13 @@ export function useLangyPanelTransport({
           return ctx;
         },
         onSendStart: () => {
-          sentScopeRef.current = useLangyStore.getState().activeConversationScope;
+          const store = useLangyStore.getState();
+          sentFromRef.current = {
+            scope: store.activeConversationScope,
+            conversationId: store.activeConversationId,
+            newChatStarts: store.newChatStarts,
+            visibility: turnContextRef.current?.visibility,
+          };
         },
         onIds: ({ conversationId, turnId, projectId: sentFrom }) => {
           // The conversation exists either way, so a kickoff still learns which one it made.
@@ -313,24 +348,25 @@ export function useLangyPanelTransport({
           kickoffNamedRef.current = null;
           named?.(conversationId);
           const store = useLangyStore.getState();
-          // Adopted here, the other project's conversation reads as not found and its turn
-          // pins the composer on "working" (the scope change already settled this one).
-          const inScope = isTurnInPanelScope({
-            sentScope: sentScopeRef.current,
+          const sent = sentFromRef.current;
+          // Adopted after a scope move, the other project's conversation reads as not found;
+          // adopted after a start-over, it would take the page's words (ADR-232, decision 10).
+          const landing = sendLanding({
+            sent,
             scope: store.activeConversationScope,
+            newChatStarts: store.newChatStarts,
             projectId: sentFrom,
           });
-          if (!inScope) {
+          if (landing === "left") {
+            store.noteLeftConversation({ conversationId, visibility: sent?.visibility });
+          }
+          if (landing !== "here") {
             // Its turn runs where it was sent, so the words are not handed back as a draft here.
             lastSentTextRef.current = null;
             sendStrandedRef.current?.();
             return false;
           }
-          store.beginTurn({
-            conversationId,
-            turnId,
-            visibility: turnContextRef.current?.visibility,
-          });
+          store.beginTurn({ conversationId, turnId, visibility: sent?.visibility });
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.

@@ -456,10 +456,20 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   scopeAnnounced: boolean;
 
   /**
-   * Bumped whenever the panel starts over: a new chat, an `askLangy` handoff, or a
-   * scope change.
+   * Bumped whenever the panel starts a new chat or changes scope. A fresh `askLangy` does not
+   * bump it, so targets the reader picked stay; `newChatStarts` counts that start too.
    */
   conversationEpoch: number;
+  /**
+   * Counts the new chats this tab started (New chat, a fresh ask), so a first send still waiting
+   * for its id is adopted only by the chat it was sent from (ADR-232, decision 10).
+   */
+  newChatStarts: number;
+  /** A conversation this tab's send created after the panel left it: known, but not opened. */
+  noteLeftConversation: (args: {
+    conversationId: string;
+    visibility?: LangyConversationVisibility;
+  }) => void;
 
   // Resets
   resetForScope: (scope: Partial<LangyScope>) => void;
@@ -550,7 +560,7 @@ function askedLangy({
   const now = nowEpochMs();
   const { askOrigin: origin, activeConversationId } = state;
   if (!continuesAskOrigin({ origin, askedFrom, activeConversationId, now })) {
-    return freshAsk({ prompt, askedFrom, now });
+    return { ...freshAsk({ prompt, askedFrom, now }), newChatStarts: state.newChatStarts + 1 };
   }
   return {
     isOpen: true,
@@ -766,6 +776,22 @@ function withConversationConfirmed(s: LangyState, id: string): Partial<LangyStat
   const { [id]: _confirmed, ...rest } = s.unconfirmedConversations;
   const { [id]: _started, ...startedRest } = s.startedVisibility;
   return { unconfirmedConversations: rest, startedVisibility: startedRest };
+}
+
+/** As `beganTurn` records a chat it minted, without opening it: it keeps what it was sent as. */
+function withLeftConversationNoted(
+  s: LangyState,
+  {
+    conversationId,
+    visibility,
+  }: { conversationId: string; visibility?: LangyConversationVisibility },
+): Partial<LangyState> {
+  return {
+    unconfirmedConversations: { ...s.unconfirmedConversations, [conversationId]: true },
+    startedVisibility: visibility
+      ? { ...s.startedVisibility, [conversationId]: visibility }
+      : s.startedVisibility,
+  };
 }
 
 function stopRequested(
@@ -1032,6 +1058,8 @@ export const useLangyStore = defineSlice<LangyState>({
     activeConversationScope: null,
     scopeAnnounced: false,
     conversationEpoch: 0,
+    newChatStarts: 0,
+    noteLeftConversation: (args) => set((s) => withLeftConversationNoted(s, args)),
     historyLoadConversationId: null,
     pendingConversationId: null,
     setPendingConversationId: (id) => set({ pendingConversationId: id }),
@@ -1085,6 +1113,7 @@ export const useLangyStore = defineSlice<LangyState>({
         // being left behind; the epoch is what tells the target store to let
         // them go (see its subscription).
         conversationEpoch: state.conversationEpoch + 1,
+        newChatStarts: state.newChatStarts + 1,
         ...emptyConversationState(),
         // A new chat exists to be written in, so it opens with the cursor
         // already in the composer.

@@ -138,6 +138,9 @@ Each decision carries one label, or none:
     page, a board or the command bar (a question, a draft a page wrote, a chat about a board)
     starts private, even where team is on offer, until the product owner rules on
     langwatch/tasks#1419. New chat still offers team first, and the panel still opens on team.
+    A page that asks while a new chat's first message is still sending starts its own private
+    chat: the conversation that message creates is not opened when its id arrives, and keeps the
+    visibility it was sent as.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the

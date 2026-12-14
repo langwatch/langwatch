@@ -219,6 +219,36 @@ Feature: Team and private Langy conversations
       Then it starts a private conversation, with no Team marker
       And the person can still start a team conversation from New chat
 
+    # ADR-232 decision 10: page content only ever goes into a private chat the page started.
+    @integration
+    Scenario: A page draft arriving while the first message sends starts its own private chat
+      Given team is on offer in the project
+      And a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them, and they send it once the id has arrived
+      Then the draft and its page context go into a new private conversation
+      And the team conversation gets nothing from the page
+
+    @integration
+    Scenario: A page question asked while the first message sends starts its own private chat
+      Given team is on offer in the project
+      And a team member's first message in a new team conversation is still waiting for its id
+      When a team member asks Langy a question from a page
+      Then the question and its page context go into a new private conversation
+      And that private conversation is the one open in the panel and the one the page follows
+
+    @integration
+    Scenario: A follow-up from that page goes on in the page's own private chat
+      Given a page question asked while the first message was sending started its own private chat
+      When the person asks a follow-up question from the same page
+      Then the follow-up goes on in that private conversation, never in the team conversation
+
+    @integration
+    Scenario: A team conversation left by a page's new chat keeps its Team marker
+      Given a team member's first message in a new team conversation is still waiting for its id
+      When a page writes a draft for them and the team conversation's id arrives
+      Then the panel stays on the page's new private chat, with no Team marker
+      And opening the team conversation shows the Team marker, even before Recent chats lists it
+
     @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open

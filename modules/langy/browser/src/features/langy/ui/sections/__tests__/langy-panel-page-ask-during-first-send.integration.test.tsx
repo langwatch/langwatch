@@ -1,0 +1,498 @@
+/**
+ * A page draft or question arriving while a new team chat's first message is still sending.
+ * @vitest-environment jsdom
+ * Spec: specs/langy/team-conversation.feature (ADR-232, decision 10)
+ */
+import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ChatTransport, UIMessage } from "ai";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+if (typeof window !== "undefined" && !window.ResizeObserver) {
+  Object.defineProperty(window, "ResizeObserver", {
+    configurable: true,
+    writable: true,
+    value: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  });
+}
+
+vi.mock("@langwatch/browser-host/drawer", () => ({
+  useDrawer: () => ({
+    currentDrawer: undefined,
+    openDrawer: vi.fn(),
+    closeDrawer: vi.fn(),
+    goBack: vi.fn(),
+  }),
+}));
+
+const transportRef = vi.hoisted(() => ({ current: null as ChatTransport<UIMessage> | null }));
+const chatSend = vi.hoisted(() => ({ sendMessage: vi.fn() }));
+
+/** useChat's status as a tiny store, so the panel sees a send go in flight and settle. */
+const engine = vi.hoisted(() => {
+  let status = "ready";
+  const listeners = new Set<() => void>();
+  return {
+    read: () => status,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    set: (next: string) => {
+      status = next;
+      listeners.forEach((listener) => listener());
+    },
+  };
+});
+
+vi.mock("@ai-sdk/react", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useChat: (options: { transport: ChatTransport<UIMessage> }) => {
+      transportRef.current = options.transport;
+      const status = useSyncExternalStore(engine.subscribe, engine.read);
+      return {
+        messages: [],
+        sendMessage: chatSend.sendMessage,
+        stop: vi.fn(),
+        status,
+        setMessages: vi.fn(),
+        error: undefined,
+        clearError: vi.fn(),
+        regenerate: vi.fn(),
+        resumeStream: vi.fn(),
+      };
+    },
+  };
+});
+
+vi.mock("../../elements/langy-model-pill.tsx", () => ({
+  LangyModelPill: () => <div data-testid="model-pill" />,
+}));
+
+vi.mock("@langwatch/feature-flag-client", () => ({
+  useFeatureFlag: () => ({ enabled: true, isLoading: false }),
+}));
+
+/** Team is on offer and the project has no team conversation yet, so Langy opens a new chat. */
+const TEAM_ACCESS = vi.hoisted(() => ({
+  data: {
+    canTeam: true,
+    members: [{ userId: "user-1", name: "Ana Lima", image: null }],
+    membersTruncated: false,
+    latestTeamConversationId: null,
+  },
+  isSuccess: true,
+  isError: false,
+}));
+
+vi.mock("../../../../../behavior/langy-api.ts", async () => {
+  const { createTrpcUtils, idleQuery, withFallback, modelProviderRouter } =
+    await import("../../../__tests__/support/langy-api-mock.ts");
+
+  const trpcUtils = createTrpcUtils({
+    client: {
+      langy: {
+        createConversation: {
+          mutate: (input: unknown) =>
+            serve({ path: "createConversation", input: input as TurnInput }),
+        },
+        continueConversation: {
+          mutate: (input: unknown) =>
+            serve({ path: "continueConversation", input: input as TurnInput }),
+        },
+        onTurnStream: { subscribe: () => ({ unsubscribe: () => undefined }) },
+      },
+    },
+  });
+
+  return {
+    api: withFallback({
+      langy: withFallback({
+        list: {
+          useInfiniteQuery: () => ({
+            ...idleQuery(),
+            data: { pages: [{ items: [], nextCursor: null }] },
+            fetchNextPage: () => Promise.resolve(),
+            hasNextPage: false,
+            isFetchingNextPage: false,
+          }),
+        },
+        teamAccess: { useQuery: () => TEAM_ACCESS },
+        detail: {
+          useQuery: (_input: unknown, options?: { enabled?: boolean }) => {
+            if (options?.enabled === false) return { ...idleQuery(), isFetched: false };
+            return { ...idleQuery(), isLoading: true, isFetched: false };
+          },
+        },
+        modelsAllowed: {
+          useQuery: () => ({ data: { modelsAllowed: null }, isLoading: false, isError: false }),
+        },
+        messages: {
+          useQuery: () => ({
+            data: undefined,
+            isLoading: false,
+            isFetching: false,
+            isError: false,
+          }),
+        },
+        stopTurn: { useMutation: () => ({ mutateAsync: () => Promise.resolve() }) },
+        onConversationUpdate: { useSubscription: () => undefined },
+      }),
+      useUtils: () => trpcUtils,
+      useContext: () => trpcUtils,
+      modelProvider: modelProviderRouter({
+        getResolvedDefault: {
+          useQuery: () => ({
+            data: { model: "openai/gpt-5-mini" },
+            isLoading: false,
+            isSuccess: true,
+            isError: false,
+            refetch: () => Promise.resolve(),
+          }),
+        },
+      }),
+    }),
+  };
+});
+
+import { createLangyAsk } from "../../../../../behavior/langy-ask.capability.ts";
+import { useLangyStore } from "../../../../../behavior/langy.store.ts";
+import {
+  LangyHostApi,
+  LangyHostProvider,
+  type LangyHostTeam,
+  type LangyRouteReading,
+} from "../../../../../model/langy-host.ts";
+import { LangyProvider } from "../../../../tools/ui/sections/langy-page-context.tsx";
+import { LangySidecar } from "../langy-panel.tsx";
+
+/** A Member of a team project. */
+class TeamMemberHost extends LangyHostApi {
+  project() {
+    return { id: "project-support", slug: "support", name: "support" };
+  }
+  organization() {
+    return { id: "org-1" };
+  }
+  team(): LangyHostTeam {
+    return { id: "team-1", isPersonal: false, members: [{ userId: "user-1" }] };
+  }
+  organizationRole() {
+    return "MEMBER";
+  }
+  currentUser() {
+    return { id: "user-1", email: "ana@example.com" };
+  }
+  hasOrganizationPermission() {
+    return false;
+  }
+  hasPermission(_permission: string) {
+    return true;
+  }
+  isLoading() {
+    return false;
+  }
+  isDemoProject() {
+    return false;
+  }
+  route(): LangyRouteReading {
+    return { params: {}, query: {}, pathname: "/support/traces" };
+  }
+  setQuery() {}
+  navigate() {}
+  planManagementUrl() {
+    return undefined;
+  }
+  succeeded() {}
+  failed() {}
+}
+
+type TurnPath = "createConversation" | "continueConversation";
+type TurnInput = {
+  visibility?: string;
+  conversationId?: string;
+  pageContext?: { ref: string }[];
+  messages?: unknown[];
+};
+
+const OWN = "my own question about agents";
+const PAGE_DRAFT = 'Follow up on the insight "Costs doubled": ';
+const PAGE_QUESTION = "Why did costs double?";
+const FOLLOW_UP = "And what about last week?";
+const ASKED_FROM = "dashboard:board-costs";
+const COSTS_CONTEXT = {
+  kind: "dashboard",
+  ref: "board-costs",
+  label: "Costs",
+  key: "dashboard:board-costs",
+} as const;
+/** The person's own first message is the first create, so its team chat is conv-1. */
+const TEAM_CHAT = "conv-1";
+
+/** The fake server: every create mints its own id and remembers what it was created as. */
+const server = {
+  seq: 0,
+  createdAs: new Map<string, string>(),
+  holdNextCreate: null as Promise<void> | null,
+  log: [] as { path: TurnPath; input: TurnInput; conversationId: string }[],
+};
+
+async function serve({ path, input }: { path: TurnPath; input: TurnInput }) {
+  if (path === "continueConversation") {
+    const id = String(input.conversationId);
+    server.log.push({ path, input, conversationId: id });
+    return { conversationId: id, turnId: `turn-${++server.seq}` };
+  }
+  const id = `conv-${++server.seq}`;
+  server.createdAs.set(id, input.visibility ?? "(none)");
+  server.log.push({ path, input, conversationId: id });
+  const hold = server.holdNextCreate;
+  server.holdNextCreate = null;
+  if (hold) await hold;
+  return { conversationId: id, turnId: `turn-${id}` };
+}
+
+/** Holds the next create until the returned release runs, as a cold server does. */
+function holdNextCreate(): () => void {
+  let release!: () => void;
+  server.holdNextCreate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return () => release();
+}
+
+let messageSeq = 0;
+/** The engine forwards a send to the panel's real transport, with useChat's status around it. */
+function sendThroughTransport() {
+  chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
+    engine.set("submitted");
+    try {
+      await transportRef.current!.sendMessages({
+        trigger: "submit-message",
+        chatId: "chat-1",
+        messageId: undefined,
+        abortSignal: undefined,
+        messages: [{ id: `message-${++messageSeq}`, role: "user", parts: message.parts as never }],
+      });
+      engine.set("streaming");
+    } catch (error) {
+      engine.set("ready");
+      throw error;
+    }
+  });
+}
+
+/** The running turn's stream ends, as `settleTurnStream` and useChat do. */
+async function finishTurn() {
+  await act(async () => {
+    const store = useLangyStore.getState();
+    store.settleTurn(store.activeTurnId);
+    engine.set("ready");
+  });
+}
+
+function carriesPage(input: TurnInput): boolean {
+  const text = JSON.stringify(input.messages ?? []);
+  return (
+    (input.pageContext ?? []).some(({ ref }) => ref === COSTS_CONTEXT.ref) ||
+    text.includes("Costs doubled") ||
+    text.includes(PAGE_QUESTION) ||
+    text.includes(FOLLOW_UP)
+  );
+}
+
+/** Every request, labelled with the kind of conversation it lands in. */
+function ledger() {
+  return server.log.map(({ path, input, conversationId }) => ({
+    path,
+    conversationId,
+    landsIn:
+      path === "createConversation"
+        ? (input.visibility ?? "(none)")
+        : (server.createdAs.get(conversationId) ?? "(unknown)"),
+    carriesPage: carriesPage(input),
+  }));
+}
+
+/** ADR-232 d10: every create and continue carrying the page's words or context is private. */
+function expectPageContentOnlyInPrivate() {
+  const pageRequests = ledger().filter((row) => row.carriesPage);
+  expect(pageRequests.length).toBeGreaterThan(0);
+  expect(pageRequests.filter((row) => row.landsIn !== "private")).toEqual([]);
+}
+
+/** Opened before Recent chats lists it, so only what this tab sent it as can mark it. */
+async function expectTeamChatWearsTeamMarker() {
+  expect(server.createdAs.get(TEAM_CHAT)).toBe("team");
+  act(() => useLangyStore.getState().selectConversation(TEAM_CHAT));
+  expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+}
+
+const teamMarker = () => screen.queryByRole("button", { name: /^Team/ });
+
+function renderPanel() {
+  return render(<LangySidecar />, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <DesignSystemProvider forcedTheme="light">
+        <LangyHostProvider value={new TeamMemberHost()}>
+          <LangyProvider>{children}</LangyProvider>
+        </LangyHostProvider>
+      </DesignSystemProvider>
+    ),
+  });
+}
+
+async function typeAndSend({
+  user,
+  text,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  text: string;
+}) {
+  const box = await screen.findByRole("textbox");
+  await user.click(box);
+  if (text) await user.type(box, text);
+  await user.keyboard("{Enter}");
+}
+
+/** A new team chat whose first message, the person's own, is sent and waits for its id. */
+async function sendOwnFirstMessageAndHold({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  renderPanel();
+  await waitFor(() => expect(useLangyStore.getState().awaitingOpeningChoice).toBe(false));
+  expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+  const release = holdNextCreate();
+  await typeAndSend({ user, text: OWN });
+  await waitFor(() => expect(server.log).toHaveLength(1));
+  return release;
+}
+
+/** The held create answers with its id; the engine settles once that send is done. */
+async function landFirstSendId(release: () => void) {
+  await act(async () => release());
+  await waitFor(() => expect(engine.read()).toBe("streaming"));
+  await finishTurn();
+}
+
+function seedPageDraft(ask: ReturnType<typeof createLangyAsk>) {
+  act(() => {
+    ask.ask({ draft: PAGE_DRAFT, about: { ref: COSTS_CONTEXT.ref }, context: [COSTS_CONTEXT] });
+    ask.onScreen({ ref: COSTS_CONTEXT.ref });
+  });
+}
+
+beforeEach(() => {
+  server.seq = 0;
+  server.createdAs = new Map();
+  server.holdNextCreate = null;
+  server.log = [];
+  transportRef.current = null;
+  chatSend.sendMessage.mockReset();
+  sendThroughTransport();
+  engine.set("ready");
+  window.localStorage.clear();
+  // A person arriving in the project with nothing chosen yet, as on a first open.
+  useLangyStore.setState({
+    isOpen: true,
+    panelMode: "floating",
+    activeConversationId: null,
+    activeConversationScope: null,
+    historyLoadConversationId: null,
+    awaitingOpeningChoice: true,
+    draftVisibility: null,
+    unconfirmedConversations: {},
+    startedVisibility: {},
+    turnPhase: "idle",
+  });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("given a team member's first message in a new team chat is still sending", () => {
+  describe("when a page writes a draft for them and they send it once the id arrives", () => {
+    /** @scenario A page draft arriving while the first message sends starts its own private chat */
+    it("puts the draft in a new private chat; the team chat keeps its Team marker", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+
+      seedPageDraft(createLangyAsk());
+      await landFirstSendId(release);
+      await typeAndSend({ user, text: "" });
+
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      expectPageContentOnlyInPrivate();
+      await expectTeamChatWearsTeamMarker();
+    });
+  });
+
+  describe("when a page asks a question", () => {
+    /** @scenario A page question asked while the first message sends starts its own private chat */
+    it("asks in a new private chat the page follows; the team chat keeps its marker", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+
+      act(() =>
+        createLangyAsk().ask({
+          question: PAGE_QUESTION,
+          context: [COSTS_CONTEXT],
+          askedFrom: ASKED_FROM,
+        }),
+      );
+      await landFirstSendId(release);
+
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      expectPageContentOnlyInPrivate();
+      expect(useLangyStore.getState().activeConversationId).toBe("conv-2");
+      expect(useLangyStore.getState().askOrigin?.conversationId).toBe("conv-2");
+      await expectTeamChatWearsTeamMarker();
+    });
+  });
+
+  describe("when that page then asks a follow-up", () => {
+    /** @scenario A follow-up from that page goes on in the page's own private chat */
+    it("sends the follow-up into the page's private chat, never the team chat", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      const ask = createLangyAsk();
+
+      act(() => ask.ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+      await landFirstSendId(release);
+      await waitFor(() => expect(server.log).toHaveLength(2));
+      await waitFor(() => expect(engine.read()).toBe("streaming"));
+      await finishTurn();
+      act(() => ask.ask({ question: FOLLOW_UP, askedFrom: ASKED_FROM }));
+
+      await waitFor(() => expect(server.log).toHaveLength(3));
+      expect(ledger()[2]).toMatchObject({ path: "continueConversation", conversationId: "conv-2" });
+      expectPageContentOnlyInPrivate();
+      await expectTeamChatWearsTeamMarker();
+    });
+  });
+
+  describe("when a page writes a draft for them and the team chat's id arrives", () => {
+    /** @scenario A team conversation left by a page's new chat keeps its Team marker */
+    it("shows the page's new chat with no Team marker and the team chat with one", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+
+      seedPageDraft(createLangyAsk());
+      await landFirstSendId(release);
+
+      expect(useLangyStore.getState().activeConversationId).toBeNull();
+      expect(useLangyStore.getState().draft).toBe(PAGE_DRAFT);
+      expect(teamMarker()).toBeNull();
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).toBe("team");
+      await expectTeamChatWearsTeamMarker();
+    });
+  });
+});
