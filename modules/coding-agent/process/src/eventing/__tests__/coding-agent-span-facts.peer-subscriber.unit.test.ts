@@ -1,4 +1,10 @@
-import type { ContributeSpanFactsCommandData } from "@langwatch/coding-agent-contract";
+/**
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
+ */
+import {
+  type ContributeSpanFactsCommandData,
+  contributeSpanFactsCommandDataSchema,
+} from "@langwatch/coding-agent-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
@@ -99,7 +105,11 @@ function spanLane({
   const receivedFacts = CodingAgentReceivedFactsService.create({
     traces,
     commands: createApiFixture<CodingAgentCommandDispatcherService>({
-      contributeSpanFacts: async (data) => void contributed.push(data),
+      // Parses as the contributeSpanFacts command does, so a refused trace id throws here too.
+      contributeSpanFacts: async (data) => {
+        contributeSpanFactsCommandDataSchema.parse(data);
+        contributed.push(data);
+      },
     }),
   });
   const pipeline = buildTestCodingAgentProcessingPipeline(undefined, {
@@ -156,6 +166,28 @@ describe("coding-agent's peer subscriber on trace's span-received fact", () => {
         occurredAt: 1_700_000_000_000,
       });
       expect(contributed[0]?.facts["gen_ai.request.model"]).toBe(MODEL);
+    });
+  });
+
+  describe("when a coding-agent span's trace id addresses no trace", () => {
+    /** @scenario "Coding-agent span facts skip a span whose trace id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("contributes no span facts and completes for %s", async (_, traceId) => {
+      const contributed: ContributeSpanFactsCommandData[] = [];
+      const definition = spanLane({ traces: canonicalisingTraces([]), contributed });
+      const call = claudeModelCall();
+
+      await definition.handle(
+        {
+          ...spanEvent({ data: { ...call, span: { ...call.span, traceId } } }),
+          aggregateId: traceId,
+        },
+        { ...context, aggregateId: traceId },
+      );
+
+      expect(contributed).toEqual([]);
     });
   });
 

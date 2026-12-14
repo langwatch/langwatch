@@ -6,7 +6,7 @@
  */
 import type { ComputeExperimentRunMetricsCommandData } from "@langwatch/experiment-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
+import { traceSummaryLookupInputSchema, type TraceSummaryData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -40,7 +40,11 @@ function setup({
   experimentId?: string | null;
   computeRunMetrics?: (data: ComputeExperimentRunMetricsCommandData) => Promise<void>;
 } = {}) {
-  const findSummary = vi.fn().mockResolvedValue(found);
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn(async (input: unknown) => {
+    traceSummaryLookupInputSchema.parse(input);
+    return found;
+  });
   const findExperimentId = vi.fn().mockResolvedValue(experimentId);
   const compute = vi.fn(computeRunMetrics);
   return {
@@ -94,6 +98,21 @@ describe("the experiment run marker filter", () => {
 });
 
 describe("traceSpanMetricsSync handler", () => {
+  describe("when the settled trace's id addresses no trace", () => {
+    /** @scenario "Experiment's span metrics sync skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("reads no summary, sends nothing and completes for %s", async (_, traceId) => {
+      const { handle, findSummary, computeRunMetrics } = setup();
+
+      await handle({ ...SETTLED, traceId });
+
+      expect(findSummary).not.toHaveBeenCalled();
+      expect(computeRunMetrics).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the settled span carries its own time", () => {
     it("anchors the summary lookup on the span's time", async () => {
       const { handle, findSummary } = setup();

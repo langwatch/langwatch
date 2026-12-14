@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/trace/specs/trace-failed-fact.feature
+ * @see specs/trace-processing/blank-trace-id-consumers.feature
  */
 import { createTenantId } from "@langwatch/eventing";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
@@ -17,6 +18,7 @@ import { RecordTraceFailedCommand } from "../trace-project-milestones.commands.t
 import {
   RECORD_TRACE_FAILED_COMMAND_TYPE,
   type RecordTraceFailedCommandData,
+  recordTraceFailedCommandDataSchema,
 } from "../trace-project-milestones.events.ts";
 import { TraceSummaryFoldProjection } from "../trace-summary.projection.ts";
 import {
@@ -141,6 +143,34 @@ describe("createTraceFailedHandler()", () => {
 
     expect(governance).toEqual([]);
     expect(plain).toHaveLength(1);
+  });
+});
+
+describe("createTraceFailedHandler() on a trace whose id addresses no trace", () => {
+  /** @scenario "A failed span on a trace whose id addresses no trace records no trace_failed" */
+  it.each([
+    ["an empty id", ""],
+    ["an id of NUL bytes", "\u0000\u0000"],
+  ])("records nothing and completes for %s", async (_, traceId) => {
+    const recorded: RecordTraceFailedCommandData[] = [];
+    const handler = createTraceFailedHandler({
+      milestones: {
+        // Parses as the recordTraceFailed command does, so a refused id throws here too.
+        recordTraceFailed: (data) => {
+          recorded.push(recordTraceFailedCommandDataSchema.parse(data));
+          return Promise.resolve();
+        },
+      },
+    });
+    const state = { ...createInitState(), containsErrorStatus: true, attributes: {} };
+
+    await handler(createSpanReceivedEvent({ tenantId: "project-1", occurredAt: NOW }), {
+      tenantId: "project-1",
+      aggregateId: traceId,
+      state,
+    });
+
+    expect(recorded).toEqual([]);
   });
 });
 

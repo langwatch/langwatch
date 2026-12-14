@@ -10,11 +10,13 @@ import { createTenantId, type Event } from "@langwatch/eventing";
  * @vitest-environment node
  * Automation reacts to trace's and evaluation's existing events from its own side (§9).
  * Spec: modules/automation/specs/automation-peer-subscribers.feature
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   ORIGIN_RESOLVED_EVENT_TYPE,
   SPAN_RECEIVED_EVENT_TYPE,
+  traceSummaryLookupInputSchema,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -288,9 +290,11 @@ function service(
   const findRunByEvaluationId = vi.fn<EvaluationApi["findRunByEvaluationId"]>(async () =>
     input.runTraceId === undefined ? null : run(input.runTraceId),
   );
-  const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async () =>
-    input.found === undefined ? summary() : input.found,
-  );
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async (lookup) => {
+    traceSummaryLookupInputSchema.parse(lookup);
+    return input.found === undefined ? summary() : input.found;
+  });
   const reactions = AutomationEvaluationSubscriberService.create({
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
       findActiveTraceTriggersForProject: async () =>
@@ -413,6 +417,21 @@ describe("AutomationEvaluationSubscriberService", () => {
 
       await reactions.handleTraceActivity(traceActivity);
 
+      expect(sent).toEqual([]);
+    });
+  });
+
+  describe("given a trace event whose trace id addresses no trace", () => {
+    /** @scenario "Automation's trace trigger matching skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("reads no summary, records nothing and completes for %s", async (_, traceId) => {
+      const { reactions, sent, findSummary } = service();
+
+      await reactions.handleTraceActivity({ ...traceActivity, traceId });
+
+      expect(findSummary).not.toHaveBeenCalled();
       expect(sent).toEqual([]);
     });
   });

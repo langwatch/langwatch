@@ -14,6 +14,7 @@ import {
   TOPIC_ASSIGNED_EVENT_VERSION_LATEST,
   TRACK_EVENT_SPAN_NAME,
   isSpanReceivedEvent,
+  traceSummaryLookupInputSchema,
   type TraceProcessingEvent,
   type TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -198,8 +199,9 @@ function subscriber(options: {
   const folded: { state: TraceSummaryData | null } = { state: null };
   const lookups: { occurredAtMs?: number; widen?: boolean }[] = [];
   const trigger = createTraceEvaluationTrigger({
+    // Parses its input as TraceService.findSummary does, so a refused id throws here too.
     findSummary: async (input) => {
-      lookups.push(input);
+      lookups.push(traceSummaryLookupInputSchema.parse(input));
       return folded.state;
     },
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
@@ -232,6 +234,31 @@ async function run(
 }
 
 describe("createTraceEvaluationTrigger", () => {
+  describe("given a span event whose trace id addresses no trace", () => {
+    /** @scenario "Evaluation's trace trigger skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])(
+      "reads no summary, queues nothing and completes on the first attempt for %s",
+      async (_, traceId) => {
+        const { built, dispatch, lookups } = subscriber({});
+        built.folded.state = foldState();
+        const event = spanEvent();
+
+        await built.trigger({
+          tenantId: "tenant-1",
+          traceId,
+          event: { type: event.type, occurredAt: event.occurredAt },
+          deliveryAttempt: 1,
+        });
+
+        expect(lookups).toEqual([]);
+        expect(dispatch.sent).toEqual([]);
+      },
+    );
+  });
+
   describe("given a span event", () => {
     describe("when the trigger reads the trace's summary", () => {
       it("anchors the lookup on the span's own time, never on now", async () => {

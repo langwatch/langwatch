@@ -2,10 +2,16 @@
  * @vitest-environment node
  * Spec: specs/traces/explicit-application-origin.feature
  * Spec: specs/trace-processing/backfilled-trace-read-anchor.feature
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
  */
+import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
-import { describe, expect, it, vi } from "vitest";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceSummaryLookupInputSchema,
+  type TraceSummaryData,
+} from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
@@ -17,6 +23,16 @@ import {
 } from "../trace-processing-runtime.pipeline.ts";
 import { createInitState, createSpanReceivedEvent } from "./trace-summary-test.fixtures.ts";
 
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
+
 type Input = TraceProcessingPipelineInput;
 const TRACE_ID = "aaaa0000000000000000000000000001";
 
@@ -27,7 +43,11 @@ function summaryWith(origin?: string): TraceSummaryData {
 
 function compose({ storedSummary }: { storedSummary: TraceSummaryData | null }) {
   const resolveOrigin = vi.fn<Input["commands"]["resolveOrigin"]>(async () => undefined);
-  const findSummary = vi.fn<Input["findSummary"]>(async () => storedSummary);
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn<Input["findSummary"]>(async (input) => {
+    traceSummaryLookupInputSchema.parse(input);
+    return storedSummary;
+  });
   const pipeline = TraceProcessingRuntimeAdapter.create({
     role: "worker",
     authorizeFoldRead: ownProofAuthorizer,
@@ -106,6 +126,35 @@ describe("the composed deferredOriginResolution subscriber", () => {
       await fireArmedJob(subscriber);
 
       expect(resolveOrigin).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the armed job's trace id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
+    /** @scenario "The deferred origin check skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000\u0000\u0000"],
+    ])("reads no summary, resolves nothing and completes for %s", async (_, traceId) => {
+      const { subscriber, resolveOrigin, findSummary } = compose({ storedSummary: summaryWith() });
+
+      await subscriber.definition.handle(
+        createSpanReceivedEvent({ occurredAt: SPAN_OCCURRED_AT }),
+        { tenantId: "tenant-1", aggregateId: traceId, foldState: summaryWith() },
+      );
+
+      expect(findSummary).not.toHaveBeenCalled();
+      expect(resolveOrigin).not.toHaveBeenCalled();
+      expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+        expect.objectContaining({
+          consumer: "trace_processing.deferredOriginResolution",
+          tenantId: "tenant-1",
+          traceIdLength: traceId.length,
+        }),
+      ]);
     });
   });
 });

@@ -1,8 +1,10 @@
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   isSpanReceivedEvent,
   STALE_TRACE_THRESHOLD_MS,
+  traceAddressingOf,
   type ResolveOriginCommandData,
   type TraceProcessingEvent,
   type TraceSummaryData,
@@ -91,11 +93,13 @@ export function createDeferredOriginHandler(
   resolveOrigin: (data: ResolveOriginCommandData) => Promise<void>,
 ): (payload: DeferredOriginPayload) => Promise<void> {
   return async (payload) => {
-    if (!payload.traceId) {
-      logger.warn(
-        { tenantId: payload.tenantId },
-        "Skipping deferred origin resolution: empty traceId on trace event",
-      );
+    const addressing = traceAddressingOf({
+      traceId: payload.traceId,
+      tenantId: payload.tenantId,
+      consumer: `trace_processing.${DEFERRED_ORIGIN_SUBSCRIBER_NAME}`,
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
       return;
     }
     logger.debug(

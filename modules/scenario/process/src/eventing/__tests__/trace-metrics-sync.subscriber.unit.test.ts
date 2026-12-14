@@ -2,10 +2,11 @@
  * @vitest-environment node
  * @unit
  * Scenario's peer reaction to a settled trace: reads trace's fold, sends its own computeRunMetrics.
+ * Spec: specs/trace-processing/blank-trace-id-consumers.feature
  */
 import type { ComputeRunMetricsCommandData } from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
+import { traceSummaryLookupInputSchema, type TraceSummaryData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -30,7 +31,11 @@ function summary(overrides: Partial<TraceSummaryData> = {}): TraceSummaryData {
 }
 
 function setup(found: TraceSummaryData | null) {
-  const findSummary = vi.fn().mockResolvedValue(found);
+  // Parses its input as TraceService.findSummary does, so a refused id throws here too.
+  const findSummary = vi.fn(async (input: unknown) => {
+    traceSummaryLookupInputSchema.parse(input);
+    return found;
+  });
   const computeRunMetrics = vi
     .fn<(data: ComputeRunMetricsCommandData) => Promise<void>>()
     .mockResolvedValue(undefined);
@@ -48,6 +53,21 @@ describe("the trace settle window", () => {
 });
 
 describe("traceSpanMetricsSync handler", () => {
+  describe("when the settled trace's id addresses no trace", () => {
+    /** @scenario "Scenario's span metrics sync skips a trace whose id addresses no trace" */
+    it.each([
+      ["an empty id", ""],
+      ["an id of NUL bytes", "\u0000\u0000"],
+    ])("reads no summary, sends nothing and completes for %s", async (_, traceId) => {
+      const { handle, findSummary, computeRunMetrics } = setup(summary());
+
+      await handle({ ...SETTLED, traceId });
+
+      expect(findSummary).not.toHaveBeenCalled();
+      expect(computeRunMetrics).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the settled trace carries a scenario run id", () => {
     /**
      * @scenario "Scenario's subscriber publishes metrics after the trace settles"

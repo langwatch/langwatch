@@ -1,3 +1,4 @@
+import { addressesATrace } from "../../../features/ingest/trace-addressing.ts";
 import {
   type ExpandRowPayload,
   expandRowPayloadSchema,
@@ -5,9 +6,6 @@ import {
   selectPayloadSchema,
 } from "../schemas.ts";
 import type { ExplorerTransform } from "./types.ts";
-
-/** An id made of nothing addresses no trace, so it never enters a selection. */
-const addressesATrace = (traceId: string): boolean => traceId.trim().length > 0;
 
 /**
  * Replace the selection: the named traces, or every trace the search matches.
