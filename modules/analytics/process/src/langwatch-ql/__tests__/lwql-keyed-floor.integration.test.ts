@@ -56,6 +56,9 @@ const TENANT_A_VERSIONS: Version[] = [
   { trace: "keyed-9", occurredAt: 3, version: 1, name: "stale", tie: "1" },
   { trace: "keyed-9", occurredAt: 1, version: 1, name: "latest", tie: "2" },
   { trace: "keyed-10", occurredAt: 2, version: 1, name: "latest" },
+  // Tied on the version and its tie-break, differing only in name: neither row is the newer.
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-a" },
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-b" },
   // The trace tenant B also holds: every version before the windows below.
   { trace: "keyed-shared", occurredAt: 0.5, version: 1, name: "stale" },
   { trace: "keyed-shared", occurredAt: 0.6, version: 2, name: "latest" },
@@ -232,6 +235,21 @@ describe("given traces whose anchors move between versions, in two tenants shari
       expect(await unfiltered(2, "keyed-9")).toEqual([
         { OccurredAt: `${at(1)}`, TraceName: "latest" },
       ]);
+    });
+
+    /** @scenario "The keyed floored twin of traces returns the rows the view returns for every window" */
+    it("returns one row for a fully tied key, each value from one of its rows", async () => {
+      const tied = (from: string) =>
+        selectRows<{ OccurredAt: string; TraceName: string }>(
+          asTenantA,
+          `SELECT OccurredAt, TraceName FROM ${from} WHERE TraceId = 'tied'`,
+        );
+
+      for (const rows of [await tied(twin(1)), await tied(`${database}.traces`)]) {
+        expect(rows).toHaveLength(1);
+        expect(rows[0]?.OccurredAt).toBe(at(1));
+        expect(["tied-a", "tied-b"]).toContain(rows[0]?.TraceName);
+      }
     });
 
     /** @scenario "The keyed floored twin of traces returns the rows the view returns for every window" */

@@ -530,21 +530,28 @@ describe("given the keyed floored twins", () => {
     });
 
   /** @scenario "The keyed floored twin of traces keeps every version of each key with a version from the bound" */
-  it("keeps each kept key's newest version by set, hashed with the tenant first, unsorted", () => {
+  it("takes each kept key's newest values in one pass, hashed with the tenant first", () => {
     const [statement = ""] = twinOf(traces);
     const hashed = "sipHash128(`TenantId`, `TraceId`)";
+    const newest = "(`UpdatedAt`, `Version`)";
 
     expect(statement).toContain(
-      "  WHERE (`TenantId`, `TraceId`, `UpdatedAt`, `Version`) IN (\n" +
-        "    SELECT `TenantId`, `TraceId`, max(`UpdatedAt`), " +
-        "argMax(`Version`, (`UpdatedAt`, `Version`))\n" +
-        "    FROM langwatch.trace_summaries\n" +
+      "FROM (\n  SELECT `TenantId`, `TraceId`, tupleElement(lwql_newest_1, 1) AS `Attributes`, ",
+    );
+    expect(statement).toContain(
+      "    SELECT `TenantId`, `TraceId`, " +
+        `argMax(tuple(\`Attributes\`), ${newest}) AS lwql_newest_1, `,
+    );
+    expect(statement).toContain(`argMax(tuple(\`UpdatedAt\`), ${newest})`);
+    expect(statement).toContain(
+      "    FROM langwatch.trace_summaries\n" +
         `    WHERE ${hashed} IN (SELECT ${hashed} FROM langwatch.trace_summaries ` +
         "WHERE `OccurredAt` >= {lwql_floor:DateTime64(3)})\n" +
         "    GROUP BY `TenantId`, `TraceId`\n" +
         "  )\n" +
-        "  LIMIT 1 BY `TenantId`, `TraceId`\n",
+        ") AS src",
     );
+    expect(statement).not.toContain("LIMIT 1 BY");
     expect(statement).not.toContain("`UpdatedAt` DESC");
     expect(statement.match(/sipHash128\((?!`TenantId`)/g) ?? []).toEqual([]);
   });
@@ -591,9 +598,10 @@ describe("given the keyed floored twins", () => {
           `WHERE \`${time}\` >= {lwql_floor:DateTime64(3)})\n` +
           `    GROUP BY \`TenantId\`, \`${key}\`\n` +
           `  )\n` +
-          `  LIMIT 1 BY \`TenantId\`, \`${key}\`\n`,
+          ") AS src",
       );
-      expect(statement).not.toContain("`UpdatedAt` DESC");
+      expect(statement).toContain(`argMax(tuple(\`${time}\`), (\`UpdatedAt\`, \`Version\`))`);
+      expect(statement).not.toContain("LIMIT 1 BY");
     },
   );
 });

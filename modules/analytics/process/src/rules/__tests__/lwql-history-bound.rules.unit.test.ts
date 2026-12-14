@@ -40,20 +40,22 @@ describe("given every catalog view", () => {
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
-  it("owes rows read on exactly the keyed floors and two named others", () => {
-    // Floored but not keyed: restatements' Day prunes no granule of a table ordered by key, and
-    // the tool results' twin joins every body of its traces, however early.
-    const named = ["coding_tool_results", "governance_cost_restatements"];
+  it("owes rows read on exactly the keyed floors and three named others", () => {
+    // Floored but not keyed: restatements' Day prunes no granule of a table ordered by key, the
+    // tool results' twin joins every body of its traces, however early, and the session events'
+    // join reads a declarations copy whose every granule holds a session of the window.
+    const named = ["coding_session_events", "coding_tool_results", "governance_cost_restatements"];
     const keyed = LWQL_VIEW_CATALOG.filter((view) => view.dedup.floorKind === "keyed")
       .map(({ name }) => name)
       .toSorted();
     const owing = exemptNames(
-      (exemption) => exemption.kind === "debt" && exemption.waives === "rowsRead",
+      (exemption) => exemption.kind === "debt" && exemption.waives !== "all",
     );
 
     expect(owing).toEqual([...keyed, ...named].toSorted());
     expect(owing).toEqual([
       "billing_events",
+      "coding_session_events",
       "coding_sessions",
       "coding_tool_results",
       "coding_trace_sessions",
@@ -72,6 +74,15 @@ describe("given every catalog view", () => {
       "test_suite_runs",
       "traces",
     ]);
+  });
+
+  /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */
+  it("lets only coding_tool_results' memory grow with history", () => {
+    const growing = exemptNames(
+      (exemption) => exemption.kind === "debt" && exemption.waives === "rowsReadAndMemory",
+    );
+
+    expect(growing).toEqual(["coding_tool_results"]);
   });
 
   /** @scenario "Every deduplicated view floors a bounded read or says why it cannot" */

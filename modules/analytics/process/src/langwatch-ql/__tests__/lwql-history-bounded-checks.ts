@@ -42,8 +42,8 @@ export interface Measured {
   readonly source: SeededSource;
 }
 
-/** A rows-read debt's reads over the hour, three per tenant. */
-export type HistoryPeaks = { name: string; short: Read[]; long: Read[] };
+/** A rows-read debt's reads over the hour, three per tenant, and whether it waives memory. */
+export type HistoryPeaks = { name: string; waivesMemory: boolean; short: Read[]; long: Read[] };
 /** A keyed or joined view's reads over 90 days, three each way. */
 export type WidePeaks = { name: string; twin: Read[]; plain: Read[] };
 /** A floored view's twin set against its plain view, for the longer history. */
@@ -61,6 +61,12 @@ const instant = (ms: number) =>
 export const debtOf = (view: LangWatchQLViewDefinition) => {
   const exemption = view.dedup.historyExemption;
   return exemption?.kind === "debt" ? exemption : undefined;
+};
+
+/** Whether `view`'s debt waives rows read, its memory waived too or not. */
+export const waivesRowsRead = (view: LangWatchQLViewDefinition) => {
+  const waives = debtOf(view)?.waives;
+  return waives === "rowsRead" || waives === "rowsReadAndMemory";
 };
 
 /** The exposed column holding the view's tenant, for a read made without a row policy. */
@@ -123,6 +129,7 @@ function slopes({ served, reference, source }: Measured) {
 
 function slopeFailure(entry: Measured): string[] {
   const waives = debtOf(entry.view)?.waives;
+  const isRowsDebt = waivesRowsRead(entry.view);
   const { rows, bytes } = slopes(entry);
   const refusal = entry.served.long.refusal ?? entry.served.short.refusal;
   // A rows-read debt waives bytes too, which follow the rows its twin keeps; a twin
@@ -136,7 +143,7 @@ function slopeFailure(entry: Measured): string[] {
     refusal !== undefined && waives !== "all" ? `refused (${refusal})` : "",
     waives === undefined && rows > MAX_SLOPE ? `rows ${rows.toFixed(3)}` : "",
     waives === undefined && bytes > MAX_SLOPE ? `bytes ${bytes.toFixed(3)}` : "",
-    waives === "rowsRead" && aboveView.length > 0
+    isRowsDebt && aboveView.length > 0
       ? `bytes over ${MAX_BYTES_OVER_PLAIN}x the plain view's for ` +
         aboveView.map(({ name }) => name).join(", ")
       : "",
@@ -187,7 +194,7 @@ const medianOf = (values: readonly number[]) =>
   values.toSorted((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
 
 function memoryFailure({ peaks, report }: { peaks: HistoryPeaks; report: Report }): string[] {
-  const { name, short, long } = peaks;
+  const { name, waivesMemory, short, long } = peaks;
   const [shortPeak, longPeak] = [median(short), median(long)];
   report[name] = {
     ...report[name],
@@ -200,10 +207,18 @@ function memoryFailure({ peaks, report }: { peaks: HistoryPeaks; report: Report 
   };
   const refused = [...short, ...long].some((run) => run.refusal !== undefined);
   const grows = longPeak > MEMORY_FLOOR_BYTES && longPeak > MAX_MEMORY_RATIO * shortPeak;
-  return refused || grows ? [`${name}: ${mib(shortPeak)} → ${mib(longPeak)} MiB`] : [];
+  const peaked = `${mib(shortPeak)} → ${mib(longPeak)} MiB`;
+  // A memory waiver is stale once the peak stays flat, as a rows-read debt is at 0.05.
+  if (!refused && waivesMemory) {
+    return grows ? [] : [`${name}: waives memory but peaks ${peaked}; waive rows read only`];
+  }
+  return refused || grows ? [`${name}: ${peaked}`] : [];
 }
 
-/** Each rows-read debt refused, or whose median peak grows with history; peaks go in `report`. */
+/**
+ * Each rows-read debt refused, or whose median peak grows with history unless it waives memory,
+ * or that waives memory and stays flat; peaks go in `report`.
+ */
 export const memoryFailures = ({
   measured,
   report,
@@ -219,6 +234,8 @@ function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): s
   const [twinPeak, plainPeak] = [median(twin), median(plain)];
   report[name] = { ...report[name], wideTwinMiB: mib(twinPeak), wideMiB: mib(plainPeak) };
   if (isRefused(twin) && !isRefused(plain)) return [`${name}: refused only through its twin`];
+  // Below the floor a peak is the query's fixed cost, as for the memory check.
+  if (twinPeak <= MEMORY_FLOOR_BYTES) return [];
   if (isRefused(twin) || isRefused(plain) || twinPeak <= plainPeak) return [];
   return [`${name}: twin ${mib(twinPeak)} MiB above plain ${mib(plainPeak)} MiB`];
 }

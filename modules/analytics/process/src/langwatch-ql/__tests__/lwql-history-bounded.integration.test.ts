@@ -51,6 +51,7 @@ import {
   type RowComparison,
   slopeFailures,
   staleDebtFailures,
+  waivesRowsRead,
   type WidePeaks,
   wideFailures,
   windowed,
@@ -207,7 +208,8 @@ class HistoryReader {
       const sql = answered({ view, sql: this.sent(windowed({ view, from: HOUR_FROM })) });
       const short = await this.repeated({ tenant: SHORT_HISTORY, sql });
       const long = await this.repeated({ tenant: LONG_HISTORY, sql });
-      results.push({ name: view.name, short, long });
+      const waivesMemory = debtOf(view)?.waives === "rowsReadAndMemory";
+      results.push({ name: view.name, waivesMemory, short, long });
     }
     return results;
   }
@@ -422,9 +424,7 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
   it(
     "peaks at most 1.5 times higher for the longer history, once above 16 MiB",
     async () => {
-      const waiving = (await floored()).flatMap(({ view }) =>
-        debtOf(view)?.waives === "rowsRead" ? [view] : [],
-      );
+      const waiving = (await floored()).flatMap(({ view }) => (waivesRowsRead(view) ? [view] : []));
       const peaks = await onceIn({
         phases,
         name: "memory",

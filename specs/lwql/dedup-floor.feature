@@ -268,12 +268,13 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given the two projects
     When each such view is read over the hour three times per project, one view at a time
     Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
+    And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once its peak stays within that
 
   @integration
   Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view
     Given the 300-day project
     When each keyed or joined view is read over 90 days three times through its twin and as written
-    Then the twin's median peak memory is no more than the plain view's
+    Then the twin's median peak memory is no more than the plain view's, once above 16 MiB
     And the twin is refused only where the plain view is refused too
 
   @integration
@@ -297,7 +298,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given traces, whose dedup declares a keyed floor on OccurredAt
     When its floored twin is provisioned
     Then the twin keeps the keys whose sipHash128 of the tenant and the trace is among those with a version at or after the bound
-    And it keeps each such key's row at its newest version and tie-break by set, one per key, with no ORDER BY, so its memory does not follow the parts history adds
+    And it takes, in one GROUP BY of the keys with no ORDER BY, each column at the key's newest version and tie-break, so its memory does not follow the parts history adds
     And the tenant column leads every hash
     And a keyed floor on a view whose tenant column is not a dedup key is refused at provisioning, naming the view
 
@@ -313,7 +314,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given evaluations, keyed floor on ScheduledAt, and simulations, keyed floor on StartedAt
     When their floored twins are provisioned
     Then each twin keeps the keys whose sipHash128 of the tenant and the run id is among those with a version at or after the bound
-    And it keeps each such key's row at its newest version and tie-break by set, one per key, with no ORDER BY
+    And it takes, in one GROUP BY of the keys with no ORDER BY, each column at the key's newest version and tie-break
 
   @unit
   Scenario: Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag
@@ -372,6 +373,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When the keyed twin and the view are read with the same bound, before, between, equal to and after those anchors, with >= and with >
     Then both return the expected number of rows and EXCEPT ALL is empty both ways
     And the twin returns each key's latest version, never the newer-looking version the floor let in
+    And for a key whose two rows tie on version and every tie-break, the twin and the view each return one row, each column holding a value of one of the tied rows
     And a self-join with a bound on each side returns the view's rows
     And FINAL, printed beside, is not the reference: its partition pruning drops a newer version an anchor moved back
 

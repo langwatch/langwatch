@@ -43,7 +43,7 @@ import {
   withCatalogueGates,
 } from "./lwql-gate.rules.ts";
 import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
-import { LWQL_KEYED_FLOOR_DEBT } from "./lwql-view-dedup-shape.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE, LWQL_KEYED_FLOOR_DEBT } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * How long after a write a row can be missing from these views. The projections are folded by
@@ -2670,6 +2670,15 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
     floorColumn: "TimeUnixMs",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the declarations copy is unpartitioned and ordered by hashed session, so the window's " +
+        "sessions sit in nearly every granule: its join reads the copy whole until the copy " +
+        "far outnumbers them",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsRead",
+    },
   },
   join: {
     table: "coding_agent_session_events",

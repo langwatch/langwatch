@@ -118,10 +118,10 @@ export const CODING_TOOL_RESULTS: UngatedViewDefinition = {
     historyExemption: {
       kind: "debt",
       reason:
-        "the twin joins every request body of the window's traces, so its reads grow with how " +
-        "long before the window those traces began",
+        "the twin joins every request body of the window's traces, which may have been written " +
+        "across many days before it, so its reads and memory grow with that history",
       issue: LWQL_HISTORY_DEBT_ISSUE,
-      waives: "rowsRead",
+      waives: "rowsReadAndMemory",
     },
   },
   columns: [

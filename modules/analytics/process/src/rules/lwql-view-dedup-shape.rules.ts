@@ -107,7 +107,8 @@ export type LangWatchQLHistoryExemption =
       readonly kind: "debt";
       readonly reason: string;
       readonly issue: string;
-      readonly waives: "rowsRead" | "all";
+      /** `rowsReadAndMemory` lets its peak grow with history too; `all` leaves it unchecked. */
+      readonly waives: "rowsRead" | "rowsReadAndMemory" | "all";
       readonly excuses?: readonly LangWatchQLHistoryBoundExcuse[];
     };
 
