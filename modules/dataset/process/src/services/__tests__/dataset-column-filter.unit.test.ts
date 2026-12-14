@@ -15,9 +15,11 @@ import {
 import type { DatasetChunkRepository } from "../../repositories/dataset-chunk.repository.ts";
 import type { DatasetContentRepository } from "../../repositories/dataset-content.repository.ts";
 import type { DatasetRecordRepository } from "../../repositories/dataset-record.repository.ts";
+import type { DatasetSingleFileRepository } from "../../repositories/dataset-single-file.repository.ts";
 import type { DatasetRepository } from "../../repositories/dataset.repository.ts";
 import { DatasetContentService } from "../dataset-content.service.ts";
 import type { DatasetRequestBoundsService } from "../dataset-request-bounds.service.ts";
+import { DatasetSingleFileService } from "../dataset-single-file.service.ts";
 import { DatasetService } from "../dataset.service.ts";
 
 let activeDataset: Dataset;
@@ -26,6 +28,7 @@ let activeStorage: DatasetChunkRepository;
 const makeService = (overrides: {
   recordRepository?: Partial<DatasetRecordRepository>;
   requestBounds?: DatasetRequestBoundsService;
+  singleFile?: DatasetSingleFileService;
 }) => {
   const repository = createApiFixture<DatasetRepository>(
     {
@@ -54,6 +57,7 @@ const makeService = (overrides: {
     repository,
     records,
     content,
+    singleFile: overrides.singleFile,
     requestBounds: overrides.requestBounds ?? createDatasetTestRequestBounds(),
     attachments: createDatasetTestAttachments(),
     inlineAttachments: createDatasetTestInlineAttachments(),
@@ -213,6 +217,42 @@ describe("dataset column filters", () => {
 
     expect(result.datasetRecords.map((r) => r.entry.text)).toEqual(["b"]);
     expect(result.count).toBe(1);
+  });
+
+  /** @scenario A column filter finds rows beyond the first page on a single-file dataset */
+  it("applies the same filter to a single-file dataset", async () => {
+    const text = JSON.stringify([
+      { id: "r0", entry: { label: "ham", text: "a" } },
+      { id: "r1", entry: { label: "spam", text: "b" } },
+      { id: "r2", entry: { label: "ham", text: "c" } },
+      { id: "r3", entry: { label: "spam", text: "d" } },
+    ]);
+    const files = createApiFixture<DatasetSingleFileRepository>(
+      { getSingleFile: async () => ({ outcome: "found", text }) },
+      "single-file repository",
+    );
+    const singleFile = DatasetSingleFileService.create({
+      files,
+      datasets: createApiFixture<DatasetContentRepository>(),
+      generateId: () => "generated",
+    });
+    const result = await pageWith({
+      service: makeService({ singleFile }),
+      dataset: {
+        ...baseS3Dataset,
+        contentLayout: "postgres",
+        useS3: true,
+        rowCount: null,
+        chunkCount: null,
+        chunkOffsets: null,
+      },
+      limit: 1,
+      columnFilters: [{ column: "label", operator: "is", value: "spam" }],
+    });
+
+    expect(result.datasetRecords.map((r) => r.entry.text)).toEqual(["b"]);
+    expect(result.count).toBe(2);
+    expect(result.totalPages).toBe(2);
   });
 
   /** @scenario A column filter on a dataset over the row limit refuses the read */

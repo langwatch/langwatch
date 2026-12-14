@@ -2,7 +2,7 @@
  * Column filters for the dataset editor: the header funnel with its popover form, and the chips
  * that say what is on. Apply is explicit, because each change scans the whole dataset.
  */
-import type { DatasetColumns } from "@langwatch/dataset-contract";
+import { DATASET_COLUMN_FILTER_VALUE_MAX, type DatasetColumns } from "@langwatch/dataset-contract";
 import { Popover } from "@langwatch/design-system/popover";
 import {
   Box,
@@ -76,6 +76,7 @@ function ColumnFilterForm({
           size="sm"
           aria-label={`${column} contains`}
           placeholder="Contains"
+          maxLength={DATASET_COLUMN_FILTER_VALUE_MAX}
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
@@ -216,6 +217,8 @@ function FilterChip({
     <Box
       display="inline-flex"
       alignItems="center"
+      maxWidth="min(320px, 100%)"
+      minWidth={0}
       borderWidth="1px"
       borderColor="border.emphasized"
       borderRadius="full"
@@ -240,8 +243,10 @@ function FilterChip({
             variant="plain"
             paddingX={2}
             aria-label={`Edit filter ${label}`}
+            title={label}
+            minWidth={0}
           >
-            {label}
+            <Text truncate>{label}</Text>
           </Button>
         </Popover.Trigger>
         <Popover.Content width="280px" padding={3}>
@@ -260,6 +265,7 @@ function FilterChip({
         size="2xs"
         variant="ghost"
         aria-label={`Remove filter ${label}`}
+        flexShrink={0}
         disabled={disabled}
         onClick={onRemove}
       >

@@ -482,10 +482,13 @@ export interface DatasetRecordLookupInputSchema extends Named<
 export const datasetRecordLookupInputSchema: DatasetRecordLookupInputSchema =
   datasetRecordLookupInputSchemaDefinition;
 
+/** The longest value a column filter may carry. */
+export const DATASET_COLUMN_FILTER_VALUE_MAX = 1000;
+
 const datasetColumnFilterSchemaDefinition = z.object({
   column: z.string().min(1),
   operator: z.enum(["contains", "is"]),
-  value: z.string().max(1000),
+  value: z.string().max(DATASET_COLUMN_FILTER_VALUE_MAX),
 });
 export interface DatasetColumnFilterSchema extends Named<
   typeof datasetColumnFilterSchemaDefinition

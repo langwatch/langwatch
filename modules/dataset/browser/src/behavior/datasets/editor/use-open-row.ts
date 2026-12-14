@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CellPosition } from "../../../model/dataset-table-context.tsx";
 import type { EditorRecord } from "../../use-dataset-editor-store.ts";
 
-type Crossing = { edge: "first" | "last"; from: readonly EditorRecord[] };
+type Crossing = { edge: "first" | "last"; from: readonly EditorRecord[]; fromPage: number };
 type Direction = "previous" | "next";
 type Step = { kind: "row"; id: string } | { kind: "page"; page: number; edge: "first" | "last" };
 
@@ -50,19 +50,35 @@ const settleOpenRow = ({
   return { action: "set", id: target?.id };
 };
 
+function returnToCrossingPage({
+  crossing,
+  setPage,
+}: {
+  crossing: { current: Crossing | undefined };
+  setPage: (page: number) => void;
+}) {
+  const from = crossing.current?.fromPage;
+  if (from !== undefined) setPage(from);
+}
+
 /** A failed read leaves the old page's records in the store; stop waiting for the new ones. */
 function useEndCrossingOnFailure({
   hasFailed,
   isCrossing,
   endCrossing,
+  returnToPage,
 }: {
   hasFailed: boolean;
   isCrossing: boolean;
   endCrossing: () => void;
+  returnToPage: () => void;
 }) {
   useEffect(() => {
-    if (hasFailed && isCrossing) endCrossing();
-  }, [hasFailed, isCrossing, endCrossing]);
+    if (!hasFailed || !isCrossing) return;
+    // The store still holds the page left, so the page counter goes back to it.
+    returnToPage();
+    endCrossing();
+  }, [hasFailed, isCrossing, endCrossing, returnToPage]);
 }
 
 /**
@@ -108,7 +124,8 @@ export function useOpenRow({
     setOpenId(undefined);
   }, [endCrossing]);
 
-  useEndCrossingOnFailure({ hasFailed, isCrossing, endCrossing });
+  const returnToPage = useCallback(() => returnToCrossingPage({ crossing, setPage }), [setPage]);
+  useEndCrossingOnFailure({ hasFailed, isCrossing, endCrossing, returnToPage });
 
   useEffect(() => {
     if (openId === undefined || !isSettled) return;
@@ -129,7 +146,7 @@ export function useOpenRow({
     if (step?.kind === "row") {
       setOpenId(step.id);
     } else if (step) {
-      crossing.current = { edge: step.edge, from: records };
+      crossing.current = { edge: step.edge, from: records, fromPage: currentPage };
       setIsCrossing(true);
       clearRowSelection();
       setPage(step.page);

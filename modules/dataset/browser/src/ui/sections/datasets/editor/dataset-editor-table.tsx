@@ -197,6 +197,34 @@ function displayedRowCount({
   return rowCount;
 }
 
+function editorColumnTypes({
+  databaseColumns,
+  inMemoryColumns,
+  isDatabase,
+}: {
+  databaseColumns: unknown;
+  inMemoryColumns: DatasetColumns | undefined;
+  isDatabase: boolean;
+}): DatasetColumns {
+  if (isDatabase) return (databaseColumns ?? []) as DatasetColumns;
+  return inMemoryColumns ?? [];
+}
+
+/** The total the panel title reports, never below the rows this page already holds locally. */
+function rowPanelTotal({
+  totalRecordCount,
+  currentPage,
+  pageSize,
+  rowCount,
+}: {
+  totalRecordCount: number;
+  currentPage: number;
+  pageSize: number;
+  rowCount: number;
+}) {
+  return Math.max(totalRecordCount, (currentPage - 1) * pageSize + rowCount);
+}
+
 function rowCountLabel({
   isSearching,
   isMatchCountKnown,
@@ -856,9 +884,11 @@ export function DatasetEditorTable({
   const datasetName = datasetId ? databaseDataset.data?.name : inMemoryDataset?.name;
   const columnTypes: DatasetColumns = useMemo(
     () =>
-      datasetId
-        ? ((databaseDataset.data?.columnTypes ?? []) as DatasetColumns)
-        : (inMemoryDataset?.columnTypes ?? []),
+      editorColumnTypes({
+        databaseColumns: databaseDataset.data?.columnTypes,
+        inMemoryColumns: inMemoryDataset?.columnTypes,
+        isDatabase: !!datasetId,
+      }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- in-memory columns sync on load only
     [datasetId, databaseDataset.data],
   );
@@ -1320,7 +1350,7 @@ export function DatasetEditorTable({
 
       <RowPanelView
         rowPanel={rowPanel}
-        total={totalRecordCount}
+        total={rowPanelTotal({ totalRecordCount, currentPage, pageSize, rowCount })}
         isNarrowed={isSearching}
         columns={columns}
         isEditing={!!editingCell}

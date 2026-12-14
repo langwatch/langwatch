@@ -519,6 +519,41 @@ describe("given the row panel", () => {
     expect(await screen.findByText("Match 50 of 119")).toBeInTheDocument();
   });
 
+  /** @scenario Previous and next follow the filtered order across pages */
+  it("goes back to the page it left when the next page cannot be read", async () => {
+    const user = userEvent.setup();
+    const requests = serve(manyRows);
+    renderEditor();
+    await user.click(await screen.findByRole("button", { name: "Open row 50" }));
+    expect(await screen.findByText("Row 50 of 120")).toBeInTheDocument();
+
+    const ok = listPaginatedQuery.getMockImplementation()!;
+    listPaginatedQuery.mockImplementation((input: Request) =>
+      (input?.page ?? 1) > 1
+        ? { data: undefined, error: new Error("down"), isLoading: false, refetch: vi.fn() }
+        : ok(input),
+    );
+    await user.click(screen.getByRole("button", { name: "Next row" }));
+    await waitFor(() => expect(requests.at(-1)?.page).toBe(1));
+    expect(await screen.findByText("Row 50 of 120")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Next row" }));
+    await waitFor(() => expect(requests.at(-1)?.page).toBe(1));
+    expect(requests.some((request) => request.page === 3)).toBe(false);
+  });
+
+  /** @scenario The panel shows an unsaved edit */
+  it("never reports a position past the total for a row just added", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    await user.click(await screen.findByTestId("add-row"));
+    await user.click(await screen.findByRole("button", { name: "Open row 4" }));
+
+    expect(await screen.findByText("Row 4 of 4")).toBeInTheDocument();
+  });
+
   it("disables previous on the first row of the dataset", async () => {
     const user = userEvent.setup();
     serve(smallRows);
