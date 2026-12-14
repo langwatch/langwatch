@@ -14,7 +14,7 @@ import {
 } from "@langwatch/experiment-contract";
 import type { SerializedHandledError } from "@langwatch/handled-error";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -408,14 +408,21 @@ const streamExecution = async ({
   sink,
   onRunStarted,
   openLiteMemberRestriction,
+  experimentId,
 }: {
   request: NonNullable<ReturnType<typeof buildExecutionRequest>>["request"];
   executingCells: Set<string>;
   sink: ExecutionSink;
   onRunStarted?: (runId: string) => void;
   openLiteMemberRestriction?: OpenLiteMemberRestriction;
+  /** The experiment the run was started on. */
+  experimentId: string | undefined;
 }): Promise<void> => {
+  // The run goes on at the server after another experiment is opened, but the editor
+  // now holds that one: only a load sets an id, so a different id means a switch.
+  const isOpen = () => useEvaluationsV3Store.getState().experimentId === experimentId;
   const release = () => {
+    if (!isOpen()) return;
     useEvaluationsV3Store.setState((state) => ({
       results: resultsAfterRun({ results: state.results, executingCells }),
     }));
@@ -427,13 +434,13 @@ const streamExecution = async ({
       onEvent: (event) => {
         // Before the fold, so a caller waiting on the id hears it as soon as it exists.
         if (event.type === "execution_started") onRunStarted?.(event.runId);
-        applyExecutionEvent(event, sink);
+        if (isOpen()) applyExecutionEvent(event, sink);
       },
       shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
       timeout: 30_000, // 30s to connect
       chunkTimeout: 300_000, // 5min between events
       onError: (err) => {
-        failExecution({ err, sink });
+        if (isOpen()) failExecution({ err, sink });
         release();
         if (reportLiteMemberRestriction({ err, openLiteMemberRestriction })) return;
         showErrorToast({ error: err, fallbackTitle: "Couldn't run the evaluation" });
@@ -441,7 +448,7 @@ const streamExecution = async ({
     });
     release();
   } catch (err) {
-    failExecution({ err, sink });
+    if (isOpen()) failExecution({ err, sink });
     release();
   }
 };
@@ -527,6 +534,20 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
     [setResults],
   );
 
+  // The status, run id and progress belong to the experiment shown: opening another one
+  // leaves them idle, while the run itself goes on at the server.
+  const shownExperimentId = useRef(experimentId);
+  useEffect(() => {
+    if (shownExperimentId.current === experimentId) return;
+    shownExperimentId.current = experimentId;
+    setStatus("idle");
+    setRunId(null);
+    setProgress({ completed: 0, total: 0 });
+    setTotalCost(0);
+    setError(null);
+    setIsAborting(false);
+  }, [experimentId]);
+
   /**
    * Start execution
    */
@@ -581,6 +602,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         request,
         executingCells: executingCellsSet,
         sink,
+        experimentId: experimentId ?? undefined,
         onRunStarted: options?.onRunStarted,
         openLiteMemberRestriction: upgradeModal
           ? (request) => upgradeModal.openLiteMemberRestriction(request)
