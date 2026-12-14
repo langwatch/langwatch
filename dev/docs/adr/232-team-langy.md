@@ -130,7 +130,8 @@ Each decision carries one label, or none:
      exist.
    - **Decided: any team member may stop a running turn, and a former member's messages keep
      their author's name** (product owner, 2026-12-14). A private conversation's turn is stopped
-     by its author or its owner only.
+     by its author or its owner only. The turn's author may stop it even with team Langy off or a
+     failed membership check; a member confirmed removed is refused.
    - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
      posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
 

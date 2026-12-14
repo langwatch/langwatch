@@ -6,7 +6,11 @@ import {
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 
-import { LangyTeamReadGateService } from "../../../services/langy-team-read-gate.service.ts";
+import {
+  type AskTeam,
+  LANGY_TEAM_READ,
+  LangyTeamReadGateService,
+} from "../../../services/langy-team-read-gate.service.ts";
 import { type LangyTurnServiceDependencies } from "./langy-turn-shared.service.ts";
 import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 
@@ -39,19 +43,20 @@ export class LangyTurnStopService {
   }): Promise<void> {
     const { tokenBuffer, worker, conversations, accessStore, localWork } = this.deps;
     const team = LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId });
-    // A send's own check: a team conversation asks membership live and refuses anything but a
-    // member as not found, the turn's author included once they leave (ADR-232 decision 9).
-    await conversations.ensureConversation({
-      projectId,
-      userId,
-      conversationId,
-      team,
-    });
     const isActor = await accessStore.isTurnActor({
       projectId,
       conversationId,
       turnId,
       userId,
+    });
+    const context = { projectId, conversationId, turnId };
+    // A send's own check, which refuses anything but a member as not found; the turn's author is
+    // refused only once confirmed off the team (ADR-232 decision 9).
+    await conversations.ensureConversation({
+      projectId,
+      userId,
+      conversationId,
+      team: isActor ? this.authorTeam({ team, context }) : team,
     });
     if (!isActor) {
       const conversation = await conversations.findByIdVisible({
@@ -113,6 +118,23 @@ export class LangyTurnStopService {
         "part of the langy stop failed after the stopped terminal was recorded",
       );
     }
+  }
+
+  /** The author's team answer: team Langy off or a failed check still lets them stop. */
+  private authorTeam({
+    team,
+    context,
+  }: {
+    team: AskTeam;
+    context: { projectId: string; conversationId: string; turnId: string };
+  }): AskTeam {
+    return async () => {
+      const answer = await team().catch((error: unknown) => {
+        logger.warn({ ...context, error }, "team gate failed; letting the turn's author stop it");
+        return LANGY_TEAM_READ.MEMBER;
+      });
+      return answer === LANGY_TEAM_READ.NOT_MEMBER ? answer : LANGY_TEAM_READ.MEMBER;
+    };
   }
 
   /** Lets Stop answer when the local-work cancel stalls; the cancel itself keeps running. */

@@ -585,54 +585,54 @@ describe("given a team conversation in the project", () => {
   });
 
   describe("when team Langy is switched off and its starter stops the turn they sent", () => {
-    /** @scenario "Its starter's own stop is refused while team Langy is switched off" */
-    it("refuses the stop as for a missing conversation without asking membership, and leaves the turn running", async () => {
+    /** @scenario "Its starter can still stop their own turn while team Langy is switched off" */
+    it("records the stop without asking membership", async () => {
       const { conversations, teamGate, asked, releaseAsks } = await setup({
         released: false,
         teamTurnId: "turn_1",
       });
-      const { stop, expectNoStop } = stopTurnIn({
+      const { stop, finalizeTurn } = stopTurnIn({
         conversations,
         teamGate,
         userId: STARTER,
         isTurnActor: true,
       });
 
-      await expect(stop()).rejects.toMatchObject({
-        ...NOT_FOUND,
-        meta: { conversationId: TEAM_CONVERSATION },
-      });
+      await stop();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
       expect(releaseAsks).toEqual([`${STARTER}@organization_1`]);
       expect(asked).toEqual([]);
-      expectNoStop();
     });
   });
 
   describe("when asking membership fails while its starter stops the turn they sent", () => {
-    /** @scenario "Its starter's own stop is refused unless their membership check answers member" */
-    it("refuses the stop as for a missing conversation and leaves the turn running", async () => {
+    /** @scenario "Its starter can still stop their own turn when their membership check fails" */
+    it("records the stop", async () => {
       const { conversations, teamGate, asked } = await setup({
         membershipFails: true,
         teamTurnId: "turn_1",
       });
-      const { stop, expectNoStop } = stopTurnIn({
+      const { stop, finalizeTurn } = stopTurnIn({
         conversations,
         teamGate,
         userId: STARTER,
         isTurnActor: true,
       });
 
-      await expect(stop()).rejects.toMatchObject({
-        ...NOT_FOUND,
-        meta: { conversationId: TEAM_CONVERSATION },
-      });
+      await stop();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
       expect(asked).toEqual([STARTER]);
-      expectNoStop();
     });
   });
 
   describe("when its starter, taken off the team, stops the turn they sent", () => {
-    /** @scenario "Its starter's own stop is refused unless their membership check answers member" */
+    /** @scenario "Someone off the team cannot stop Langy's answer in a team conversation" */
     it("refuses the stop as for a missing conversation and leaves the turn running", async () => {
       const { conversations, teamGate, team, asked } = await setup({ teamTurnId: "turn_1" });
       team.delete(STARTER);
