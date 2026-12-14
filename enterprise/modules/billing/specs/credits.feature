@@ -282,6 +282,7 @@ Feature: Prepaid credits are bought once and spent first
     @unit
     Scenario Outline: The payer follows credits, then the monthly bill, then nobody
       Given an organisation whose credit balance is <balance> and which is <billing>
+      And a usage-billed organisation's subscription carries the PII price line
       Then the payer is <payer>
 
       Examples:
@@ -300,6 +301,13 @@ Feature: Prepaid credits are bought once and spent first
         | billing          | payer        |
         | usage-billed     | monthly_bill |
         | not usage-billed | unknown      |
+
+    @unit
+    Scenario: A usage-billed organisation with no PII price line falls back at $0 credits
+      Given a usage-billed organisation with no credit left
+      And its subscription has no PII price line, or one added after now
+      Then the payer is none, so Strict falls back to the basic check
+      And a PII price line that cannot be read counts as there, so the payer is monthly_bill
 
   Rule: The monthly report bills only what credits did not pay
 

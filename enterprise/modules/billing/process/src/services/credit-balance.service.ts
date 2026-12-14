@@ -41,6 +41,7 @@ import {
 } from "../rules/credit-allocation.rules.ts";
 import { creditPayerOf } from "../rules/credit-payer.rules.ts";
 import { billingMonthWindowMs } from "../rules/instant-eval-meter.rules.ts";
+import { isLinePayableAt, type PriceLine } from "../rules/price-line.rules.ts";
 import { usageBilledOf } from "../rules/usage-billed.rules.ts";
 
 const logger = createLogger("langwatch:billing:credits");
@@ -60,6 +61,8 @@ interface CreditBalancePeers {
   findSpendSumsByRequestType(input: SpendSumsByRequestTypeQuery): Promise<BillingGatewaySpendSum[]>;
   /** The monthly report's organization read: whether the organization is usage-billed. */
   getOrganizationForBilling(organizationId: string): Promise<BillingReportOrganizationLookup>;
+  /** The customer's PII price line as the monthly report reads it (ADR-201 decision 15). */
+  findPiiPriceLine(input: { stripeCustomerId: string; atMs: number }): Promise<PriceLine>;
   /** The plan Plan & billing shows, for its label and its currency. */
   getActivePlan(organizationId: string): Promise<{ type: string; free: boolean }>;
   /** The reader's currency where no Growth plan names one. */
@@ -108,8 +111,11 @@ export class CreditBalanceService {
     if (balanceNanoUsd !== null && balanceNanoUsd > 0) {
       return { payer: "credits", balanceNanoUsd };
     }
-    const usageBilled = await this.#isUsageBilled({ organizationId });
-    return { payer: creditPayerOf({ balanceNanoUsd, usageBilled }), balanceNanoUsd };
+    const { monthlyBillPays } = await this.#billing({ organizationId });
+    return {
+      payer: creditPayerOf({ balanceNanoUsd, usageBilled: monthlyBillPays }),
+      balanceNanoUsd,
+    };
   }
 
   /**
@@ -161,7 +167,7 @@ export class CreditBalanceService {
     const nowMs = now.epochMilliseconds;
     const month = billingMonthWindowMs(billingMonthOf({ now }));
     const records = await this.peers.findPurchases({ organizationId });
-    const [ledger, plan, usageBilled] = await Promise.all([
+    const [ledger, plan, { usageBilled, monthlyBillPays }] = await Promise.all([
       this.#ledger({
         organizationId,
         records,
@@ -169,7 +175,7 @@ export class CreditBalanceService {
         toMs: Infinity,
       }),
       this.peers.getActivePlan(organizationId),
-      this.#isUsageBilled({ organizationId }),
+      this.#billing({ organizationId }),
     ]);
     // No purchase could pay this month: nothing is allocated, and none of them has money usable now.
     const allocated: CreditLedger =
@@ -185,7 +191,7 @@ export class CreditBalanceService {
       available,
       balanceUsd,
       runningLow: balanceNanoUsd > 0 && balanceUsd <= CREDIT_RUNNING_LOW_USD,
-      payer: creditPayerOf({ balanceNanoUsd, usageBilled }),
+      payer: creditPayerOf({ balanceNanoUsd, usageBilled: monthlyBillPays }),
       planLabel: planLabelOf({ usageBilled, free: plan.free }),
       currency: parseGrowthSeatPlanType(plan.type)?.currency ?? this.peers.detectCurrency(request),
       spentFromCreditsThisMonthUsd: usdOf(
@@ -221,9 +227,30 @@ export class CreditBalanceService {
     return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs });
   }
 
-  async #isUsageBilled({ organizationId }: { organizationId: string }): Promise<boolean> {
-    const lookup = await this.peers.getOrganizationForBilling(organizationId);
-    return usageBilledOf({ lookup }).usageBilled;
+  /**
+   * Whether the organization is usage-billed, and whether its bill can charge Strict now: a PII
+   * price line is on the subscription (owner, 2026-12-14). A line that cannot be read counts as
+   * there, as a failed balance read does (decision 8).
+   */
+  async #billing({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ usageBilled: boolean; monthlyBillPays: boolean }> {
+    const verdict = usageBilledOf({
+      lookup: await this.peers.getOrganizationForBilling(organizationId),
+    });
+    if (!verdict.usageBilled) return { usageBilled: false, monthlyBillPays: false };
+    const atMs = this.now().epochMilliseconds;
+    const { stripeCustomerId } = verdict.organization;
+    const monthlyBillPays = await this.peers
+      .findPiiPriceLine({ stripeCustomerId, atMs })
+      .then((line) => isLinePayableAt({ line, atMs }))
+      .catch((error: unknown) => {
+        logger.error({ organizationId, error }, "could not read the PII price line");
+        return true;
+      });
+    return { usageBilled: true, monthlyBillPays };
   }
 
   /**

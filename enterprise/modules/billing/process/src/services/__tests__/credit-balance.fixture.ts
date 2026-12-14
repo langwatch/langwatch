@@ -12,6 +12,7 @@ import type { BillingReportOrganizationLookup } from "../../repositories/billing
 import { MemoryBillingGatewaySpendRepository } from "../../repositories/memory/memory.billing-gateway-spend.repository.ts";
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
 import { MemoryCreditPurchaseRepository } from "../../repositories/memory/memory.credit-purchase.repository.ts";
+import type { PriceLine } from "../../rules/price-line.rules.ts";
 import { CreditBalanceService } from "../credit-balance.service.ts";
 
 export const ORG = "org_1";
@@ -29,6 +30,9 @@ export const USAGE_BILLED: BillingReportOrganizationLookup = {
     growthSeatPeriods: [{ startMs: null, endMs: null }],
   },
 };
+/** A PII price line on the subscription since the epoch, so the bill can charge every row. */
+const LINE_SINCE_EPOCH: PriceLine = { carried: true, addedAtMs: 0 };
+
 export const NOT_USAGE_BILLED: BillingReportOrganizationLookup = { outcome: "not_usage_billed" };
 
 export const instantOf = (ms: number): Instant => Temporal.Instant.fromEpochMilliseconds(ms);
@@ -54,7 +58,17 @@ export function creditsWorld({
   const rowReads: SpendSumsByRequestTypeQuery[] = [];
   /** How many rows or sums each spend read answered. */
   const answeredSizes: number[] = [];
-  const state = { nowMs, lookup, acceptedAtMs, plan, ledgerFails: false, lookupFails: false };
+  const state = {
+    nowMs,
+    lookup,
+    acceptedAtMs,
+    plan,
+    ledgerFails: false,
+    lookupFails: false,
+    /** The subscription's PII price line: carried since the epoch unless a test moves it. */
+    piiLine: LINE_SINCE_EPOCH,
+    piiLineFails: false,
+  };
   const credits = CreditBalanceService.create({
     findPurchases: (input) => purchases.findByOrganization(input),
     isSpendSourceAvailable: () => ledger.isSpendSourceAvailable(),
@@ -70,6 +84,10 @@ export function creditsWorld({
     getOrganizationForBilling: async () => {
       if (state.lookupFails) throw new Error("Postgres is unreachable");
       return state.lookup;
+    },
+    findPiiPriceLine: async () => {
+      if (state.piiLineFails) throw new Error("Stripe is unreachable");
+      return state.piiLine;
     },
     getActivePlan: async () => state.plan,
     detectCurrency: () => detectedCurrency,

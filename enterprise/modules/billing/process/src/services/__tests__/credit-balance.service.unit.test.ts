@@ -64,6 +64,45 @@ describe("CreditBalanceService", () => {
     });
   });
 
+  describe("given a usage-billed organisation whose subscription has no payable PII price line", () => {
+    /** @scenario "A usage-billed organisation with no PII price line falls back at $0 credits" */
+    it.each([
+      { line: "no line", piiLine: { carried: false } as const },
+      { line: "a line added after now", piiLine: { carried: true, addedAtMs: NOW_MS + DAY_MS } },
+    ])("answers none with $line, since the bill could not charge it", async ({ piiLine }) => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup: USAGE_BILLED });
+      world.state.piiLine = piiLine;
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "none",
+        balanceNanoUsd: 0,
+      });
+      await expect(world.credits.summary({ ...ORG, available: true })).resolves.toMatchObject({
+        payer: "none",
+        planLabel: "pay_as_you_go",
+      });
+    });
+
+    it("answers credits while a balance is left, without asking for the line", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup: USAGE_BILLED });
+      world.state.piiLine = { carried: false };
+      world.state.piiLineFails = true;
+      await world.buy({ usd: 5, atMs: NOW_MS - DAY_MS });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toMatchObject({ payer: "credits" });
+    });
+
+    it("answers monthly_bill when the line cannot be read, as a failed balance read does", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup: USAGE_BILLED });
+      world.state.piiLineFails = true;
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toEqual({
+        payer: "monthly_bill",
+        balanceNanoUsd: 0,
+      });
+    });
+  });
+
   describe("given the organisation lookup itself fails", () => {
     it("throws, which the caller treats as unknown", async () => {
       const world = creditsWorld({ nowMs: NOW_MS });

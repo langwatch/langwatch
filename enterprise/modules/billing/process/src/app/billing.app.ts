@@ -35,6 +35,8 @@ import {
   type ConnectedOnboardRequest,
   type ConnectedRenewRequest,
   getStripeEnvironmentFromNodeEnv,
+  GROWTH_PII_REDACTION_PRICE_NAMES,
+  usagePriceNames,
   type RenewalCompletion,
   type ReportUsageForMonthCommandData,
   type ResourceLimitNotifierInput,
@@ -96,6 +98,7 @@ import { LicensePurchaseService } from "../features/license-purchase/services/li
 import { LicenseRenewalService } from "../features/license-purchase/services/license-renewal.service.ts";
 import { LicensingLicenseGeneratorService } from "../features/license-purchase/services/licensing-license-generator.service.ts";
 import type { BillingRepositories } from "../repositories/billing.repositories.ts";
+import { billingMonthOf } from "../rules/billing-month.rules.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
 import { isStripeTestModeKey } from "../rules/stripe-mode.rules.ts";
 import {
@@ -599,6 +602,8 @@ export class BillingModule
       facts,
       subscriptionPlans,
       credits,
+      stripeSubscriptions: stripe?.channels.subscriptions,
+      nodeEnvironment,
     });
     const gate = {
       authorization: peers.authorization,
@@ -1403,6 +1408,8 @@ export class BillingModule
     facts,
     subscriptionPlans,
     credits,
+    stripeSubscriptions,
+    nodeEnvironment,
   }: {
     repositories: Pick<
       BillingRepositories,
@@ -1411,6 +1418,8 @@ export class BillingModule
     facts: ConnectedCustomerFactsService;
     subscriptionPlans: SaaSPlanProviderService;
     credits: CreditsComposition | undefined;
+    stripeSubscriptions: StripeSubscriptionsChannel | undefined;
+    nodeEnvironment: string | undefined;
   }): CreditBalanceService {
     const { creditPurchases, gatewaySpend, reportOrganizations } = repositories;
     const ranOut =
@@ -1436,6 +1445,22 @@ export class BillingModule
       findSpendSumsByRequestType: (input) => gatewaySpend.findSpendSumsByRequestType(input),
       getOrganizationForBilling: (organizationId) =>
         reportOrganizations.getOrganizationForBilling(organizationId),
+      findPiiPriceLine: async ({ stripeCustomerId, atMs }) => {
+        if (stripeSubscriptions === void 0) return { carried: false };
+        const { prices } = BillingPriceCatalogue.create(
+          getStripeEnvironmentFromNodeEnv(nodeEnvironment),
+        );
+        return priceLineOf({
+          subscriptions: await stripeSubscriptions.listCustomerSubscriptions({
+            customerId: stripeCustomerId,
+          }),
+          prices: usagePriceNames(GROWTH_PII_REDACTION_PRICE_NAMES).map((priceName) => ({
+            priceName,
+            priceId: prices[priceName],
+          })),
+          billingMonth: billingMonthOf({ now: Temporal.Instant.fromEpochMilliseconds(atMs) }),
+        });
+      },
       getActivePlan: (organizationId) => subscriptionPlans.getActivePlan(organizationId),
       detectCurrency: (request) => CurrencyService.create().detect(request).currency,
     });
