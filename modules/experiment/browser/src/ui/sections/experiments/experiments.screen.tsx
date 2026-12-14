@@ -20,11 +20,9 @@ import {
 import { useCopyExperiment } from "../../../behavior/experiments/use-copy-experiment.ts";
 import { useCreateExperiment } from "../../../behavior/experiments/use-create-experiment.ts";
 import { useDeleteExperiment } from "../../../behavior/experiments/use-delete-experiment.ts";
-import {
-  useExperimentListControls,
-  useVisibleExperiments,
-} from "../../../behavior/experiments/use-experiment-list-view.ts";
+import { useExperimentListControls } from "../../../behavior/experiments/use-experiment-list-view.ts";
 import { useNarrowedExperiments } from "../../../behavior/experiments/use-narrowed-experiments.ts";
+import { useVisibleExperiments } from "../../../behavior/experiments/use-visible-experiments.ts";
 import { SetupWithAgentButton } from "../../../behavior/lent-setup-with-agent-button.tsx";
 import { kindOptions } from "../../../model/experiments/experiment-list-filter.ts";
 import { NARROWED_PAGE_SIZE } from "../../../model/experiments/experiment-list-pages.ts";
