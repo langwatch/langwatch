@@ -143,3 +143,22 @@ Feature: Replicating an experiment creates an independent copy
     When another experiment is opened and the first is opened again
     Then the editor shows the first experiment with its edit once the save has landed
     And its version is the one the save was acknowledged at, so the next save is not refused
+
+  @integration
+  Scenario: Dataset changes queued when another experiment is opened are still saved
+    Given a saved dataset of the editor has a cell edit or a row deletion that has not been sent yet
+    When another experiment is opened within the dataset sync delay
+    Then the edit or deletion is sent once, to its own dataset, with the full record for an edit
+    And nothing of it is kept for the other experiment
+
+  @integration
+  Scenario: A view-only reader sends no dataset changes when another experiment is opened
+    Given a reader who cannot save has dataset changes queued
+    When another experiment is opened
+    Then no dataset write is sent
+
+  @integration
+  Scenario: A dataset change that cannot be sent when another experiment is opened is told
+    Given a row deletion is queued
+    When another experiment is opened and the deletion is refused
+    Then an error is shown

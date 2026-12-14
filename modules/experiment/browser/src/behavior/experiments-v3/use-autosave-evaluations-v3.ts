@@ -25,6 +25,7 @@ import {
 import { isAccessRefusal } from "../../model/experiments-v3/workbench-access.ts";
 import { captureException, toError } from "../../model/posthog-error-capture.ts";
 import { experimentApi } from "../experiment-api.ts";
+import { flushLeftDatasetChanges } from "./send-left-dataset-changes.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 import {
   readWorkbenchAccess,
@@ -677,12 +678,14 @@ export const useAutosaveEvaluationsV3 = () => {
   /** Edits made since the last save go to the experiment being left, not into the next one. */
   const leaveExperiment = useCallback(
     (left: EvaluationsV3Store) => {
+      // Dataset edits wait out their own debounce, which the reset below would cancel.
+      flushLeftDatasetChanges({ left, projectId: project?.id });
       const snapshot = JSON.stringify(buildPersistedState(left));
       // Not what the server has, and not what a save already on its way carries.
       const known = [lastSavedRef.current, lastSentRef.current?.snapshot];
       if (!known.includes(snapshot)) void queueSave(left);
     },
-    [queueSave],
+    [queueSave, project?.id],
   );
 
   const { routerSlug, shouldLoadExisting, existingExperiment, loadedSlugRef } = useWorkbenchLoad({
