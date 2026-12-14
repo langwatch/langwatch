@@ -54,6 +54,9 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
 }));
+vi.mock("../../../../behavior/experiments/use-narrowed-experiments.ts", () => ({
+  useNarrowedExperiments: ({ first }: { first: { rows: unknown } }) => first.rows,
+}));
 vi.mock("../../../../behavior/experiments/use-copy-experiment.ts", () => ({
   useCopyExperiment: () => ({ copyExperimentTo: vi.fn(), isCopying: false }),
 }));
@@ -561,7 +564,7 @@ describe("given the experiments list", () => {
   });
 
   describe("when the latest run is running or stopped", () => {
-    /** @scenario A running row shows how far it is */
+    /** @scenario A running row says Running only */
     it("shows no change chip for the running run in the history", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const live = { createdAt: NOW - 1000, updatedAt: NOW, finishedAt: null };
@@ -798,13 +801,13 @@ describe("given the toolbar above the list", () => {
   });
 
   describe("when something is typed in the search box", () => {
-    /** @scenario Searching loads every experiment once and filters here */
+    /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("loads every experiment in one call and shows only the matching rows", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithDesignSystem(<ExperimentsPage />);
       expect(server.listInputs.at(-1)).toMatchObject({ pageOffset: 0, pageSize: 25 });
       await user.type(screen.getByRole("searchbox", { name: "Search experiments" }), "tickets");
-      expect(server.listInputs.at(-1)).toMatchObject({ pageOffset: 0, pageSize: 10_000 });
+      expect(server.listInputs.at(-1)).toMatchObject({ pageOffset: 0, pageSize: 100 });
       // the name of one and the dataset of another both contain "tickets"
       expect(screen.getByTestId("experiment-row-e1")).toBeTruthy();
       expect(screen.getByTestId("experiment-row-e2")).toBeTruthy();
@@ -814,7 +817,7 @@ describe("given the toolbar above the list", () => {
       expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 25 });
     });
 
-    /** @scenario Searching loads every experiment once and filters here */
+    /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("says so when nothing matches", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithDesignSystem(<ExperimentsPage />);
@@ -824,7 +827,7 @@ describe("given the toolbar above the list", () => {
   });
 
   describe("when the Ran via filter is used", () => {
-    /** @scenario Searching loads every experiment once and filters here */
+    /** @scenario Searching reads the experiments in pages of 100 and filters here */
     it("keeps only the experiments of that kind", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithDesignSystem(<ExperimentsPage />);
@@ -1308,7 +1311,7 @@ describe("given the Status filter", () => {
     expect(screen.getByTestId("experiment-row-e2")).toBeTruthy();
     for (const id of ["e1", "e3", "e4"])
       expect(screen.queryByTestId(`experiment-row-${id}`)).toBeNull();
-    expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 10_000 });
+    expect(server.listInputs.at(-1)).toMatchObject({ pageSize: 100 });
     expect(server.listIntervals.at(-1)).toBeUndefined();
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Status: Running" }));

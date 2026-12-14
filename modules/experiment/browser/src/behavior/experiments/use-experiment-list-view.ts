@@ -13,9 +13,6 @@ import {
 import type { ExperimentListRow } from "../../model/experiments/experiment-list-row.ts";
 import { useMinuteClock } from "./use-minute-clock.ts";
 
-/** While a search or filter is active every experiment is loaded once and narrowed here. */
-export const EVERY_EXPERIMENT = 10_000;
-
 /**
  * What the person narrowed the list to, how it is grouped and which groups are folded away. The
  * page size is the list's own (`pageSize`), so narrowing keeps the size the person chose.

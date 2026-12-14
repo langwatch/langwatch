@@ -52,7 +52,7 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
             queryKey: ["list", input],
             queryFn: async () => {
               await db.hold;
-              const page = input.pageSize === 25 || input.pageSize === undefined ? 25 : 10_000;
+              const page = input.pageSize === 25 || input.pageSize === undefined ? 25 : 100;
               return {
                 experiments: db.rows.slice(0, page).map((row) => ({
                   ...row,

@@ -117,6 +117,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
   Scenario: Too few items are never crowned
     Given pass rates of 5/5 against 0/5, and 1/1 against 0/1
     Then the targets are tied and the panel says there are too few items to call a winner
+    And a thin target with the same rate as a tied runner-up is not crowned either, in any order
 
   @unit
   Scenario: A real score is not mistaken for a measurement
@@ -204,10 +205,10 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And the other rows are completed
 
   @integration
-  Scenario: Searching loads every experiment once and filters here
+  Scenario: Searching reads the experiments in pages of 100 and filters here
     Given a project with experiments of several kinds
     When I type in the search box
-    Then the list is requested once with a page size large enough for every experiment
+    Then the list is requested 100 experiments at a time
     And only the experiments whose name, dataset or kind match are shown
     And Reset brings every row back
 
@@ -424,6 +425,15 @@ Feature: The experiments list shows each experiment's result and opens it inline
     And the state is the one the list reports, so a row whose run changed since may differ
     And no timer reloads the list: a run that starts or completes makes it stale through its read hints
 
+  @unit
+  Scenario: A search reads the list in bounded pages, one after the other
+    Given a project with more than 100 experiments
+    When I search or filter
+    Then the first 100 are read, then each further page of 100 one after the other, up to 1,000
+    And the existing "Showing the first" note says when there are more
+    And clearing the search asks for no further page
+    And a read hint refetches the first page alone, at most every 15 seconds, and the rest follow in turn
+
   @integration
   Scenario: Paging a search happens here and starts over with each new search
     Given a search with 26 matches
@@ -446,8 +456,8 @@ Feature: The experiments list shows each experiment's result and opens it inline
 
   @unit
   Scenario: A search over more runs than the server reads says older runs may be missing
-    Given a search or filter has loaded every experiment
-    When the listed run counts add up to the server's limit of 10,000 runs
+    Given a search or filter has loaded experiments
+    When the run counts of one page of 100 add up to the server's limit of 10,000 runs
     Then a muted note says older runs may be missing
 
   @integration

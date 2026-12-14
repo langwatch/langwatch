@@ -30,6 +30,9 @@ vi.mock("../../../../model/workflow/workflow-host.ts", () => ({
 vi.mock("../../../../behavior/experiments/use-create-experiment.ts", () => ({
   useCreateExperiment: () => ({ createNewExperiment: vi.fn(), isCreating: false }),
 }));
+vi.mock("../../../../behavior/experiments/use-narrowed-experiments.ts", () => ({
+  useNarrowedExperiments: ({ first }: { first: { rows: unknown } }) => first.rows,
+}));
 vi.mock("../../../../behavior/experiments/use-copy-experiment.ts", () => ({
   useCopyExperiment: () => ({ copyExperimentTo: vi.fn(), isCopying: false }),
 }));

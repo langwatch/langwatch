@@ -1,3 +1,4 @@
+import { readHintGap } from "@langwatch/browser-host/cache-tiers";
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
 import { useRouter } from "@langwatch/browser-host/use-router";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
@@ -20,12 +21,13 @@ import { useCopyExperiment } from "../../../behavior/experiments/use-copy-experi
 import { useCreateExperiment } from "../../../behavior/experiments/use-create-experiment.ts";
 import { useDeleteExperiment } from "../../../behavior/experiments/use-delete-experiment.ts";
 import {
-  EVERY_EXPERIMENT,
   useExperimentListControls,
   useVisibleExperiments,
 } from "../../../behavior/experiments/use-experiment-list-view.ts";
+import { useNarrowedExperiments } from "../../../behavior/experiments/use-narrowed-experiments.ts";
 import { SetupWithAgentButton } from "../../../behavior/lent-setup-with-agent-button.tsx";
 import { kindOptions } from "../../../model/experiments/experiment-list-filter.ts";
+import { NARROWED_PAGE_SIZE } from "../../../model/experiments/experiment-list-pages.ts";
 import {
   runsMayBeCut,
   type ExperimentListRow,
@@ -45,8 +47,12 @@ import {
 } from "./experiment-list-table.tsx";
 import { LIST_COLUMN_COUNT } from "./experiment-row-details.tsx";
 
+/** A narrowed read repeats for each page, so hints reach it at a slower pace. */
+const NARROWED_READ_META = readHintGap({ gapMs: 15_000 });
+
 type ExperimentsListQuery = {
   data?: { experiments: ExperimentListRow[]; totalHits?: number };
+  dataUpdatedAt?: number;
   isFetched?: boolean;
   isLoading: boolean;
   isFetching: boolean;
@@ -105,24 +111,35 @@ export function ExperimentsPage() {
 
   /**
    * One page of the project's experiments; every field is one the table renders. The endpoint has
-   * no search, so an active search or filter loads them all in one call and narrows them here.
+   * no search, so an active search or filter reads the first experiments in pages of 100, one after
+   * the other (`useNarrowedExperiments`), and narrows them here.
    */
   const experiments = experimentApi.experiments.getAllForEvaluationsList.useQuery(
     {
       projectId: project?.id ?? "",
       pageOffset: narrowed ? 0 : navigationFooter.pageOffset,
-      pageSize: narrowed ? EVERY_EXPERIMENT : navigationFooter.pageSize,
+      pageSize: narrowed ? NARROWED_PAGE_SIZE : navigationFooter.pageSize,
     },
     {
       enabled: !!project && router.isReady,
       placeholderData: keepPreviousData,
       refetchOnWindowFocus: false,
+      meta: narrowed ? NARROWED_READ_META : undefined,
     },
   ) as ExperimentsListQuery;
 
   navigationFooter.useUpdateTotalHits(experiments);
 
-  const loaded = experiments.data?.experiments;
+  const loaded = useNarrowedExperiments({
+    projectId: project?.id ?? "",
+    narrowed,
+    first: {
+      rows: experiments.data?.experiments,
+      total: experiments.data?.totalHits ?? 0,
+      readAt: experiments.dataUpdatedAt,
+      placeholder: experiments.isPlaceholderData === true,
+    },
+  });
   const { matching, shown, groups, page } = useVisibleExperiments({ rows: loaded, controls });
 
   const deleteExperimentMutation = useDeleteExperiment({ projectId: project?.id ?? "" });

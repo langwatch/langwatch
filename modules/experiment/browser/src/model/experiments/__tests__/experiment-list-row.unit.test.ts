@@ -234,4 +234,13 @@ describe("given a search that read every experiment at once", () => {
     expect(runsMayBeCut({ rows: [counted(4_000), counted(6_000)] })).toBe(true);
     expect(runsMayBeCut({ rows: [] })).toBe(false);
   });
+
+  /** @scenario A search over more runs than the server reads says older runs may be missing */
+  it("reads the limit per page of 100, as the server reads each page on its own", () => {
+    const counted = (count: number) => row({ runsSummary: { count, latestRun: {} } });
+    const spread = Array.from({ length: 150 }, () => counted(70));
+    expect(runsMayBeCut({ rows: spread })).toBe(false);
+    const heavy = Array.from({ length: 150 }, () => counted(100));
+    expect(runsMayBeCut({ rows: heavy })).toBe(true);
+  });
 });

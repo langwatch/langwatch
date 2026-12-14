@@ -8,6 +8,7 @@ import type { TimeInput } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { ExperimentType } from "../prisma-types.ts";
+import { NARROWED_PAGE_SIZE } from "./experiment-list-pages.ts";
 
 export type ExperimentListRow = ExperimentEvaluationsListRow;
 type ExperimentRunEvaluationSummary = z.infer<typeof experimentRunEvaluationSummarySchema>;
@@ -35,10 +36,15 @@ export function listedSummaryOf(experiment: ExperimentListRow): ListedRunsSummar
 /** The most runs the server reads for one list call, across all the experiments it lists. */
 export const SERVER_RUN_READ_LIMIT = 10_000;
 
-/** The listed run counts add up to the server's read limit, so older runs may be missing. */
+/** A page of the list, which the server reads on its own, has run counts adding up to the limit. */
 export function runsMayBeCut({ rows }: { rows: ExperimentListRow[] }): boolean {
-  const total = rows.reduce((sum, row) => sum + row.runsSummary.count, 0);
-  return total >= SERVER_RUN_READ_LIMIT;
+  for (let start = 0; start < rows.length; start += NARROWED_PAGE_SIZE) {
+    const total = rows
+      .slice(start, start + NARROWED_PAGE_SIZE)
+      .reduce((sum, row) => sum + row.runsSummary.count, 0);
+    if (total >= SERVER_RUN_READ_LIMIT) return true;
+  }
+  return false;
 }
 
 export const TASK_TYPE_LABELS: Record<string, string> = {
