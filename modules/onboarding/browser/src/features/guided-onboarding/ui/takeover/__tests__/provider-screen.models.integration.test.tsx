@@ -53,7 +53,7 @@ vi.mock("../../../../../behavior/lent-edit-model-provider-form.tsx", () => ({
 
 import { ProviderScreen } from "../provider-screen.tsx";
 
-function renderScreen({
+function screenUi({
   modelsOffered,
   onSkip = vi.fn(),
   onContinueFailed = vi.fn(),
@@ -62,7 +62,7 @@ function renderScreen({
   onSkip?: () => void;
   onContinueFailed?: (error: unknown) => void;
 } = {}) {
-  return render(
+  return (
     <DesignSystemProvider forcedTheme="light">
       <ProviderScreen
         picksCount={1}
@@ -74,8 +74,12 @@ function renderScreen({
         onContinueFailed={onContinueFailed}
         {...(modelsOffered === undefined ? {} : { modelsOffered })}
       />
-    </DesignSystemProvider>,
+    </DesignSystemProvider>
   );
+}
+
+function renderScreen(props: Parameters<typeof screenUi>[0] = {}) {
+  return render(screenUi(props));
 }
 
 async function marks() {
@@ -182,6 +186,23 @@ describe("ProviderScreen with LangWatch", () => {
     expect(onSkip).not.toHaveBeenCalled();
     const again = screen.getByRole("button", { name: "Continue without a chat model" });
     await waitFor(() => expect(again).toBeEnabled());
+    expect(screen.getByTestId("langwatch-models-panel")).toBeInTheDocument();
+  }, 10000);
+
+  /** @scenario "A flag that answers after the question is typed does not change the cards" */
+  it("adds no LangWatch mark when the flags answer after the line has typed", async () => {
+    const { rerender } = renderScreen({ modelsOffered: false });
+    await marks();
+    rerender(screenUi({ modelsOffered: true }));
+    expect(screen.queryByRole("button", { name: "LangWatch" })).not.toBeInTheDocument();
+  }, 10000);
+
+  /** @scenario "A flag that answers after the question is typed does not change the cards" */
+  it("keeps the LangWatch mark and its open panel when the flags go off after typing", async () => {
+    const { rerender } = renderScreen({ modelsOffered: true });
+    fireEvent.click((await marks()).getByRole("button", { name: "LangWatch" }));
+    rerender(screenUi({ modelsOffered: false }));
+    expect(screen.getByRole("button", { name: "LangWatch" })).toBeInTheDocument();
     expect(screen.getByTestId("langwatch-models-panel")).toBeInTheDocument();
   }, 10000);
 });

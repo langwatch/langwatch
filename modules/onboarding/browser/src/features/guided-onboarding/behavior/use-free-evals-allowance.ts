@@ -3,11 +3,7 @@
  * unknown, failed, or when no allowance bounds the organization (a paid plan, no billing).
  */
 import { onboardingApi } from "../../../behavior/onboarding-api.ts";
-
-export interface FreeEvalsAllowance {
-  budgetUsd: number;
-  remainingUsd: number;
-}
+import type { FreeEvalsAllowance } from "../model/langwatch-allowance-text.ts";
 
 export function useFreeEvalsAllowance({
   organizationId,

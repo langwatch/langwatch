@@ -3,7 +3,11 @@
  * organization has something left, and never typed as a fixed number.
  * @see specs/features/onboarding/guided-welcome-takeover.feature
  */
-import type { FreeEvalsAllowance } from "../behavior/use-free-evals-allowance.ts";
+
+export interface FreeEvalsAllowance {
+  budgetUsd: number;
+  remainingUsd: number;
+}
 
 const SUFFIX = "for evals inside LangWatch.";
 

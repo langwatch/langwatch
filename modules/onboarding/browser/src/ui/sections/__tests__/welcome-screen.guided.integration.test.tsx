@@ -13,12 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 const flags = vi.hoisted((): Record<string, boolean> => ({}));
-const flagsState = vi.hoisted(() => ({ loading: false }));
+const flagsState = vi.hoisted(() => ({
+  loading: false,
+  loadingFor: {} as Record<string, boolean>,
+}));
 
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: ({ name }: { name: string }) => ({
     enabled: flags[name] ?? false,
-    isLoading: flagsState.loading,
+    isLoading: flagsState.loadingFor[name] ?? flagsState.loading,
   }),
 }));
 
@@ -136,7 +139,7 @@ import {
   type OnboardingOrganization,
   type OnboardingScope,
 } from "../../../model/onboarding-host.ts";
-import { WelcomeScreen } from "../welcome-screen.tsx";
+import { MODELS_LANDING_HOLD_MS, WelcomeScreen } from "../welcome-screen.tsx";
 
 const SAAS_DEPLOYMENT: UiDeployment = {
   isDevelopment: false,
@@ -296,6 +299,7 @@ describe("WelcomeScreen in the guided variant", () => {
     flags.release_ui_models_enabled = false;
     flags.release_onboarding_models_card = false;
     flagsState.loading = false;
+    flagsState.loadingFor = {};
     organizations = [];
     routerState.query = {};
     failures.length = 0;
@@ -546,6 +550,43 @@ describe("WelcomeScreen in the guided variant", () => {
       renderWelcome();
       await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"));
     });
+
+    /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+    it("does not wait for the card flag when the Models area has answered", async () => {
+      flags.release_ui_models_enabled = true;
+      flagsState.loadingFor = { release_onboarding_models_card: true };
+      organizations = [
+        guidedOrganization({
+          paths: ["models"],
+          currentPath: "models",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/gateway/models"));
+    });
+
+    /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+    it("gives up waiting for a flag that never answers and lands on the traces", async () => {
+      flagsState.loading = true;
+      organizations = [
+        guidedOrganization({
+          paths: ["models"],
+          currentPath: "models",
+          donePaths: [],
+          provider: "openai",
+          providerModel: "gpt-5.2",
+        }),
+      ];
+      renderWelcome();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(push).not.toHaveBeenCalled();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/acme-proj/traces"), {
+        timeout: MODELS_LANDING_HOLD_MS + 2000,
+      });
+    }, 10_000);
 
     /** @scenario "A reload after the guide ended leaves the welcome page" */
     it("sends the user into the product once the provider step is skipped", async () => {

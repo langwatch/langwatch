@@ -1,16 +1,17 @@
 import { Card } from "@langwatch/design-system/card";
 import { Dialog } from "@langwatch/design-system/dialog";
-import { LogoIcon } from "@langwatch/design-system/logo-icon";
 /**
  * Connect an AI provider on the way into the product: one row of marks, one
  * focused connect panel, and a quiet "Skip Guided Tour" link that asks once.
  */
+import { LogoIcon } from "@langwatch/design-system/logo-icon";
 import { Box, chakra, Flex, Text } from "@langwatch/design-system/primitives";
 import { modelProviderIcons } from "@langwatch/design-system/provider-icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAnalytics } from "react-contextual-analytics";
 
 import { LentEditModelProviderForm } from "../../../../behavior/lent-edit-model-provider-form.tsx";
+import { useFrozenOnceTyped } from "../../behavior/use-frozen-once-typed.ts";
 import { useGuidedProviderConnect } from "../../behavior/use-guided-provider-connect.ts";
 import { providerSegments, SKIP_TOUR_COPY } from "../../model/copy.ts";
 import { guidedProvidersFor } from "../../model/guided-providers.ts";
@@ -52,10 +53,8 @@ export function ProviderScreen({
   // Codex stays the default even when LangWatch is offered: it cannot chat for Langy.
   const [selectedId, setSelectedId] = useState<string | undefined>(providers[0]?.id);
   const selected = providers.find((p) => p.id === selectedId) ?? providers[0];
-  const modelsOfferedRef = useRef(modelsOffered);
-  modelsOfferedRef.current = modelsOffered;
-  const [frozenOffered, setFrozenOffered] = useState<boolean | null>(null);
-  const langwatchOffered = frozenOffered ?? modelsOffered;
+  const offered = useFrozenOnceTyped({ value: modelsOffered });
+  const langwatchOffered = offered.current;
   const langwatchSelected = langwatchOffered && selectedId === LANGWATCH_ID;
   const [continuing, setContinuing] = useState(false);
   const [confirmSkip, setConfirmSkip] = useState(false);
@@ -98,7 +97,7 @@ export function ProviderScreen({
           speed={19}
           onDone={() => {
             setTyped(true);
-            setFrozenOffered(modelsOfferedRef.current);
+            offered.freeze();
           }}
         />
       </Box>

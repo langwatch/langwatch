@@ -254,6 +254,7 @@ function splitGuidedResume({
 }: {
   resume: ReturnType<typeof resolveGuidedResume>;
   modelsAvailable: boolean;
+  /** The Models area flag is still loading and the hold has not run out. */
   modelsLoading: boolean;
 }) {
   if (resume?.phase !== "landing") return { takeover: resume, landing: null, holdLanding: false };
@@ -272,6 +273,23 @@ function splitGuidedResume({
   };
 }
 
+/** How long a resumed Models landing waits for the flag before it falls back to the traces. */
+export const MODELS_LANDING_HOLD_MS = 3000;
+
+/** True once `active` has lasted `ms`; false again when it stops. */
+function useExpired({ active, ms }: { active: boolean; ms: number }): boolean {
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      setExpired(false);
+      return;
+    }
+    const timer = setTimeout(() => setExpired(true), ms);
+    return () => clearTimeout(timer);
+  }, [active, ms]);
+  return expired;
+}
+
 /** Reads the Models flags only for a resumed landing on Models; every other path needs none. */
 function useSplitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
   const models = useLangwatchModelsOffer({
@@ -280,10 +298,12 @@ function useSplitGuidedResume(resume: ReturnType<typeof resolveGuidedResume>) {
         ? resume.organizationId
         : undefined,
   });
+  // Only the area flag decides the landing; a retrying read must not hold the person for long.
+  const holdExpired = useExpired({ active: models.areaLoading, ms: MODELS_LANDING_HOLD_MS });
   return splitGuidedResume({
     resume,
     modelsAvailable: models.areaAvailable,
-    modelsLoading: models.isLoading,
+    modelsLoading: models.areaLoading && !holdExpired,
   });
 }
 

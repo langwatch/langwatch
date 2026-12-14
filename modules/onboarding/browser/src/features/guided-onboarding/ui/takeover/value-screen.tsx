@@ -1,17 +1,18 @@
-import { LogoIcon } from "@langwatch/design-system/logo-icon";
 /**
  * "What are the most valuable things we can set up for you today?": a
  * multi-pick card grid whose order carries meaning — the first pick is next.
  */
+import { LogoIcon } from "@langwatch/design-system/logo-icon";
 import { Box, chakra, Flex, Grid, Text } from "@langwatch/design-system/primitives";
 import {
   GUIDED_PATH_DESCRIPTIONS,
   GUIDED_PATH_TITLES,
   type GuidedPath,
 } from "@langwatch/onboarding-contract";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAnalytics } from "react-contextual-analytics";
 
+import { useFrozenOnceTyped } from "../../behavior/use-frozen-once-typed.ts";
 import { valueSegments } from "../../model/copy.ts";
 import { guidedPathsOffered } from "../../model/offered-guided-paths.ts";
 import { NextButton } from "./next-button.tsx";
@@ -69,11 +70,8 @@ export function ValueScreen({
   const [typed, setTyped] = useState(false);
   const [picks, setPicks] = useState<GuidedPath[]>(initialPicks);
   // A flag that answers late must not make a card pop in, so the list is fixed once typed.
-  const offeredNow = modelsOffered || initialPicks.includes("models");
-  const offeredRef = useRef(offeredNow);
-  offeredRef.current = offeredNow;
-  const [frozenOffered, setFrozenOffered] = useState<boolean | null>(null);
-  const cards = guidedPathsOffered({ modelsOffered: frozenOffered ?? offeredNow });
+  const offered = useFrozenOnceTyped({ value: modelsOffered || initialPicks.includes("models") });
+  const cards = guidedPathsOffered({ modelsOffered: offered.current });
 
   useEffect(() => {
     emit("viewed", "value");
@@ -101,7 +99,7 @@ export function ValueScreen({
           speed={26}
           onDone={() => {
             setTyped(true);
-            setFrozenOffered(offeredRef.current);
+            offered.freeze();
           }}
         />
       </Box>

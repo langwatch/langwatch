@@ -51,7 +51,12 @@ describe("useLangwatchModelsOffer", () => {
   it("offers Models only when both flags are on, read for the organization", () => {
     flagAnswers[AREA] = { enabled: true, isLoading: false };
     flagAnswers[CARD] = { enabled: true, isLoading: false };
-    expect(offer()).toEqual({ offered: true, areaAvailable: true, isLoading: false });
+    expect(offer()).toEqual({
+      offered: true,
+      areaAvailable: true,
+      isLoading: false,
+      areaLoading: false,
+    });
     expect(flagReads).toHaveBeenCalledWith(
       AREA,
       expect.objectContaining({ organizationId: "org_1", enabled: true }),
@@ -61,24 +66,44 @@ describe("useLangwatchModelsOffer", () => {
   /** @scenario "With either flag off, or while the flags load, the value and provider screens are as before" */
   it("does not offer Models when either flag is off, and still reports the area", () => {
     flagAnswers[AREA] = { enabled: true, isLoading: false };
-    expect(offer()).toEqual({ offered: false, areaAvailable: true, isLoading: false });
+    expect(offer()).toEqual({
+      offered: false,
+      areaAvailable: true,
+      isLoading: false,
+      areaLoading: false,
+    });
     flagAnswers[AREA] = { enabled: false, isLoading: false };
     flagAnswers[CARD] = { enabled: true, isLoading: false };
-    expect(offer()).toEqual({ offered: false, areaAvailable: false, isLoading: false });
+    expect(offer()).toEqual({
+      offered: false,
+      areaAvailable: false,
+      isLoading: false,
+      areaLoading: false,
+    });
   });
 
   /** @scenario "With either flag off, or while the flags load, the value and provider screens are as before" */
   it("reads as off while the flags load", () => {
     flagAnswers[AREA] = { enabled: false, isLoading: true };
     flagAnswers[CARD] = { enabled: false, isLoading: true };
-    expect(offer()).toEqual({ offered: false, areaAvailable: false, isLoading: true });
+    expect(offer()).toEqual({
+      offered: false,
+      areaAvailable: false,
+      isLoading: true,
+      areaLoading: true,
+    });
   });
 
   /** @scenario "Both flags are needed, and they are read for the new organization" */
   it("asks nothing and answers off with no organization", () => {
     flagAnswers[AREA] = { enabled: true, isLoading: false };
     flagAnswers[CARD] = { enabled: true, isLoading: false };
-    expect(offer(null)).toEqual({ offered: false, areaAvailable: false, isLoading: false });
+    expect(offer(null)).toEqual({
+      offered: false,
+      areaAvailable: false,
+      isLoading: false,
+      areaLoading: false,
+    });
     expect(flagReads).toHaveBeenCalledWith(AREA, expect.objectContaining({ enabled: false }));
   });
 
@@ -87,7 +112,12 @@ describe("useLangwatchModelsOffer", () => {
     deployment.isSaaS = false;
     flagAnswers[AREA] = { enabled: true, isLoading: false };
     flagAnswers[CARD] = { enabled: true, isLoading: false };
-    expect(offer()).toEqual({ offered: false, areaAvailable: false, isLoading: false });
+    expect(offer()).toEqual({
+      offered: false,
+      areaAvailable: false,
+      isLoading: false,
+      areaLoading: false,
+    });
     for (const [, options] of flagReads.mock.calls) {
       expect(options).toEqual(expect.objectContaining({ enabled: false }));
     }
@@ -124,5 +154,17 @@ describe("LangwatchModelsOfferGate", () => {
       </LangwatchModelsOfferGate>,
     );
     expect(screen.getByTestId("offer")).toHaveTextContent("true");
+  });
+
+  /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */
+  it("reports the area's own loading apart from the card's", () => {
+    flagAnswers[AREA] = { enabled: true, isLoading: false };
+    flagAnswers[CARD] = { enabled: false, isLoading: true };
+    expect(offer()).toEqual({
+      offered: false,
+      areaAvailable: true,
+      isLoading: true,
+      areaLoading: false,
+    });
   });
 });

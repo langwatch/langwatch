@@ -15,6 +15,7 @@ const NOT_OFFERED: LangwatchModelsOffer = {
   offered: false,
   areaAvailable: false,
   isLoading: false,
+  areaLoading: false,
 };
 
 function OfferReader({
