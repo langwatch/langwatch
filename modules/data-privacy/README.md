@@ -128,7 +128,7 @@ organization.
   call per hard cut, and one span can gain more than the average: a whitespace-free span of 11,001
   to 11,600 characters goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths
   from 8,000 to 40,000 take one call more. Over long texts that averages about 8% more calls (up
-  to 14% for some record lengths). All of it is for text seen for the first time: once its lines
+  to 20% for some record lengths). All of it is for text seen for the first time: once its lines
   are held (below), only the new ones are sent. Split calls go to the same endpoint as single
   calls, each naming its context; what differs by context sits in one table, `MODEL_CALL_RULES`. A
   process runs eight split calls at once. Every call waits for a slot of its own, so long batches

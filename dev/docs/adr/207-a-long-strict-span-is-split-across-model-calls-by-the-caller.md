@@ -642,8 +642,8 @@ through the outage and 5 minutes after it, 8 seeds each:
   cuts only: a piece moves 3,500 instead of 3,800. 1,000,000 characters with no whitespace take
   286 pieces instead of 264 (+8%); about 200,000 characters of one-line records take 61 instead
   of 54 for records of 3,800 (+13%), 60 instead of 56 for 3,999, and 57 as before for 5,300; a
-  sweep of record lengths from 2,000 to 9,000 stays within +14%. Per span the step is coarser:
-  at most one extra call per hard cut, so a whitespace-free span of 11,001 to 11,600 characters
+  sweep of record lengths from 2,000 to 20,000 stays within +20%, the most at about 9,300. Per
+  span the step is coarser: at most one extra call per hard cut, so a whitespace-free span of 11,001 to 11,600 characters
   goes from 3 calls to 4 (+33%), and about 44% of whitespace-free lengths from 8,000 to 40,000
   take one call more. These counts are for text seen for the first time: once its lines are held
   (decision 16), only the unanswered runs are sent, and one longer than a piece is cut the same way,

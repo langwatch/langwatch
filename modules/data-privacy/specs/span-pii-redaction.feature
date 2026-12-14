@@ -614,7 +614,7 @@ Feature: Redacting personal data out of a span at ingestion
     And where a next piece, after a hard cut or a cut at whitespace, would be one the model could reshape, it starts up to 8 units later, 200 back staying only as a defensive guard
     And the value is masked, every piece stays within 4,000 characters, and no cut repeats less than 200 characters unless its start moved for placement
     And the same holds for a long line with no answer kept, cut on its own beside lines already answered
-    And 1,000,000 characters with no whitespace take 286 pieces where 264 were before, and whitespace-free records of any length take less than 1.15 times the pieces
+    And 1,000,000 characters with no whitespace take 286 pieces where 264 were before, and whitespace-free records of 2,000 to 20,000 take at most 1.2 times the pieces
 
   # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
   # caller does the same across the pieces of a text it cut.
