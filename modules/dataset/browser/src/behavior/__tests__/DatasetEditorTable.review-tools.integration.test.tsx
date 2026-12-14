@@ -7,8 +7,9 @@
 import { setUiStorageReader } from "@langwatch/browser-host/storage";
 import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useReducer } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetEditorTable } from "../../ui/sections/datasets/editor/dataset-editor-table.tsx";
@@ -216,6 +217,41 @@ describe("given the dataset page's reading tools", () => {
       await waitFor(() => expect(requests.at(-1)?.columnFilters).toBeUndefined());
       expect(requests.at(-1)?.search).toBe("5");
       expect(screen.getByTestId("dataset-row-search")).toHaveValue("5");
+    });
+
+    /** @scenario Two filters and a search narrow together and each can be removed */
+    it("keeps a second filter form open when the first filter's read lands", async () => {
+      const user = userEvent.setup();
+      const plain = serve(manyRows);
+      const served = listPaginatedQuery.getMockImplementation()!;
+      let isLanded = false;
+      const listeners = new Set<() => void>();
+      let previous: unknown;
+      listPaginatedQuery.mockImplementation((input: Request) => {
+        const [, rerender] = useReducer((n: number) => n + 1, 0);
+        useEffect(() => {
+          listeners.add(rerender);
+          return () => void listeners.delete(rerender);
+        }, []);
+        const result = served(input) as Record<string, unknown>;
+        if (!input?.columnFilters || isLanded) {
+          previous = result;
+          return result;
+        }
+        return { ...(previous as object), isPlaceholderData: true };
+      });
+      renderEditor();
+
+      await applyContains(user, "label", "spam");
+      await user.click(await screen.findByRole("button", { name: "Filter text" }));
+      const box = await screen.findByRole("textbox", { name: "text contains" });
+      await user.type(box, "half typed");
+
+      isLanded = true;
+      act(() => listeners.forEach((notify) => notify()));
+
+      await waitFor(() => expect(plain.at(-1)?.columnFilters).toHaveLength(1));
+      expect(screen.getByRole("textbox", { name: "text contains" })).toHaveValue("half typed");
     });
   });
 
@@ -552,7 +588,6 @@ describe("given the row panel", () => {
     expect(requests.some((request) => request.page === 3)).toBe(false);
   });
 
-  /** @scenario The panel shows an unsaved edit */
   it("never reports a position past the total for a row just added", async () => {
     const user = userEvent.setup();
     serve(smallRows);

@@ -38,7 +38,15 @@ import {
   type ColumnFilter,
   type SeenValues,
 } from "../../../../model/dataset-column-filters.ts";
-import { EMPTY_VALUE_LABEL, SEEN_VALUES_HEADING } from "../../../../model/dataset-editor-copy.ts";
+import {
+  CLEAR_FILTERS_LABEL,
+  EMPTY_VALUE_LABEL,
+  FILTER_FAILED_MESSAGE,
+  NO_FILTER_MATCHES_MESSAGE,
+  noSearchMatchesMessage,
+  SEEN_VALUES_HEADING,
+  searchFailedMessage,
+} from "../../../../model/dataset-editor-copy.ts";
 
 type FilterFormProps = {
   column: string;
@@ -442,5 +450,68 @@ export function ColumnFilterHeaderExtra({ column }: { column: string }) {
       onApply={controls.onApply}
       onRemove={() => controls.onRemove(column)}
     />
+  );
+}
+
+/**
+ * What a search that owns the grid says when its answer is not rows: that the search failed,
+ * or, once the read settles, that nothing matched. The grid alone would read as an empty dataset.
+ */
+export function SearchNotices({
+  activeSearch,
+  hasColumnFilters,
+  onClearFilters,
+  clearDisabled,
+  hasSearchFailed,
+  isSettled,
+  rowCount,
+}: {
+  activeSearch: string | undefined;
+  hasColumnFilters: boolean;
+  onClearFilters: () => void;
+  clearDisabled: boolean;
+  hasSearchFailed: boolean;
+  isSettled: boolean;
+  rowCount: number;
+}) {
+  if (!activeSearch && !hasColumnFilters) return null;
+  if (hasColumnFilters) {
+    if (!hasSearchFailed && (!isSettled || rowCount > 0)) return null;
+    return (
+      <HStack gap={2} paddingX={3} paddingY={4} data-testid="dataset-filter-notice">
+        <Text textStyle="bodySm" color="fg.muted">
+          {hasSearchFailed ? FILTER_FAILED_MESSAGE : NO_FILTER_MATCHES_MESSAGE}
+        </Text>
+        <Button size="xs" variant="plain" disabled={clearDisabled} onClick={onClearFilters}>
+          {CLEAR_FILTERS_LABEL}
+        </Button>
+      </HStack>
+    );
+  }
+  if (!activeSearch) return null;
+  if (hasSearchFailed) {
+    return (
+      <Text
+        textStyle="bodySm"
+        color="fg.muted"
+        paddingX={3}
+        paddingY={4}
+        data-testid="dataset-search-failed"
+      >
+        {searchFailedMessage(activeSearch)}
+      </Text>
+    );
+  }
+  if (!isSettled || rowCount > 0) return null;
+  return (
+    <Text
+      textStyle="bodySm"
+      color="fg.muted"
+      paddingX={3}
+      paddingY={4}
+      data-testid="dataset-search-empty"
+    >
+      {noSearchMatchesMessage(activeSearch)}
+    </Text>
   );
 }

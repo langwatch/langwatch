@@ -38,6 +38,7 @@ import { keepPreviousData } from "@tanstack/react-query";
 import {
   type ColumnDef,
   type Header,
+  type HeaderContext,
   createColumnHelper,
   flexRender,
   getCoreRowModel,
@@ -73,15 +74,10 @@ import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-col
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
 import { cellText, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
-  CLEAR_FILTERS_LABEL,
-  FILTER_FAILED_MESSAGE,
   formatSearchRecordCount,
-  noSearchMatchesMessage,
-  NO_FILTER_MATCHES_MESSAGE,
   rowPanelTitle,
   selectedOnThisPageLabel,
   plainRecordCount,
-  searchFailedMessage,
 } from "../../../../model/dataset-editor-copy.ts";
 import {
   type AutosaveState,
@@ -99,9 +95,10 @@ import { AddRowsFromCSVModal } from "../add-rows-from-csv-modal.tsx";
 import {
   ColumnFilterHeaderExtra,
   ColumnFilterProvider,
+  SearchNotices,
   useColumnFilterReview,
 } from "./column-filter.tsx";
-import { DatasetRowPanel } from "./dataset-row-panel.tsx";
+import { DatasetRowPanel, rowPanelTotal } from "./dataset-row-panel.tsx";
 import { HiddenColumnsNote } from "./hidden-columns-note.tsx";
 
 /**
@@ -208,21 +205,6 @@ function editorColumnTypes({
 }): DatasetColumns {
   if (isDatabase) return (databaseColumns ?? []) as DatasetColumns;
   return inMemoryColumns ?? [];
-}
-
-/** The total the panel title reports, never below the rows this page already holds locally. */
-function rowPanelTotal({
-  totalRecordCount,
-  currentPage,
-  pageSize,
-  rowCount,
-}: {
-  totalRecordCount: number;
-  currentPage: number;
-  pageSize: number;
-  rowCount: number;
-}) {
-  return Math.max(totalRecordCount, (currentPage - 1) * pageSize + rowCount);
 }
 
 function rowCountLabel({
@@ -528,6 +510,25 @@ function scrollContainerOf(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
+/**
+ * One stable component for every data column header. An inline arrow per rebuild would remount
+ * the header, and an open filter form with it, whenever the columns are rebuilt.
+ */
+function DataColumnHeader({ column }: HeaderContext<DatasetTableRowData, unknown>) {
+  const { columnName = "", dataType, hasFilterControl } = column.columnDef.meta ?? {};
+  return (
+    <HStack gap={1} minWidth={0}>
+      <Box as="span" display="inline-flex" flexShrink={0}>
+        <ColumnTypeIcon type={dataType ?? "string"} />
+      </Box>
+      <Text textStyle="label" truncate minWidth={0}>
+        {columnName}
+      </Text>
+      {hasFilterControl && <ColumnFilterHeaderExtra column={columnName} />}
+    </HStack>
+  );
+}
+
 /** The selection checkbox column, then one column per dataset column. */
 function buildTableColumns({
   columnHelper,
@@ -593,23 +594,14 @@ function buildTableColumns({
     cols.push(
       columnHelper.accessor((row) => row.dataset[column.id], {
         id: `dataset.${column.id}`,
-        header: () => (
-          <HStack gap={1} minWidth={0}>
-            <Box as="span" display="inline-flex" flexShrink={0}>
-              <ColumnTypeIcon type={column.type} />
-            </Box>
-            <Text textStyle="label" truncate minWidth={0}>
-              {column.name}
-            </Text>
-            {withFilterControl && <ColumnFilterHeaderExtra column={column.name} />}
-          </HStack>
-        ),
+        header: DataColumnHeader,
         cell: (info) => info.getValue(),
         meta: {
           columnType: "dataset",
           columnId: column.id,
           columnName: column.name,
           dataType: column.type,
+          hasFilterControl: withFilterControl,
         },
       }) as ColumnDef<DatasetTableRowData>,
     );
@@ -1379,69 +1371,6 @@ export function DatasetEditorTable({
         }}
       />
     </VStack>
-  );
-}
-
-/**
- * What a search that owns the grid says when its answer is not rows: that the search failed,
- * or, once the read settles, that nothing matched. The grid alone would read as an empty dataset.
- */
-function SearchNotices({
-  activeSearch,
-  hasColumnFilters,
-  onClearFilters,
-  clearDisabled,
-  hasSearchFailed,
-  isSettled,
-  rowCount,
-}: {
-  activeSearch: string | undefined;
-  hasColumnFilters: boolean;
-  onClearFilters: () => void;
-  clearDisabled: boolean;
-  hasSearchFailed: boolean;
-  isSettled: boolean;
-  rowCount: number;
-}) {
-  if (!activeSearch && !hasColumnFilters) return null;
-  if (hasColumnFilters) {
-    if (!hasSearchFailed && (!isSettled || rowCount > 0)) return null;
-    return (
-      <HStack gap={2} paddingX={3} paddingY={4} data-testid="dataset-filter-notice">
-        <Text textStyle="bodySm" color="fg.muted">
-          {hasSearchFailed ? FILTER_FAILED_MESSAGE : NO_FILTER_MATCHES_MESSAGE}
-        </Text>
-        <Button size="xs" variant="plain" disabled={clearDisabled} onClick={onClearFilters}>
-          {CLEAR_FILTERS_LABEL}
-        </Button>
-      </HStack>
-    );
-  }
-  if (!activeSearch) return null;
-  if (hasSearchFailed) {
-    return (
-      <Text
-        textStyle="bodySm"
-        color="fg.muted"
-        paddingX={3}
-        paddingY={4}
-        data-testid="dataset-search-failed"
-      >
-        {searchFailedMessage(activeSearch)}
-      </Text>
-    );
-  }
-  if (!isSettled || rowCount > 0) return null;
-  return (
-    <Text
-      textStyle="bodySm"
-      color="fg.muted"
-      paddingX={3}
-      paddingY={4}
-      data-testid="dataset-search-empty"
-    >
-      {noSearchMatchesMessage(activeSearch)}
-    </Text>
   );
 }
 

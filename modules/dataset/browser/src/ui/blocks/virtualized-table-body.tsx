@@ -78,7 +78,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             key={row.id}
             data-index={row.index}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
-            {...openRowAttributes(row.index === openRowIndex)}
+            {...openRowAttributes(row.index === openRowIndex, false)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -138,7 +138,7 @@ function VirtualizedTableBodyImpl<TData extends DatasetTableRowData>({
             data-index={virtualRow.index}
             style={{ height: `${COMPACT_ROW_HEIGHT}px` }}
             data-selected={selectedRows.has(row.index) ? "true" : void 0}
-            {...openRowAttributes(row.index === openRowIndex)}
+            {...openRowAttributes(row.index === openRowIndex, true)}
           >
             {row.getVisibleCells().map((cell) => (
               <TableCell
@@ -179,8 +179,13 @@ const scrollOpenRowIntoView = (node: HTMLTableRowElement | null) => {
 };
 
 /** The open row is marked as current and scrolled into view when the panel moves to it. */
-const openRowAttributes = (isOpen: boolean) =>
-  isOpen ? { "aria-current": "true" as const, ref: scrollOpenRowIntoView } : {};
+const openRowAttributes = (isOpen: boolean, isVirtual: boolean) => {
+  if (!isOpen) return {};
+  // A virtual row remounts on scrolling back into the window; useScrollToOpenRow moves it instead.
+  return isVirtual
+    ? { "aria-current": "true" as const }
+    : { "aria-current": "true" as const, ref: scrollOpenRowIntoView };
+};
 
 /** A virtualised open row outside the rendered window has no element to scroll to. */
 function useScrollToOpenRow({

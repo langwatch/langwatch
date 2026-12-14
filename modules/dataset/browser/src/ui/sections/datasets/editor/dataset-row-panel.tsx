@@ -129,3 +129,18 @@ export function DatasetRowPanel({
     </Drawer>
   );
 }
+
+/** The total the panel title reports, never below the rows this page already holds locally. */
+export function rowPanelTotal({
+  totalRecordCount,
+  currentPage,
+  pageSize,
+  rowCount,
+}: {
+  totalRecordCount: number;
+  currentPage: number;
+  pageSize: number;
+  rowCount: number;
+}) {
+  return Math.max(totalRecordCount, (currentPage - 1) * pageSize + rowCount);
+}
