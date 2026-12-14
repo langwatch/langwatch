@@ -40,9 +40,9 @@ export function usdText({ usd }: { usd: number }): string {
   return `${usdAmountText({ usd })} USD`;
 }
 
-const AXIS = new Intl.NumberFormat("en-GB", { notation: "compact", maximumFractionDigits: 4 });
+const AXIS = new Intl.NumberFormat("en-GB", { notation: "compact", maximumSignificantDigits: 3 });
 
-/** A short axis label: no currency, no padding zeros, so sub-cent values stay on one line. */
+/** A short axis label: no currency. Significant digits keep tiny ticks apart, never a false 0. */
 export function usdAxisText({ usd }: { usd: number }): string {
   return AXIS.format(usd);
 }

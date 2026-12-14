@@ -3,7 +3,10 @@
  * what one row stands for, and how grouped rows fold into the page's total and tables.
  * Spec: modules/gateway/specs/langwatch-models-usage.feature
  */
-import { PII_REDACTION_SPEND_MODEL } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
+  PII_REDACTION_REQUEST_TYPE,
+  PII_REDACTION_SPEND_MODEL,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { GatewayLangWatchModelsUsage } from "@langwatch/gateway-contract";
 import { nanoUsdToDecimalString } from "@langwatch/gateway-contract";
 import {
@@ -22,8 +25,6 @@ import {
 } from "@langwatch/model-provider-contract";
 
 import type { LangWatchModelsSpendGroup } from "../repositories/gateway-langwatch-models-spend.repository.ts";
-
-const PII_REDACTION_REQUEST_TYPE = "pii_redaction";
 
 /** The request types the page counts. The customer's own decision model is not charged. */
 export const LANGWATCH_MODELS_REQUEST_TYPES: readonly string[] = [
@@ -92,7 +93,7 @@ export function callsOfLedgerRow({
 /** The characters a PII row masked, from its metadata. */
 export function charactersOfLedgerRow({ metadata }: { metadata: string }): number {
   return countAt({
-    section: metadataSection({ metadata, key: "pii_redaction" }),
+    section: metadataSection({ metadata, key: PII_REDACTION_REQUEST_TYPE }),
     field: "characters",
   });
 }

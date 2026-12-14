@@ -75,7 +75,7 @@ export function ModelsUsageChart({
           <YAxis
             tick={TICK}
             tickFormatter={(value: number) => usdAxisText({ usd: value })}
-            width={56}
+            width={72}
             label={{
               value: "USD",
               angle: -90,
