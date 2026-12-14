@@ -14,6 +14,7 @@ export const HOSTED_JOB_LOOK = {
   judge: { icon: Gavel, colour: "chart.5" },
   pii: { icon: ShieldCheck, colour: "chart.2" },
 } as const satisfies Record<LangWatchHostedModel["job"], { icon: unknown; colour: string }>;
+
 /** Spare colours for names the catalogue lacks; one name always gets the same one. */
 const OTHER_COLOURS = ["chart.8", "chart.3", "chart.4", "chart.7"] as const;
 

@@ -4,12 +4,16 @@
  */
 import { PermissionDeniedError } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
+import { nowInstant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { seedModelsSpend } from "../../../../repositories/__tests__/support/langwatch-models-spend.seed.ts";
 import { MemoryGatewayLangWatchModelsSpendRepository } from "../../../../repositories/memory/memory.gateway-langwatch-models-spend.repository.ts";
 import { MemoryGatewaySpendEventsRepository } from "../../../../repositories/memory/memory.gateway-spend-events.repository.ts";
-import { GatewayLangWatchModelsSpendService } from "../gateway-langwatch-models-spend.service.ts";
+import {
+  type Dependencies,
+  GatewayLangWatchModelsSpendService,
+} from "../gateway-langwatch-models-spend.service.ts";
 
 class NotAMemberError extends HandledError {
   constructor() {
@@ -21,9 +25,22 @@ const ORG = "org-1";
 const ids = { projectA: "project-a", projectB: "project-b", foreignProject: "project-foreign" };
 const window = { fromDay: "2026-09-14", toDay: "2026-09-17" };
 
+function projectIdentity({ id, name, teamId }: { id: string; name: string; teamId: string }) {
+  return {
+    id,
+    name,
+    slug: id,
+    teamId,
+    organizationId: ORG,
+    isPersonal: false,
+    ownerUserId: null,
+    kind: "application",
+  };
+}
+
 const identities = [
-  { id: ids.projectA, name: "Alpha", teamId: "team-1" },
-  { id: ids.projectB, name: "Beta", teamId: "team-2" },
+  projectIdentity({ id: ids.projectA, name: "Alpha", teamId: "team-1" }),
+  projectIdentity({ id: ids.projectB, name: "Beta", teamId: "team-2" }),
 ];
 
 async function service({
@@ -45,6 +62,7 @@ async function service({
   const canBatchByIds = vi.fn(async () => ({
     teams: new Map<string, boolean>(),
     projects: new Map(readable.map((id) => [id, true])),
+    organizationRole: null,
   }));
   return {
     canBatchByIds,
@@ -53,16 +71,25 @@ async function service({
       projects: {
         listIdsByOrganization: async () => projectIds,
         listNamesByIds: async () => identities.filter(({ id }) => projectIds.includes(id)),
-      } as never,
-      authz: { canBatchByIds } as never,
+      } satisfies Dependencies["projects"],
+      authz: { canBatchByIds } satisfies Dependencies["authz"],
       organizations: {
         getMember: async () => {
           if (role === "NONE") {
             throw new NotAMemberError();
           }
-          return { role, disabledAt: null };
+          return {
+            userId: "user-1",
+            organizationId: ORG,
+            role,
+            disabledAt: null,
+            createdAt: nowInstant(),
+            updatedAt: nowInstant(),
+            user: { id: "user-1", name: null, email: null },
+            teams: [],
+          };
         },
-      } as never,
+      } satisfies Dependencies["organizations"],
     }),
   };
 }

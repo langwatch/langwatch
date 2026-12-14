@@ -20,7 +20,7 @@ import { isMemberNotFound } from "../../../rules/gateway-organization-peer.rules
 
 const GATEWAY_USAGE_VIEW = "gatewayUsage:view";
 
-type Dependencies = Readonly<{
+export type Dependencies = Readonly<{
   repository: GatewayLangWatchModelsSpendRepository;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">;
   authz: Pick<AuthzApi, "canBatchByIds">;

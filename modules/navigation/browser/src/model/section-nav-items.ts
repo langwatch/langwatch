@@ -1,7 +1,7 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import {
-  Bot,
   BookOpen,
+  Bot,
   Brain,
   Coins,
   Eye,
