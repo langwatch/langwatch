@@ -87,8 +87,8 @@ export const INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING: InstantEvalJudgeRoutePric
 };
 
 /**
- * A routed judged query's cost ceiling per million tokens of the query token budget, in our cost
- * (ADR-190 decision 13, the one home of the number). The default 4,000,000-token budget gives a
+ * A routed query's or run's cost ceiling per million judged tokens, in our cost (ADR-190
+ * decision 13, the one home of the number). The default 4,000,000-token query budget gives a
  * 0.60 USD ceiling and a 0.78 USD hold at the markup.
  */
 const INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION = 0.15;
