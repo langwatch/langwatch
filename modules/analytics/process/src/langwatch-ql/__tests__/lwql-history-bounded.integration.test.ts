@@ -222,7 +222,8 @@ class HistoryReader {
       const longRuns = (sql: string) =>
         this.repeated({ tenant: LONG_HISTORY, sql: answered({ view, sql }) });
       const twin = await longRuns(this.sent(written));
-      results.push({ name: view.name, twin, plain: await longRuns(written) });
+      const waivesMemory = debtOf(view)?.waives === "rowsReadAndMemory";
+      results.push({ name: view.name, waivesMemory, twin, plain: await longRuns(written) });
     }
     return results;
   }

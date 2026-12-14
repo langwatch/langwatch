@@ -44,8 +44,8 @@ export interface Measured {
 
 /** A rows-read debt's reads over the hour, three per tenant, and whether it waives memory. */
 export type HistoryPeaks = { name: string; waivesMemory: boolean; short: Read[]; long: Read[] };
-/** A keyed or joined view's reads over 90 days, three each way. */
-export type WidePeaks = { name: string; twin: Read[]; plain: Read[] };
+/** A keyed or joined view's reads over 90 days, three each way, and whether it waives memory. */
+export type WidePeaks = { name: string; waivesMemory: boolean; twin: Read[]; plain: Read[] };
 /** A floored view's twin set against its plain view, for the longer history. */
 export type RowComparison = {
   name: string;
@@ -230,13 +230,20 @@ export const memoryFailures = ({
 const isRefused = (runs: readonly Read[]) => runs.some((run) => run.refusal !== undefined);
 
 function wideFailure({ peaks, report }: { peaks: WidePeaks; report: Report }): string[] {
-  const { name, twin, plain } = peaks;
+  const { name, waivesMemory, twin, plain } = peaks;
   const [twinPeak, plainPeak] = [median(twin), median(plain)];
   report[name] = { ...report[name], wideTwinMiB: mib(twinPeak), wideMiB: mib(plainPeak) };
   if (isRefused(twin) && !isRefused(plain)) return [`${name}: refused only through its twin`];
   // Below the floor a peak is the query's fixed cost, as for the memory check.
   if (twinPeak <= MEMORY_FLOOR_BYTES) return [];
-  if (isRefused(twin) || isRefused(plain) || twinPeak <= plainPeak) return [];
+  if (isRefused(twin) || isRefused(plain)) return [];
+  // A memory debt's twin peaks about as its plain view does, so a strict bound flips on noise.
+  if (waivesMemory) {
+    if (twinPeak <= MAX_BYTES_OVER_PLAIN * plainPeak) return [];
+    const over = `over ${MAX_BYTES_OVER_PLAIN}x plain ${mib(plainPeak)} MiB`;
+    return [`${name}: twin ${mib(twinPeak)} MiB ${over}`];
+  }
+  if (twinPeak <= plainPeak) return [];
   return [`${name}: twin ${mib(twinPeak)} MiB above plain ${mib(plainPeak)} MiB`];
 }
 

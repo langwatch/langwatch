@@ -276,6 +276,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     When each keyed or joined view is read over 90 days three times through its twin and as written
     Then the twin's median peak memory is no more than the plain view's, once above 16 MiB
     And the twin is refused only where the plain view is refused too
+    And a twin whose debt waives memory peaks no more than 1.5 times the plain view's
 
   @integration
   Scenario: A history debt the measurement no longer needs fails, asking for its entry to be deleted
