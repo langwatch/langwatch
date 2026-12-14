@@ -81,27 +81,34 @@ Feature: Prepaid credits are bought once and spent first
     @unit
     Scenario: The credits ran out email says Strict is back on the basic check and links to Add credits
       When the credits ran out email is rendered for an organisation
-      Then it says Strict PII checks are back on the basic check and nothing is charged
+      Then it says the organisation has no prepaid credits left, without saying they were used, as they may have expired or been stopped
+      And it says Strict PII checks are back on the basic check and nothing is charged
       And it links to Plan & billing to add credits
 
     @unit
     Scenario: An organisation whose credits ran out is emailed once
       Given the release flag is on for an organisation with no monthly plan
       And its purchases are used up, so nobody pays
-      When billing answers who pays, twice
+      When Strict routing tells billing nobody pays, twice
       Then its admins and Billing members get one credits ran out email
       And the newest purchase is stamped as noticed
 
     @unit
+    Scenario: Reading who pays sends no email
+      Given an organisation with no monthly plan whose purchases are used up
+      When billing only answers who pays, as a staff usage page does
+      Then no credits ran out email is sent
+
+    @unit
     Scenario: A new purchase that runs out is emailed again
       Given an organisation was emailed when its first purchase ran out
-      When it buys credits again and they run out too
+      When it buys credits again and they run out too, and routing tells billing
       Then it gets one more credits ran out email
 
     @unit
     Scenario: No credits ran out email goes where the bill pays or nothing was bought
       Given an organisation on a monthly plan whose credits are used up, or one that never bought
-      When billing answers who pays
+      When Strict routing tells billing nobody pays
       Then no credits ran out email is sent
 
   Rule: A paid checkout is recorded once, at our own clock
@@ -159,6 +166,32 @@ Feature: Prepaid credits are bought once and spent first
       And only February's spend after the 5th is paid from it
 
     @unit
+    Scenario: An inquiry that closes without a chargeback never stops the credit
+      Given a  purchase with  left
+      When Stripe opens an inquiry on its payment (warning_needs_response)
+      And the inquiry closes as warning_closed
+      Then the purchase pays throughout, with no dispute stamped
+
+    @unit
+    Scenario: An inquiry that turns into a chargeback stops the credit from then
+      Given an inquiry on a purchase's payment
+      When Stripe says the dispute now needs a response, or took the funds
+      Then the purchase pays for nothing from when we record that
+
+    @unit
+    Scenario: A refund or dispute that comes before the purchase is recorded still stops it
+      Given Stripe refunded or charged back a credits payment before our webhook recorded it
+      When the paid checkout is recorded
+      Then billing reads the payment at Stripe and stamps the refund or the chargeback at our clock
+      And a payment Stripe cannot be read for answers an error, so Stripe delivers it again
+
+    @integration
+    Scenario: A refund delivered before the paid checkout still stops the purchase on paymentsim
+      Given a paid credits checkout on paymentsim that was refunded at once
+      When charge.refunded is delivered before checkout.session.completed
+      Then the purchase is recorded as refunded
+
+    @unit
     Scenario: Any refund stops a purchase's remaining credit
       Given a $10 purchase with $6 left
       When part of its payment is refunded
@@ -168,10 +201,18 @@ Feature: Prepaid credits are bought once and spent first
   Rule: Credits pay billable rows, oldest purchase first
 
     @integration
-    Scenario: Billing reads each priced spend row in order on ClickHouse
+    Scenario: Billing sums priced spend between allocation edges on ClickHouse
       Given priced, free and unconfirmed Strict spend rows in the ledger
-      When billing reads the rows credits are allocated over for a window
-      Then it gets only the priced confirmed rows in that window, oldest first
+      When billing reads the spend credits are allocated over, cut at the times allocation can change
+      Then it gets one sum per stretch between those times, of only the priced confirmed rows, oldest first
+
+    @unit
+    Scenario: A year of monthly purchases reads one sum per stretch, not every row
+      Given an organisation that bought credits every month for 13 months and runs Strict every day
+      And one purchase was disputed and won, and one was refunded
+      When its balance and each month's credit-paid part are read
+      Then the spend read answers at most one sum per stretch between purchase, expiry, dispute and refund times
+      And every answer equals allocation over each row
 
     @unit
     Scenario: The oldest purchase pays first

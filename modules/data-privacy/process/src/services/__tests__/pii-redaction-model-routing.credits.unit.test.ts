@@ -56,11 +56,15 @@ function setup({
   const clock = { now: 1_000_000 };
   const billingAnswer = { payer, fails: payerFails };
   const payerReads: string[] = [];
+  const ranOutNotices: string[] = [];
   const billing = createApiFixture<BillingApi>({
     getCreditPayer: async ({ organizationId }) => {
       payerReads.push(organizationId);
       if (billingAnswer.fails) throw new Error("billing unreachable");
       return { payer: billingAnswer.payer, balanceNanoUsd: null };
+    },
+    noticeCreditsRanOut: async ({ organizationId }) => {
+      ranOutNotices.push(organizationId);
     },
   });
   const flagReads: string[] = [];
@@ -106,7 +110,16 @@ function setup({
   const later = (ms: number) => {
     clock.now += ms;
   };
-  return { routing, route, later, billingAnswer, payerReads, flagReads, planReads };
+  return {
+    routing,
+    route,
+    later,
+    billingAnswer,
+    payerReads,
+    ranOutNotices,
+    flagReads,
+    planReads,
+  };
 }
 
 const priced = { kind: "model", organizationId: ORGANIZATION_ID, priced: true } as const;
@@ -136,6 +149,19 @@ describe("given release_strict_credits on for an organization that accepted Stri
       });
     },
   );
+
+  /** @scenario "Routing tells billing once a minute when nobody pays" */
+  it("tells billing once a minute that nobody pays, and nothing for an unknown payer", async () => {
+    const none = setup({ payer: "none" });
+    const unknown = setup({ payer: "unknown" });
+
+    await none.route();
+    await none.route();
+    await unknown.route();
+
+    expect(none.ranOutNotices).toEqual([ORGANIZATION_ID]);
+    expect(unknown.ranOutNotices).toEqual([]);
+  });
 
   describe("given the unknown-is-never-free invariant and an unknown payer", () => {
     it("never routes an organization whose balance read was unknown to the model", async () => {

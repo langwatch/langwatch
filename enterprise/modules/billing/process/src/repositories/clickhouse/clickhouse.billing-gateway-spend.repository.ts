@@ -8,22 +8,22 @@ import {
 import { z } from "zod";
 
 import {
-  type BillingGatewaySpendRow,
   BillingGatewaySpendRepository,
+  type BillingGatewaySpendSum,
   type BudgetBucketSpendQuery,
-  type SpendRowsByRequestTypeQuery,
+  type SpendSumsByRequestTypeQuery,
 } from "../billing-gateway-spend.repository.ts";
 
-/** A spend row as ClickHouse renders it: 64-bit integers may arrive as strings. */
-const spendRowSchema = z
+/** A stretch's sum as ClickHouse renders it: 64-bit integers may arrive as strings. */
+const spendSumSchema = z
   .object({
-    GatewayRequestId: z.string(),
-    OccurredAtMs: z.coerce.number().int(),
+    Stretch: z.coerce.number().int().nonnegative(),
+    FirstOccurredAtMs: z.coerce.number().int(),
     CostNanoUsdText: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })
-  .transform(({ GatewayRequestId, OccurredAtMs, CostNanoUsdText }): BillingGatewaySpendRow => ({
-    requestId: GatewayRequestId,
-    occurredAtMs: OccurredAtMs,
+  .transform(({ Stretch, FirstOccurredAtMs, CostNanoUsdText }): BillingGatewaySpendSum => ({
+    stretch: Stretch,
+    firstOccurredAtMs: FirstOccurredAtMs,
     costNanoUsd: CostNanoUsdText,
   }));
 
@@ -81,12 +81,13 @@ export class ClickHouseBillingGatewaySpendRepository extends BillingGatewaySpend
     return parseSummedNanoUsd(rows[0]?.CostNanoUSD ?? 0);
   }
 
-  async findSpendRowsByRequestType({
+  async findSpendSumsByRequestType({
     tenantIds,
     requestType,
     fromMs,
     toMs,
-  }: SpendRowsByRequestTypeQuery): Promise<BillingGatewaySpendRow[]> {
+    edgesMs,
+  }: SpendSumsByRequestTypeQuery): Promise<BillingGatewaySpendSum[]> {
     const [tenantId] = tenantIds;
     if (tenantId === undefined) return [];
     const tenants = tenantIds.map((_, index) => `{tenant${index}:String}`).join(", ");
@@ -98,9 +99,9 @@ export class ClickHouseBillingGatewaySpendRepository extends BillingGatewaySpend
       table: "gateway_spend",
       sql: `
         SELECT
-          GatewayRequestId,
-          toString(toUnixTimestamp64Milli(OccurredAt)) AS OccurredAtMs,
-          toString(CostNanoUSD) AS CostNanoUsdText
+          arrayCount(edge -> edge <= toUnixTimestamp64Milli(OccurredAt), {edgesMs:Array(Int64)}) AS Stretch,
+          toString(min(toUnixTimestamp64Milli(OccurredAt))) AS FirstOccurredAtMs,
+          toString(sum(CostNanoUSD)) AS CostNanoUsdText
         FROM gateway_spend FINAL
         WHERE TenantId IN (${tenants})
           AND RequestType = {requestType:String}
@@ -108,17 +109,19 @@ export class ClickHouseBillingGatewaySpendRepository extends BillingGatewaySpend
           AND CostNanoUSD > 0
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           ${until}
-        ORDER BY OccurredAt, GatewayRequestId
+        GROUP BY Stretch
+        ORDER BY Stretch
       `,
       params: {
         ...Object.fromEntries(tenantIds.map((id, index) => [`tenant${index}`, id])),
         requestType,
         fromMs,
+        edgesMs: [...edgesMs],
         ...(toMs === undefined ? {} : { toMs }),
       },
     });
 
-    return spendRowSchema.array().parse(rows);
+    return spendSumSchema.array().parse(rows);
   }
 
   /** Gateway's floored budget read for one exact bucket: `Status = 'success'` since the floor. */

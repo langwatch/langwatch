@@ -19,9 +19,17 @@ export type BillingPaymentCheckoutRequest = Readonly<{
   clientReferenceId: string;
 }>;
 
+/** Where a one-off payment stands at Stripe now: refunded at all, and each dispute's status. */
+export type BillingPaymentStanding = Readonly<{
+  refunded: boolean;
+  disputeStatuses: readonly string[];
+}>;
+
 export abstract class StripePaymentsChannel {
   /** Opens a one-off checkout (mode payment) for the customer; answers its id and page. */
   abstract createPaymentCheckoutSession(
     request: BillingPaymentCheckoutRequest,
   ): Promise<{ checkoutSessionId: string; url: string | null }>;
+  /** The payment's refund and disputes as Stripe holds them now; throws when Stripe cannot say. */
+  abstract getPaymentStanding(input: { paymentIntentId: string }): Promise<BillingPaymentStanding>;
 }

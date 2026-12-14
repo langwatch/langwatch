@@ -292,6 +292,59 @@ func TestDisputeIsRaisedAndClosed(t *testing.T) {
 	}
 }
 
+// @scenario "An inquiry opens and closes without a chargeback"
+func TestInquiryOpensAndClosesWithoutChargeback(t *testing.T) {
+	g := newRig(t)
+	intent, charge := g.paidPayment()
+
+	status, inquiry := g.control(http.MethodPost, "/_sim/api/charges/"+charge+"/dispute", `{"inquiry":true}`)
+	if status != http.StatusOK || inquiry["status"] != "warning_needs_response" {
+		t.Fatalf("inquiry: %d %v", status, inquiry)
+	}
+	if created := g.eventObject("charge.dispute.created"); created["status"] != "warning_needs_response" || created["payment_intent"] != intent {
+		t.Fatalf("created payload %v", created)
+	}
+	if status, _ = g.control(http.MethodPost, "/_sim/api/charges/"+charge+"/dispute", ""); status != http.StatusBadRequest {
+		t.Fatalf("a dispute beside an open inquiry: %d", status)
+	}
+	close := "/_sim/api/disputes/" + inquiry["id"].(string) + "/close"
+	for _, bad := range []string{`{"status":"won"}`, `{"status":"lost"}`} {
+		if status, _ = g.control(http.MethodPost, close, bad); status != http.StatusBadRequest {
+			t.Fatalf("closing an inquiry with %s: %d", bad, status)
+		}
+	}
+	if status, closed := g.control(http.MethodPost, close, `{"status":"warning_closed"}`); status != http.StatusOK || closed["status"] != "warning_closed" {
+		t.Fatalf("close: %d %v", status, closed)
+	}
+	if closed := g.eventObject("charge.dispute.closed"); closed["status"] != "warning_closed" {
+		t.Fatalf("closed payload %v", closed)
+	}
+
+	_, chargeback := g.control(http.MethodPost, "/_sim/api/charges/"+charge+"/dispute", "")
+	if status, _ = g.control(http.MethodPost, "/_sim/api/disputes/"+chargeback["id"].(string)+"/close", `{"status":"warning_closed"}`); status != http.StatusBadRequest {
+		t.Fatalf("closing a chargeback as warning_closed: %d", status)
+	}
+}
+
+// @scenario "Disputes are listed by payment intent as Stripe lists them"
+func TestDisputesAreListedByPaymentIntent(t *testing.T) {
+	g := newRig(t)
+	disputed, charge := g.paidPayment()
+	untouched, _ := g.paidPayment()
+	_, dispute := g.control(http.MethodPost, "/_sim/api/charges/"+charge+"/dispute", "")
+
+	status, listed := g.stripe(http.MethodGet, "/v1/disputes", "payment_intent="+disputed)
+	data, _ := listed["data"].([]any)
+	if status != http.StatusOK || len(data) != 1 || data[0].(map[string]any)["id"] != dispute["id"] ||
+		data[0].(map[string]any)["status"] != "needs_response" {
+		t.Fatalf("disputes of %s: %d %v", disputed, status, listed)
+	}
+	_, none := g.stripe(http.MethodGet, "/v1/disputes", "payment_intent="+untouched)
+	if data, _ := none["data"].([]any); len(data) != 0 {
+		t.Fatalf("disputes of %s: %v", untouched, none)
+	}
+}
+
 // @scenario "A refund of a one-off payment announces charge.refunded"
 func TestRefundOfAPaymentAnnouncesTheCharge(t *testing.T) {
 	g := newRig(t)

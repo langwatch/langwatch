@@ -188,6 +188,14 @@ Who pays for the organization's billable Strict checks now (ADR-250): credits, t
 getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
 ```
 
+#### `noticeCreditsRanOut`
+
+Strict routing found nobody paying: emails the organization's admins and Billing members once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
+
+```typescript
+noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
+```
+
 ## REST transport
 
 ### `billingStripeWebhookRest`

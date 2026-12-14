@@ -9,9 +9,12 @@ import {
   STRICT_CREDITS_FLAG,
 } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { createLogger } from "@langwatch/observability";
 
 import { isPayingForStrict } from "../rules/pii-redaction-payer.rules.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
+
+const logger = createLogger("langwatch:data-privacy:strict-payer");
 
 /** The release flag and billing's payer are each read once a minute per organization. */
 const PAYER_TTL_MS = 60_000;
@@ -28,7 +31,7 @@ export type StrictPayment =
 
 type PayerDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  billing: Pick<BillingApi, "getCreditPayer">;
+  billing: Pick<BillingApi, "getCreditPayer" | "noticeCreditsRanOut">;
   now?: () => number;
 };
 
@@ -52,7 +55,7 @@ export class PiiRedactionPayerService {
   /**
    * Who pays for the organization's next priced Strict check. A failed flag or payer read
    * throws, and the caller keeps the check off the model: inside the minute a burst may run
-   * after credits ran out, which billing absorbs (ADR-250 decision 8).
+   * after credits ran out, which billing absorbs (ADR-250 decision 9).
    */
   async paymentOf({ organizationId }: { organizationId: string }): Promise<StrictPayment> {
     const released = await this.#released.get(organizationId, () =>
@@ -67,10 +70,23 @@ export class PiiRedactionPayerService {
     const payer = await this.#payers.get(organizationId, async () => {
       firstInAMinute = true;
       const read = await this.deps.billing.getCreditPayer({ organizationId });
+      if (read.payer === "none") await this.#tellRanOut({ organizationId });
       return read.payer;
     });
     return isPayingForStrict(payer)
       ? { kind: "paid", payer }
       : { kind: "unpaid", payer, firstInAMinute };
+  }
+
+  /** Billing's one credits ran out email, asked once a minute; a failure never fails routing. */
+  async #tellRanOut({ organizationId }: { organizationId: string }): Promise<void> {
+    try {
+      await this.deps.billing.noticeCreditsRanOut({ organizationId });
+    } catch (error) {
+      logger.error(
+        { organizationId, error },
+        "could not ask billing for the credits ran out email",
+      );
+    }
   }
 }

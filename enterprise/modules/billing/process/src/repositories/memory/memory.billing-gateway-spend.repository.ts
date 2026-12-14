@@ -3,18 +3,12 @@
 import type { GatewaySpendByRequestTypeQuery } from "@langwatch/gateway-contract";
 
 import {
-  type BillingGatewaySpendRow,
   BillingGatewaySpendRepository,
+  type BillingGatewaySpendSum,
   type BudgetBucketSpendQuery,
-  type SpendRowsByRequestTypeQuery,
+  type SpendSumsByRequestTypeQuery,
 } from "../billing-gateway-spend.repository.ts";
 import type { MemoryBillingStore } from "./memory.billing.store.ts";
-
-/** ClickHouse's String order: plain bytes, never a locale. */
-function byCodeUnit(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
-}
 
 /** The ClickHouse read's twin over the store's ledger rows. */
 export class MemoryBillingGatewaySpendRepository extends BillingGatewaySpendRepository {
@@ -50,31 +44,32 @@ export class MemoryBillingGatewaySpendRepository extends BillingGatewaySpendRepo
       .reduce((total, row) => total + row.costNanoUsd, 0);
   }
 
-  async findSpendRowsByRequestType({
+  async findSpendSumsByRequestType({
     tenantIds,
     requestType,
     fromMs,
     toMs,
-  }: SpendRowsByRequestTypeQuery): Promise<BillingGatewaySpendRow[]> {
+    edgesMs,
+  }: SpendSumsByRequestTypeQuery): Promise<BillingGatewaySpendSum[]> {
     const tenants = new Set(tenantIds);
-
-    return this.store.gatewaySpend
-      .map((row, index) => ({ ...row, requestId: row.requestId ?? `row_${index}` }))
-      .filter(
-        (row) =>
-          tenants.has(row.tenantId) &&
-          row.requestType === requestType &&
-          row.status === "confirmed" &&
-          row.costNanoUsd > 0 &&
-          row.occurredAtMs >= fromMs &&
-          (toMs === undefined || row.occurredAtMs < toMs),
-      )
-      .toSorted((a, b) => a.occurredAtMs - b.occurredAtMs || byCodeUnit(a.requestId, b.requestId))
-      .map(({ requestId, occurredAtMs, costNanoUsd }) => ({
-        requestId,
-        occurredAtMs,
-        costNanoUsd,
-      }));
+    const sums = new Map<number, { firstOccurredAtMs: number; costNanoUsd: number }>();
+    for (const row of this.store.gatewaySpend) {
+      const counted =
+        tenants.has(row.tenantId) &&
+        row.requestType === requestType &&
+        row.status === "confirmed" &&
+        row.costNanoUsd > 0 &&
+        row.occurredAtMs >= fromMs &&
+        (toMs === undefined || row.occurredAtMs < toMs);
+      if (!counted) continue;
+      const stretch = edgesMs.filter((edge) => edge <= row.occurredAtMs).length;
+      const sum = sums.get(stretch);
+      sums.set(stretch, {
+        firstOccurredAtMs: Math.min(sum?.firstOccurredAtMs ?? row.occurredAtMs, row.occurredAtMs),
+        costNanoUsd: (sum?.costNanoUsd ?? 0) + row.costNanoUsd,
+      });
+    }
+    return [...sums].toSorted(([a], [b]) => a - b).map(([stretch, sum]) => ({ stretch, ...sum }));
   }
 
   async sumBudgetSpendNanoUsd({

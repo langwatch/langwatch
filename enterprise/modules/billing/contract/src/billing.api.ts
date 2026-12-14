@@ -189,6 +189,11 @@ export interface BillingApi {
    * a throw; it throws only when the organization itself cannot be read.
    */
   getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
+  /**
+   * Strict routing found nobody paying: emails the organization's admins and Billing members
+   * once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
+   */
+  noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
 }
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

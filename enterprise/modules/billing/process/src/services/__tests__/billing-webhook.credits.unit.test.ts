@@ -10,6 +10,7 @@ import { Temporal, type Instant } from "@langwatch/time";
 import type Stripe from "stripe";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
 import { MemoryBillingWebhookOrganizationRepository } from "../../repositories/memory/memory.billing-webhook-organization.repository.ts";
 import { MemoryBillingWebhookSubscriptionRepository } from "../../repositories/memory/memory.billing-webhook-subscription.repository.ts";
@@ -71,7 +72,12 @@ function checkoutEvent({
 }
 
 function chargeEvent(
-  type: "charge.dispute.created" | "charge.dispute.closed" | "charge.refunded",
+  type:
+    | "charge.dispute.created"
+    | "charge.dispute.updated"
+    | "charge.dispute.funds_withdrawn"
+    | "charge.dispute.closed"
+    | "charge.refunded",
   object: Record<string, unknown>,
 ): Stripe.Event {
   return createApiFixture<Stripe.Event>({
@@ -86,6 +92,7 @@ describe("given the Stripe callback with credits composed", () => {
   let store: MemoryBillingStore;
   let announced: Announced[];
   let clock: Instant;
+  let payments: MemoryStripePaymentsChannel;
 
   const webhook = ({ withCredits = true }: { withCredits?: boolean } = {}) => {
     const subscriptions = MemoryBillingSubscriptionRepository.create(store);
@@ -113,6 +120,7 @@ describe("given the Stripe callback with credits composed", () => {
   const credits = () =>
     CreditPurchaseWebhookService.create({
       purchases: MemoryCreditPurchaseRepository.create(store),
+      payments,
       announcer: {
         creditsPurchased: async (input) => {
           announced.push(input);
@@ -125,6 +133,7 @@ describe("given the Stripe callback with credits composed", () => {
     store = MemoryBillingStore.create();
     announced = [];
     clock = RECORDED_AT;
+    payments = MemoryStripePaymentsChannel.create();
   });
 
   describe("when a paid credits checkout is delivered", () => {
@@ -206,6 +215,53 @@ describe("given the Stripe callback with credits composed", () => {
     });
   });
 
+  describe("when Stripe refunded or disputed the payment before the purchase is recorded", () => {
+    /** @scenario "A refund or dispute that comes before the purchase is recorded still stops it" */
+    it("stamps the purchase refunded at our clock when the refund came first", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputeStatuses: [] },
+      });
+      const early = await webhook().handleEvent(
+        chargeEvent("charge.refunded", { id: "ch_1", payment_intent: "pi_credits_1" }),
+      );
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(early).toEqual({ status: "ok" });
+      expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+      expect(store.creditPurchases[0]?.refundedAt?.toString()).toBe("2026-12-14T10:05:00Z");
+    });
+
+    /** @scenario "A refund or dispute that comes before the purchase is recorded still stops it" */
+    it.each([
+      { statuses: ["needs_response"], state: "disputed" },
+      { statuses: ["lost"], state: "disputed" },
+      { statuses: ["warning_needs_response"], state: "paid" },
+      { statuses: ["won"], state: "paid" },
+    ])(
+      "leaves the purchase $state when its dispute already reads $statuses",
+      async ({ statuses, state }) => {
+        payments.standing({
+          paymentIntentId: "pi_credits_1",
+          standing: { refunded: false, disputeStatuses: statuses },
+        });
+
+        await webhook().handleEvent(checkoutEvent());
+
+        expect(store.creditPurchases[0]).toMatchObject({ state });
+      },
+    );
+
+    it("answers an error so Stripe retries when the payment cannot be read", async () => {
+      payments.refuseStanding({ error: new Error("Stripe is unreachable") });
+
+      const result = await webhook().handleEvent(checkoutEvent());
+
+      expect(result).toMatchObject({ status: "error" });
+    });
+  });
+
   describe("when a subscription checkout is delivered", () => {
     it("records no purchase and answers as the subscription path did before", async () => {
       const subscriptionCheckout = () =>
@@ -225,7 +281,11 @@ describe("given the Stripe callback with credits composed", () => {
       clock = RECORDED_AT.add({ hours: 5 * 24 });
 
       await webhook().handleEvent(
-        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
       );
 
       expect(store.creditPurchases[0]).toMatchObject({ state: "disputed" });
@@ -236,7 +296,11 @@ describe("given the Stripe callback with credits composed", () => {
       await webhook().handleEvent(checkoutEvent());
       clock = RECORDED_AT.add({ hours: 5 * 24 });
       await webhook().handleEvent(
-        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
       );
       clock = RECORDED_AT.add({ hours: 9 * 24 });
 
@@ -257,7 +321,11 @@ describe("given the Stripe callback with credits composed", () => {
     it("keeps the purchase disputed when the dispute is lost", async () => {
       await webhook().handleEvent(checkoutEvent());
       await webhook().handleEvent(
-        chargeEvent("charge.dispute.created", { id: "dp_1", payment_intent: "pi_credits_1" }),
+        chargeEvent("charge.dispute.created", {
+          id: "dp_1",
+          payment_intent: "pi_credits_1",
+          status: "needs_response",
+        }),
       );
 
       await webhook().handleEvent(
@@ -281,9 +349,50 @@ describe("given the Stripe callback with credits composed", () => {
       expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
     });
 
+    /** @scenario "An inquiry that closes without a chargeback never stops the credit" */
+    it("leaves the purchase paying through an inquiry that closes as warning_closed", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const inquiry = { id: "dp_1", payment_intent: "pi_credits_1" };
+
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.created", { ...inquiry, status: "warning_needs_response" }),
+      );
+      await webhook().handleEvent(
+        chargeEvent("charge.dispute.closed", { ...inquiry, status: "warning_closed" }),
+      );
+
+      expect(store.creditPurchases[0]).toMatchObject({
+        state: "paid",
+        disputedAt: null,
+        keptAt: null,
+      });
+    });
+
+    /** @scenario "An inquiry that turns into a chargeback stops the credit from then" */
+    it.each(["charge.dispute.updated", "charge.dispute.funds_withdrawn"] as const)(
+      "stamps the purchase disputed at our clock when %s says the inquiry escalated",
+      async (type) => {
+        await webhook().handleEvent(checkoutEvent());
+        const inquiry = { id: "dp_1", payment_intent: "pi_credits_1" };
+        await webhook().handleEvent(
+          chargeEvent("charge.dispute.created", { ...inquiry, status: "warning_needs_response" }),
+        );
+        clock = RECORDED_AT.add({ hours: 3 * 24 });
+
+        await webhook().handleEvent(chargeEvent(type, { ...inquiry, status: "needs_response" }));
+
+        expect(store.creditPurchases[0]).toMatchObject({ state: "disputed" });
+        expect(store.creditPurchases[0]?.disputedAt?.toString()).toBe("2026-12-17T10:05:00Z");
+      },
+    );
+
     it("answers ok for a dispute on a payment that bought no credits", async () => {
       const result = await webhook().handleEvent(
-        chargeEvent("charge.dispute.created", { id: "dp_2", payment_intent: "pi_seat" }),
+        chargeEvent("charge.dispute.created", {
+          id: "dp_2",
+          payment_intent: "pi_seat",
+          status: "needs_response",
+        }),
       );
 
       expect(result).toEqual({ status: "ok" });

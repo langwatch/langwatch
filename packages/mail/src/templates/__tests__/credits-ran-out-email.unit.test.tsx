@@ -13,15 +13,16 @@ const renderFixture = async (name: string) => {
 };
 
 describe("the credits ran out email", () => {
-  describe("given an organisation whose prepaid credits are used up", () => {
+  describe("given an organisation whose prepaid credits are used up, expired or stopped", () => {
     /** @scenario "The credits ran out email says Strict is back on the basic check and links to Add credits" */
-    it("says Strict is on the basic check, nothing is charged, and links to Plan & billing", async () => {
+    it("says no credits are left, whatever ended them, and links to Plan & billing", async () => {
       const { subject, html } = await renderFixture("credits ran out");
 
-      expect(subject).toBe("ACME's credits ran out");
+      expect(subject).toBe("ACME has no prepaid credits left");
       expect(html).toContain(
-        "ACME has used all its prepaid credits, so Strict PII checks are back on the basic check.",
+        "ACME has no prepaid credits left, so Strict PII checks are back on the basic check.",
       );
+      expect(html).not.toContain("used all");
       expect(html).toContain("Add credits to put Strict back on the PII Redaction Model.");
       expect(html).toContain("https://app.langwatch.ai/settings/subscription");
       expect(html).toContain("Nothing is charged until you add credits.");

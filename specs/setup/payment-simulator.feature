@@ -113,6 +113,19 @@ Feature: paymentsim, a local stand-in for Stripe
       And a second open dispute, a bad status and closing twice are refused
 
     @unit
+    Scenario: An inquiry opens and closes without a chargeback
+      Given a paid one-off payment
+      When an inquiry is raised on its charge and closed
+      Then charge.dispute.created carries warning_needs_response and charge.dispute.closed carries warning_closed
+      And an inquiry closed as won or lost, or a chargeback closed as warning_closed, is refused
+
+    @unit
+    Scenario: Disputes are listed by payment intent as Stripe lists them
+      Given two paid one-off payments, one disputed
+      When disputes are listed for each payment intent
+      Then only the disputed payment's dispute is answered, with its status
+
+    @unit
     Scenario: A refund of a one-off payment announces charge.refunded
       Given a paid one-off payment
       When it is refunded in part through the control API and the rest through the refunds API

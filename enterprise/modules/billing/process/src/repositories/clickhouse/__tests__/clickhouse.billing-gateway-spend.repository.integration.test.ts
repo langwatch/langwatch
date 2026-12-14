@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /** @vitest-environment node */
 /**
- * Billing's per-row spend read on a real ClickHouse: the rows prepaid credits are allocated over.
+ * Billing's summed spend read on a real ClickHouse: the stretches prepaid credits are allocated over.
  * @see enterprise/modules/billing/specs/credits.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
@@ -77,12 +77,13 @@ afterAll(async () => {
 
 describe("ClickHouseBillingGatewaySpendRepository on ClickHouse", () => {
   describe("given priced, free and unconfirmed pii_redaction rows", () => {
-    /** @scenario "Billing reads each priced spend row in order on ClickHouse" */
-    it("returns only the priced confirmed rows in the window, oldest first, as numbers", async () => {
+    /** @scenario "Billing sums priced spend between allocation edges on ClickHouse" */
+    it("sums only the priced confirmed rows in the window, one sum per stretch, oldest first", async () => {
       await client.insert({
         table: "gateway_spend",
         format: "JSONEachRow",
         values: [
+          row({ requestId: "c-priced", atMs: BASE_MS + 3_000, costNanoUsd: 4_000_000 }),
           row({ requestId: "b-priced", atMs: BASE_MS + 2_000, costNanoUsd: 2_500_000 }),
           row({ requestId: "a-priced", atMs: BASE_MS + 1_000, costNanoUsd: 1_000_000 }),
           row({ requestId: "free", atMs: BASE_MS + 1_500, costNanoUsd: 0 }),
@@ -92,15 +93,16 @@ describe("ClickHouseBillingGatewaySpendRepository on ClickHouse", () => {
       });
 
       await expect(
-        repository.findSpendRowsByRequestType({
+        repository.findSpendSumsByRequestType({
           tenantIds: [TENANT],
           requestType: "pii_redaction",
           fromMs: BASE_MS,
           toMs: BASE_MS + 5_000,
+          edgesMs: [BASE_MS, BASE_MS + 2_500, BASE_MS + 5_000],
         }),
       ).resolves.toEqual([
-        { requestId: "a-priced", occurredAtMs: BASE_MS + 1_000, costNanoUsd: 1_000_000 },
-        { requestId: "b-priced", occurredAtMs: BASE_MS + 2_000, costNanoUsd: 2_500_000 },
+        { stretch: 1, firstOccurredAtMs: BASE_MS + 1_000, costNanoUsd: 3_500_000 },
+        { stretch: 2, firstOccurredAtMs: BASE_MS + 3_000, costNanoUsd: 4_000_000 },
       ]);
     });
   });

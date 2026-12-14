@@ -15,7 +15,7 @@ import {
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 
-/** A priced fact is written up to three times, with these waits before each retry (ADR-250 9). */
+/** A priced fact is written up to three times, with these waits between (ADR-250 decision 10). */
 const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
 type SpendLogger = {

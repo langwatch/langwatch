@@ -62,8 +62,8 @@ describe("ClickHouseBillingGatewaySpendRepository", () => {
   });
 });
 
-describe("ClickHouseBillingGatewaySpendRepository.findSpendRowsByRequestType", () => {
-  function rows(answer: Record<string, unknown>[]) {
+describe("ClickHouseBillingGatewaySpendRepository.findSpendSumsByRequestType", () => {
+  function sums(answer: Record<string, unknown>[]) {
     const requests: QueryRequest[] = [];
     const clickhouse = clickHouseQueryClientDouble({
       query: async (request: QueryRequest) => {
@@ -73,24 +73,26 @@ describe("ClickHouseBillingGatewaySpendRepository.findSpendRowsByRequestType", (
     });
     return { requests, repository: ClickHouseBillingGatewaySpendRepository.create(clickhouse) };
   }
+  const EDGES = [1_000, 1_550, 2_000];
 
-  describe("when billing reads an organization's priced spend row by row", () => {
-    it("reads confirmed, priced rows FINAL in (OccurredAt, GatewayRequestId) order, one bound tenant per project", async () => {
-      const { requests, repository } = rows([
-        { GatewayRequestId: "req_1", OccurredAtMs: "1500", CostNanoUsdText: "250" },
-        { GatewayRequestId: "req_2", OccurredAtMs: 1600, CostNanoUsdText: 40 },
+  describe("when billing reads an organization's priced spend per stretch", () => {
+    it("sums confirmed, priced rows FINAL per stretch in ClickHouse, one bound tenant per project", async () => {
+      const { requests, repository } = sums([
+        { Stretch: "1", FirstOccurredAtMs: "1500", CostNanoUsdText: "250" },
+        { Stretch: 2, FirstOccurredAtMs: 1600, CostNanoUsdText: 40 },
       ]);
 
-      const found = await repository.findSpendRowsByRequestType({
+      const found = await repository.findSpendSumsByRequestType({
         tenantIds: ["project-a", "project-b"],
         requestType: "pii_redaction",
         fromMs: 1_000,
         toMs: 2_000,
+        edgesMs: EDGES,
       });
 
       expect(found).toEqual([
-        { requestId: "req_1", occurredAtMs: 1500, costNanoUsd: 250 },
-        { requestId: "req_2", occurredAtMs: 1600, costNanoUsd: 40 },
+        { stretch: 1, firstOccurredAtMs: 1500, costNanoUsd: 250 },
+        { stretch: 2, firstOccurredAtMs: 1600, costNanoUsd: 40 },
       ]);
       const [request] = requests;
       expect(request?.table).toBe("gateway_spend");
@@ -98,54 +100,60 @@ describe("ClickHouseBillingGatewaySpendRepository.findSpendRowsByRequestType", (
       expect(request?.sql).toContain("TenantId IN ({tenant0:String}, {tenant1:String})");
       expect(request?.sql).toContain("Status = 'confirmed'");
       expect(request?.sql).toContain("CostNanoUSD > 0");
-      expect(request?.sql).toMatch(/ORDER BY\s+OccurredAt,\s*GatewayRequestId/);
+      expect(request?.sql).toMatch(/sum\(CostNanoUSD\)/);
+      expect(request?.sql).toMatch(/GROUP BY\s+Stretch/);
+      expect(request?.sql).not.toContain("GatewayRequestId");
       expect(request?.params).toMatchObject({
         tenant0: "project-a",
         tenant1: "project-b",
         requestType: "pii_redaction",
         fromMs: 1_000,
         toMs: 2_000,
+        edgesMs: EDGES,
       });
       expect(() => new TenantGuard().assert(request!)).not.toThrow();
     });
 
     it("leaves the window open at the top when no end is given", async () => {
-      const { requests, repository } = rows([]);
+      const { requests, repository } = sums([]);
 
-      await repository.findSpendRowsByRequestType({
+      await repository.findSpendSumsByRequestType({
         tenantIds: ["project-a"],
         requestType: "pii_redaction",
         fromMs: 1_000,
+        edgesMs: EDGES,
       });
 
       expect(requests[0]?.sql).not.toContain("{toMs:Int64}");
       expect(requests[0]?.params).not.toHaveProperty("toMs");
     });
 
-    it("refuses a row whose shape drifted rather than counting it", async () => {
-      const { repository } = rows([{ GatewayRequestId: "req_1", OccurredAtMs: "soon" }]);
+    it("refuses a sum whose shape drifted rather than counting it", async () => {
+      const { repository } = sums([{ Stretch: 1, FirstOccurredAtMs: "soon" }]);
 
       await expect(
-        repository.findSpendRowsByRequestType({
+        repository.findSpendSumsByRequestType({
           tenantIds: ["project-a"],
           requestType: "pii_redaction",
           fromMs: 1_000,
+          edgesMs: EDGES,
         }),
-      ).rejects.toThrow("OccurredAtMs");
+      ).rejects.toThrow("FirstOccurredAtMs");
     });
   });
 
   describe("when the organization has no projects", () => {
-    it("answers no rows without a read", async () => {
-      const { requests, repository } = rows([
-        { GatewayRequestId: "x", OccurredAtMs: 1, CostNanoUsdText: 1 },
+    it("answers no sums without a read", async () => {
+      const { requests, repository } = sums([
+        { Stretch: 0, FirstOccurredAtMs: 1, CostNanoUsdText: 1 },
       ]);
 
       await expect(
-        repository.findSpendRowsByRequestType({
+        repository.findSpendSumsByRequestType({
           tenantIds: [],
           requestType: "pii_redaction",
           fromMs: 0,
+          edgesMs: EDGES,
         }),
       ).resolves.toEqual([]);
       expect(requests).toHaveLength(0);

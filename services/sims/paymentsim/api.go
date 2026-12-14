@@ -35,6 +35,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"GET /v1/checkout/sessions/{id}":              s.getSession,
 		"GET /v1/payment_intents/{id}":                s.getPaymentIntent,
 		"GET /v1/charges/{id}":                        s.getCharge,
+		"GET /v1/disputes":                            s.listDisputes,
 		"POST /v1/checkout/sessions/{id}/expire":      s.expireSession,
 		"POST /v1/billing_portal/sessions":            s.createPortal,
 		"POST /v1/invoices":                           s.createInvoice,

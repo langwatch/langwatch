@@ -38,6 +38,14 @@ Feature: Strict PII checks are routed by who pays for them
       Then billing is asked who pays once
 
     @unit
+    Scenario: Routing tells billing once a minute when nobody pays
+      Given release_strict_credits is on for an organisation that accepted Strict's price
+      And billing answers that nobody pays
+      When two Strict checks run within 60 seconds
+      Then billing is told once that the organisation's credits ran out
+      And an unknown payer tells billing nothing
+
+    @unit
     Scenario: With the flag off routing is unchanged
       Given release_strict_credits is off for an organisation that accepted Strict's price
       When a Strict check runs

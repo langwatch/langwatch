@@ -2,7 +2,7 @@
 /**
  * Prepaid credits read from billing's purchases and the one billable-spend read (ADR-250): the
  * balance, who pays, the credit-paid part of a report window and the Credits box. Allocation is
- * recomputed on every read (decision 3); an organisation with no purchase reads no spend rows.
+ * recomputed on every read (decision 4); an organisation with no purchase reads no spend rows.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
@@ -21,8 +21,8 @@ import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 
 import type {
-  BillingGatewaySpendRow,
-  SpendRowsByRequestTypeQuery,
+  BillingGatewaySpendSum,
+  SpendSumsByRequestTypeQuery,
 } from "../repositories/billing-gateway-spend.repository.ts";
 import type { BillingReportOrganizationLookup } from "../repositories/billing-report-organization.repository.ts";
 import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repository.ts";
@@ -57,7 +57,7 @@ interface CreditBalancePeers {
   listProjectIds(input: { organizationId: string }): Promise<readonly string[]>;
   /** When an organization admin accepted the Strict price; spend before it is never billable. */
   findPiiRedactionModelAcceptedAtMs(input: { organizationId: string }): Promise<number | null>;
-  findSpendRowsByRequestType(input: SpendRowsByRequestTypeQuery): Promise<BillingGatewaySpendRow[]>;
+  findSpendSumsByRequestType(input: SpendSumsByRequestTypeQuery): Promise<BillingGatewaySpendSum[]>;
   /** The monthly report's organization read: whether the organization is usage-billed. */
   getOrganizationForBilling(organizationId: string): Promise<BillingReportOrganizationLookup>;
   /** The plan Plan & billing shows, for its label and its currency. */
@@ -94,9 +94,9 @@ export class CreditBalanceService {
   }
 
   /**
-   * Who pays for a billable Strict check now. A failed balance read is `monthly_bill` for a
-   * usage-billed organization and `unknown` otherwise, never free (decision 7). It throws only
-   * when the organization lookup itself fails; the caller treats that as unknown.
+   * Who pays for a billable Strict check now, with no side effect. A failed balance read is
+   * `monthly_bill` for a usage-billed organization and `unknown` otherwise, never free
+   * (decision 8). It throws only when the organization lookup itself fails.
    */
   async getCreditPayer({ organizationId }: { organizationId: string }): Promise<CreditPayerRead> {
     const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId }).catch(
@@ -109,15 +109,17 @@ export class CreditBalanceService {
       return { payer: "credits", balanceNanoUsd };
     }
     const usageBilled = await this.#isUsageBilled({ organizationId });
-    const payer = creditPayerOf({ balanceNanoUsd, usageBilled });
-    if (payer === "none") await this.#tellRanOut({ organizationId });
-    return { payer, balanceNanoUsd };
+    return { payer: creditPayerOf({ balanceNanoUsd, usageBilled }), balanceNanoUsd };
   }
 
-  /** The credits ran out notice never fails the payer read. */
-  async #tellRanOut({ organizationId }: { organizationId: string }): Promise<void> {
+  /**
+   * Strict routing found nobody paying: the one credits ran out email goes, when the payer read
+   * again answers `none`. Never throws.
+   */
+  async noticeRanOut({ organizationId }: { organizationId: string }): Promise<void> {
     try {
-      await this.peers.ranOut?.({ organizationId });
+      const { payer } = await this.getCreditPayer({ organizationId });
+      if (payer === "none") await this.peers.ranOut?.({ organizationId });
     } catch (error) {
       logger.error({ organizationId, error }, "could not send the credits ran out notice");
     }
@@ -250,22 +252,26 @@ export class CreditBalanceService {
       organizationId,
       fromMs: Math.min(start.fromMs, fromMs),
       toMs,
+      edgesMs: allocationEdgesMs({ purchases, fromMs, toMs }),
     });
     return { ...allocateCredits({ purchases, rows }), purchases, rows };
   }
 
   /**
-   * The one billable-spend read (ADR-250 decision 2): priced, confirmed `pii_redaction` rows from
-   * the later of `fromMs` and the acceptance. With no acceptance nothing is billable.
+   * The one billable-spend read (ADR-250 decision 3): priced, confirmed `pii_redaction` spend from
+   * the later of `fromMs` and the acceptance, one sum per stretch between `edgesMs` (decision 4).
+   * With no acceptance nothing is billable.
    */
   async #billableRows({
     organizationId,
     fromMs,
     toMs,
+    edgesMs,
   }: {
     organizationId: string;
     fromMs: number;
     toMs: number;
+    edgesMs: readonly number[];
   }): Promise<CreditSpendRow[]> {
     if (!this.peers.isSpendSourceAvailable()) {
       throw new Error("No spend ledger is composed, so credits cannot be allocated");
@@ -274,13 +280,45 @@ export class CreditBalanceService {
     if (acceptedAtMs === null) return [];
     const from = Math.max(fromMs, acceptedAtMs);
     if (from >= toMs) return [];
-    return this.peers.findSpendRowsByRequestType({
+    const sums = await this.peers.findSpendSumsByRequestType({
       tenantIds: await this.peers.listProjectIds({ organizationId }),
       requestType: PII_REDACTION_REQUEST_TYPE,
       fromMs: from,
       ...(Number.isFinite(toMs) ? { toMs } : {}),
+      edgesMs,
     });
+    return sums.map(({ stretch, firstOccurredAtMs, costNanoUsd }) => ({
+      requestId: `stretch-${stretch}`,
+      occurredAtMs: firstOccurredAtMs,
+      costNanoUsd,
+    }));
   }
+}
+
+/**
+ * Every time allocation can change (a purchase starting, expiring, disputed, kept or refunded) and
+ * the window's own edges: between two of them the usable purchases stay the same, so one sum
+ * pays out exactly as its rows would one by one, and a window's share is whole stretches.
+ */
+function allocationEdgesMs({
+  purchases,
+  fromMs,
+  toMs,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  fromMs: number;
+  toMs: number;
+}): number[] {
+  const edges = purchases.flatMap((purchase) => [
+    purchase.purchasedAtMs,
+    purchase.expiresAtMs,
+    purchase.disputedAtMs,
+    purchase.keptAtMs,
+    purchase.refundedAtMs,
+  ]);
+  return [...new Set([...edges, fromMs, toMs])]
+    .filter((edge): edge is number => edge !== null && Number.isFinite(edge))
+    .toSorted((a, b) => a - b);
 }
 
 function unallocated(purchases: readonly CreditAllocationPurchase[]): CreditLedger {

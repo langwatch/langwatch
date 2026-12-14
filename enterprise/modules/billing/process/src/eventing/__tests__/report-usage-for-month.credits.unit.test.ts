@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * The monthly report bills only what prepaid credits did not pay, and its PII total never falls
- * (ADR-250 decisions 2, 4 and 5; the Invariants table). Real spend query and credits service over
+ * (ADR-250 decisions 3, 5 and 6; the Invariants table). Real spend query and credits service over
  * memory purchases, a memory ledger and memory checkpoints.
  * @see enterprise/modules/billing/specs/credits.feature
  */

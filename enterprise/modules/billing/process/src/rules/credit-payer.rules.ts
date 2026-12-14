@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * Who pays for a billable Strict check (ADR-250 decision 1): credits while the balance is above
+ * Who pays for a billable Strict check (ADR-250 decision 2): credits while the balance is above
  * $0, then the monthly bill for a usage-billed organisation (`usage-billed.rules.ts`), else nobody.
- * A failed balance read is never free (decision 7). Spec: enterprise/modules/billing/specs/credits.feature.
+ * A failed balance read is never free (decision 8). Spec: enterprise/modules/billing/specs/credits.feature.
  */
 import type { CreditPayer } from "@langwatch/enterprise-billing-contract";
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * Credits pay billable spend rows, oldest usable purchase first (ADR-250 decision 3).
+ * Credits pay billable spend rows, oldest usable purchase first (ADR-250 decision 4).
  * @see enterprise/modules/billing/specs/credits.feature
  */
 import { Temporal } from "@langwatch/time";

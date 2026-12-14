@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * The credits service: balance, payer and the Credits box, read from purchases and the billable
- * spend rows (ADR-250 decisions 1, 2, 3 and 7).
+ * spend rows (ADR-250 decisions 2, 3, 4 and 8).
  * @see enterprise/modules/billing/specs/credits.feature
  */
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import {
+  allocateCredits,
+  creditAllocationPurchaseOf,
+  creditBalanceNanoUsdAt,
+  creditSpendInWindow,
+} from "../../rules/credit-allocation.rules.ts";
 import {
   creditsWorld,
   DOLLAR_NANO_USD,
@@ -203,6 +209,61 @@ describe("CreditBalanceService", () => {
         billableNanoUsd: 5 * DOLLAR_NANO_USD,
         creditPaidNanoUsd: 4 * DOLLAR_NANO_USD,
       });
+    });
+  });
+
+  describe("given a purchase every month for 13 months and Strict spend every day", () => {
+    /** @scenario "A year of monthly purchases reads one sum per stretch, not every row" */
+    it("answers at most one sum per stretch, and the same amounts as allocation over every row", async () => {
+      const startMs = Date.UTC(2025, 0, 3);
+      const nowMs = Date.UTC(2026, 1, 10);
+      const world = creditsWorld({ nowMs, lookup: USAGE_BILLED });
+      for (let month = 0; month < 13; month++) {
+        const atMs = Date.UTC(2025, month, 3, 9);
+        await world.buy({ usd: 10, atMs, intent: `pi_${month}` });
+      }
+      await world.purchases.markDisputed({
+        stripePaymentIntentId: "pi_4",
+        at: instantOf(Date.UTC(2025, 4, 20)),
+      });
+      await world.purchases.markKept({
+        stripePaymentIntentId: "pi_4",
+        at: instantOf(Date.UTC(2025, 5, 2)),
+      });
+      await world.purchases.markRefunded({
+        stripePaymentIntentId: "pi_8",
+        at: instantOf(Date.UTC(2025, 8, 15)),
+      });
+      for (let day = 0; startMs + day * DAY_MS < nowMs; day++) {
+        for (const hour of [1, 13]) {
+          const atMs = startMs + day * DAY_MS + hour * 3_600_000;
+          world.spend({ requestId: `r${day}-${hour}`, atMs, usd: 0.17 });
+        }
+      }
+      const purchases = (await world.purchases.findByOrganization(ORG)).map(
+        creditAllocationPurchaseOf,
+      );
+      const allRows = world.store.gatewaySpend.map(({ requestId, occurredAtMs, costNanoUsd }) => ({
+        requestId: requestId ?? "",
+        occurredAtMs,
+        costNanoUsd,
+      }));
+      const everyRow = allocateCredits({ purchases, rows: allRows });
+
+      const payer = await world.credits.getCreditPayer(ORG);
+      expect(payer.balanceNanoUsd).toBe(
+        creditBalanceNanoUsdAt({ purchases, ...everyRow, atMs: nowMs }),
+      );
+      for (let month = 0; month < 13; month++) {
+        const window = { fromMs: Date.UTC(2025, month, 1), toMs: Date.UTC(2025, month + 1, 1) };
+        const read = await world.credits.findCreditSpendInWindow({ ...ORG, ...window });
+        expect(read).toEqual({
+          outcome: "allocated",
+          ...creditSpendInWindow({ rows: allRows, perRow: everyRow.perRow, ...window }),
+        });
+      }
+      const stretches = 5 * purchases.length + 3;
+      expect(Math.max(...world.answeredSizes)).toBeLessThanOrEqual(stretches);
     });
   });
 

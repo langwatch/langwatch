@@ -5,6 +5,7 @@ import type Stripe from "stripe";
 import {
   StripePaymentsChannel,
   type BillingPaymentCheckoutRequest,
+  type BillingPaymentStanding,
 } from "../stripe-payments.channel.ts";
 
 /**
@@ -54,5 +55,24 @@ export class HttpStripePaymentsChannel extends StripePaymentsChannel {
       allow_promotion_codes: false,
     });
     return { checkoutSessionId: session.id, url: session.url };
+  }
+
+  async getPaymentStanding({
+    paymentIntentId,
+  }: {
+    paymentIntentId: string;
+  }): Promise<BillingPaymentStanding> {
+    const intent = await this.stripe.paymentIntents.retrieve(paymentIntentId);
+    const latest = intent.latest_charge;
+    const chargeId = typeof latest === "string" ? latest : latest?.id;
+    const charge = chargeId ? await this.stripe.charges.retrieve(chargeId) : null;
+    const disputes = await this.stripe.disputes.list({
+      payment_intent: paymentIntentId,
+      limit: 100,
+    });
+    return {
+      refunded: (charge?.amount_refunded ?? 0) > 0,
+      disputeStatuses: disputes.data.map(({ status }) => status),
+    };
   }
 }

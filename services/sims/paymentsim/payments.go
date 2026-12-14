@@ -47,7 +47,8 @@ type Charge struct {
 	Status         string            `json:"status"`
 }
 
-// Dispute is Stripe's dispute: needs_response until it closes won or lost.
+// Dispute is Stripe's dispute: needs_response until it closes won or lost; an inquiry is
+// warning_needs_response until it closes warning_closed.
 type Dispute struct {
 	ID                 string            `json:"id"`
 	Object             string            `json:"object"`
@@ -64,7 +65,13 @@ type Dispute struct {
 	Status             string            `json:"status"`
 }
 
-const disputeOpen = "needs_response"
+const (
+	disputeOpen = "needs_response"
+	inquiryOpen = "warning_needs_response"
+)
+
+// isOpen is whether a dispute or an inquiry still waits to close.
+func (d *Dispute) isOpen() bool { return d.Status == disputeOpen || d.Status == inquiryOpen }
 
 func chargeIDOf(intent string) string { return "ch_" + strings.TrimPrefix(intent, "pi_") }
 
@@ -299,12 +306,13 @@ func (s *Server) getCharge(r *http.Request, _ params) (any, error) {
 	return nil, noSuch("charge", r.PathValue("id"))
 }
 
-// handleDispute raises a dispute on a charge ({"reason","amount"}, both optional) and fires
-// charge.dispute.created; one dispute is open on a charge at a time.
+// handleDispute raises a dispute on a charge ({"reason","amount","inquiry"}, all optional) and
+// fires charge.dispute.created; an inquiry opens as warning_needs_response. One is open at a time.
 func (s *Server) handleDispute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Reason string `json:"reason"`
-		Amount int64  `json:"amount"`
+		Reason  string `json:"reason"`
+		Amount  int64  `json:"amount"`
+		Inquiry bool   `json:"inquiry"`
 	}
 	if !decode(w, r, &in) {
 		return
@@ -316,7 +324,7 @@ func (s *Server) handleDispute(w http.ResponseWriter, r *http.Request) {
 		controlError(w, http.StatusNotFound, "no charge %s", r.PathValue("id"))
 		return
 	}
-	if open := s.disputeOn(pay.ID); open != nil && open.Status == disputeOpen {
+	if open := s.disputeOn(pay.ID); open != nil && open.isOpen() {
 		controlError(w, http.StatusBadRequest, "charge %s already has the open dispute %s", pay.LatestCharge, open.ID)
 		return
 	}
@@ -333,22 +341,21 @@ func (s *Server) handleDispute(w http.ResponseWriter, r *http.Request) {
 		EvidenceDetails: map[string]any{"due_by": now + 7*86400, "has_evidence": false, "past_due": false, "submission_count": 0},
 		Metadata:        map[string]string{}, PaymentIntent: pay.ID, Reason: cmp.Or(in.Reason, "general"), Status: disputeOpen,
 	}
+	if in.Inquiry {
+		dispute.Status = inquiryOpen
+	}
 	s.st.disputes = append(s.st.disputes, dispute)
 	s.emit("charge.dispute.created", dispute, nil)
 	writeJSON(w, http.StatusOK, dispute)
 }
 
-// handleCloseDispute closes a dispute as {"status":"won"} or {"status":"lost"} and fires
-// charge.dispute.closed.
+// handleCloseDispute closes a dispute as {"status":"won"} or {"status":"lost"}, an inquiry as
+// {"status":"warning_closed"}, and fires charge.dispute.closed.
 func (s *Server) handleCloseDispute(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Status string `json:"status"`
 	}
 	if !decode(w, r, &in) {
-		return
-	}
-	if in.Status != "won" && in.Status != "lost" {
-		controlError(w, http.StatusBadRequest, `a dispute closes as "won" or "lost", not %q`, in.Status)
 		return
 	}
 	s.mu.Lock()
@@ -359,8 +366,16 @@ func (s *Server) handleCloseDispute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dispute := s.st.disputes[i]
-	if dispute.Status != disputeOpen {
+	if !dispute.isOpen() {
 		controlError(w, http.StatusBadRequest, "dispute %s is already %s", dispute.ID, dispute.Status)
+		return
+	}
+	if dispute.Status == inquiryOpen && in.Status != "warning_closed" {
+		controlError(w, http.StatusBadRequest, `an inquiry closes as "warning_closed", not %q`, in.Status)
+		return
+	}
+	if dispute.Status == disputeOpen && in.Status != "won" && in.Status != "lost" {
+		controlError(w, http.StatusBadRequest, `a dispute closes as "won" or "lost", not %q`, in.Status)
 		return
 	}
 	dispute.Status = in.Status
@@ -395,6 +410,21 @@ func (s *Server) handleRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.giveBack(pay, amount, true))
+}
+
+// listDisputes is Stripe's dispute list, narrowed by payment_intent or charge, newest first.
+func (s *Server) listDisputes(_ *http.Request, p params) (any, error) {
+	out := []*Dispute{}
+	for _, d := range s.st.disputes {
+		if (p.str("payment_intent") == "" || d.PaymentIntent == p.str("payment_intent")) &&
+			(p.str("charge") == "" || d.Charge == p.str("charge")) {
+			out = append(out, d)
+		}
+	}
+	slices.SortFunc(out, func(a, b *Dispute) int {
+		return cmp.Or(cmp.Compare(b.Created, a.Created), cmp.Compare(b.ID, a.ID))
+	})
+	return page(out, func(d *Dispute) string { return d.ID }, p, "/v1/disputes")
 }
 
 // handleDisputes lists every dispute raised, newest first.

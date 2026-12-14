@@ -1363,6 +1363,41 @@ describe.skipIf(!goPresent)(
       expect(purchase?.keptAt).not.toBeNull();
     }, 30_000);
 
+    /** @scenario "A refund delivered before the paid checkout still stops the purchase on paymentsim" */
+    it("records a purchase refunded before its checkout landed as refunded", async () => {
+      const { organizationId } = await freeOrganization("org-credits-refund-first");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      await control(`/charges/${payment_intent}/refund`, { body: {} });
+      const refunded = await eventsFor("charge.refunded", payment_intent);
+
+      expect(await deliver(refunded.map((event) => event.id))).toEqual([200]);
+      expect(await deliver([completed])).toEqual([200]);
+
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "refunded_by_stripe" },
+      ]);
+    }, 30_000);
+
+    it("keeps paying through an inquiry that closes without a chargeback", async () => {
+      const { organizationId } = await freeOrganization("org-credits-inquiry");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+
+      const inquiry = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: { inquiry: true } }),
+      );
+      await control(`/disputes/${inquiry.id}/close`, { body: { status: "warning_closed" } });
+      const events = [
+        ...(await eventsFor("charge.dispute.created", payment_intent)),
+        ...(await eventsFor("charge.dispute.closed", payment_intent)),
+      ];
+
+      expect(await deliver(events.map((event) => event.id))).toEqual([200, 200]);
+      expect(await creditPurchases.findByOrganization({ organizationId })).toMatchObject([
+        { state: "paid", disputedAt: null },
+      ]);
+    }, 30_000);
+
     /** @scenario "A failed renewal payment is recorded" */
     it("records the declined renewal on the subscription", async () => {
       const { customer, organizationId } = await pendingCheckout("org-renewal-declined");

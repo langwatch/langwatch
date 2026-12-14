@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
- * Who pays for a billable Strict check is one rule (ADR-250 decisions 1 and 7).
+ * Who pays for a billable Strict check is one rule (ADR-250 decisions 2 and 8).
  * @see enterprise/modules/billing/specs/credits.feature
  */
 import { describe, expect, it } from "vitest";

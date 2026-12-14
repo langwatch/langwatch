@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * Credits pay billable spend rows, oldest usable purchase first, recomputed on every read: no
- * draws table (ADR-250 decision 3). Money is integer nano-USD, times epoch milliseconds.
+ * draws table (ADR-250 decision 4). Money is integer nano-USD, times epoch milliseconds.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
 import {
@@ -79,7 +79,7 @@ const oldestFirst = (purchases: readonly CreditAllocationPurchase[]) =>
 /**
  * Rows in (occurredAt, request id) order each take from the oldest usable purchase with money
  * left, then the next. What credits cannot cover is not credit-paid: the bill takes it for a
- * usage-billed organisation, and it is absorbed for the rest (decision 8).
+ * usage-billed organisation, and it is absorbed for the rest (decision 9).
  */
 export function allocateCredits({
   purchases,

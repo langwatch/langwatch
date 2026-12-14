@@ -59,8 +59,8 @@ describe("CreditsRanOutNoticeService", () => {
       await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
       world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
 
-      await expect(world.credits.getCreditPayer(ORG)).resolves.toMatchObject({ payer: "none" });
-      await world.credits.getCreditPayer(ORG);
+      await world.credits.noticeRanOut(ORG);
+      await world.credits.noticeRanOut(ORG);
 
       expect(world.emails.sent).toEqual([
         {
@@ -89,12 +89,12 @@ describe("CreditsRanOutNoticeService", () => {
       const world = noticeWorld();
       await world.buy({ usd: 5, atMs: NOW_MS - 10 * DAY_MS });
       world.spend({ requestId: "r1", atMs: NOW_MS - 9 * DAY_MS, usd: 5 });
-      await world.credits.getCreditPayer(ORG);
+      await world.credits.noticeRanOut(ORG);
       await world.buy({ usd: 10, atMs: NOW_MS - 5 * DAY_MS });
       world.spend({ requestId: "r2", atMs: NOW_MS - 4 * DAY_MS, usd: 10 });
 
-      await world.credits.getCreditPayer(ORG);
-      await world.credits.getCreditPayer(ORG);
+      await world.credits.noticeRanOut(ORG);
+      await world.credits.noticeRanOut(ORG);
 
       expect(world.emails.sent.filter((each) => each.to === "admin@acme.test")).toHaveLength(2);
     });
@@ -113,20 +113,33 @@ describe("CreditsRanOutNoticeService", () => {
         world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
       }
 
-      await world.credits.getCreditPayer(ORG);
+      await world.credits.noticeRanOut(ORG);
+
+      expect(world.emails.sent).toEqual([]);
+    });
+  });
+
+  describe("given used-up credits and a read of who pays alone", () => {
+    /** @scenario "Reading who pays sends no email" */
+    it("answers none and sends nothing", async () => {
+      const world = noticeWorld();
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
+
+      await expect(world.credits.getCreditPayer(ORG)).resolves.toMatchObject({ payer: "none" });
 
       expect(world.emails.sent).toEqual([]);
     });
   });
 
   describe("when the email cannot be sent", () => {
-    it("still answers who pays", async () => {
+    it("resolves without throwing", async () => {
       const world = noticeWorld();
       world.emails.failWith(new Error("mail is down"));
       await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
       world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
 
-      await expect(world.credits.getCreditPayer(ORG)).resolves.toMatchObject({ payer: "none" });
+      await expect(world.credits.noticeRanOut(ORG)).resolves.toBeUndefined();
     });
   });
 });

@@ -26,7 +26,7 @@ export const NANO_USD_PER_CENT = 10_000_000;
 
 /**
  * Who pays for a billable Strict check. `unknown`: the balance could not be read, so the
- * check is never routed to the model for free (ADR-250 decision 7).
+ * check is never routed to the model for free (ADR-250 decision 8).
  */
 export const creditPayerSchema = z.enum(["credits", "monthly_bill", "none", "unknown"]);
 export type CreditPayer = z.infer<typeof creditPayerSchema>;

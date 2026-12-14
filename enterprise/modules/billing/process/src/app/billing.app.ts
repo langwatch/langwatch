@@ -1122,6 +1122,7 @@ export class BillingModule
       ...(seatPurchases ? { seatPurchases } : {}),
       credits: CreditPurchaseWebhookService.create({
         purchases: repositories.creditPurchases,
+        payments: stripe.channels.payments,
         ...(announcer ? { announcer } : {}),
       }),
       ...(webhook.stripeConsistencyDelayMs === undefined
@@ -1258,6 +1259,11 @@ export class BillingModule
   /** Who pays for a billable Strict check (ADR-250); a failed balance read is never free. */
   getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead> {
     return this.#creditBalance.getCreditPayer(input);
+  }
+
+  /** The one credits ran out email, when routing found nobody paying (ADR-250 decision 7). */
+  noticeCreditsRanOut(input: { organizationId: string }): Promise<void> {
+    return this.#creditBalance.noticeRanOut(input);
   }
 
   /**
@@ -1427,7 +1433,7 @@ export class BillingModule
       listProjectIds: ({ organizationId }) => facts.findProjectIds(organizationId),
       findPiiRedactionModelAcceptedAtMs: (input) =>
         reportOrganizations.findPiiRedactionModelAcceptedAtMs(input),
-      findSpendRowsByRequestType: (input) => gatewaySpend.findSpendRowsByRequestType(input),
+      findSpendSumsByRequestType: (input) => gatewaySpend.findSpendSumsByRequestType(input),
       getOrganizationForBilling: (organizationId) =>
         reportOrganizations.getOrganizationForBilling(organizationId),
       getActivePlan: (organizationId) => subscriptionPlans.getActivePlan(organizationId),

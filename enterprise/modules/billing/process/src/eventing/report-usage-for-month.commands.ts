@@ -285,7 +285,7 @@ function notBelowReportedInNarrowedWindow({
 }
 
 /**
- * The PII redaction total never falls below what was sent, in any window (ADR-250 decision 5):
+ * The PII redaction total never falls below what was sent, in any window (ADR-250 decision 6):
  * credits only pay spend after a purchase is recorded, so a fall is an anomaly. It is held and
  * logged at error, never sent as a negative adjustment.
  */

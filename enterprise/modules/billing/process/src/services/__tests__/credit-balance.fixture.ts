@@ -7,7 +7,7 @@ import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii
 import { CREDIT_EXPIRY_MONTHS, type Currency } from "@langwatch/enterprise-billing-contract";
 import { type Instant, Temporal } from "@langwatch/time";
 
-import type { SpendRowsByRequestTypeQuery } from "../../repositories/billing-gateway-spend.repository.ts";
+import type { SpendSumsByRequestTypeQuery } from "../../repositories/billing-gateway-spend.repository.ts";
 import type { BillingReportOrganizationLookup } from "../../repositories/billing-report-organization.repository.ts";
 import { MemoryBillingGatewaySpendRepository } from "../../repositories/memory/memory.billing-gateway-spend.repository.ts";
 import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
@@ -51,17 +51,21 @@ export function creditsWorld({
   const store = MemoryBillingStore.create();
   const purchases = MemoryCreditPurchaseRepository.create(store);
   const ledger = MemoryBillingGatewaySpendRepository.create(store);
-  const rowReads: SpendRowsByRequestTypeQuery[] = [];
+  const rowReads: SpendSumsByRequestTypeQuery[] = [];
+  /** How many rows or sums each spend read answered. */
+  const answeredSizes: number[] = [];
   const state = { nowMs, lookup, acceptedAtMs, plan, ledgerFails: false, lookupFails: false };
   const credits = CreditBalanceService.create({
     findPurchases: (input) => purchases.findByOrganization(input),
     isSpendSourceAvailable: () => ledger.isSpendSourceAvailable(),
     listProjectIds: async () => [PROJECT],
     findPiiRedactionModelAcceptedAtMs: async () => state.acceptedAtMs,
-    findSpendRowsByRequestType: async (input) => {
+    findSpendSumsByRequestType: async (input) => {
       rowReads.push(input);
       if (state.ledgerFails) throw new Error("ClickHouse is unreachable");
-      return ledger.findSpendRowsByRequestType(input);
+      const answered = await ledger.findSpendSumsByRequestType(input);
+      answeredSizes.push(answered.length);
+      return answered;
     },
     getOrganizationForBilling: async () => {
       if (state.lookupFails) throw new Error("Postgres is unreachable");
@@ -79,6 +83,7 @@ export function creditsWorld({
     credits,
     purchases,
     rowReads,
+    answeredSizes,
     ledger,
     /** Records a paid purchase at our clock `atMs`, expiring 12 calendar months later. */
     async buy({ usd, atMs, intent }: { usd: number; atMs: number; intent?: string }) {
