@@ -79,6 +79,7 @@ function monthlyReport(world: ReturnType<typeof creditsWorld>) {
 describe("the monthly report with prepaid credits", () => {
   describe("given $3 bought on January 1st, $3 of guardrail checks before Strict was accepted on the 10th and $5 of Strict after", () => {
     /** @scenario "Credits pay Strict only after acceptance and the bill takes the rest" */
+    /** @scenario "Credit already bought pays the bill with the release flag off" */
     it("bills $2: credits pay $3 of the Strict spend and the guardrail checks draw nothing", async () => {
       const world = creditsWorld({
         nowMs: FEBRUARY_1ST,

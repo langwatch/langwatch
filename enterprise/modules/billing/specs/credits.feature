@@ -5,7 +5,8 @@ Feature: Prepaid credits are bought once and spent first
   drops to the basic check. ADR-250 (dev/docs/adr/250-prepaid-credits-are-spent-first.md).
 
   Amounts are whole US cents on a purchase and nano-USD in allocation (1 cent = 10,000,000
-  nano-USD). The release flag release_strict_credits is off by default; off, nothing here runs.
+  nano-USD). The release flag release_strict_credits is off by default; off, nothing is sold and
+  routing is as before, but credit already bought still pays the bill (ADR-250 decision 17).
 
   Rule: Buying credits opens a one-off checkout
 
@@ -356,6 +357,14 @@ Feature: Prepaid credits are bought once and spent first
       Then credits pay $3 of the Strict spend
       And the bill carries $2
       And the guardrail checks draw no credit
+
+    @unit
+    Scenario: Credit already bought pays the bill with the release flag off
+      Given a usage-billed organisation that bought credits while release_strict_credits was on
+      And the flag is then turned off
+      When the month is reported
+      Then the report still subtracts what the credits paid, reading no release flag
+      So the organisation is never billed for the same check twice
 
     @unit
     Scenario: A purchase after a sent total never lowers it
