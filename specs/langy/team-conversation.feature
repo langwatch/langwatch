@@ -195,12 +195,21 @@ Feature: Team and private Langy conversations
       Then the question waits
       And it starts the new conversation once the answer arrives
 
-    # Assumed in ADR-232, decision 10 (tasks#1419): waits for the product owner's sign-off.
-    @integration @pending-signoff
-    Scenario: A question asked from a page starts a team conversation where team is on offer
+    # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
+    @integration
+    Scenario: A question asked from a page starts a private conversation, even where team is on offer
       Given team is on offer in the project
       When a team member asks Langy a question from a page
-      Then it starts a team conversation, the way a new chat does
+      Then it starts a private conversation
+      And the person can still start a team conversation from New chat
+
+    # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
+    @integration
+    Scenario: A question asked from the command bar starts a private conversation, even where team is on offer
+      Given team is on offer in the project
+      When a team member asks Langy a question from the command bar
+      Then it starts a private conversation
+      And the person can still start a team conversation from New chat
 
     @integration
     Scenario: A message in a conversation already open never waits for team access
@@ -898,6 +907,13 @@ Feature: Team and private Langy conversations
       When team Langy's flag is read, on LangWatch Cloud or on a self-hosted install
       Then it is on, on LangWatch Cloud and on a self-hosted install
       And an install that sets RELEASE_LANGY_TEAM_ENABLED=0 has team Langy off everywhere
+
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration
+    Scenario: Team Langy stays off for an organisation while flag settings can't be reached
+      Given team Langy is switched off for the organisation
+      When the flag settings can't be reached for a moment
+      Then team Langy stays off for it
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
     @integration

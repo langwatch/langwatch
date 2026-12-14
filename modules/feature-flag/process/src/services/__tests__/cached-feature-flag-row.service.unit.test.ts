@@ -78,6 +78,45 @@ describe("CachedFeatureFlagRowService", () => {
     await expect(harness.store.findRow("flag")).resolves.toBeNull();
   });
 
+  describe("given a row was read for the key earlier", () => {
+    it("answers with that row when the repository can't be read", async () => {
+      const harness = createHarness();
+      await writeRow(harness.repository, "flag", false);
+      await harness.store.findRow("flag");
+      harness.cache.values.clear();
+      harness.advanceBy(5_000);
+      vi.spyOn(harness.repository, "findByKey").mockRejectedValueOnce(new Error("offline"));
+
+      await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: false });
+    });
+
+    it("keeps answering with that row while the repository rests", async () => {
+      const harness = createHarness();
+      await writeRow(harness.repository, "flag", false);
+      await harness.store.findRow("flag");
+      harness.cache.values.clear();
+      harness.advanceBy(5_000);
+      vi.spyOn(harness.repository, "findByKey").mockRejectedValueOnce(new Error("offline"));
+      await harness.store.findRow("other");
+
+      await expect(harness.store.findRow("flag")).resolves.toMatchObject({ enabled: false });
+    });
+
+    it("answers with no row once the last read found the row gone", async () => {
+      const harness = createHarness();
+      await writeRow(harness.repository, "flag", false);
+      await harness.store.findRow("flag");
+      await harness.repository.deleteByKey("flag");
+      await harness.store.invalidate("flag");
+      await harness.store.findRow("flag");
+      harness.cache.values.clear();
+      harness.advanceBy(5_000);
+      vi.spyOn(harness.repository, "findByKey").mockRejectedValueOnce(new Error("offline"));
+
+      await expect(harness.store.findRow("flag")).resolves.toBeNull();
+    });
+  });
+
   it("rests the repository for the local window after a failed read, for every key", async () => {
     const harness = createHarness();
     await writeRow(harness.repository, "other", true);

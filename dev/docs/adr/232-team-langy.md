@@ -134,9 +134,9 @@ Each decision carries one label, or none:
     conversation first and a private one second. Recent chats lists a Team group (schedule
     conversations included) and a Private group. A personal project shows no Team group and no
     chooser.
-    **Assumed:** a question asked from a page or the command bar starts the way a new chat does,
-    as a team conversation where team is on offer. It awaits the product owner's ruling
-    (langwatch/tasks#1419).
+    **Decided (product owner, 14 Dec 2026, in the team channel):** a question asked from a page
+    or the command bar starts a private conversation, even where team is on offer, until the
+    product owner rules on langwatch/tasks#1419. New chat still offers team first.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the
@@ -285,10 +285,11 @@ Each decision carries one label, or none:
     team Langy's data, deleting none. An install switches it off with
     `RELEASE_LANGY_TEAM_ENABLED=0`; an organisation or a project, with a targeting rule on
     `release_langy_team_enabled`. A targeting rule on a single user or email is _not_ supported,
-    since it would split one team's answer (decision 6). A follow-up on the switch's behaviour is
-    tracked in langwatch-saas#2075. While the flag is off, team Langy's surfaces are as they are
-    today: no Team marker, no New chat chooser, no Team group in Recent chats, and Daily insights
-    on any board is today's per-person schedule, filing to the person's own inbox.
+    since it would split one team's answer (decision 6). An off set on the ops page holds while
+    flag settings can't be reached: the last settings read are kept. A follow-up on the switch's
+    behaviour is tracked in langwatch-saas#2075. While the flag is off, team Langy's surfaces are
+    as they are today: no Team marker, no New chat chooser, no Team group in Recent chats, and
+    Daily insights on any board is today's per-person schedule, filing to the person's own inbox.
     Whether decisions 12 and 13 also wait for this flag is not decided (question 10). Hidden, not
     deleted, keeps the switch safe: nobody loses work to a flag change, and nothing the team
     wrote is shown to anyone while the feature is off. When the flag is switched off after team

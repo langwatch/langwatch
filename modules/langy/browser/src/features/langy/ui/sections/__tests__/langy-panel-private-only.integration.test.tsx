@@ -587,8 +587,8 @@ describe("given team is on offer in the project", () => {
     listRef.items = [];
   });
 
-  /** @scenario "A question asked from a page starts a team conversation where team is on offer" */
-  it("creates the page question's conversation as a team conversation", async () => {
+  /** Asks the question as `askedFrom` would, then returns what its new conversation was created as. */
+  async function askAndCreate({ askedFrom }: { askedFrom: string | undefined }) {
     // The engine hands the question to the panel's real transport, as it does on a send.
     chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
       await transportRef.current!.sendMessages({
@@ -602,14 +602,36 @@ describe("given team is on offer in the project", () => {
     renderPanel({ host: new TeamMemberHost() });
     await openingSettled();
 
-    act(() => useLangyStore.getState().askLangy("why did this trace fail?", "trace-page"));
+    act(() => useLangyStore.getState().askLangy("why did this trace fail?", askedFrom));
 
     await waitFor(() =>
       expect(mutation).toHaveBeenCalledWith("langy.createConversation", expect.anything()),
     );
-    expect(createInput()).toMatchObject({ visibility: "team" });
     expect(chatSend.sendMessage.mock.calls[0]?.[0]).toMatchObject({
       parts: [{ text: "why did this trace fail?" }],
     });
+    return createInput();
+  }
+
+  async function startTeamFromNewChat() {
+    const user = userEvent.setup();
+    await user.click(await newChatButton());
+    await user.click(await screen.findByRole("menuitem", { name: /New team conversation/ }));
+    return useLangyStore.getState().draftVisibility;
+  }
+
+  /** @scenario "A question asked from a page starts a private conversation, even where team is on offer" */
+  it("creates the page question's conversation as private, and New chat still starts a team one", async () => {
+    expect(await askAndCreate({ askedFrom: "trace-page" })).toMatchObject({
+      visibility: "private",
+    });
+    expect(await startTeamFromNewChat()).toBe("team");
+  });
+
+  /** @scenario "A question asked from the command bar starts a private conversation, even where team is on offer" */
+  it("creates the command bar question's conversation as private, and New chat still starts a team one", async () => {
+    // The command bar hands its question over without saying which page it was asked from.
+    expect(await askAndCreate({ askedFrom: undefined })).toMatchObject({ visibility: "private" });
+    expect(await startTeamFromNewChat()).toBe("team");
   });
 });

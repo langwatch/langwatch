@@ -255,8 +255,9 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   draft: string;
   setDraft: (draft: string) => void;
   /**
-   * The kind the person picked for the new conversation they are about to start, or null for
-   * the default. Read it through `selectDraftVisibility`, which knows whether team is on offer.
+   * The kind the new conversation about to start was picked as (New chat menu, or private for a
+   * question asked from a page or the command bar), or null for the default. Read it through
+   * `selectDraftVisibility`, which knows whether team is on offer.
    */
   draftVisibility: LangyConversationVisibility | null;
   setDraftVisibility: (visibility: LangyConversationVisibility) => void;
@@ -521,8 +522,10 @@ const freshAsk = ({
   isModelPickedByUser: false,
   modelSeededForConversationId: null,
   ...emptyConversationState(),
-  // AFTER the spread: emptyConversationState() nulls `pendingPrompt`.
+  // AFTER the spread: emptyConversationState() nulls `pendingPrompt` and `draftVisibility`.
   pendingPrompt: prompt.trim() || null,
+  // Private until the product owner rules on tasks#1419 (ADR-232, decision 10).
+  draftVisibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
   askOrigin: askedFrom === void 0 ? null : { from: askedFrom, conversationId: null, at: now },
   // The reader expects to keep typing in the panel they just opened.
   composerFocusRequested: true,

@@ -1,9 +1,9 @@
 /**
  * `release_langy_team_enabled` is team Langy's kill switch, on by default (ADR-232 decision 17),
- * resolved through the real service with no operator row; only an override turns it off.
+ * resolved through the real service: on with no operator row, off by an override or a rule.
  * Spec: specs/langy/team-conversation.feature.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createFeatureFlagTestService,
@@ -12,6 +12,21 @@ import {
 
 const RELEASE_LANGY_TEAM = "release_langy_team_enabled";
 const PROJECT = { kind: "project", projectId: "project-1", organizationId: "org-1" } as const;
+
+/** The real service graph on a clock the test moves, so the cache windows can pass. */
+function buildGraphOnClock() {
+  let now = 0;
+  const graph = createFeatureFlagTestService({
+    config: resolveTestFeatureFlagConfig({ IS_SAAS: "true" }),
+    now: () => now,
+  });
+  return {
+    ...graph,
+    advanceBy: (durationMs: number) => {
+      now += durationMs;
+    },
+  };
+}
 
 function buildService(environment: Record<string, string> = {}) {
   return createFeatureFlagTestService({
@@ -42,6 +57,28 @@ describe("the release_langy_team_enabled kill switch", () => {
       const service = buildService({ RELEASE_LANGY_TEAM_ENABLED: "0" });
 
       expect(await service.isEnabled(RELEASE_LANGY_TEAM, PROJECT)).toBe(false);
+    });
+  });
+
+  describe("given an organisation switched off on the ops page", () => {
+    describe("when the flag settings can't be reached for a moment", () => {
+      /** @scenario "Team Langy stays off for an organisation while flag settings can't be reached" */
+      it("stays off for that organisation", async () => {
+        const graph = buildGraphOnClock();
+        await graph.service.setRules({
+          key: RELEASE_LANGY_TEAM,
+          rules: [{ match: { organizationId: PROJECT.organizationId }, enabled: false }],
+          lastEditedBy: "operator-1",
+        });
+        expect(await graph.service.isEnabled(RELEASE_LANGY_TEAM, PROJECT)).toBe(false);
+
+        await graph.cache.delete(RELEASE_LANGY_TEAM);
+        graph.advanceBy(5_000);
+        vi.spyOn(graph.repository, "findByKey").mockRejectedValue(new Error("offline"));
+
+        expect(await graph.service.isEnabled(RELEASE_LANGY_TEAM, PROJECT)).toBe(false);
+        expect(await graph.service.isEnabled(RELEASE_LANGY_TEAM, PROJECT)).toBe(false);
+      });
     });
   });
 });
