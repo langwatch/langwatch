@@ -46,13 +46,13 @@ Feature: Prepaid credits are bought once and spent first
       When a member tries to buy credits
       Then it is refused with credits_unavailable
 
-    @integration
+    @unit
     Scenario: Buying needs subscription:manage
       Given a member who may view the organisation but not manage its subscription
       When they try to buy credits
       Then the request is refused before anything runs
 
-    @integration
+    @unit
     Scenario: Reading the credits summary needs organization:view
       Given a member who may view the organisation
       When they read the credits summary

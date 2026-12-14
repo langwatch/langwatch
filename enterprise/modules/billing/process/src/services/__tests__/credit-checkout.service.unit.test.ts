@@ -66,7 +66,6 @@ async function refusalOf(promise: Promise<unknown>): Promise<HandledError> {
 }
 
 describe("buying credits", () => {
-  /** @scenario "An owner buys credits through a one-off checkout" */
   it("opens a one-off checkout for the amount with a receipt and answers its address", async () => {
     const { buy, payments } = world();
 

@@ -128,7 +128,6 @@ describe("given the Stripe callback with credits composed", () => {
   });
 
   describe("when a paid credits checkout is delivered", () => {
-    /** @scenario "The paid checkout webhook records one purchase" */
     it("records one purchase for the organisation with its amount and charge", async () => {
       const result = await webhook().handleEvent(checkoutEvent());
 
@@ -157,7 +156,6 @@ describe("given the Stripe callback with credits composed", () => {
       expect(purchase?.expiresAt.toString()).toBe("2027-12-14T10:05:00Z");
     });
 
-    /** @scenario "A replayed webhook records nothing new" */
     it("keeps one purchase when the same checkout is delivered again", async () => {
       await webhook().handleEvent(checkoutEvent());
       clock = RECORDED_AT.add({ hours: 1 });
@@ -222,7 +220,6 @@ describe("given the Stripe callback with credits composed", () => {
   });
 
   describe("when the payment is disputed", () => {
-    /** @scenario "A dispute removes a purchase's remaining credit" */
     it("stamps the purchase disputed at our clock", async () => {
       await webhook().handleEvent(checkoutEvent());
       clock = RECORDED_AT.add({ hours: 5 * 24 });
@@ -235,7 +232,6 @@ describe("given the Stripe callback with credits composed", () => {
       expect(store.creditPurchases[0]?.disputedAt?.toString()).toBe("2026-12-19T10:05:00Z");
     });
 
-    /** @scenario "A dispute we win restores the credit from then on" */
     it("stamps the purchase kept when the dispute is won, never before", async () => {
       await webhook().handleEvent(checkoutEvent());
       clock = RECORDED_AT.add({ hours: 5 * 24 });
