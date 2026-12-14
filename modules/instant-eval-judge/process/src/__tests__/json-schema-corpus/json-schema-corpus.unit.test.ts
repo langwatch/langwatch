@@ -111,6 +111,75 @@ describe("the corpus itself", () => {
   });
 });
 
+describe("the real schemas", () => {
+  const SOURCES = ["DeepEval", "Ragas", "promptfoo", "OpenAI Cookbook", "Scenario"];
+  const LICENCES = ["Apache-2.0", "MIT"];
+
+  /** @scenario "Every real schema names its source, commit and licence" */
+  it("names a public url, a full commit, a path and a licence for each", () => {
+    const bad = REAL_FIXTURES.filter((fixture) => {
+      const { source } = fixture;
+      if (source === "hand-made") return true;
+      const isPinned =
+        /^[0-9a-f]{40}$/.test(source.commit) &&
+        source.url.startsWith("https://github.com/") &&
+        source.url.includes(`/blob/${source.commit}/`);
+      return !(isPinned && source.path !== "" && LICENCES.includes(source.licence));
+    });
+    expect(bad.map((fixture) => fixture.id)).toEqual([]);
+  });
+
+  it("pins the sources and the ids of every real fixture", () => {
+    const bySource = (name: string) =>
+      REAL_FIXTURES.filter(
+        (fixture) => fixture.source !== "hand-made" && fixture.source.name === name,
+      ).map((fixture) => fixture.id);
+    expect(SOURCES.map(bySource)).toEqual([
+      [
+        "deepeval/benchmarks-multiple-choice",
+        "deepeval/tree-jailbreaking-on-topic",
+        "deepeval/citation-faithfulness-verdict",
+        "deepeval/dag-binary-judgement",
+        "deepeval/g-eval-reason-score",
+        "deepeval/task-completion-verdict",
+      ],
+      [
+        "ragas/aspect-critic-output",
+        "ragas/simple-criteria-output",
+        "ragas/context-precision-output",
+        "ragas/answer-accuracy-output",
+        "ragas/answer-relevance-output",
+        "ragas/nli-statement-output",
+      ],
+      [
+        "promptfoo/anthropic-customer-schema",
+        "promptfoo/vertex-tweet-schema",
+        "promptfoo/openai-responses-event-schema",
+        "promptfoo/structured-output-support-analysis",
+        "promptfoo/structured-output-comparison",
+        "promptfoo/structured-output-math",
+      ],
+      [
+        "openai-cookbook/math-reasoning-literal",
+        "openai-cookbook/math-reasoning-pydantic",
+        "openai-cookbook/article-summary-pydantic",
+        "openai-cookbook/product-search-parameters",
+      ],
+      ["scenario/finish-test-three-criteria"],
+    ]);
+  });
+
+  it("says how many real schemas fit: few, because most ask for reasoning text", () => {
+    const fitting = REAL_FIXTURES.filter((fixture) => fixture.expected.outcome === "fits");
+    expect(fitting.map((fixture) => fixture.id)).toEqual([
+      "deepeval/benchmarks-multiple-choice",
+      "deepeval/tree-jailbreaking-on-topic",
+      "deepeval/citation-faithfulness-verdict",
+    ]);
+    expect(REAL_FIXTURES).toHaveLength(23);
+  });
+});
+
 describe("the rule on the corpus", () => {
   /** @scenario "Every corpus schema gets the decision written beside it" */
   it.each(CORPUS.map((fixture) => [fixture.id, fixture] as const))("%s", (_id, fixture) => {
