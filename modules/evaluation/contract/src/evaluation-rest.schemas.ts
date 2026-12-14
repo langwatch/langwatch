@@ -22,8 +22,6 @@ export type EvaluationMonitorSummary = Readonly<{
   enabled: boolean;
   /** The evaluator version the monitor resolves; null when it has no evaluator or no versions. */
   evaluatorVersion: number | null;
-  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
-  isGuardrail?: boolean | undefined;
   /** The judge engine whose failing answers decide `passed`; null when it marks none. */
   verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
@@ -61,6 +59,8 @@ export type RunEvaluatorInput = Readonly<{
   signal?: AbortSignal | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
+  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
+  isGuardrail?: boolean | undefined;
   /** The judge engine whose failing answers decide `passed` (ADR-238); absent, the result's own. */
   verdictEngine?: EvaluatorEngine | null | undefined;
 }>;
