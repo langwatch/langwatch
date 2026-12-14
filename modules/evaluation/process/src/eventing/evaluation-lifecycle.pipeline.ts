@@ -23,12 +23,14 @@ import {
   RecordEvaluationLifecycleCompletedCommand,
   RecordEvaluationRanCommand,
   RecordMonitorErrorRateExceededCommand,
+  RecordOnlineEvaluationCappedCommand,
   RecordTraceRowsErasedCommand,
   RecordTraceRowsEraseFailedCommand,
 } from "./evaluation-lifecycle.commands.ts";
 import {
   evaluationLifecycleCompletedEventSchema,
   evaluationMonitorErrorRateExceededEventSchema,
+  evaluationOnlineEvaluationCappedEventSchema,
   evaluationRanEventSchema,
   evaluationTraceRowsErasedEventSchema,
   evaluationTraceRowsEraseFailedEventSchema,
@@ -36,6 +38,7 @@ import {
   type RecordEvaluationLifecycleCompletedCommandData,
   type RecordEvaluationRanCommandData,
   type RecordMonitorErrorRateExceededCommandData,
+  type RecordOnlineEvaluationCappedCommandData,
   type RecordTraceRowsErasedCommandData,
   type RecordTraceRowsEraseFailedCommandData,
 } from "./evaluation-lifecycle.events.ts";
@@ -52,6 +55,7 @@ export type EvaluationLifecyclePipeline = StaticPipelineDefinition<
       name: "recordMonitorErrorRateExceeded";
       payload: RecordMonitorErrorRateExceededCommandData;
     }
+  | { name: "recordOnlineEvaluationCapped"; payload: RecordOnlineEvaluationCappedCommandData }
   | { name: "recordTraceRowsErased"; payload: RecordTraceRowsErasedCommandData }
   | { name: "recordTraceRowsEraseFailed"; payload: RecordTraceRowsEraseFailedCommandData }
 >;
@@ -76,12 +80,14 @@ export function buildEvaluationLifecyclePipeline(
       evaluationRanEventSchema,
       evaluationLifecycleCompletedEventSchema,
       evaluationMonitorErrorRateExceededEventSchema,
+      evaluationOnlineEvaluationCappedEventSchema,
       evaluationTraceRowsErasedEventSchema,
       evaluationTraceRowsEraseFailedEventSchema,
     ])
     .withCommand("recordEvaluationRan", RecordEvaluationRanCommand)
     .withCommand("recordEvaluationLifecycleCompleted", RecordEvaluationLifecycleCompletedCommand)
     .withCommand("recordMonitorErrorRateExceeded", RecordMonitorErrorRateExceededCommand)
+    .withCommand("recordOnlineEvaluationCapped", RecordOnlineEvaluationCappedCommand)
     .withCommand("recordTraceRowsErased", RecordTraceRowsErasedCommand)
     .withCommand("recordTraceRowsEraseFailed", RecordTraceRowsEraseFailedCommand);
   if (eraseMarkedTraces) {

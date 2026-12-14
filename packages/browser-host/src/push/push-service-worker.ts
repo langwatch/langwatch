@@ -17,6 +17,9 @@ export const PUSH_SHOWS_MESSAGE = "langwatch:push:shows";
 /** Sent to a tab after a click: open what this tag is about. */
 export const PUSH_OPEN_MESSAGE = "langwatch:push:open";
 
+/** The LangWatch mark beside every push; without it the browser shows only its own logo. */
+export const PUSH_ICON_PATH = "/images/notification-icon.png";
+
 /** How long a tab has to answer before the worker decides without it. */
 export const PUSH_CLIENT_ANSWER_MS = 750;
 
@@ -35,7 +38,7 @@ export interface PushWorkerScope {
   openWindow(url: string): Promise<unknown>;
   showNotification(
     title: string,
-    options: { body: string; tag: string; data: PushPayload },
+    options: { body: string; tag: string; icon: string; data: PushPayload },
   ): Promise<void>;
   createChannel(): { port1: MessagePort; port2: MessagePort };
 }
@@ -94,6 +97,7 @@ export async function handlePush(scope: PushWorkerScope, data: unknown): Promise
   await scope.showNotification(payload.title, {
     body: payload.body,
     tag: payload.tag,
+    icon: `${scope.origin}${PUSH_ICON_PATH}`,
     data: payload,
   });
 }

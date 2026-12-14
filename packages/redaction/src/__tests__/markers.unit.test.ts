@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { findRedactionMarkers, hasRedactionMarker, normalizePresidioMarkers } from "../markers";
+import {
+  findRedactionMarkers,
+  hasRedactionMarker,
+  normalizePresidioMarkers,
+  redactionMarkerRanges,
+} from "../markers";
 
 describe("findRedactionMarkers", () => {
   describe("given plain markers", () => {
@@ -64,5 +69,24 @@ describe("normalizePresidioMarkers", () => {
 
   it("leaves unknown angle content alone", () => {
     expect(normalizePresidioMarkers("<TICKET_1> <NAME> <div>")).toBe("<TICKET_1> <NAME> <div>");
+  });
+});
+
+describe("redactionMarkerRanges", () => {
+  describe("given bracket, angle and wrapped markers", () => {
+    it("covers each marker, and the wrapping brackets when it is wrapped", () => {
+      const text = "a [PERSON] b <EMAIL_ADDRESS> c <[PERSON]> d [PERSON]>";
+
+      const ranges = redactionMarkerRanges(text).map((r) => text.slice(r.start, r.end));
+
+      expect(ranges).toEqual(["[PERSON]", "<EMAIL_ADDRESS>", "<[PERSON]>", "[PERSON]"]);
+    });
+  });
+
+  describe("given bracketed text that names no entity", () => {
+    it("covers nothing", () => {
+      expect(redactionMarkerRanges("[INFO] <div> [DEBUG_2]")).toEqual([]);
+      expect(redactionMarkerRanges(undefined)).toEqual([]);
+    });
   });
 });
