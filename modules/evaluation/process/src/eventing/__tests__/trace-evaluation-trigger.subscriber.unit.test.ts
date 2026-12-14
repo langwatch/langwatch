@@ -525,6 +525,7 @@ describe("createTraceEvaluationTrigger", () => {
        * @scenario The evaluation trigger composes from published services
        * @scenario The composed path dispatches one evaluation per monitor
        * @scenario The evaluation trigger names one monitor read
+       * @scenario "An online run is filed under its evaluation's id"
        */
       it("sends a command per monitor with the monitor's own identity", async () => {
         const { built, dispatch } = subscriber({
