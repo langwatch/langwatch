@@ -1090,7 +1090,7 @@ export function DatasetEditorTable({
         selectAllRows,
         toggleRowSelection,
         withFilterControl: hasFilterControl,
-        onOpenRow: rowPanel.onOpenRow,
+        onOpenRow: rowPanel.onOpenRowFromButton,
       }),
     [
       columnHelper,
@@ -1102,7 +1102,7 @@ export function DatasetEditorTable({
       selectAllRows,
       toggleRowSelection,
       hasFilterControl,
-      rowPanel.onOpenRow,
+      rowPanel.onOpenRowFromButton,
     ],
   );
 

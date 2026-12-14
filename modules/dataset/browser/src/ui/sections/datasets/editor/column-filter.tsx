@@ -76,9 +76,15 @@ function ColumnFilterForm({
     onApply(next);
     onDone();
   };
+  const isActive = (value: string) => filter?.operator === "is" && filter.value === value;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (disabled) return;
+    // An exact-value filter reopened with a blank box stays; Remove filter is the way out.
+    if (filter?.operator === "is" && text.trim() === "") {
+      onDone();
+      return;
+    }
     apply({ column, operator: "contains", value: text });
   };
 
@@ -111,7 +117,8 @@ function ColumnFilterForm({
                 key={value}
                 type="button"
                 size="xs"
-                variant="outline"
+                variant={isActive(value) ? "solid" : "outline"}
+                aria-pressed={isActive(value)}
                 disabled={disabled}
                 onClick={() => apply({ column, operator: "is", value })}
               >

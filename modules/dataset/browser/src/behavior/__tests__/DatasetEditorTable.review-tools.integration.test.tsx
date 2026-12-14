@@ -197,6 +197,32 @@ describe("given the dataset page's reading tools", () => {
     });
   });
 
+  describe("when I reopen an exact-value filter and confirm without typing", () => {
+    /** @scenario A value seen in the rows loaded can be picked in one click */
+    it("keeps the filter and marks the active value", async () => {
+      const user = userEvent.setup();
+      const requests = serve(smallRows);
+      renderEditor();
+
+      await user.click(await screen.findByRole("button", { name: "Filter label" }));
+      await user.click(await screen.findByRole("button", { name: "spam" }));
+      await user.click(await screen.findByRole("button", { name: "Edit filter label is spam" }));
+      expect(await screen.findByRole("button", { name: "spam" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await user.keyboard("{Enter}");
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Remove filter" })).toBeNull(),
+      );
+      expect(screen.getByText("label is spam")).toBeInTheDocument();
+      expect(requests.at(-1)?.columnFilters).toEqual([
+        { column: "label", operator: "is", value: "spam" },
+      ]);
+    });
+  });
+
   describe("when two filters and a search are on", () => {
     /** @scenario Two filters and a search narrow together and each can be removed */
     it("removes one chip at a time and clears only the filters", async () => {
@@ -644,6 +670,22 @@ describe("given the row panel", () => {
     await user.click(screen.getByRole("button", { name: "Open row 2" }));
 
     expect(await within(panel()).findByText("freshly edited")).toBeInTheDocument();
+  });
+
+  /** @scenario A row opens from its button and by Shift+Enter */
+  it("drops the selected cell when a row is opened by its button", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    const outlined = (testId: string) =>
+      screen.getByTestId(testId).closest("td")?.style.outline.includes("2px");
+    await user.click(await screen.findByTestId("cell-0-text_1"));
+    expect(outlined("cell-0-text_1")).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Open row 2" }));
+    await screen.findByText("Row 2 of 3");
+
+    expect(outlined("cell-0-text_1")).toBe(false);
   });
 
   /** @scenario Escape cancels a cell edit and leaves the panel open */

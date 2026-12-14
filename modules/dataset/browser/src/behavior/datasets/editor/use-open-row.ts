@@ -271,6 +271,16 @@ export function useRowPanel({
     [getRecords, open],
   );
 
+  // The button's row need not hold the selected cell, so drop it: the grid's key handler
+  // would otherwise stay armed for a cell in another row.
+  const openRowFromButton = useCallback(
+    (rowIndex: number) => {
+      setSelectedCell(undefined);
+      openRowAt(rowIndex);
+    },
+    [openRowAt, setSelectedCell],
+  );
+
   // While the panel is open, a cell selected in another row moves it to that row.
   const selectCell = useCallback(
     (cell: CellPosition | undefined) => {
@@ -292,6 +302,8 @@ export function useRowPanel({
     isEnabled: enabled,
     /** Opens a row by its index; absent when the tools are off, so the grid draws no button. */
     onOpenRow: enabled ? openRowAt : undefined,
+    /** The same, for the row's own button: it also clears the selected cell. */
+    onOpenRowFromButton: enabled ? openRowFromButton : undefined,
     firstColumnWidth: enabled ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
     selectCell,
     /** Pixels to keep clear at the grid's end while the panel is open, from `md` up. */
