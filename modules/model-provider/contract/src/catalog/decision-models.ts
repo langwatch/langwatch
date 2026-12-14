@@ -256,7 +256,10 @@ export type LangWatchHostedModel = Readonly<{
  */
 export const LANGWATCH_JUDGE_LISTED_ROUTE_PRICING_VERSION = "2026-11-27.prod-1";
 
-/** Evals and Judge: what a typical call is charged (cost x 1.3, ADR-190), not a rate. */
+/**
+ * Evals and Judge: what a typical call is charged, or will be from a step's chargedFrom day
+ * (cost x 1.3, ADR-190), not a rate.
+ */
 const JUDGE_LISTED_PRICE_BASE = { unit: "tokens", outputUsdPer1M: 0, isAverage: true } as const;
 
 /** Evals: one input price, output included. */

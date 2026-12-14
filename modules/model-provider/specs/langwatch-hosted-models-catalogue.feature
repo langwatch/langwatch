@@ -5,7 +5,8 @@ Feature: LangWatch's own models are one list with their listed prices
   And so a listed price can never drift from what a call is charged
 
   # Listed prices are Andrei's reviewed numbers. Instant and PII equal the charge.
-  # Evals and Judge list what a typical call is charged (cost x 1.3, ADR-190), output included.
+  # Evals and Judge list what a typical call is charged, or will be from a step's chargedFrom day
+  # (cost x 1.3, ADR-190), output included.
 
   @unit
   Scenario: The hosted list holds the four LangWatch models
