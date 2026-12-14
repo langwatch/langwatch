@@ -33,6 +33,11 @@ export function unsetRoleFallbackKeys(role: ModelRole): readonly string[] {
   return fallback ? [fallback, ...(UNSET_ROLE_LEGACY_KEYS[role] ?? [])] : [];
 }
 
+/** Where the inherited values carry a key a role borrows, kept to models that role can run. */
+export function borrowedInheritKey(role: ModelRole, key: string): string {
+  return `${role}<${key}`;
+}
+
 export function isModelRole(value: string): value is ModelRole {
   return MODEL_ROLES.some((role) => role === value);
 }

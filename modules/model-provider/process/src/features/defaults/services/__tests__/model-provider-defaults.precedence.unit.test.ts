@@ -1,6 +1,7 @@
 // A default can be set at three scopes and more than once at each: the nearest scope wins, and
 // within a scope the most recently created config does — both decide silently which model runs.
 
+import { borrowedInheritKey } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { ModelProviderDefaultsService } from "../model-provider-defaults.service.ts";
@@ -37,7 +38,11 @@ function config(
 }
 
 function serviceOver(configs: Config[]) {
-  return ModelProviderDefaultsService.create({
+  return ModelProviderDefaultsService.create(serviceOptions(configs) as never);
+}
+
+function serviceOptions(configs: Config[]) {
+  return {
     scopes: {
       getProjectContext: async () => ({
         teamId: "team-1",
@@ -58,7 +63,7 @@ function serviceOver(configs: Config[]) {
     },
     providers: {},
     authorization: {},
-  } as never);
+  };
 }
 
 async function effectiveFor(configs: Config[]) {
@@ -172,6 +177,28 @@ describe("ModelProviderDefaultsService precedence", () => {
       await expect(
         service.getResolved({ projectId: "project-1", featureKey: "langy.chat" }),
       ).resolves.toMatchObject({ model: "openai/gpt-5.5", scope: "organization" });
+    });
+
+    /** @scenario "The drawer's Langy row inherits only a model Langy can run" */
+    it("hands the drawer the wider Default Langy can run, past one it cannot", async () => {
+      const service = ModelProviderDefaultsService.create({
+        ...(serviceOptions([
+          config("c1", "TEAM", "team-1", { DEFAULT: "openai/gpt-5-pro" }),
+          config("c2", "ORGANIZATION", "organization-1", { DEFAULT: "openai/gpt-5.5" }),
+        ]) as object),
+        providers: { findForProject: async () => [] },
+      } as never);
+
+      const { inherited } = await service.getInheritedValues({
+        projectId: "project-1",
+        scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+      });
+
+      expect(inherited.DEFAULT).toMatchObject({ model: "openai/gpt-5-pro", scope: "team" });
+      expect(inherited[borrowedInheritKey("LANGY", "DEFAULT")]).toMatchObject({
+        model: "openai/gpt-5.5",
+        scope: "organization",
+      });
     });
 
     it("keeps the New prompt model override when no Default is set", async () => {

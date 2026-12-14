@@ -3,6 +3,7 @@
  * The drawer's Langy row previews the model Langy really runs on, by the same chain as the table.
  * Spec: specs/model-providers/langy-default-model-fallback.feature
  */
+import { borrowedInheritKey } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { roleInheritOption } from "../default-model-override-drawer.tsx";
@@ -15,7 +16,11 @@ describe("roleInheritOption for the Langy row", () => {
         role: "LANGY",
         config: { DEFAULT: "openai/gpt-5-pro" },
         inherited: {
-          DEFAULT: { model: "openai/gpt-5.5", source: "role_default", scope: "organization" },
+          [borrowedInheritKey("LANGY", "DEFAULT")]: {
+            model: "openai/gpt-5.5",
+            source: "role_default",
+            scope: "organization",
+          },
         },
       });
 

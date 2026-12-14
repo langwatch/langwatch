@@ -35,6 +35,7 @@ import {
   type ModelDefaultSnapshot,
   type ModelPickerOption,
   type ModelRole,
+  borrowedInheritKey,
   findFeatureByKey,
   isModelRole,
   unsetRoleFallbackKeys,
@@ -927,9 +928,10 @@ export function roleInheritOption({
     const picked = config[key];
     if (picked && runs(picked))
       return { model: picked, label: `Inherit (${label} in this config)` };
-    const borrowed = inheritHitOption(inherited[key] ?? null);
+    const entry = inherited[borrowedInheritKey(role, key)] ?? null;
+    const borrowed = inheritHitOption(entry);
     if (borrowed?.model && runs(borrowed.model)) {
-      const from = inherited[key]?.scope;
+      const from = entry?.scope;
       return {
         model: borrowed.model,
         label: from ? `Inherit (${label}, from ${from})` : `Inherit (${label})`,
