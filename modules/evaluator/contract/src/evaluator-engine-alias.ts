@@ -243,6 +243,17 @@ export function readEvaluatorEngine({
 }
 
 /**
+ * Whether an evaluator version runs the deterministic query engine (ADR-247): the one rule the
+ * run and the monitor save both decide it by.
+ */
+export function evaluatorRunsQueryEngine(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/**
  * The `evaluatorType` a version runs as: the legacy name on its config when it has one, else
  * the alias of its engine (stored, or derived for code and workflow evaluators).
  */

@@ -79,6 +79,7 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with query_trace_id_missing, since a deterministic check always runs on the micro-batch
     And the same query saved with a judge check type is accepted on its streaming plan
     And switching an existing judge monitor on that query to langwatch/query is refused the same way
+    And a monitor whose check type names a judge but whose evaluator runs the query engine is refused the same way, on create and when only its evaluator changes
 
   @unit
   Scenario: A deterministic query may output TraceId through an alias or a star

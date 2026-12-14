@@ -8,7 +8,11 @@ import type {
   LangWatchQLCondition,
   LangWatchQLSelection,
 } from "@langwatch/analytics-contract";
-import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import {
+  evaluatorRunsQueryEngine,
+  QUERY_EVALUATOR_TYPE,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   deriveMonitorMatchPlan,
@@ -48,6 +52,7 @@ type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
+  evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
 };
 
 /** What a write stores beside the fields it names. */
@@ -64,6 +69,8 @@ export type MonitorQueryColumns = Readonly<{
 
 type MonitorWriteQueryFields = MonitorQueryWrite & {
   checkType?: string | undefined;
+  evaluatorId?: string | null | undefined;
+  evaluatorLabel?: string | null | undefined;
   level?: MonitorLevelInput | undefined;
   executionMode?: Monitor["executionMode"] | undefined;
   threadIdleTimeout?: number | null | undefined;
@@ -156,15 +163,16 @@ export class MonitorQueryService {
       throw new MonitorQueryInvalidError(touched.map((field) => unavailable(field)));
     }
     const state = stateAfter(write, existing);
-    const isDeterministic = (write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE;
-    const becameDeterministic =
-      isDeterministic && existing !== undefined && existing.checkType !== QUERY_EVALUATOR_TYPE;
+    // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
+    const isDeterministic =
+      state.query !== null && (await this.runsQueryEngine({ projectId, write, existing }));
+    const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
     if (refused.length > 0) throw new MonitorQueryInvalidError(refused);
     if (
       touched.length === 0 &&
-      !(becameDeterministic && state.query !== null) &&
+      !recheck &&
       !(await this.replansOnLevelChange({ projectId, state, existing }))
     ) {
       return {};
@@ -208,6 +216,30 @@ export class MonitorQueryService {
       for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
       return shown;
     });
+  }
+
+  /**
+   * Whether the monitor runs the query engine after the write, decided as the run decides it: from
+   * the evaluator version it runs (ADR-247). A `langwatch/query` check type counts too.
+   */
+  private async runsQueryEngine(input: {
+    projectId: string;
+    write: MonitorWriteQueryFields;
+    existing: MonitorQueryExisting | undefined;
+  }): Promise<boolean> {
+    const { projectId, write, existing } = input;
+    if ((write.checkType ?? existing?.checkType) === QUERY_EVALUATOR_TYPE) return true;
+    const id = write.evaluatorId !== undefined ? write.evaluatorId : existing?.evaluatorId;
+    if (!id) return false;
+    const evaluator = await this.options.evaluators.findById({ id, projectId });
+    if (!evaluator) return false;
+    const label =
+      write.evaluatorLabel !== undefined ? write.evaluatorLabel : existing?.evaluatorLabel;
+    const version = await this.options.evaluators.atLabelOrLatest({
+      evaluator,
+      label: label ?? null,
+    });
+    return evaluatorRunsQueryEngine(version);
   }
 
   /**
@@ -284,7 +316,7 @@ export class MonitorQueryService {
 
 type MonitorQueryStateField = (typeof WRITE_FIELDS)[number];
 type MonitorQueryExisting = Pick<Monitor, "level" | MonitorQueryStateField> &
-  Partial<Pick<Monitor, "executionMode" | "checkType">>;
+  Partial<Pick<Monitor, "executionMode" | "checkType" | "evaluatorId" | "evaluatorLabel">>;
 
 /**
  * Only the fields the write names, so one it leaves out stays as stored; and the idle timeout an

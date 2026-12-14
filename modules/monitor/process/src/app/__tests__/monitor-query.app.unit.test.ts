@@ -142,13 +142,18 @@ const created: MonitorCreateInput = {
 
 const SCHEDULE = { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 };
 
+/** An evaluator whose version runs the deterministic query engine (ADR-247). */
+const QUERY_EVALUATOR = "evaluator_query";
+
 function harness(options: { flag?: boolean } = {}) {
   const repository = MemoryMonitorRepository.create({ seed: [] });
   const recoverySwitch = new FakeRecoverySwitch();
   recoverySwitch.onlineEvaluationsFoundations = options.flag ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy"]),
+    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy", QUERY_EVALUATOR], {
+      [QUERY_EVALUATOR]: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    }),
     recoverySwitch,
     analytics: createApiFixture<AnalyticsApi>({
       describeLangWatchQLStatement: async ({ sql }) => {
@@ -269,6 +274,23 @@ describe("the online evaluation query on a monitor", () => {
             checkType: "langwatch/query",
             level: "trace",
           }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
+    /** @scenario "A deterministic check whose query outputs no TraceId is refused on a streaming plan" */
+    it("decides deterministic from the evaluator the monitor runs, not its check type", async () => {
+      const { app } = harness();
+      const judged = { ...created, checkType: "langevals/llm_boolean", level: "trace" as const };
+
+      await expect(
+        refusalOf(app.create({ ...judged, evaluatorId: QUERY_EVALUATOR, query: COSTLY_NO_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+
+      const saved = await app.create({ ...judged, query: COSTLY_NO_ID });
+      await expect(
+        refusalOf(
+          app.update({ ...judged, id: saved.id, mappings: {}, evaluatorId: QUERY_EVALUATOR }),
         ),
       ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
     });

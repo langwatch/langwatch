@@ -6,7 +6,7 @@
 import {
   type EvaluatorEngine,
   type EvaluatorQueryEngine,
-  readEvaluatorEngine,
+  evaluatorRunsQueryEngine,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { MONITOR_MATCH_PLAN_VERSION, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
@@ -33,10 +33,7 @@ const FALSE_VALUES: ReadonlySet<unknown> = new Set([false, 0, "false", "0"]);
 export function runsQueryEngine(
   monitor: Partial<Pick<MonitorWithEvaluator, "evaluator">>,
 ): boolean {
-  const { evaluator } = monitor;
-  if (!evaluator) return false;
-  const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: () => false });
-  return reading.kind === "engine" && reading.engine.kind === "query";
+  return monitor.evaluator ? evaluatorRunsQueryEngine(monitor.evaluator) : false;
 }
 
 /** Whether a deterministic evaluation can be queued for the micro-batch, or why it is dropped. */

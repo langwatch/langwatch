@@ -117,6 +117,7 @@ export class MonitorModule implements MonitorApi {
       analytics: dependencies.analytics,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
+      evaluators: dependencies.evaluators,
     });
     this.#usage = repositories.monitors;
     this.#permissions = dependencies.permissions;
