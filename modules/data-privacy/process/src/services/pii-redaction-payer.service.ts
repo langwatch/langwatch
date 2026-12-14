@@ -20,14 +20,17 @@ const logger = createLogger("langwatch:data-privacy:strict-payer");
 const PAYER_TTL_MS = 60_000;
 
 /**
- * `not_released`: the flag is off, so the check is priced as before. `paid`: credits or the bill
- * pay. `unpaid`: nobody does, or billing could not read the balance; `firstInAMinute` when this
- * call asked billing.
+ * `not_released`: the flag is off, priced as before. `paid`: credits or the bill pay;
+ * `balanceUnread` when billing named the bill only because the balance was unreadable.
+ * `unpaid`: nobody does, or the balance was unreadable; `firstInAMinute` when this call asked.
  */
 export type StrictPayment =
   | Readonly<{ kind: "not_released" }>
-  | Readonly<{ kind: "paid"; payer: CreditPayer }>
+  | Readonly<{ kind: "paid"; payer: CreditPayer; balanceUnread: boolean }>
   | Readonly<{ kind: "unpaid"; payer: CreditPayer; firstInAMinute: boolean }>;
+
+/** Billing's answer as kept for a minute: the payer, and whether the balance was unreadable. */
+type PayerRead = Readonly<{ payer: CreditPayer; balanceUnread: boolean }>;
 
 type PayerDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
@@ -43,7 +46,7 @@ export class PiiRedactionPayerService {
   /** Whether credits are released for each organization, keyed by organization id. */
   readonly #released: ProjectLookupCacheService<boolean>;
   /** Billing's payer of each organization; a failed read is not kept. */
-  readonly #payers: ProjectLookupCacheService<CreditPayer>;
+  readonly #payers: ProjectLookupCacheService<PayerRead>;
   private readonly deps: PayerDependencies;
 
   private constructor(deps: PayerDependencies) {
@@ -67,14 +70,14 @@ export class PiiRedactionPayerService {
     if (!released) return { kind: "not_released" };
 
     let firstInAMinute = false;
-    const payer = await this.#payers.get(organizationId, async () => {
+    const { payer, balanceUnread } = await this.#payers.get(organizationId, async () => {
       firstInAMinute = true;
       const read = await this.deps.billing.getCreditPayer({ organizationId });
       if (read.payer === "none") await this.#tellRanOut({ organizationId });
-      return read.payer;
+      return { payer: read.payer, balanceUnread: read.balanceNanoUsd === null };
     });
     return isPayingForStrict(payer)
-      ? { kind: "paid", payer }
+      ? { kind: "paid", payer, balanceUnread }
       : { kind: "unpaid", payer, firstInAMinute };
   }
 

@@ -75,11 +75,13 @@ async function creditsCustomer({
   payer = "none",
   accepted = true,
   free = false,
+  balanceUnread = false,
 }: {
   released?: boolean;
   payer?: CreditPayer;
   accepted?: boolean;
   free?: boolean;
+  balanceUnread?: boolean;
 } = {}) {
   const model = analyserAnswering({ redacted: "<redacted by the model>" });
   const presidio = analyserAnswering({ redacted: "<redacted by Presidio>" });
@@ -110,6 +112,7 @@ async function creditsCustomer({
       billing: createApiFixture<BillingApi>({
         getCreditPayer: async ({ organizationId }) => {
           payerReads.push(organizationId);
+          if (balanceUnread) return { payer, balanceNanoUsd: null };
           return { payer, balanceNanoUsd: payer === "credits" ? 5_000_000_000 : 0 };
         },
       }),
@@ -224,6 +227,30 @@ describe("given release_strict_credits on for an organization that accepted Stri
       expect(await customer.priced()).toEqual([]);
     },
   );
+
+  describe("when billing could not read the balance of a usage-billed organization", () => {
+    /** @scenario "A /v1/pii call is refused when billing could not read the balance" */
+    it("refuses a /v1/pii call with a retry before the model runs, charging nothing", async () => {
+      const customer = await creditsCustomer({ payer: "monthly_bill", balanceUnread: true });
+
+      await expect(customer.detect("detect-1")).rejects.toMatchObject({
+        code: "hosted_service_unavailable",
+        httpStatus: 503,
+      });
+      expect(customer.model.batches()).toEqual([]);
+      expect(await customer.priced()).toEqual([]);
+    });
+
+    /** @scenario "A /v1/pii call is refused when billing could not read the balance" */
+    it("still redacts a span on the model, priced on the monthly bill", async () => {
+      const customer = await creditsCustomer({ payer: "monthly_bill", balanceUnread: true });
+
+      const redacted = await customer.send(spanWith({ spanId: "span-1" }));
+
+      expect(redacted).toBe("<redacted by the model>");
+      expect(await customer.priced()).toHaveLength(1);
+    });
+  });
 
   it("asks billing once a minute across spans and /v1/pii calls", async () => {
     const customer = await creditsCustomer({ payer: "credits" });

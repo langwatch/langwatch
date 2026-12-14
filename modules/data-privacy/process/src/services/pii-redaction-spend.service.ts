@@ -18,6 +18,30 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-spend");
 /** A priced fact is written up to three times, with these waits between (ADR-250 decision 10). */
 const PRICED_WRITE_RETRY_WAITS_MS = [100, 200] as const;
 
+/** How long one write may take before it is abandoned: a call waits at most 3 × this + 300 ms. */
+const WRITE_DEADLINE_MS = 500;
+
+/** A write that did not answer within its deadline; it may still land, as the same one fact. */
+class SpendWriteDeadlineError extends Error {
+  override readonly name = "SpendWriteDeadlineError";
+}
+
+/** The write, or a refusal once the deadline passes; the timer never outlives the write. */
+async function withinDeadline(write: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new SpendWriteDeadlineError(`no answer within ${WRITE_DEADLINE_MS} ms`)),
+      WRITE_DEADLINE_MS,
+    );
+  });
+  try {
+    await Promise.race([write, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type SpendLogger = {
   error(fields: Record<string, unknown>, message: string): void;
   warn(fields: Record<string, unknown>, message: string): void;
@@ -125,19 +149,19 @@ export class PiiRedactionSpendService {
   }
 
   /**
-   * Writes the fact; a priced one is written again after a short wait, the same fact under the
-   * same request id, so a write that did land is still one fact downstream. A free one, and a
-   * shutdown's closed staging, which refuses every retry too, are written once.
+   * Writes the fact; a priced one is written again after a short wait under the same request id,
+   * so a write that did land is still one fact. A free one, and a shutdown's closed staging,
+   * are written once. Each write has a deadline, so the whole wait is bounded.
    */
   async #write(fact: PiiRedactionSpendPricedEventData): Promise<void> {
     for (const waitMs of PRICED_WRITE_RETRY_WAITS_MS) {
       try {
-        return await this.deps.recordSpendPriced(fact);
+        return await withinDeadline(this.deps.recordSpendPriced(fact));
       } catch (error) {
         if (fact.priceNanoUsd === 0 || isQueueStagingClosed(error)) throw error;
         await this.deps.sleep(waitMs);
       }
     }
-    await this.deps.recordSpendPriced(fact);
+    await withinDeadline(this.deps.recordSpendPriced(fact));
   }
 }

@@ -37,8 +37,9 @@ for an operator instead of replayed, so a live replay never charges twice.
 **Revised 2026-12-14:** [ADR-250](./250-prepaid-credits-are-spent-first.md) (prepaid credits)
 amends three parts of this record for organisations with `release_strict_credits` on. Decision 12:
 the meter reports the billable total minus the part prepaid credits paid, never below what it sent.
-Decision 5: a priced fact is written up to three times (about 300 ms) before it is logged and the
-batch returned, so recording never blocks beyond that. Routing reads billing's payer as well as the
+Decision 5: a priced fact is written up to three times, each write abandoned after 500 ms, with
+waits of 100 and 200 ms between, before it is logged and the batch returned: recording never blocks
+beyond about 1.8 s. Routing reads billing's payer as well as the
 flag and the level. The free list (decisions 7 and 14) still comes first and never draws credits.
 
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a

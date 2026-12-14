@@ -1,6 +1,6 @@
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { QueueStagingClosedError } from "@langwatch/group-queue";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
 import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
@@ -15,8 +15,11 @@ function setup({
   failingWrites = 0,
   stagingClosed = false,
   noKey = false,
+  stalls = false,
 }: {
   dispatchFails?: boolean;
+  /** Every write hangs, never answering. */
+  stalls?: boolean;
   /** How many writes fail before one goes through. */
   failingWrites?: number;
   stagingClosed?: boolean;
@@ -32,6 +35,7 @@ function setup({
     requestIdKey: noKey ? undefined : piiRedactionRequestIdKey("test-key-pepper"),
     recordSpendPriced: async (fact) => {
       attempts.push(fact);
+      if (stalls) return new Promise<void>(() => {});
       if (dispatchFails) throw new Error("queue unreachable");
       if (failuresLeft > 0) {
         failuresLeft -= 1;
@@ -150,6 +154,36 @@ describe("PiiRedactionSpendService", () => {
       expect(waits).toEqual([100, 200]);
       expect(facts).toEqual([attempts[0]]);
       expect(errors).toEqual([]);
+    });
+  });
+
+  describe("when every write of a priced fact stalls", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A spend write that stalls is given up within a bound" */
+    it("abandons each write after 500 ms, writes three times, then logs it as not billed", async () => {
+      vi.useFakeTimers();
+      const { spend, attempts, waits, errors } = setup({ stalls: true });
+      let settled = false;
+
+      const recording = spend.record(call).then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(1_499);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await recording;
+
+      expect(attempts).toHaveLength(3);
+      expect(new Set(attempts.map(({ requestId }) => requestId)).size).toBe(1);
+      expect(waits).toEqual([100, 200]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.fields).toMatchObject({
+        priceNanoUsd: 500_000,
+        errorName: "SpendWriteDeadlineError",
+      });
     });
   });
 

@@ -83,6 +83,14 @@ Feature: Strict PII checks are routed by who pays for them
         | none         | a pii_credits_required refusal (402), nothing charged |
         | unknown      | a refusal to retry (503), nothing charged             |
 
+    @unit
+    Scenario: A /v1/pii call is refused when billing could not read the balance
+      Given release_strict_credits is on for a usage-billed organisation that accepted Strict's price
+      And billing could not read its credit balance, so it names the monthly bill
+      When a Strict call arrives on /v1/pii
+      Then it is refused with a retry (503) before the model runs, nothing charged
+      But a Strict check on its traces still goes to the model, priced on the monthly bill
+
   Rule: A free organisation may turn Strict on before it has credits
 
     @unit
@@ -107,6 +115,14 @@ Feature: Strict PII checks are routed by who pays for them
       When the write is retried
       Then it is retried a few times with a short wait, keyed by the same request id
       And a replay of the same request records one fact
+
+    @unit
+    Scenario: A spend write that stalls is given up within a bound
+      Given the model answered a priced Strict batch
+      And every spend write stalls without answering
+      When the call is recorded
+      Then each write is abandoned after 500 ms and retried under the same request id
+      And after three writes the call is logged as not billed and the redaction is returned
 
     @unit
     Scenario: A free call's spend write keeps today's handling

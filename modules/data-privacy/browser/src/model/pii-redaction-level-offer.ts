@@ -295,6 +295,14 @@ export function levelChangeConfirmation({
       ...(addsCredits ? { addsCredits } : {}),
     };
   }
+  // Back from checkout, nothing saves unasked, even where the model costs nothing.
+  if (to === "strict" && afterPayment) {
+    return {
+      title: "Turn on Strict?",
+      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME}, at no charge for your organization. Turn it on?`,
+      confirmLabel: "Turn on Strict",
+    };
+  }
   return replaceCustomConfirmation({ from, to });
 }
 

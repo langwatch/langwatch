@@ -28,13 +28,17 @@ vi.mock("../../../behavior/data-privacy-api.ts", async () => {
 const page = ({
   strictCredits,
   query,
+  free = false,
 }: {
   strictCredits: PrivacyStrictCredits;
   query?: Record<string, string>;
+  /** The model is free for this organisation (release_pii_redaction_model_free). */
+  free?: boolean;
 }) =>
   renderScreen({
     screenElement: <DataPrivacyScreen />,
     flagOn: true,
+    free,
     strictCredits,
     ...(query ? { query } : {}),
   });
@@ -161,6 +165,23 @@ describe("given a Cloud organisation with prepaid credits released", () => {
       });
 
       const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(api.setForScope).not.toHaveBeenCalled();
+      expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+    });
+
+    /** @scenario A paid address alone never turns Strict on */
+    it("asks before saving even where the model is free, and saves nothing on Cancel", async () => {
+      page({
+        strictCredits: { kind: "credits", balanceUsd: 25, usageBilled: false },
+        query: { credits: "paid" },
+        free: true,
+      });
+
+      const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(api.setForScope).not.toHaveBeenCalled();
       await userEvent.setup().click(within(dialog).getByRole("button", { name: "Cancel" }));
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

@@ -121,12 +121,13 @@ export class PiiGatewayCallService {
 
   /**
    * With credits released, a priced call nobody pays for is refused before the model runs with
-   * pii_credits_required (402): the door never falls back to the basic check. A failed read
-   * refuses with a retry.
+   * pii_credits_required (402): the door never falls back to the basic check. A failed read, or
+   * a bill named only because the balance was unreadable, refuses with a retry (ADR-250 d. 8).
    */
   async #refuseUnpaid({ organizationId }: { organizationId: string }): Promise<void> {
     const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
-    if (payment !== null && payment.kind !== "unpaid") return;
+    if (payment?.kind === "not_released") return;
+    if (payment?.kind === "paid" && !payment.balanceUnread) return;
     if (payment?.payer === "none") throw new PiiCreditsRequiredError();
     throw new PiiModelUnansweredError(
       "Who pays for this PII call could not be confirmed; nothing was charged, retry it.",
