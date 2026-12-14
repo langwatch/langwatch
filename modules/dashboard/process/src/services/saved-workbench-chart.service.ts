@@ -111,6 +111,7 @@ export class SavedWorkbenchChartService {
     const definition = parseDefinition(input.definition);
 
     this.#policy.validate({ projectId, protections: input.protections, definition });
+    await this.#policy.assertTimeBounded({ projectId, protections: input.protections, definition });
 
     const chart = await this.#repository.createSavedWorkbenchChart({
       id:
@@ -144,6 +145,11 @@ export class SavedWorkbenchChartService {
 
     if (definition !== undefined && definitionUpdate !== undefined) {
       this.#policy.validate({
+        projectId: parsed.projectId,
+        protections: definitionUpdate.protections,
+        definition,
+      });
+      await this.#policy.assertTimeBounded({
         projectId: parsed.projectId,
         protections: definitionUpdate.protections,
         definition,

@@ -55,6 +55,22 @@ export class SavedWorkbenchChartPolicyService {
   }
 
   /**
+   * Refuses a definition its run would refuse for want of a time window, with the run's own
+   * reason, while `release_lwql_require_time_bound` is on (analytics ADR-010).
+   */
+  assertTimeBounded(input: {
+    projectId: string;
+    protections: LangWatchQLProtections;
+    definition: SavedWorkbenchChartDefinition;
+  }): Promise<void> {
+    return this.#analytics.assertLangWatchQLTimeBoundOnSave({
+      projectId: input.projectId,
+      sql: input.definition.sql,
+      protections: input.protections,
+    });
+  }
+
+  /**
    * The same gate applied to a definition that has not been read yet, for a
    * caller whose own protections decide what it may name.
    */

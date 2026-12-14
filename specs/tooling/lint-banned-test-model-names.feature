@@ -1,12 +1,12 @@
 Feature: The banned-test-model-names lint rule
   A test, fixture, scenario or seed that names a specific OpenAI model picks
   one that is cheap and capable so the suite stays affordable to run
-  (CLAUDE.md mandates `gpt-5-mini`). The rule watches test directories,
+  (the suite's test model is `gpt-6-luna`). The rule watches test directories,
   `.test.`, `.fixture.` and `.scenario.` files, and everything under
   `specs/`, for a retired or overpriced model name in a string or template
   literal; production source is ungoverned, since a gateway's own provider
   catalogue legitimately lists every model a provider ships. It carries an
-  autofix that rewrites the matched substring to `gpt-5-mini` in place,
+  autofix that rewrites the matched substring to `gpt-6-luna` in place,
   except where the literal is the value of a `regex:` property — a matching
   pattern anchored to a specific catalog or price-table row, not prose, where
   a mechanical substitution would silently change what the pattern matches.
@@ -38,8 +38,8 @@ Feature: The banned-test-model-names lint rule
     Then it reports bannedModelName naming gpt-3.5-turbo
 
   @unit
-  Scenario: A gpt-5-mini literal is allowed
-    Given a test file with a string literal naming gpt-5-mini
+  Scenario: A gpt-6-luna literal is allowed
+    Given a test file with a string literal naming gpt-6-luna
     When the banned-test-model-names rule runs over it
     Then it reports nothing
 
@@ -62,10 +62,10 @@ Feature: The banned-test-model-names lint rule
     Then it reports bannedModelName naming gpt-4o
 
   @unit
-  Scenario: A banned model literal is rewritten to gpt-5-mini
+  Scenario: A banned model literal is rewritten to gpt-6-luna
     Given a bare string literal naming a banned model
     When the fixer runs
-    Then the literal is rewritten to gpt-5-mini
+    Then the literal is rewritten to gpt-6-luna
 
   @unit
   Scenario: A banned model name inside a longer string is rewritten in place
@@ -84,7 +84,7 @@ Feature: The banned-test-model-names lint rule
   Scenario: A template literal naming a banned model is rewritten
     Given a template literal with no interpolation naming a banned model
     When the fixer runs
-    Then the quasi is rewritten to gpt-5-mini
+    Then the quasi is rewritten to gpt-6-luna
 
   @unit
   Scenario: A template literal interpolation next to a banned name is left untouched
@@ -108,7 +108,7 @@ Feature: The banned-test-model-names lint rule
   Scenario: A dated model id is a different model and is left alone
     Given a test file naming gpt-4o-2024-08-06 and gpt-4.1.2
     When the banned-test-model-names rule runs over it
-    Then it reports nothing, and the autofix never produces gpt-5-mini-2024-08-06
+    Then it reports nothing, and the autofix never produces gpt-6-luna-2024-08-06
 
   @unit
   Scenario: A banned name before a closing period is still reported

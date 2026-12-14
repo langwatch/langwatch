@@ -1,4 +1,4 @@
-import type { LangyConversationRepository } from "../repositories/langy-conversation-projection.repository.ts";
+import type { LangyConversationReadService } from "../features/conversation/services/langy-conversation-read.service.ts";
 import type {
   LangyMessageRepository,
   LangyMessageRow,
@@ -22,15 +22,18 @@ export interface LangyTrustedMessageReader {
   }): Promise<LangyMessageRecord[]>;
 }
 
+/** The read that decides whether a person may open a conversation, team membership included. */
+export type LangyReadableConversations = Pick<LangyConversationReadService, "assertReadable">;
+
 export class LangyMessageService {
   private constructor(
     private readonly repository: LangyMessageRepository,
-    private readonly conversations: LangyConversationRepository,
+    private readonly conversations: LangyReadableConversations,
   ) {}
 
   static create(
     repository: LangyMessageRepository,
-    conversations: LangyConversationRepository,
+    conversations: LangyReadableConversations,
   ): LangyMessageService {
     return new LangyMessageService(repository, conversations);
   }
@@ -69,9 +72,9 @@ export class LangyMessageService {
     projectId: string;
     userId: string;
   }): Promise<LangyMessageRow[]> {
-    // Missing and private-to-another-user deliberately share one not-found error so
-    // this read cannot become a cross-user conversation existence oracle.
-    await this.conversations.getVisibleById({
+    // Missing, private to another user and closed share one not-found error, so this read
+    // cannot become a cross-user existence oracle and a former team member reads no message.
+    await this.conversations.assertReadable({
       id: params.conversationId,
       projectId: params.projectId,
       userId: params.userId,

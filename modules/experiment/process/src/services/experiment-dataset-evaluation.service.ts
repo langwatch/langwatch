@@ -95,6 +95,7 @@ export class ExperimentDatasetEvaluationService {
         data,
         evaluatorType: checkType,
         settings: (monitor?.parameters as Record<string, unknown> | undefined) ?? {},
+        verdictEngine: monitor?.verdictEngine ?? null,
       }),
     );
 

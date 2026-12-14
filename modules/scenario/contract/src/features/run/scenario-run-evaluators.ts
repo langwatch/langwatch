@@ -3,7 +3,11 @@
  * Owes results until evaluation job completes and gate writes terminal status.
  */
 
-import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
+import {
+  evaluatorEngineSchema,
+  type EvaluatorWithFields,
+  readVerdictEngine,
+} from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
@@ -34,6 +38,8 @@ const runEvaluatorDefinitionSchemaDefinition = z.object({
   workflowId: z.string().nullable(),
   settings: z.record(z.string(), z.unknown()),
   fields: z.array(runEvaluatorFieldSchema),
+  /** The judge engine whose failing answers decide `passed` (ADR-238); null with none marked. */
+  verdictEngine: evaluatorEngineSchema.nullable().optional(),
 });
 export interface RunEvaluatorDefinitionSchema extends Named<
   typeof runEvaluatorDefinitionSchemaDefinition
@@ -71,8 +77,12 @@ export type RunEvaluators = z.infer<typeof runEvaluatorsSchema>;
 
 /** The definition the worker keeps of a saved evaluator. */
 export function runEvaluatorDefinitionOf(
-  evaluator: Pick<EvaluatorWithFields, "id" | "name" | "type" | "config" | "workflowId" | "fields">,
+  evaluator: Pick<
+    EvaluatorWithFields,
+    "id" | "name" | "type" | "config" | "workflowId" | "fields" | "engine"
+  >,
 ): RunEvaluatorDefinition {
+  const verdict = readVerdictEngine(evaluator);
   const config = evaluator.config as {
     evaluatorType?: string;
     settings?: Record<string, unknown>;
@@ -89,5 +99,6 @@ export function runEvaluatorDefinitionOf(
       type: field.type,
       ...(field.optional !== undefined && { optional: field.optional }),
     })),
+    verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
   };
 }

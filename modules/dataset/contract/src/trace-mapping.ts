@@ -943,6 +943,8 @@ const mappingStateSchemaDefinition = z.object({
         key: z.string().optional(),
         subkey: z.string().optional(),
         selectedFields: z.array(z.string()).optional(),
+        /** For `formatted_trace`: the most tokens it renders under; the judge's budget caps it. */
+        maxTokens: z.number().int().positive().optional(),
         type: z.literal("trace").optional(),
       }),
       z.object({
