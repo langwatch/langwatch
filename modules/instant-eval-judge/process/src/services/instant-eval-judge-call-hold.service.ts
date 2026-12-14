@@ -96,11 +96,10 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
       this.#isRefused = true;
       return Promise.resolve(false);
     }
-    // A store that did not answer once is not waited on again within the same call.
-    if (this.#isUnavailable) return Promise.resolve(false);
     const nanoUsd = this.#priceOf(costNanoUsd);
+    // A store that did not answer once is not waited on again in the same call, queued sends too.
     const turn = this.#queue
-      .then(() => this.#add(nanoUsd))
+      .then(() => (this.#isUnavailable ? false : this.#add(nanoUsd)))
       .catch((error: unknown) => {
         this.#isUnavailable = true;
         this.#warn({ error, message: "Instant Evals could not hold a send; it is not sent" });

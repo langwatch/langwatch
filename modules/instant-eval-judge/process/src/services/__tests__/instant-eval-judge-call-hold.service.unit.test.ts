@@ -134,6 +134,31 @@ describe("given a hold store that does not answer", () => {
     await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
     await expect(finished).resolves.toBeUndefined();
   });
+
+  /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
+  it("refuses sends queued together within one wait, asking the store once", async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    const silent = RedisInstantEvalJudgeHoldRepository.create({
+      redis: {
+        eval: () => {
+          asked += 1;
+          return new Promise(() => undefined);
+        },
+      },
+    });
+    const hold = callHold({ holds: silent, roomNanoUsd: 100n });
+    const answers: boolean[] = [];
+
+    const sends = [hold.hold(10), hold.hold(10)].map((send) =>
+      send.then((isHeld) => answers.push(isHeld)),
+    );
+    await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
+
+    expect(answers).toEqual([false, false]);
+    expect(asked).toBe(1);
+    await Promise.all(sends);
+  });
 });
 
 describe("given a call still out past its hold's lifetime", () => {
