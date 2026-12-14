@@ -4,7 +4,9 @@
  */
 
 import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-contract";
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
+import { addCreditsFromDataPrivacyAddress } from "@langwatch/enterprise-billing-client";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { dataPrivacyApi } from "../../behavior/data-privacy-api.ts";
@@ -26,7 +28,91 @@ import {
   switchToModelStep,
   withOrganizationPiiLevel,
 } from "../../model/pii-redaction-level-offer.ts";
+import {
+  CREDITS_CHECKOUT_CANCELLED,
+  CREDITS_RAN_OUT,
+  type PrivacyStrictCredits,
+  STRICT_ON_FROM_CREDITS,
+  strictCreditsChip,
+} from "../../model/strict-credits.ts";
 import { OrganizationPiiLevelPicker } from "../blocks/organization-pii-level-picker.tsx";
+
+/** Saves the organization level shown at once; a failure takes the pick back and says so. */
+async function saveOrganizationLevel({
+  level,
+  successTitle,
+  write,
+  show,
+  drop,
+  onSaved,
+  host,
+}: {
+  level: OrganizationPiiLevel;
+  successTitle: string | undefined;
+  write: () => Promise<unknown>;
+  show: () => void;
+  drop: () => void;
+  onSaved: () => void;
+  host: DataPrivacyHostApi;
+}): Promise<void> {
+  show();
+  try {
+    await write();
+    onSaved();
+    host.succeeded({
+      title: successTitle ?? `Organization on ${level === "strict" ? "Strict" : "Essential"}`,
+    });
+  } catch (error) {
+    drop();
+    host.failed({ error, fallbackTitle: "Couldn't change the organization's PII level" });
+  }
+}
+
+/** Checkout cancelled from the Turn on Strict dialog, or Strict back on the basic check at $0. */
+function StrictCreditsNotices({
+  cancelled,
+  ranOut,
+  onAddCredits,
+}: {
+  cancelled: boolean;
+  ranOut: boolean;
+  onAddCredits: () => void;
+}) {
+  return (
+    <>
+      {cancelled && (
+        <Banner status="info" data-testid="strict-credits-cancelled">
+          {CREDITS_CHECKOUT_CANCELLED}
+        </Banner>
+      )}
+      {ranOut && (
+        <Banner
+          status="warning"
+          data-testid="strict-credits-ran-out"
+          action={<BannerAction onClick={onAddCredits}>Add credits</BannerAction>}
+        >
+          {CREDITS_RAN_OUT}
+        </Banner>
+      )}
+    </>
+  );
+}
+
+/** Strict is on, accepted, and nobody pays: it runs the basic check until credits land. */
+function strictCreditsRanOut({
+  stored,
+  credits,
+  acceptance,
+}: {
+  stored: OrganizationPiiLevel | null;
+  credits: PrivacyStrictCredits;
+  acceptance: ModelAcceptance;
+}): boolean {
+  return stored === "strict" && credits.kind === "empty" && !awaitsAcceptance(acceptance);
+}
+
+/** The key checkout answers on when credits were bought from the Turn on Strict dialog. */
+const CREDITS_QUERY_KEY = "credits";
 
 /** A pick shown before its save lands, for the organization it was made for. */
 type Pick = {
@@ -51,19 +137,21 @@ async function confirmChoice({
   accept,
   save,
   host,
+  successTitle,
 }: {
   choice: Asking;
   acceptance: ModelAcceptance;
   accept: () => Promise<boolean>;
-  save: (level: OrganizationPiiLevel) => Promise<void>;
+  save: (level: OrganizationPiiLevel, successTitle?: string) => Promise<void>;
   host: DataPrivacyHostApi;
+  successTitle?: string;
 }): Promise<void> {
   if (choice.kind === "switch") {
     if (await accept()) host.succeeded({ title: "Strict now runs the PII Redaction Model" });
     return;
   }
   if (choice.level === "strict" && acceptance === "can-accept" && !(await accept())) return;
-  await save(choice.level);
+  await save(choice.level, successTitle);
 }
 
 /**
@@ -99,14 +187,39 @@ function stepOfChoice({
   from,
   model,
   acceptance,
+  credits,
 }: {
   choice: Asking;
   from: PiiLevel;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
+  credits: PrivacyStrictCredits;
 }): PiiLevelStep {
   if (choice.kind === "switch") return switchToModelStep(model);
-  return levelChangeStep({ from, to: choice.level, model, acceptance });
+  return levelChangeStep({ from, to: choice.level, model, acceptance, credits });
+}
+
+/**
+ * Back from a paid checkout started in the Turn on Strict dialog: the choice made there is
+ * applied once the page is ready, and the address forgets it so it applies once.
+ */
+function useStrictAfterPayment({
+  host,
+  ready,
+  apply,
+}: {
+  host: DataPrivacyHostApi;
+  ready: boolean;
+  apply: () => void;
+}) {
+  const paid = host.route().query[CREDITS_QUERY_KEY] === "paid";
+  const run = useEffectEvent(() => {
+    host.setQuery({ ...host.route().query, [CREDITS_QUERY_KEY]: undefined }, { replace: true });
+    apply();
+  });
+  useEffect(() => {
+    if (paid && ready) run();
+  }, [paid, ready]);
 }
 
 /** Reads the plan again for a model priced before its currency is known; otherwise nothing. */
@@ -120,6 +233,7 @@ function useApplyWaitingChoice({
   from,
   model,
   acceptance,
+  credits,
   ready,
   apply,
 }: {
@@ -127,12 +241,13 @@ function useApplyWaitingChoice({
   from: PiiLevel | undefined;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
+  credits: PrivacyStrictCredits;
   ready: boolean;
   apply: (choice: Asking) => void;
 }) {
   const kind =
     asking && from !== undefined
-      ? stepOfChoice({ choice: asking, from, model, acceptance }).kind
+      ? stepOfChoice({ choice: asking, from, model, acceptance, credits }).kind
       : null;
   const run = useEffectEvent(() => {
     if (asking && ready) apply(asking);
@@ -184,17 +299,21 @@ export function OrganizationPiiLevelSection({
   const [asking, setAsking] = useAskingFor(organizationId);
   const readingPrice = useInFlight();
   const ready = !!organizationId && !!snapshot.effectiveOrganization;
+  const credits = host.strictCredits();
+  const cancelledCheckout = host.route().query[CREDITS_QUERY_KEY] === "cancelled";
   useApplyWaitingChoice({
     asking,
     from: snapshot.effectiveOrganization?.pii.level,
     model,
     acceptance,
+    credits,
     ready,
     apply: (choice) => {
       setAsking(null);
       settle(choice);
     },
   });
+  useStrictAfterPayment({ host, ready, apply: () => turnOnAfterPayment() });
   if (!organizationId || !snapshot.effectiveOrganization) return null;
 
   const storedPii = snapshot.effectiveOrganization.pii;
@@ -203,7 +322,7 @@ export function OrganizationPiiLevelSection({
   const shown = picked && picked.over === stored ? picked.level : stored;
   const ownRule = organizationRule({ rules: snapshot.rules, organizationId });
   const stepOf = (choice: Asking) =>
-    stepOfChoice({ choice, from: storedPii.level, model, acceptance });
+    stepOfChoice({ choice, from: storedPii.level, model, acceptance, credits });
   // Read live: a choice waiting for the price asks with it once the plan answers.
   const step = asking ? stepOf(asking) : null;
   const confirmation = piiLevelStepDialog(step);
@@ -215,29 +334,47 @@ export function OrganizationPiiLevelSection({
     if (next === "wait") void readPrice();
   };
 
-  const save = async (level: OrganizationPiiLevel) => {
-    optimistic.show({ organizationId, level, over: stored });
-    try {
-      await setForScope.mutateAsync({
-        projectId,
-        scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
-        personalOnly: false,
-        config: withOrganizationPiiLevel({ config: ownRule?.config ?? {}, level }),
-      });
-      onSaved();
-      host.succeeded({ title: `Organization on ${level === "strict" ? "Strict" : "Essential"}` });
-    } catch (error) {
-      optimistic.drop(organizationId);
-      host.failed({ error, fallbackTitle: "Couldn't change the organization's PII level" });
-    }
-  };
+  const save = (level: OrganizationPiiLevel, successTitle?: string) =>
+    saveOrganizationLevel({
+      level,
+      successTitle,
+      write: () =>
+        setForScope.mutateAsync({
+          projectId,
+          scope: { scopeType: "ORGANIZATION", scopeId: organizationId },
+          personalOnly: false,
+          config: withOrganizationPiiLevel({ config: ownRule?.config ?? {}, level }),
+        }),
+      show: () => optimistic.show({ organizationId, level, over: stored }),
+      drop: () => optimistic.drop(organizationId),
+      onSaved,
+      host,
+    });
   // A choice with nothing to ask: a level saves; the switch has nothing to record.
   const settle = (choice: Asking) => {
     if (choice.kind === "level") void save(choice.level);
   };
+  const run = (choice: Asking, successTitle?: string) => {
+    const accept = () => onAccept({ organizationId: choice.organizationId });
+    void acceptanceInFlight.run(() =>
+      confirmChoice({ choice, acceptance, accept, save, host, successTitle }),
+    );
+  };
+  const turnOnAfterPayment = () => {
+    if (stored !== "strict") {
+      run({ organizationId, kind: "level", level: "strict" }, STRICT_ON_FROM_CREDITS);
+    }
+  };
+  const addCredits = () => host.navigate(addCreditsFromDataPrivacyAddress());
+  const ranOut = strictCreditsRanOut({ stored, credits, acceptance });
 
   return (
     <>
+      <StrictCreditsNotices
+        cancelled={cancelledCheckout}
+        ranOut={ranOut}
+        onAddCredits={addCredits}
+      />
       <OrganizationPiiLevelPicker
         level={shown}
         pendingLevel={asking?.kind === "level" ? asking.level : null}
@@ -247,6 +384,8 @@ export function OrganizationPiiLevelSection({
         })}
         model={model}
         awaitingAcceptance={awaitsAcceptance(acceptance)}
+        creditsChip={stored === "strict" ? strictCreditsChip(credits) : null}
+        creditsRanOut={ranOut}
         strictRuleShown={showsStrictRule({ rules: snapshot.rules })}
         canWrite={snapshot.available.organization !== null}
         isSaving={setForScope.isPending || acceptanceInFlight.inFlight}
@@ -263,10 +402,8 @@ export function OrganizationPiiLevelSection({
           const choice = asking;
           setAsking(null);
           if (!choice) return;
-          const accept = () => onAccept({ organizationId: choice.organizationId });
-          void acceptanceInFlight.run(() =>
-            confirmChoice({ choice, acceptance, accept, save, host }),
-          );
+          if (confirmation?.addsCredits) return addCredits();
+          run(choice);
         }}
         title={confirmation?.title ?? ""}
         description={confirmation?.description ?? ""}

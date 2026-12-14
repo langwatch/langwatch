@@ -20,6 +20,11 @@ import type {
   PrivacyBillingCurrencyReading,
   PrivacyLicence,
 } from "./data-privacy-host.ts";
+import {
+  NOT_SHOWN_CREDITS,
+  type PrivacyStrictCredits,
+  strictPayerSentence,
+} from "./strict-credits.ts";
 
 /** The two levels the organization picker offers. */
 export type OrganizationPiiLevel = "essential" | "strict";
@@ -211,6 +216,8 @@ type LevelChangeConfirmation = {
   title: string;
   description: string;
   confirmLabel: string;
+  /** At $0 with nobody to pay: confirming goes to Add credits instead (ADR-250). */
+  addsCredits?: boolean;
 };
 
 /** A confirmation that records the acceptance moves every Strict rule of the organization. */
@@ -231,19 +238,25 @@ export function levelChangeConfirmation({
   to,
   model,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
   model: PricedOrIncludedModel;
   acceptance: ModelAcceptance;
+  /** Who pays, while prepaid credits are released; not shown keeps the words below. */
+  credits?: PrivacyStrictCredits;
 }): LevelChangeConfirmation | null {
   const replacesCustom = from === "custom" ? "This replaces your custom PII settings. " : "";
   if (to === "strict" && !model.free) {
     const covers = acceptance === "can-accept" ? ACCEPTANCE_COVERS : "";
+    const payer = strictPayerSentence(credits);
+    const addsCredits = credits.kind === "empty";
     return {
       title: "Turn on Strict?",
-      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}Turn it on?`,
-      confirmLabel: "Turn on Strict",
+      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}${payer ? `${payer} ` : ""}Turn it on?`,
+      confirmLabel: addsCredits ? "Add credits" : "Turn on Strict",
+      ...(addsCredits ? { addsCredits } : {}),
     };
   }
   return replaceCustomConfirmation({ from, to });
@@ -293,18 +306,20 @@ export function levelChangeStep({
   to,
   model,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
+  credits?: PrivacyStrictCredits;
 }): PiiLevelStep {
   if (!model.free && model.currency === "unknown") {
     if (to === "strict") return { kind: "wait" };
     const replaces = replaceCustomConfirmation({ from, to });
     return replaces ? { kind: "ask", confirmation: replaces } : { kind: "save" };
   }
-  const confirmation = levelChangeConfirmation({ from, to, model, acceptance });
+  const confirmation = levelChangeConfirmation({ from, to, model, acceptance, credits });
   return confirmation ? { kind: "ask", confirmation } : { kind: "save" };
 }
 

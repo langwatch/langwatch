@@ -35,6 +35,7 @@ import {
   type PrivacyRouteReading,
   type PrivacySuccessNotice,
 } from "../../../model/data-privacy-host.ts";
+import { NOT_SHOWN_CREDITS, type PrivacyStrictCredits } from "../../../model/strict-credits.ts";
 
 type Api = typeof dataPrivacyApi;
 type Procedures = Api["dataPrivacy"];
@@ -163,12 +164,24 @@ export class TestPrivacyHost extends DataPrivacyHostApi {
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency?: PrivacyBillingCurrencyReading;
+      strictCredits?: PrivacyStrictCredits;
     } = {
       licence: "enterprise",
       mayManageLicence: true,
     },
   ) {
     super();
+  }
+
+  /** Where the page sent the reader, in order. */
+  readonly navigations: string[] = [];
+
+  navigate(to: string): void {
+    this.navigations.push(to);
+  }
+
+  override strictCredits(): PrivacyStrictCredits {
+    return this.plan.strictCredits ?? NOT_SHOWN_CREDITS;
   }
 
   billingCurrency(): PrivacyBillingCurrencyReading {
@@ -225,6 +238,7 @@ export function renderScreen({
   licence = "enterprise",
   mayManageLicence = true,
   billingCurrency = "USD",
+  strictCredits = NOT_SHOWN_CREDITS,
   query = {},
 }: {
   screenElement: ReactElement;
@@ -236,9 +250,16 @@ export function renderScreen({
   licence?: PrivacyLicence;
   mayManageLicence?: boolean;
   billingCurrency?: PrivacyBillingCurrencyReading;
+  /** Who pays for Strict, as billing answers it while prepaid credits are released. */
+  strictCredits?: PrivacyStrictCredits;
   query?: Record<string, string>;
 }) {
-  const host = new TestPrivacyHost(query, { licence, mayManageLicence, billingCurrency });
+  const host = new TestPrivacyHost(query, {
+    licence,
+    mayManageLicence,
+    billingCurrency,
+    strictCredits,
+  });
   let mounted = host;
   const flagsAnswering = (answers: Readonly<Record<string, boolean>>): UiFlags => ({
     flag: ({ name }) => answers[name] ?? false,
@@ -270,7 +291,12 @@ export function renderScreen({
   );
   const result = renderWithDesignSystem(tree());
   const answerPlan = (answered: PrivacyBillingCurrencyReading) => {
-    mounted = new TestPrivacyHost(query, { licence, mayManageLicence, billingCurrency: answered });
+    mounted = new TestPrivacyHost(query, {
+      licence,
+      mayManageLicence,
+      billingCurrency: answered,
+      strictCredits,
+    });
     result.rerender(tree());
   };
   // A new flags object, as the flags service hands out when an answer changes.

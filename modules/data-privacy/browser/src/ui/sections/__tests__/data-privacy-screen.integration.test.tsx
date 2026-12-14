@@ -136,6 +136,11 @@ class TestPrivacyHost extends DataPrivacyHostApi {
   }
 
   async refreshBillingCurrency(): Promise<void> {}
+
+  /** The page navigates only from the Turn on Strict dialog, which these tests do not open. */
+  navigate(to: string): void {
+    throw new Error(`unexpected navigation to ${to}`);
+  }
 }
 
 function renderScreen(host: TestPrivacyHost) {

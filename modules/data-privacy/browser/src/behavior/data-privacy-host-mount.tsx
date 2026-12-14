@@ -9,8 +9,12 @@ import {
   useUiHostServices,
   useUiScope,
   type UiFeedback,
+  type UiNavigation,
   type UiRoute,
 } from "@langwatch/browser-host/capabilities";
+import { useUiFlags } from "@langwatch/browser-host/feature-flag";
+import { creditsClient } from "@langwatch/enterprise-billing-client";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { ReactNode } from "react";
 
 import {
@@ -25,6 +29,11 @@ import {
 } from "../model/data-privacy-host.ts";
 import { billingCurrencyOf, mayReadSubscriptionPlan } from "../model/privacy-billing-currency.ts";
 import { licenceOf, mayReadPlan } from "../model/privacy-licence.ts";
+import {
+  NOT_SHOWN_CREDITS,
+  type PrivacyStrictCredits,
+  strictCreditsOf,
+} from "../model/strict-credits.ts";
 import { dataPrivacyApi } from "./data-privacy-api.ts";
 
 class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
@@ -32,7 +41,9 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
     private readonly deps: {
       scope: PrivacyHostScope;
       route: UiRoute;
+      navigation: UiNavigation;
       feedback: UiFeedback;
+      strictCredits: PrivacyStrictCredits;
       licence: PrivacyLicence;
       mayManageLicence: boolean;
       billingCurrency: PrivacyBillingCurrencyReading;
@@ -81,15 +92,69 @@ class HostServiceDataPrivacyHost extends DataPrivacyHostApi {
   async refreshBillingCurrency(): Promise<void> {
     await this.deps.readPlanAgain();
   }
+
+  navigate(to: string): void {
+    this.deps.navigation.navigate(to);
+  }
+
+  override strictCredits(): PrivacyStrictCredits {
+    return this.deps.strictCredits;
+  }
+}
+
+/** Billing answers who pays for Strict through its client, while it is shown. */
+function useStrictCredits({ organizationId }: { organizationId: string }): PrivacyStrictCredits {
+  const summary = creditsClient.credits.summary.useQuery({ organizationId }, { retry: false });
+  if (!summary.data) return NOT_SHOWN_CREDITS;
+  return strictCreditsOf({
+    available: summary.data.available,
+    payer: summary.data.payer,
+    balanceUsd: summary.data.balanceUsd,
+    usageBilled: summary.data.planLabel === "pay_as_you_go",
+  });
+}
+
+/** The host with billing's answer on who pays for Strict, read only while credits show. */
+function CreditsReadingMount({
+  organizationId,
+  children,
+}: {
+  organizationId: string;
+  children?: ReactNode;
+}) {
+  const strictCredits = useStrictCredits({ organizationId });
+  return <PrivacyHostMount strictCredits={strictCredits}>{children}</PrivacyHostMount>;
 }
 
 /**
  * The mount the declaration names: one provider above the routed tree, so a
  * peer's screen reading this port finds it too. Default-exported because that
- * is what `mounts.load` resolves.
+ * is what `mounts.load` resolves. Credits are read on Cloud with release_strict_credits on.
  */
 export default function DataPrivacyHostMount({ children }: { children?: ReactNode }) {
-  const { feedback, route, session } = useUiHostServices();
+  const { session } = useUiHostServices();
+  const { isSaaS } = useUiDeployment();
+  const { organizationId } = useUiScope().activeScope();
+  const released = useUiFlags().flag(FrontendFlags.release_strict_credits) === true;
+  const mayRead = mayReadSubscriptionPlan({
+    isSaaS,
+    organizationId: organizationId ?? void 0,
+    canViewOrganization: session.hasPermission("organization:view"),
+  });
+  if (released && mayRead && organizationId) {
+    return <CreditsReadingMount organizationId={organizationId}>{children}</CreditsReadingMount>;
+  }
+  return <PrivacyHostMount strictCredits={NOT_SHOWN_CREDITS}>{children}</PrivacyHostMount>;
+}
+
+function PrivacyHostMount({
+  strictCredits,
+  children,
+}: {
+  strictCredits: PrivacyStrictCredits;
+  children?: ReactNode;
+}) {
+  const { feedback, route, session, navigation } = useUiHostServices();
   const { isSaaS } = useUiDeployment();
   const uiScope = useUiScope();
   const { organizationId, projectId } = uiScope.activeScope();
@@ -113,7 +178,9 @@ export default function DataPrivacyHostMount({ children }: { children?: ReactNod
   const host = new HostServiceDataPrivacyHost({
     scope: { organizationId: organizationId ?? void 0, teamId, projectId: projectId ?? void 0 },
     route,
+    navigation,
     feedback,
+    strictCredits,
     licence,
     mayManageLicence,
     billingCurrency,
