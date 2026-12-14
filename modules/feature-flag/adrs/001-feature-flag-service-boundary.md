@@ -134,6 +134,7 @@ before Eventing and every feature that gates on one.
 Unknown flags and invalid experiment operations throw concrete contract
 errors. Transport maps authorisation failures separately. Store read failures
 degrade to the registry default, while writes and invalid input fail normally.
+A flag whose registry entry sets `whenUnreadable: "off"` resolves to off instead.
 
 ## Consequences
 
