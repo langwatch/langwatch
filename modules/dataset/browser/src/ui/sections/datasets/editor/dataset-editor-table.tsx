@@ -1062,7 +1062,8 @@ export function DatasetEditorTable({
   const getRecords = useCallback(() => store.getState().records, [store]);
   const shownRead = useShownRead({
     read: { page: currentPage, total: totalRecordCount, isNarrowed: isSearching },
-    isHeld: holdingPreviousData || !!databaseDatasetError,
+    holdingPreviousData,
+    hasFailed: !!databaseDatasetError,
   });
   const rowPanel = useRowPanel({
     enabled: hasReviewTools,

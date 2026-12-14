@@ -480,7 +480,7 @@ Answers at `/api/dataset/imports`, `/api/v1/dataset/imports`; also, undocumented
 
 ```typescript
 type Body = z.infer<typeof datasetRestImportSchema>; // ../contract/src/dataset-rest.schemas.ts:165
-// Response: datasetImportStartedSchema, ../contract/src/dataset.ts:667
+// Response: datasetImportStartedSchema, ../contract/src/dataset.ts:684
 interface Response {
   datasetId: string;
   slug: string;
@@ -503,7 +503,7 @@ type Body = BodyDatasetAppendImport;
 type BodyDatasetAppendImport = {
   storedObjectId: string;
 };
-// Response: datasetImportAppendedSchema, ../contract/src/dataset.ts:693
+// Response: datasetImportAppendedSchema, ../contract/src/dataset.ts:710
 interface Response {
   datasetId: string;
   recordsCreated: number;
@@ -534,7 +534,7 @@ Answers at `/api/dataset/:slugOrId/upload`, `/api/v1/dataset/:slugOrId/upload`; 
 ```typescript
 type Params = z.infer<typeof datasetRestSlugOrIdParamsSchema>; // ../contract/src/dataset-rest.schemas.ts:131
 // Multipart: { fields: datasetRestNoUploadFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:331)
-type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:693
+type Response = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:710
 ```
 
 #### `POST /attachments` · `postApiDatasetAttachments`
@@ -551,7 +551,7 @@ interface Query {
   projectId: string;
 }
 // Multipart: { fields: datasetRestAttachmentFieldsSchema, files: { file: { required: true } }, } (inline, src/transport/dataset.rest.ts:356)
-// Response: storedDatasetAttachmentSchema, ../contract/src/dataset.ts:596
+// Response: storedDatasetAttachmentSchema, ../contract/src/dataset.ts:613
 type Response = ResponseDatasetAttachment;
 type ResponseDatasetAttachment = {
   url: string;
@@ -576,7 +576,7 @@ interface Body {
   mediaType: string;
   byteLength: number;
 }
-// Response: datasetAttachmentUploadSchema, ../contract/src/dataset.ts:631
+// Response: datasetAttachmentUploadSchema, ../contract/src/dataset.ts:648
 interface Response {
   objectId: string;
   uploadUrl: string;
@@ -783,7 +783,7 @@ Contract `../contract/src/dataset-record.trpc.ts:33`, router `src/transport/data
 
 ```typescript
 // datasetRecord.create
-// Input: datasetRecordApiCreateInputSchema, ../contract/src/dataset.schemas.ts:145
+// Input: datasetRecordApiCreateInputSchema, ../contract/src/dataset.schemas.ts:146
 interface Input {
   projectId: string;
   datasetId: string;
@@ -802,7 +802,7 @@ type Output = {
 }[];
 
 // datasetRecord.update
-// Input: datasetRecordApiUpdateInputSchema, ../contract/src/dataset.schemas.ts:160
+// Input: datasetRecordApiUpdateInputSchema, ../contract/src/dataset.schemas.ts:161
 interface Input {
   projectId: string;
   datasetId: string;
@@ -824,7 +824,7 @@ interface Output {
 }
 
 // datasetRecord.getAll
-// Input: datasetRecordApiLookupInputSchema, ../contract/src/dataset.schemas.ts:171
+// Input: datasetRecordApiLookupInputSchema, ../contract/src/dataset.schemas.ts:172
 interface Input {
   projectId: string;
   datasetId: string;
@@ -832,26 +832,31 @@ interface Input {
 type Output = z.infer<typeof datasetRecordEditorReadSchema>; // ../contract/src/dataset.responses.ts:27
 
 // datasetRecord.listPaginated
-// Input: datasetRecordApiPageInputSchema, ../contract/src/dataset.schemas.ts:185
+// Input: datasetRecordApiPageInputSchema, ../contract/src/dataset.schemas.ts:187
 interface Input {
   projectId: string;
   datasetId: string;
   page?: number;
   limit?: number;
   search?: string;
+  columnFilters?: {
+    column: string;
+    operator: "contains" | "is";
+    value: string;
+  }[];
 }
 // Output: datasetPageSchema.nullable() (inline, ../contract/src/dataset-record.trpc.ts:52)
 
 // datasetRecord.download
-type Input = z.infer<typeof datasetRecordApiLookupInputSchema>; // ../contract/src/dataset.schemas.ts:171
+type Input = z.infer<typeof datasetRecordApiLookupInputSchema>; // ../contract/src/dataset.schemas.ts:172
 type Output = z.infer<typeof datasetRecordEditorReadSchema>; // ../contract/src/dataset.responses.ts:27
 
 // datasetRecord.getHead
-type Input = z.infer<typeof datasetRecordApiLookupInputSchema>; // ../contract/src/dataset.schemas.ts:171
+type Input = z.infer<typeof datasetRecordApiLookupInputSchema>; // ../contract/src/dataset.schemas.ts:172
 type Output = z.infer<typeof datasetRecordHeadReadSchema>; // ../contract/src/dataset.responses.ts:40
 
 // datasetRecord.deleteMany
-// Input: datasetRecordApiDeleteManyInputSchema, ../contract/src/dataset.schemas.ts:197
+// Input: datasetRecordApiDeleteManyInputSchema, ../contract/src/dataset.schemas.ts:199
 interface Input {
   projectId: string;
   datasetId: string;
@@ -896,7 +901,7 @@ Contract `../contract/src/dataset.trpc.ts:60`, router `src/transport/dataset.trp
 type Output = z.infer<typeof datasetWireSchema>; // ../contract/src/dataset.ts:236
 
 // dataset.validateDatasetName
-// Input: datasetApiValidateNameInputSchema, ../contract/src/dataset.schemas.ts:61
+// Input: datasetApiValidateNameInputSchema, ../contract/src/dataset.schemas.ts:62
 interface Input {
   projectId: string;
   proposedName: string;
@@ -910,7 +915,7 @@ interface Output {
 }
 
 // dataset.getAll
-// Input: datasetApiProjectInputSchema, ../contract/src/dataset.schemas.ts:69
+// Input: datasetApiProjectInputSchema, ../contract/src/dataset.schemas.ts:70
 interface Input {
   projectId: string;
 }
@@ -929,7 +934,7 @@ type Output = {
 }[];
 
 // dataset.getById
-// Input: datasetApiDatasetInputSchema, ../contract/src/dataset.schemas.ts:80
+// Input: datasetApiDatasetInputSchema, ../contract/src/dataset.schemas.ts:81
 interface Input {
   projectId: string;
   datasetId: string;
@@ -937,7 +942,7 @@ interface Input {
 // Output: datasetWireSchema.nullable() (inline, ../contract/src/dataset.trpc.ts:91)
 
 // dataset.deleteById
-// Input: datasetApiDeleteInputSchema, ../contract/src/dataset.schemas.ts:91
+// Input: datasetApiDeleteInputSchema, ../contract/src/dataset.schemas.ts:92
 interface Input {
   projectId: string;
   datasetId: string;
@@ -949,7 +954,7 @@ interface Output {
 }
 
 // dataset.updateMapping
-// Input: datasetApiUpdateMappingInputSchema, ../contract/src/dataset.schemas.ts:112
+// Input: datasetApiUpdateMappingInputSchema, ../contract/src/dataset.schemas.ts:113
 interface Input {
   projectId: string;
   datasetId: string;
@@ -964,7 +969,7 @@ interface Input {
 type Output = z.infer<typeof datasetWireSchema>; // ../contract/src/dataset.ts:236
 
 // dataset.findNextName
-// Input: datasetApiFindNextNameInputSchema, ../contract/src/dataset.schemas.ts:122
+// Input: datasetApiFindNextNameInputSchema, ../contract/src/dataset.schemas.ts:123
 interface Input {
   projectId: string;
   proposedName: string;
@@ -973,7 +978,7 @@ interface Input {
 type Output = string;
 
 // dataset.copy
-// Input: datasetApiCopyInputSchema, ../contract/src/dataset.schemas.ts:133
+// Input: datasetApiCopyInputSchema, ../contract/src/dataset.schemas.ts:134
 interface Input {
   datasetId: string;
   sourceProjectId: string;
@@ -982,20 +987,20 @@ interface Input {
 type Output = z.infer<typeof datasetWireSchema>; // ../contract/src/dataset.ts:236
 
 // dataset.createFromStoredObject
-type Input = z.infer<typeof createDatasetFromStoredObjectInputSchema>; // ../contract/src/dataset.ts:653
-type Output = z.infer<typeof datasetImportStartedSchema>; // ../contract/src/dataset.ts:667
+type Input = z.infer<typeof createDatasetFromStoredObjectInputSchema>; // ../contract/src/dataset.ts:670
+type Output = z.infer<typeof datasetImportStartedSchema>; // ../contract/src/dataset.ts:684
 
 // dataset.appendStoredObject
-// Input: appendStoredObjectToDatasetInputSchema, ../contract/src/dataset.ts:680
+// Input: appendStoredObjectToDatasetInputSchema, ../contract/src/dataset.ts:697
 interface Input {
   projectId: string;
   slugOrId: string;
   storedObjectId: string;
 }
-type Output = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:693
+type Output = z.infer<typeof datasetImportAppendedSchema>; // ../contract/src/dataset.ts:710
 
 // dataset.getLimits
-type Input = z.infer<typeof datasetApiProjectInputSchema>; // ../contract/src/dataset.schemas.ts:69
+type Input = z.infer<typeof datasetApiProjectInputSchema>; // ../contract/src/dataset.schemas.ts:70
 // Output: datasetLimitsSchema, ../contract/src/dataset-limits.ts:33
 interface Output {
   attachmentBytes: number;
@@ -1008,22 +1013,22 @@ interface Output {
 }
 
 // dataset.createAttachmentUpload
-// Input: createDatasetAttachmentUploadInputSchema, ../contract/src/dataset.ts:612
+// Input: createDatasetAttachmentUploadInputSchema, ../contract/src/dataset.ts:629
 interface Input {
   projectId: string;
   filename: string;
   mediaType: string;
   byteLength: number;
 }
-type Output = z.infer<typeof datasetAttachmentUploadSchema>; // ../contract/src/dataset.ts:631
+type Output = z.infer<typeof datasetAttachmentUploadSchema>; // ../contract/src/dataset.ts:648
 
 // dataset.retryNormalize
-// Input: retryNormalizeInputSchema, ../contract/src/dataset.ts:713
+// Input: retryNormalizeInputSchema, ../contract/src/dataset.ts:730
 interface Input {
   projectId: string;
   datasetId: string;
 }
-// Output: uploadProcessingSchema, ../contract/src/dataset.ts:701
+// Output: uploadProcessingSchema, ../contract/src/dataset.ts:718
 interface Output {
   datasetId: string;
   status: "processing";

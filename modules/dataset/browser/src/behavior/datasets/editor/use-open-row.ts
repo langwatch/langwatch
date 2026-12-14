@@ -77,14 +77,15 @@ type ShownRead = { page: number; total: number; isNarrowed: boolean };
 /** The read the rows on screen came from: the last settled one while the next loads or fails. */
 export function useShownRead({
   read,
-  isHeld,
+  holdingPreviousData,
+  hasFailed,
 }: {
   read: ShownRead;
-  /** The rows on screen are still the previous read's. */
-  isHeld: boolean;
+  holdingPreviousData: boolean;
+  hasFailed: boolean;
 }): ShownRead {
   const shown = useRef(read);
-  if (!isHeld) shown.current = read;
+  if (!holdingPreviousData && !hasFailed) shown.current = read;
   return shown.current;
 }
 
