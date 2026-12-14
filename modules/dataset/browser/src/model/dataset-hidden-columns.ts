@@ -37,14 +37,21 @@ export const visibleColumnsOf = <T extends { name: string }>({
   return visible.length === 0 ? [...columns] : visible;
 };
 
-/** Hidden names the dataset still has, in the order stored. */
+/**
+ * Hidden names the dataset still has, in the order stored. Names covering every column are
+ * dropped, since the grid then shows all and the hidden list must not outlive that.
+ */
 export const pruneHiddenColumns = ({
   hidden,
   columnNames,
 }: {
   hidden: readonly string[];
   columnNames: readonly string[];
-}): string[] => hidden.filter((name) => columnNames.includes(name));
+}): string[] => {
+  const kept = hidden.filter((name) => columnNames.includes(name));
+  const coversAll = columnNames.length > 0 && columnNames.every((name) => kept.includes(name));
+  return coversAll ? [] : kept;
+};
 
 export const setColumnHidden = ({
   hidden,

@@ -7,7 +7,7 @@
 import { setUiStorageReader } from "@langwatch/browser-host/storage";
 import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -279,26 +279,56 @@ describe("given the dataset page's reading tools", () => {
     });
   });
 
+  describe("when a filter popover opens over a selected cell", () => {
+    /** @scenario Typing a space in the filter box works while a cell is selected */
+    it("drops the selection, so Space is no longer taken by the grid", async () => {
+      const user = userEvent.setup();
+      serve(smallRows);
+      renderEditor();
+
+      await user.click(await screen.findByTestId("cell-0-label_0"));
+      // While a cell is selected the grid takes Space (default prevented).
+      expect(fireEvent.keyDown(document.body, { key: " " })).toBe(false);
+      await user.click(screen.getByRole("button", { name: "Filter text" }));
+
+      expect(fireEvent.keyDown(document.body, { key: " " })).toBe(true);
+    });
+  });
+
   describe("when an edit has not finished saving", () => {
-    /** @scenario Filters wait for pending saves */
-    it("disables applying and removing a filter", async () => {
+    const filterHamThenEditFirstRow = async () => {
       updateMutate.mockImplementation(() => undefined);
       const user = userEvent.setup();
       serve(smallRows);
       renderEditor();
       await applyContains(user, "label", "ham");
       await screen.findByText("label contains ham");
-
+      expect(screen.getAllByRole("button", { name: "Clear filters" }).length).toBeGreaterThan(0);
       await user.dblClick(await screen.findByTestId("cell-0-text_1"));
       const editor = await screen.findByRole("textbox");
       await user.clear(editor);
       await user.type(editor, "edited{Enter}");
+    };
+
+    /** @scenario Filters wait for pending saves */
+    it("disables applying and removing a filter", async () => {
+      await filterHamThenEditFirstRow();
 
       await waitFor(() =>
         expect(
           screen.getByRole("button", { name: "Remove filter label contains ham" }),
         ).toBeDisabled(),
       );
+    });
+
+    /** @scenario Filters wait for pending saves */
+    it("withdraws Clear filters so the edit is neither lost nor sent stale", async () => {
+      await filterHamThenEditFirstRow();
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull(),
+      );
+      expect(screen.getByText("edited")).toBeTruthy();
     });
   });
 

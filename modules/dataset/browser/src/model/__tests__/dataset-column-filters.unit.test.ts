@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accumulateSeenValues,
+  cellText,
   columnFilterLabel,
   dropFiltersOfMissingColumns,
   offeredValues,
@@ -115,5 +116,29 @@ describe("seen values", () => {
     for (const type of ["json", "image", "file", "list"] as const) {
       expect(offeredValues({ seen: few, column: "label", type })).toEqual([]);
     }
+  });
+});
+
+describe("seen values for columns named like Object members", () => {
+  it("accumulates and offers values for a column called constructor", () => {
+    const seen = accumulateSeenValues({
+      seen: {},
+      columnNames: ["constructor", "toString"],
+      records: [{ constructor: "a", toString: "b" }],
+    });
+
+    expect(offeredValues({ seen, column: "constructor", type: "string" })).toEqual(["a"]);
+    expect(offeredValues({ seen: {}, column: "valueOf", type: "string" })).toEqual([]);
+  });
+});
+
+describe("cellText()", () => {
+  it("shows empty for null, strings as they are and JSON text otherwise", () => {
+    expect(cellText(null)).toBe("");
+    expect(cellText(undefined)).toBe("");
+    expect(cellText("a")).toBe("a");
+    expect(cellText(3)).toBe("3");
+    expect(cellText(true)).toBe("true");
+    expect(cellText({ a: [1] })).toBe('{"a":[1]}');
   });
 });

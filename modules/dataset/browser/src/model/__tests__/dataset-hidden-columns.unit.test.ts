@@ -37,6 +37,11 @@ describe("hidden dataset columns", () => {
     expect(visibleColumnsOf({ columns, hidden: ["a"] })).toEqual([{ name: "b" }, { name: "c" }]);
   });
 
+  /** @scenario Hidden columns read back safely */
+  it("forgets a hidden list that covers every column left, so Show all is not stranded", () => {
+    expect(pruneHiddenColumns({ hidden: ["b", "c"], columnNames: ["b", "c"] })).toEqual([]);
+  });
+
   it("sets and clears one column", () => {
     expect(setColumnHidden({ hidden: ["a"], name: "b", isHidden: true })).toEqual(["a", "b"]);
     expect(setColumnHidden({ hidden: ["a", "b"], name: "a", isHidden: false })).toEqual(["b"]);

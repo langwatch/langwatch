@@ -1,8 +1,8 @@
-import type { DatasetColumns } from "@langwatch/dataset-contract";
 /**
  * Column filters for the dataset editor: the header funnel with its popover form, and the chips
  * that say what is on. Apply is explicit, because each change scans the whole dataset.
  */
+import type { DatasetColumns } from "@langwatch/dataset-contract";
 import { Popover } from "@langwatch/design-system/popover";
 import {
   Box,
@@ -387,7 +387,9 @@ export function useColumnFilterReview({
           )}
         </>
       ),
-      onClearFilters: columnFilters.length > 0 ? () => onFiltersChange([]) : undefined,
+      // Withdrawn while a save is pending: clearing reloads the store and would drop the edit.
+      onClearFilters:
+        columnFilters.length > 0 && !hasPendingWrites ? () => onFiltersChange([]) : undefined,
     },
   };
 }

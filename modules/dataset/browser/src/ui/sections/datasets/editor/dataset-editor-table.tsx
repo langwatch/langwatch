@@ -71,7 +71,7 @@ import {
 } from "../../../../behavior/use-dataset-editor-store.ts";
 import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-columns.ts";
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
-import { type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
+import { cellText, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
   CLEAR_FILTERS_LABEL,
   FILTER_FAILED_MESSAGE,
@@ -153,12 +153,6 @@ const toEditorColumns = (columnTypes: DatasetColumns): EditorColumn[] =>
     type: col.type,
   }));
 
-const stringifyCellValue = (value: unknown): string => {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "string") return value;
-  return JSON.stringify(value);
-};
-
 const toEditorRecords = (
   datasetRecords: DatasetRecordEntry[],
   columnTypes: DatasetColumns,
@@ -166,10 +160,7 @@ const toEditorRecords = (
   datasetRecords.map((record) => ({
     id: record.id,
     ...Object.fromEntries(
-      columnTypes.map((col) => [
-        col.name,
-        stringifyCellValue((record as Record<string, unknown>)[col.name]),
-      ]),
+      columnTypes.map((col) => [col.name, cellText((record as Record<string, unknown>)[col.name])]),
     ),
   }));
 
@@ -1053,6 +1044,7 @@ export function DatasetEditorTable({
     records,
     getRecords,
     isSettled: isReadSettled({ holdingPreviousData, isLoading: databaseDataset.isLoading }),
+    hasFailed: !!databaseDatasetError,
     currentPage,
     pageCount: Math.max(1, Math.ceil(totalRecordCount / pageSize)),
     pageSize,
@@ -1293,6 +1285,7 @@ export function DatasetEditorTable({
             activeSearch={activeSearch}
             hasColumnFilters={hasColumnFilters}
             onClearFilters={() => onFiltersChange([])}
+            clearDisabled={hasPendingWrites}
             hasSearchFailed={hasSearchFailed}
             isSettled={!databaseDataset.isLoading && !holdingPreviousData}
             rowCount={rowCount}
@@ -1366,6 +1359,7 @@ function SearchNotices({
   activeSearch,
   hasColumnFilters,
   onClearFilters,
+  clearDisabled,
   hasSearchFailed,
   isSettled,
   rowCount,
@@ -1373,6 +1367,7 @@ function SearchNotices({
   activeSearch: string | undefined;
   hasColumnFilters: boolean;
   onClearFilters: () => void;
+  clearDisabled: boolean;
   hasSearchFailed: boolean;
   isSettled: boolean;
   rowCount: number;
@@ -1385,7 +1380,7 @@ function SearchNotices({
         <Text textStyle="bodySm" color="fg.muted">
           {hasSearchFailed ? FILTER_FAILED_MESSAGE : NO_FILTER_MATCHES_MESSAGE}
         </Text>
-        <Button size="xs" variant="plain" onClick={onClearFilters}>
+        <Button size="xs" variant="plain" disabled={clearDisabled} onClick={onClearFilters}>
           {CLEAR_FILTERS_LABEL}
         </Button>
       </HStack>

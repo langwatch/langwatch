@@ -50,6 +50,21 @@ const settleOpenRow = ({
   return { action: "set", id: target?.id };
 };
 
+/** A failed read leaves the old page's records in the store; stop waiting for the new ones. */
+function useEndCrossingOnFailure({
+  hasFailed,
+  isCrossing,
+  endCrossing,
+}: {
+  hasFailed: boolean;
+  isCrossing: boolean;
+  endCrossing: () => void;
+}) {
+  useEffect(() => {
+    if (hasFailed && isCrossing) endCrossing();
+  }, [hasFailed, isCrossing, endCrossing]);
+}
+
 /**
  * The row the side panel shows. Holds the record id, not its index, so the panel follows the row
  * through edits and reads the live store; closes when a settled read no longer holds that row.
@@ -58,6 +73,7 @@ const settleOpenRow = ({
 export function useOpenRow({
   records,
   isSettled,
+  hasFailed,
   currentPage,
   pageCount,
   pageSize,
@@ -68,6 +84,8 @@ export function useOpenRow({
   records: readonly EditorRecord[];
   /** The read for the page on screen has settled. */
   isSettled: boolean;
+  /** The read for the page on screen failed, so the crossing will never land. */
+  hasFailed: boolean;
   currentPage: number;
   pageCount: number;
   pageSize: number;
@@ -89,6 +107,8 @@ export function useOpenRow({
     endCrossing();
     setOpenId(undefined);
   }, [endCrossing]);
+
+  useEndCrossingOnFailure({ hasFailed, isCrossing, endCrossing });
 
   useEffect(() => {
     if (openId === undefined || !isSettled) return;
@@ -132,11 +152,11 @@ export function useOpenRow({
   };
 }
 
-/** The width the row panel is drawn at, so the grid can leave that much room at its end. */
 /** The first column: the checkbox, with the open-row button beside it on the dataset page. */
 export const CHECKBOX_WIDTH_PX = 36;
 export const CHECKBOX_WITH_OPEN_WIDTH_PX = 64;
 
+/** The width the row panel is drawn at, so the grid can leave that much room at its end. */
 export const ROW_PANEL_WIDTH_KEY = "dataset-row";
 export const ROW_PANEL_DEFAULT_WIDTH_PX = 448;
 

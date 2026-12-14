@@ -36,6 +36,12 @@ Feature: Reading a dataset: filter by column, hide columns and read a whole row
       Then the matches are returned and counted
 
     @unit
+    Scenario: A column filter finds rows beyond the first page on a single-file dataset
+      Given a dataset stored as one file
+      When a page is read with a column filter and no search text
+      Then the matches are returned and counted
+
+    @unit
     Scenario: A column filter on a dataset over the row limit refuses the read
       Given a dataset with more rows than one scan may read
       When a page is read with a column filter

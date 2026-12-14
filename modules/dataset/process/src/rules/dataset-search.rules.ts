@@ -65,7 +65,8 @@ export const buildDatasetRowSearch = ({
 export const isDatasetRowSearchActive = (search: DatasetRowSearch): boolean =>
   !!search.text || (search.columnFilters?.length ?? 0) > 0;
 
-/** A cell as the editor shows it: empty for null, the string itself, JSON text otherwise. */
+/** A cell as the editor shows it: empty for null, the string itself, JSON text otherwise.
+ * Mirrors `cellText` in the browser's dataset-column-filters model; keep both in step. */
 const cellText = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   return typeof value === "string" ? value : safeStringifyValue(value);
@@ -92,8 +93,9 @@ export const matchesDatasetSearch = ({
 }): boolean => {
   // `entry` is whatever was stored: `adaptS3JsonlRecord` assigns it straight
   // from a JSONL line with no shape check, so a line of `null` or a bare scalar
-  // reaches here. A search must not throw on it, because that fails the WHOLE
-  // search rather than skipping the one unreadable row.
+  // reaches here. Ordinary paging tolerates such a row and renders it blank —
+  // a search must not be the one path that throws on it, because throwing here
+  // fails the WHOLE search rather than skipping the one unreadable row.
   if (entry === null || typeof entry !== "object") return false;
 
   for (const filter of search.columnFilters ?? []) {

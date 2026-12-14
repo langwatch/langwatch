@@ -71,9 +71,9 @@ export const accumulateSeenValues = ({
   columnNames: readonly string[];
   records: readonly Record<string, string>[];
 }): SeenValues => {
-  const next: Record<string, Set<string>> = {};
+  const next: Record<string, Set<string>> = Object.create(null);
   for (const name of columnNames) {
-    const values = new Set(seen[name] ?? []);
+    const values = new Set(Object.hasOwn(seen, name) ? seen[name] : []);
     for (const record of records) {
       // Past the cap the column is free text; stop growing the set.
       if (values.size > SEEN_VALUES_MAX_DISTINCT) break;
@@ -98,13 +98,16 @@ export const offeredValues = ({
   type: DatasetColumnType;
 }): string[] => {
   if (JSON_LIKE_TYPES.includes(type) || type === "image" || type === "file") return [];
-  const values = [...(seen[column] ?? [])];
+  const values = [...(Object.hasOwn(seen, column) ? (seen[column] ?? []) : [])];
   if (values.length > SEEN_VALUES_MAX_DISTINCT) return [];
   if (values.some((value) => value.length > SEEN_VALUE_MAX_LENGTH)) return [];
   return values.toSorted((a, b) => a.localeCompare(b));
 };
 
-/** A stored value as the editor shows it in a cell: empty for null, JSON text for structures. */
+/**
+ * A stored value as the editor shows it in a cell: empty for null, JSON text for structures.
+ * The server's filter rule (dataset-search.rules.ts) mirrors this one.
+ */
 export const cellText = (value: unknown): string => {
   if (value === null || value === undefined) return "";
   return typeof value === "string" ? value : JSON.stringify(value);
