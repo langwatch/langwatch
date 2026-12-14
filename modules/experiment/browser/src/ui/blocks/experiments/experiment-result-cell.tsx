@@ -6,8 +6,8 @@ import {
   formatMetricValue,
   metricNoun,
   type ChangeInWords,
-  type ResultHeadline,
-} from "../../../model/experiments/experiment-list-metrics.ts";
+} from "../../../model/experiments/experiment-list-format.ts";
+import { type ResultHeadline } from "../../../model/experiments/experiment-list-metrics.ts";
 import type { ResultState } from "../../../model/experiments/experiment-list-row-view.ts";
 import { plural } from "../../../model/experiments/plural.ts";
 import { ChangeChip } from "./change-chip.tsx";

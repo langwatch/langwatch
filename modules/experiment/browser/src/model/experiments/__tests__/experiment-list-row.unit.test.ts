@@ -2,20 +2,18 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 /** @see modules/experiment/specs/experiment-list-page.feature */
 import { describe, expect, it } from "vitest";
 
+import { experimentPathOf } from "../experiment-list-paths.ts";
 import * as rowModule from "../experiment-list-row.ts";
 import {
   datasetNameOf,
-  experimentPathOf,
   experimentTypeLabel,
   lastRunStartedOf,
   runsMayBeCut,
   listedSummaryOf,
-  runStatusOf,
-  targetCountOfRun,
-  RUN_STATUS_LABELS,
   shortDay,
   type ExperimentListRow,
 } from "../experiment-list-row.ts";
+import { runStatusOf, targetCountOfRun, RUN_STATUS_LABELS } from "../experiment-list-run-status.ts";
 
 const stamp = (times: {
   createdAt?: number;

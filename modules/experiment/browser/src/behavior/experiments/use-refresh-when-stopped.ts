@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-import type { RunStatus } from "../../model/experiments/experiment-list-row.ts";
+import type { RunStatus } from "../../model/experiments/experiment-list-run-status.ts";
 
 /**
  * When the clock turns a Running row into Stopped (five minutes without a touch), asks for its

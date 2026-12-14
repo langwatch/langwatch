@@ -15,22 +15,22 @@ import { useRefetchWhenStale } from "../../../behavior/experiments/use-refetch-w
 import { useRefreshWhenStopped } from "../../../behavior/experiments/use-refresh-when-stopped.ts";
 import { useWorkbenchDatasets } from "../../../behavior/experiments/use-workbench-datasets.ts";
 import { experimentContextChip } from "../../../behavior/langy/langy-context-chips.ts";
+import { formatUsd } from "../../../model/experiments/experiment-list-format.ts";
+import { listStampOf } from "../../../model/experiments/experiment-list-freshness.ts";
+import { metricReason } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
-  formatUsd,
-  listStampOf,
-  metricReason,
-} from "../../../model/experiments/experiment-list-metrics.ts";
+  experimentPathOf,
+  isEditable,
+  resultsPathOf,
+  workbenchPathOf,
+} from "../../../model/experiments/experiment-list-paths.ts";
 import { rowViewOf, type RowView } from "../../../model/experiments/experiment-list-row-view.ts";
 import {
   datasetNameOf,
   listedSummaryOf,
-  experimentPathOf,
   experimentTypeLabel,
-  isEditable,
   lastRunStartedOf,
-  resultsPathOf,
   shortDay,
-  workbenchPathOf,
   type ExperimentListRow,
 } from "../../../model/experiments/experiment-list-row.ts";
 import {

@@ -9,18 +9,20 @@ import {
   formatMetricValue,
   formatUsd,
   metricNoun,
-  type ListMetric,
-} from "../../../model/experiments/experiment-list-metrics.ts";
+} from "../../../model/experiments/experiment-list-format.ts";
+import { type ListMetric } from "../../../model/experiments/experiment-list-metrics.ts";
 import {
-  decidedItems,
   gapOf,
-  MIN_DECIDED_ITEMS_TO_CALL,
-  rankTargets,
   scoreGapOf,
   tieNoteOf,
+} from "../../../model/experiments/experiment-list-target-notes.ts";
+import {
+  decidedItems,
+  MIN_DECIDED_ITEMS_TO_CALL,
+  rankTargets,
   type RankedTarget,
-  type TargetResult,
-} from "../../../model/experiments/experiment-list-targets.ts";
+} from "../../../model/experiments/experiment-list-target-ranking.ts";
+import { type TargetResult } from "../../../model/experiments/experiment-list-targets.ts";
 import { PanelTable } from "./panel-table.tsx";
 
 /**

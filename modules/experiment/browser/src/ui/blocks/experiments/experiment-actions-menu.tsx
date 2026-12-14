@@ -7,8 +7,8 @@ import {
   isEditable,
   resultsPathOf,
   workbenchPathOf,
-  type ExperimentListRow,
-} from "../../../model/experiments/experiment-list-row.ts";
+} from "../../../model/experiments/experiment-list-paths.ts";
+import { type ExperimentListRow } from "../../../model/experiments/experiment-list-row.ts";
 
 export type ExperimentPermissions = { canEdit: boolean; canReplicate: boolean; canDelete: boolean };
 

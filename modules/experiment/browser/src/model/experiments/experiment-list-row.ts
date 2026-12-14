@@ -2,7 +2,6 @@ import {
   experimentRunEvaluationSummarySchema,
   experimentRunTimestampsSchema,
   type ExperimentEvaluationsListRow,
-  type ExperimentRun,
 } from "@langwatch/experiment-contract";
 import type { TimeInput } from "@langwatch/time";
 import type { z } from "zod";
@@ -69,43 +68,6 @@ export function experimentTypeLabel(experiment: ExperimentListRow): string {
     : EXPERIMENT_TYPE_LABELS[experiment.type];
 }
 
-export const workbenchPathOf = ({
-  projectSlug,
-  experiment,
-}: {
-  projectSlug: string;
-  experiment: ExperimentListRow;
-}) => `/${projectSlug}/experiments/workbench/${experiment.slug}`;
-
-export const resultsPathOf = ({
-  projectSlug,
-  experiment,
-}: {
-  projectSlug: string;
-  experiment: ExperimentListRow;
-}) => `/${projectSlug}/experiments/${experiment.slug}`;
-
-/** Workbench-backed experiments (current and legacy wizard) open in the workbench. */
-export const opensInWorkbench = (experiment: ExperimentListRow) =>
-  experiment.type === "EVALUATIONS_V3" || !!experiment.workbenchState;
-
-/** Where the experiment's name leads: the workbench or the results page. */
-export const experimentPathOf = ({
-  projectSlug,
-  experiment,
-}: {
-  projectSlug: string;
-  experiment: ExperimentListRow;
-}) =>
-  opensInWorkbench(experiment)
-    ? workbenchPathOf({ projectSlug, experiment })
-    : resultsPathOf({ projectSlug, experiment });
-
-/** The SDK's experiments have no workbench to edit in. */
-export const isEditable = (experiment: ExperimentListRow) =>
-  experiment.type === "EVALUATIONS_V3" ||
-  (experiment.type !== "BATCH_EVALUATION_V2" && !!experiment.workbenchState);
-
 export type WorkbenchDatasets = {
   activeDatasetId?: string;
   datasets: { id: string; name: string }[];
@@ -126,42 +88,6 @@ export function datasetNameOf({
   const datasets = workbench?.datasets ?? [];
   const active = datasets.find((dataset) => dataset.id === workbench?.activeDatasetId);
   return active?.name || undefined;
-}
-
-export type RunStatus = "completed" | "stopped" | "running" | "none";
-
-export const RUN_STATUS_LABELS: Record<Exclude<RunStatus, "none">, string> = {
-  completed: "Finished",
-  stopped: "Stopped",
-  running: "Running",
-};
-
-/** How many targets the latest run recorded; undefined when it recorded none. */
-export function targetCountOfRun({ run }: { run: ExperimentRun | undefined }): number | undefined {
-  const count = run?.targets?.length ?? 0;
-  return count > 0 ? count : undefined;
-}
-
-const RUNNING_WINDOW_MS = 5 * 60 * 1000;
-
-/**
- * What the latest run's timestamps say: unfinished and recently touched means running; one
- * untouched for five minutes was cut off, which the experiment page calls Stopped.
- */
-export function runStatusOf({
-  runsSummary,
-  nowMs,
-}: {
-  runsSummary: ListedRunsSummary;
-  nowMs: number;
-}): RunStatus {
-  const timestamps = runsSummary.latestRun?.timestamps;
-  if (timestamps?.finishedAt) return "completed";
-  if (timestamps?.stoppedAt) return "stopped";
-  if (runsSummary.count === 0) return "none";
-  const touchedAt = timestamps?.updatedAt;
-  if (!touchedAt) return "completed";
-  return nowMs - touchedAt < RUNNING_WINDOW_MS ? "running" : "stopped";
 }
 
 /** When the latest run started; the experiment's own update time for one that never ran. */

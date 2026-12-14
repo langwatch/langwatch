@@ -1,6 +1,6 @@
 import { Badge } from "@langwatch/design-system/primitives";
 
-import type { ChangeInWords } from "../../../model/experiments/experiment-list-metrics.ts";
+import type { ChangeInWords } from "../../../model/experiments/experiment-list-format.ts";
 
 const PALETTE = { good: "green", bad: "red", flat: "gray" } as const;
 

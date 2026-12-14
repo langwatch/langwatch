@@ -1,13 +1,11 @@
 import {
   EXPERIMENT_TYPE_LABELS,
   experimentTypeLabel,
-  RUN_STATUS_LABELS,
-  runStatusOf,
   datasetNameOf,
   listedSummaryOf,
   type ExperimentListRow,
-  type RunStatus,
 } from "./experiment-list-row.ts";
+import { RUN_STATUS_LABELS, runStatusOf, type RunStatus } from "./experiment-list-run-status.ts";
 
 /** What the toolbar narrows the list by. */
 export type ListFilters = {

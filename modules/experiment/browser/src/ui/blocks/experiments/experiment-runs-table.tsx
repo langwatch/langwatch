@@ -6,16 +6,21 @@ import type { ExperimentRun } from "@langwatch/experiment-contract";
 import { nowInstant, readableDate } from "@langwatch/time";
 
 import {
-  changeOfRun,
   describeChange,
   formatMetricValue,
   formatUsd,
   metricNoun,
+} from "../../../model/experiments/experiment-list-format.ts";
+import {
+  changeOfRun,
   pooledValue,
   runCost,
   type ListMetric,
 } from "../../../model/experiments/experiment-list-metrics.ts";
-import { RUN_STATUS_LABELS, runStatusOf } from "../../../model/experiments/experiment-list-row.ts";
+import {
+  RUN_STATUS_LABELS,
+  runStatusOf,
+} from "../../../model/experiments/experiment-list-run-status.ts";
 import { ChangeChip } from "./change-chip.tsx";
 import { PanelTable } from "./panel-table.tsx";
 

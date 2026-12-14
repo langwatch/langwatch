@@ -14,8 +14,8 @@ import {
   runCost,
   type ListMetric,
 } from "../../../model/experiments/experiment-list-metrics.ts";
+import { costsExceedRun } from "../../../model/experiments/experiment-list-target-notes.ts";
 import {
-  costsExceedRun,
   targetResultsOf,
   type TargetResult,
 } from "../../../model/experiments/experiment-list-targets.ts";

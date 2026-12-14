@@ -3,18 +3,9 @@ import type { ExperimentRunWithItems } from "@langwatch/experiment-contract";
 import { describe, expect, it } from "vitest";
 
 import type { ListMetric } from "../experiment-list-metrics.ts";
-import {
-  describeGap,
-  gapOf,
-  hasTooFewItems,
-  isTied,
-  median,
-  rankTargets,
-  scoreGapOf,
-  targetResultsOf,
-  targetValue,
-  tieNoteOf,
-} from "../experiment-list-targets.ts";
+import { describeGap, gapOf, scoreGapOf, tieNoteOf } from "../experiment-list-target-notes.ts";
+import { hasTooFewItems, isTied, rankTargets } from "../experiment-list-target-ranking.ts";
+import { median, targetResultsOf, targetValue } from "../experiment-list-targets.ts";
 
 const metric: ListMetric = { key: "c", evaluatorId: "c", label: "correct", kind: "passRate" };
 

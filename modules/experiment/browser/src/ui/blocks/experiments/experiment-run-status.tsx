@@ -6,7 +6,7 @@ import type { CellProgress } from "../../../model/experiments/experiment-list-me
 import {
   RUN_STATUS_LABELS,
   type RunStatus,
-} from "../../../model/experiments/experiment-list-row.ts";
+} from "../../../model/experiments/experiment-list-run-status.ts";
 
 const DOT = { completed: "green.solid", stopped: "orange.solid" } as const;
 
