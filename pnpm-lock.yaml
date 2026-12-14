@@ -10881,6 +10881,9 @@ importers:
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config
+      ajv:
+        specifier: 'catalog:'
+        version: 8.20.0
       ioredis:
         specifier: 'catalog:'
         version: 5.10.1(supports-color@10.2.2)

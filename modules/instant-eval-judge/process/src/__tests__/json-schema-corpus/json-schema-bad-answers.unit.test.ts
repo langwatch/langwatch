@@ -1,0 +1,272 @@
+/**
+ * Bad answers from the fake upstreams, each ending in a named failure and never a valid result,
+ * plus two controls that prove the checks can fail. Known limits of the tool-call reader are
+ * pinned as today's behaviour, not as wanted behaviour.
+ * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
+ */
+import {
+  fitInstantEvalJsonSchema,
+  type InstantEvalJudgeBackendKind,
+} from "@langwatch/instant-eval-judge-contract";
+import { MockAgent } from "undici";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { HttpInstantEvalLlmJudgeChannel } from "../../channels/http/http.instant-eval-llm-judge.channel.ts";
+import { checkAnswerText } from "./answer-check.ts";
+import {
+  type DecisionBadCase,
+  FAKE_UPSTREAMS,
+  installReply,
+  type LlmBadCase,
+  type LlmFake,
+} from "./fake-upstreams.ts";
+import { objectSchema } from "./fixture-types.ts";
+import {
+  INSTRUCTIONS,
+  isLlmKind,
+  isSameVerdict,
+  QUESTION_ID,
+  runDecisionKind,
+  runLlmKind,
+  type RunOutcome,
+  writeAndCheck,
+} from "./run-fixture.ts";
+
+const SCHEMA = objectSchema({
+  properties: {
+    reasoning: { type: "string" },
+    score: { type: "number", minimum: 0, maximum: 1 },
+    passed: { type: "boolean" },
+  },
+  required: ["reasoning", "score", "passed"],
+  extra: { additionalProperties: false },
+});
+const GOOD = { reasoning: "It answers the question.", score: 0.9, passed: true };
+
+const BOOLEAN_SCHEMA = objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] });
+const ENUM_SCHEMA = objectSchema({
+  properties: { tone: { enum: ["warm", "cold"] } },
+  required: ["tone"],
+});
+
+const KINDS = Object.keys(FAKE_UPSTREAMS) as InstantEvalJudgeBackendKind[];
+const LLM_KINDS = KINDS.filter(isLlmKind);
+const DECISION_KINDS = KINDS.filter((kind) => !isLlmKind(kind));
+
+let agent: MockAgent;
+
+beforeEach(() => {
+  agent = new MockAgent();
+  agent.disableNetConnect();
+});
+
+afterEach(async () => {
+  await agent.close();
+});
+
+async function fresh(): Promise<MockAgent> {
+  await agent.close();
+  agent = new MockAgent();
+  agent.disableNetConnect();
+  return agent;
+}
+
+const failed = (failure: string): RunOutcome => ({ outcome: "failed", failure }) as RunOutcome;
+
+describe("a bad answer from an LLM kind", () => {
+  /** @scenario "A bad answer is caught and never passed on as valid" */
+  it.each(LLM_KINDS)("is named and never valid on %s", async (kind) => {
+    const bad: LlmBadCase[] = ["broken_json", "prose_around", "refusal", "cut_off"];
+    const cutOff =
+      kind === "openai_responses" ? failed("no_answer") : failed("does_not_match_schema");
+    const expected: Record<LlmBadCase, RunOutcome> = {
+      broken_json: failed("no_answer"),
+      prose_around: failed("no_answer"),
+      refusal: failed("no_answer"),
+      cut_off: cutOff,
+    };
+    for (const badCase of bad) {
+      const run = await runLlmKind({
+        kind,
+        agent: await fresh(),
+        schema: SCHEMA,
+        reply: { bad: badCase, input: GOOD },
+      });
+      expect(run.outcome, `${badCase} on ${kind}`).toEqual(expected[badCase]);
+    }
+  });
+
+  it.each(LLM_KINDS)("catches a wrong type and a missing field on %s", async (kind) => {
+    const wrongType = { ...GOOD, passed: "yes" };
+    const { score: _score, ...missing } = GOOD;
+    for (const input of [wrongType, missing, [GOOD], "text", null]) {
+      const run = await runLlmKind({
+        kind,
+        agent: await fresh(),
+        schema: SCHEMA,
+        reply: { input },
+      });
+      expect(run.outcome, JSON.stringify(input)).toEqual(failed("does_not_match_schema"));
+    }
+  });
+
+  it.each(LLM_KINDS)("catches an extra field the schema forbids on %s", async (kind) => {
+    const run = await runLlmKind({
+      kind,
+      agent: await fresh(),
+      schema: SCHEMA,
+      reply: { input: { ...GOOD, extra: 1 } },
+    });
+    expect(run.outcome).toEqual(failed("does_not_match_schema"));
+  });
+});
+
+describe("a bad answer from a decision kind", () => {
+  const cases: DecisionBadCase[] = [
+    "broken_json",
+    "missing_answer",
+    "option_not_offered",
+    "probability_over_one",
+    "refusal",
+  ];
+
+  /** @scenario "A bad answer is caught and never passed on as valid" */
+  it.each(DECISION_KINDS)("is named and never valid on %s", async (kind) => {
+    for (const schema of [BOOLEAN_SCHEMA, ENUM_SCHEMA]) {
+      for (const badCase of cases) {
+        const run = await runDecisionKind({
+          kind,
+          agent: await fresh(),
+          schema,
+          reply: { bad: badCase },
+        });
+        expect(run.outcome.outcome, `${badCase} on ${kind}`).toBe("failed");
+        expect(["no_answer", "channel_failed"]).toContain(
+          run.outcome.outcome === "failed" ? run.outcome.failure : "",
+        );
+        expect(run.log.bodies.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("does not write a probability outside 0 to 1, or a choice not offered", () => {
+    const boolean = fitInstantEvalJsonSchema({
+      schema: BOOLEAN_SCHEMA,
+      questionId: QUESTION_ID,
+      instructions: INSTRUCTIONS,
+    });
+    const choice = fitInstantEvalJsonSchema({
+      schema: ENUM_SCHEMA,
+      questionId: QUESTION_ID,
+      instructions: INSTRUCTIONS,
+    });
+    if (boolean.outcome !== "fits" || choice.outcome !== "fits") throw new Error("refused");
+    const over = writeAndCheck({
+      fit: boolean,
+      schema: BOOLEAN_SCHEMA,
+      verdict: { questionId: QUESTION_ID, probability: 1.5 },
+    });
+    const missing = writeAndCheck({ fit: boolean, schema: BOOLEAN_SCHEMA, verdict: undefined });
+    const outside = writeAndCheck({
+      fit: choice,
+      schema: ENUM_SCHEMA,
+      verdict: { questionId: QUESTION_ID, label: "hot" },
+    });
+    expect(over).toEqual(failed("probability_out_of_range"));
+    expect(missing).toEqual(failed("no_answer"));
+    expect(outside).toEqual(failed("choice_not_offered"));
+  });
+});
+
+describe("the controls", () => {
+  /** @scenario "A bad answer is caught and never passed on as valid" */
+  it("fail a valid JSON whose verdict is flipped", () => {
+    const decision = { probability: 0.94 };
+    expect(isSameVerdict({ json: { ok: true }, verdictField: "ok", decision })).toBe(true);
+    expect(isSameVerdict({ json: { ok: false }, verdictField: "ok", decision })).toBe(false);
+    const labelled = { label: "warm" };
+    expect(
+      isSameVerdict({ json: { tone: "cold" }, verdictField: "tone", decision: labelled }),
+    ).toBe(false);
+  });
+
+  /** @scenario "A bad answer is caught and never passed on as valid" */
+  it("fail a fill that writes a wrong field", () => {
+    const fit = fitInstantEvalJsonSchema({
+      schema: BOOLEAN_SCHEMA,
+      questionId: QUESTION_ID,
+      instructions: INSTRUCTIONS,
+    });
+    if (fit.outcome !== "fits") throw new Error("refused");
+    const filling = fit.fill({ questionId: QUESTION_ID, probability: 0.9 });
+    if (filling.outcome !== "filled") throw new Error("not filled");
+    const wrong = filling.content.replace('"ok"', '"okay"');
+    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: filling.content }).outcome).toBe(
+      "valid",
+    );
+    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: wrong })).toEqual({
+      outcome: "failed",
+      failure: "does_not_match_schema",
+    });
+    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: "{" })).toEqual({
+      outcome: "failed",
+      failure: "not_json",
+    });
+    expect(checkAnswerText({ schema: BOOLEAN_SCHEMA, text: undefined })).toEqual({
+      outcome: "failed",
+      failure: "no_answer",
+    });
+  });
+});
+
+/**
+ * Known limit on main, not fixed here: the tool-call reader ignores Anthropic's stop_reason and
+ * Gemini's finishReason, and reads an OpenAI call with empty arguments as {}. A cut-off answer
+ * that still satisfies a loose schema therefore passes the check. Recorded as preExisting.
+ */
+describe("what the tool-call reader does today with a cut-off answer", () => {
+  const LOOSE = objectSchema({ properties: { note: { type: "string" } } });
+
+  it.each(["anthropic_messages", "gemini_generate_content"] as const)(
+    "reads a cut-off %s call as an empty object, which a loose schema accepts",
+    async (kind) => {
+      const run = await runLlmKind({
+        kind,
+        agent: await fresh(),
+        schema: LOOSE,
+        reply: { bad: "cut_off", input: { note: "a long note" } },
+      });
+      expect(run.outcome).toEqual({ outcome: "valid", json: {} });
+    },
+  );
+
+  it("reads an incomplete OpenAI call with empty arguments as an empty object", async () => {
+    const fake = FAKE_UPSTREAMS.openai_responses as LlmFake;
+    installReply({
+      agent: await fresh(),
+      fake,
+      reply: {
+        status: 200,
+        body: {
+          status: "incomplete",
+          incomplete_details: { reason: "max_output_tokens" },
+          output: [{ type: "function_call", name: "answer", arguments: "" }],
+        },
+      },
+    });
+    const answer = await HttpInstantEvalLlmJudgeChannel.create({
+      keys: { openai_responses: "fake-key" },
+      dispatcher: agent,
+      logger: { warn: () => undefined },
+    }).call({
+      wire: "openai_responses",
+      model: "fake-model",
+      system: "s",
+      user: "u",
+      tools: [{ name: "answer", description: "d", parameters: LOOSE }],
+      forcedTool: "answer",
+      timeoutMs: 5_000,
+    });
+    expect(answer).toMatchObject({ outcome: "answered", input: {} });
+  });
+});
