@@ -177,6 +177,7 @@ function confirmationOf({
     rows: number;
     isRowsCapped: boolean;
     priceUsd: number;
+    isPriceMaximum?: boolean;
     freeBudgetRemainingUsd?: number;
   };
 }): InstantEvalConfirmation {
@@ -186,6 +187,7 @@ function confirmationOf({
     rows: estimate.rows,
     isRowsCapped: estimate.isRowsCapped,
     priceUsd: estimate.priceUsd,
+    ...(estimate.isPriceMaximum ? { isPriceMaximum: true } : {}),
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),

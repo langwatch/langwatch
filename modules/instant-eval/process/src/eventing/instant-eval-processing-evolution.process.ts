@@ -13,7 +13,11 @@ import type {
   WakeHandler,
 } from "@langwatch/eventing";
 import type { InstantEvalProcessingEvent } from "@langwatch/instant-eval-contract";
-import { pickInstantEvalRoutedSpend } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalSpentCostUsd,
+  NANO_USD_PER_USD,
+  pickInstantEvalRoutedSpend,
+} from "@langwatch/instant-eval-judge-contract";
 
 import {
   INSTANT_EVAL_CANCEL_GRACE_MS,
@@ -168,6 +172,27 @@ function instantEvalUnchanged(
   return { state, ...instantEvalWakeFor(state) };
 }
 
+/**
+ * A routed run's part of a judgePage intent: its frozen ceiling and what it has spent, from the
+ * pages counted so far. Nothing, not a null, for an unrouted run, so its intent is today's.
+ */
+function instantEvalRoutedPartOf(
+  state: InstantEvalProcessState,
+): { routed: { ceilingNanoUsd: number; spentNanoUsd: number } } | Record<string, never> {
+  if (state.routedCeilingNanoUsd === null) return {};
+  const spentUsd = instantEvalSpentCostUsd({
+    inputTokens: state.inputTokens,
+    costNanoUsd: state.costNanoUsd,
+    routedInputTokens: state.routedInputTokens,
+  });
+  return {
+    routed: {
+      ceilingNanoUsd: state.routedCeilingNanoUsd,
+      spentNanoUsd: Math.round(spentUsd * NANO_USD_PER_USD),
+    },
+  };
+}
+
 /** Rows one page judges, bounded by what the run may still judge. */
 function instantEvalPageSizeFor(state: InstantEvalProcessState): number {
   return Math.max(1, Math.min(state.pageSize, state.remaining));
@@ -184,7 +209,7 @@ export const handleInstantEvalRequested: EventHandler<
   if (state.phase !== "idle") return instantEvalUnchanged(state);
 
   return instantEvalActive({
-    state: { ...state, phase: "planning" },
+    state: { ...state, phase: "planning", routedCeilingNanoUsd: data.routedCeilingNanoUsd },
     refMs: instantEvalSchedulingRef(ctx),
     intents: [
       ctx.intent("plan", instantEvalPlanKey(data.runId), {
@@ -269,6 +294,7 @@ export const handleInstantEvalPlanned: EventHandler<
         pageSize: instantEvalPageSizeFor(planned),
         remaining: planned.remaining,
         keyColumns: [...planned.keyColumns],
+        ...instantEvalRoutedPartOf(planned),
       }),
     ],
   });
@@ -342,6 +368,7 @@ export const handleInstantEvalPageJudged: EventHandler<
         pageSize: instantEvalPageSizeFor(advanced),
         remaining: advanced.remaining,
         keyColumns: [...advanced.keyColumns],
+        ...instantEvalRoutedPartOf(advanced),
       }),
     ],
   });
@@ -540,6 +567,8 @@ export function buildInstantEvalProcessEventView(
     requests: number("requests"),
     costNanoUsd: number("costNanoUsd"),
     routedInputTokens: number("routedInputTokens"),
+    routedCeilingNanoUsd:
+      typeof data.routedCeilingNanoUsd === "number" ? data.routedCeilingNanoUsd : null,
     cursor: typeof data.cursor === "string" ? data.cursor : null,
     cursorSpanId: typeof data.cursorSpanId === "string" ? data.cursorSpanId : null,
     hasNextPage: data.hasNextPage === true,

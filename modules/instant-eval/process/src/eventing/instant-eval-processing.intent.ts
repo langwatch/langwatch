@@ -82,6 +82,8 @@ export interface InstantEvalRunExecutor {
     pageSize: number;
     remaining: number;
     keyColumns: readonly string[];
+    /** A routed run's frozen ceiling and spend so far; absent judges unrouted. */
+    routed?: { ceilingNanoUsd: number; spentNanoUsd: number } | undefined;
     /**
      * The instant the delivery's outbox lease lapses, or null where nothing
      * leased it. A page still judging past it would be judged a second time by

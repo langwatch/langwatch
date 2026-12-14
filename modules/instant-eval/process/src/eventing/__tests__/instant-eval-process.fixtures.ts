@@ -94,6 +94,7 @@ export function view(
     requests: 0,
     costNanoUsd: 0,
     routedInputTokens: 0,
+    routedCeilingNanoUsd: null,
     cursor: null,
     cursorSpanId: null,
     hasNextPage: false,

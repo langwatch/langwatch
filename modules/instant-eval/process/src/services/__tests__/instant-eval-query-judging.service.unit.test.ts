@@ -163,6 +163,7 @@ function harness({
       },
     },
   });
+  const routingAsked: { projectId: string; questions: readonly unknown[] }[] = [];
   const service = InstantEvalQueryJudgingService.create({
     rows: InstantEvalJudgeRowsService.create({
       judge,
@@ -193,12 +194,17 @@ function harness({
     },
     holdPricing: async () => holdPricing,
     queryTokenBudget,
-    searchRouting: { isRouted: async () => isSearchRouted },
+    searchRouting: {
+      isQueryRouted: async (input) => {
+        routingAsked.push(input);
+        return isSearchRouted;
+      },
+    },
     ownModels: { isOwnDecisionModel: async () => isOwnDecisionModel },
     now: () => AT,
   });
 
-  return { service, judge, events, priced, records, gatewayAsked };
+  return { service, judge, events, priced, records, gatewayAsked, routingAsked };
 }
 
 async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, unknown>> {
@@ -212,6 +218,33 @@ async function refusalOf(run: () => Promise<unknown>): Promise<Record<string, un
 }
 
 describe("InstantEvalQueryJudgingService.judgeQuery", () => {
+  describe("given a query asking one yes or no question", () => {
+    /** @scenario "Either flag routes a judged query; the routed flag alone routes yes or no only" */
+    it("asks the routing read about the questions the query asks", async () => {
+      const judge = new ScriptedJudge(async ({ request }) => ({
+        verdicts: request.questions.map((question) => ({
+          questionId: question.id,
+          probability: 0.9,
+        })),
+        inputTokens: TOKENS_PER_TEXT,
+        isTextTruncated: false,
+      }));
+      const { service, routingAsked } = harness({ judge });
+
+      await service.judgeQuery({
+        projectId: "project-1",
+        judgements: [booleanCall("probability")],
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+      });
+
+      expect(routingAsked).toHaveLength(1);
+      expect(routingAsked[0]).toMatchObject({
+        projectId: "project-1",
+        questions: [{ kind: "boolean" }],
+      });
+    });
+  });
+
   describe("given each eval function over one row", () => {
     /** @scenario "Each eval function reports the answer its kind names" */
     it("fills each column with the part of the verdict its kind names", async () => {

@@ -7,9 +7,13 @@
 
 import { InstantEvalDecisionModelKeyInvalidError } from "@langwatch/instant-eval-contract";
 import {
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeCostCeiling,
+  instantEvalPriceUsd,
   instantEvalSpentPriceUsd,
   isInstantEvalSpendBillable,
   NANO_USD_PER_USD,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -52,6 +56,7 @@ import {
   type InstantEvalJudgeUsage,
   type InstantEvalRowsJudgement,
 } from "./instant-eval-judge-rows.service.ts";
+import { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 import {
   InstantEvalReadAheadService,
   type InstantEvalReadPage,
@@ -100,6 +105,11 @@ type InstantEvalJudgePageDeps = {
   readAhead?: InstantEvalReadAheadService;
   /** Only an own model's refused key fails a run; LangWatch's is not the customer's to fix. */
   ownModels: InstantEvalOwnDecisionModels;
+  /**
+   * The leaf's routed read, asked again before a routed page sends its route. Absent, a routed
+   * run's page re-checks the own decision model alone.
+   */
+  routing?: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   concurrency?: number;
   /** Recalls a page's texts before judging and keeps what it judged (ADR-189). */
   results?: Pick<EvalResultsRecallService, "recall" | "write">;
@@ -118,11 +128,13 @@ export class InstantEvalJudgePageService {
   private readonly readAhead: InstantEvalReadAheadService;
   private readonly judgeRows: InstantEvalJudgeRowsService;
   private readonly ownModels: InstantEvalOwnDecisionModels;
+  private readonly routing: InstantEvalJudgePageDeps["routing"];
   private readonly now: () => number;
 
   private constructor(
-    options: Required<Omit<InstantEvalJudgePageDeps, "results">> & {
+    options: Required<Omit<InstantEvalJudgePageDeps, "results" | "routing">> & {
       results: InstantEvalJudgePageDeps["results"] | undefined;
+      routing: InstantEvalJudgePageDeps["routing"];
     },
   ) {
     this.context = options.context;
@@ -135,6 +147,7 @@ export class InstantEvalJudgePageService {
     this.gatewayBudget = options.gatewayBudget;
     this.readAhead = options.readAhead;
     this.ownModels = options.ownModels;
+    this.routing = options.routing;
     this.judgeRows = InstantEvalJudgeRowsService.create({
       judge: options.judge,
       concurrency: options.concurrency,
@@ -154,6 +167,7 @@ export class InstantEvalJudgePageService {
     gatewayBudget,
     readAhead = InstantEvalReadAheadService.create(),
     ownModels,
+    routing,
     concurrency = INSTANT_EVAL_JUDGE_CONCURRENCY,
     results,
     now = () => nowInstant().epochMilliseconds,
@@ -169,6 +183,7 @@ export class InstantEvalJudgePageService {
       gatewayBudget,
       readAhead,
       ownModels,
+      routing,
       concurrency,
       results,
       now,
@@ -210,7 +225,9 @@ export class InstantEvalJudgePageService {
     // Thrown rather than answered empty: a run stopped by the budget did not
     // finish its selection, and recording it as complete would report a
     // partial answer as the whole one.
-    const inFlightUsd = this.#spentSoFarUsd(loaded.row);
+    const inFlightUsd = input.routed
+      ? this.#routedSpentUsd(input.routed)
+      : this.#spentSoFarUsd(loaded.row);
     await this.budget.assertWithinBudget({ projectId, reservationId: runId, inFlightUsd });
     await this.gatewayBudget.assertWithinGatewayBudget({ projectId, inFlightUsd });
 
@@ -347,6 +364,54 @@ export class InstantEvalJudgePageService {
     return instantEvalSpentPriceUsd({ inputTokens: tokens, costNanoUsd, pricing });
   }
 
+  /**
+   * A routed run's spend so far at the markup, exact: its pages' routed cost, which the intent
+   * carries, not the row's tokens priced again at the published rate on top of it.
+   */
+  #routedSpentUsd({ spentNanoUsd }: { spentNanoUsd: number }): number {
+    return instantEvalPriceUsd({
+      costUsd: spentNanoUsd / NANO_USD_PER_USD,
+      pricing: this.judge.pricing,
+    });
+  }
+
+  /**
+   * The route and ceiling a routed run's page judges under: what is left of the ceiling it was
+   * created with. The decision is the run's, so the flag is never read again; an own model or a
+   * leaf that now says unrouted sends no route, which bills such a mixed run correctly.
+   */
+  async #routingOf({
+    loaded,
+    input,
+  }: {
+    loaded: InstantEvalLoadedRun;
+    input: InstantEvalJudgePageInput;
+  }): Promise<{ route: typeof SEARCH_ROUTE; costCeiling: InstantEvalJudgeCostCeiling } | null> {
+    const { routed, projectId } = input;
+    if (!routed) return null;
+    try {
+      if (await this.ownModels.isOwnDecisionModel({ projectId })) return null;
+      const call = await this.routing?.routedSearchCall({
+        text: "x",
+        questions: loaded.questions.map(({ question }) => question),
+      });
+      if (call && call.outcome !== "routed") return null;
+    } catch (error) {
+      logger.error(
+        { projectId, runId: input.runId, error },
+        "Instant Eval routed page could not re-read its routing; judging it unrouted",
+      );
+      return null;
+    }
+
+    return {
+      route: SEARCH_ROUTE,
+      costCeiling: InstantEvalQueryCostCeilingService.create({
+        ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - routed.spentNanoUsd),
+      }),
+    };
+  }
+
   /** The page's texts, judged, with a cancel or the lease able to stop it. */
   async #judgeKeys({
     loaded,
@@ -364,6 +429,7 @@ export class InstantEvalJudgePageService {
     const stops = [watch.signal, deadline].filter((candidate) => candidate !== null);
     const signal = stops.length > 0 ? AbortSignal.any(stops) : null;
     try {
+      const routing = await this.#routingOf({ loaded, input });
       // A recalled verdict is still written to the run's own judgements, so its page stays whole.
       const judged = await this.judgeRows.judgeRows({
         projectId: input.projectId,
@@ -371,6 +437,7 @@ export class InstantEvalJudgePageService {
         questions: loaded.questions,
         signal,
         source: { kind: "run", id: input.runId },
+        ...routing,
       });
 
       return { judged, ...pageStopFor({ watch: watch.signal, deadline }) };

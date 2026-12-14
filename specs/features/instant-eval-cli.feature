@@ -165,6 +165,12 @@ Feature: langwatch instant-eval, asking one question of a whole production histo
     Then the printed estimate says sixty cents of free budget is left
 
   @unit
+  Scenario: estimate says a routed run's price is the most it can cost
+    Given the estimate reports its price as a maximum
+    When the estimate is printed
+    Then the printed price reads "at most" and an ordinary estimate does not
+
+  @unit
   Scenario: estimate prints no free budget line for a paid organization
     Given an estimate carrying no free budget figure
     When the user runs instant-eval estimate "annoyed" --target threads --last 30d

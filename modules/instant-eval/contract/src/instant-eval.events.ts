@@ -41,6 +41,11 @@ const instantEvalRequestedEventDataSchemaDefinition = z.object({
   /** The eval functions the statement projects, derived from it at creation. */
   questions: z.array(z.object({ id: z.string(), kind: z.string() }).passthrough()),
   rowLimit: z.number().int().positive(),
+  /**
+   * The run's frozen cost ceiling in nano-USD, set only on a run created routed (ADR-190
+   * decision 14). Absent means unrouted, which is every run created before it.
+   */
+  routedCeilingNanoUsd: z.number().int().positive().optional(),
 });
 export interface InstantEvalRequestedEventDataSchema extends Named<
   typeof instantEvalRequestedEventDataSchemaDefinition

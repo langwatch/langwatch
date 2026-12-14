@@ -16,6 +16,8 @@ export interface InstantEvalConfirmation {
   /** Whether the run will stop at the row cap before the selection ends. */
   isRowsCapped: boolean;
   priceUsd: number;
+  /** Whether `priceUsd` is the most the run can cost, not a typical price (a routed run). */
+  isPriceMaximum?: boolean;
   /** What is left of the free budget, for an organization without a paid plan. */
   freeBudgetRemainingUsd?: number;
 }
@@ -95,7 +97,7 @@ export function InstantEvalConfirmDialog({
             </VStack>
             <VStack align="start" gap={0}>
               <Text textStyle="xs" color="fg.muted">
-                Estimated cost
+                {confirmation.isPriceMaximum ? "Cost, at most" : "Estimated cost"}
               </Text>
               <Text
                 textStyle="sm"

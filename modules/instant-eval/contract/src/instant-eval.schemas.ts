@@ -429,7 +429,17 @@ const instantEvalEstimateSchemaDefinition = z.object({
     .describe("Input tokens one judged row sends, measured from a sample."),
   totalTokens: z.number().int().describe("Input tokens the whole run would send."),
   requests: z.number().int().describe("Classifications the run would make, one per judged row."),
-  priceUsd: z.number().describe("What the run would cost you, in United States dollars."),
+  priceUsd: z
+    .number()
+    .describe(
+      "What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.",
+    ),
+  isPriceMaximum: z
+    .literal(true)
+    .optional()
+    .describe(
+      "Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.",
+    ),
   freeBudgetRemainingUsd: z
     .number()
     .optional()

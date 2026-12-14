@@ -17,13 +17,19 @@ import {
 import {
   estimateInstantEvalRequestTokens,
   type InstantEvalClassifierLimits,
+  type InstantEvalJudgeApi,
   type InstantEvalPricing,
   instantEvalCostUsd,
   instantEvalPriceUsd,
+  instantEvalRoutedRunCeilingNanoUsd,
+  NANO_USD_PER_USD,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 
-import { instantEvalAverageTextBytes } from "../rules/instant-eval-run-sizing.rules.ts";
+import {
+  instantEvalAverageTextBytes,
+  instantEvalLongestTextBytes,
+} from "../rules/instant-eval-run-sizing.rules.ts";
 import type { InstantEvalRowSourceService } from "./instant-eval-row-source.service.ts";
 import type { AcceptedInstantEvalStatement } from "./instant-eval-statement.service.ts";
 
@@ -66,26 +72,40 @@ export interface InstantEvalEstimate {
   /** Classifications the run would make, one per judged row. */
   readonly requests: number;
   readonly costUsd: number;
+  /** What the run would cost you; the most it can cost when `isPriceMaximum` is true. */
   readonly priceUsd: number;
+  /** Present, and true, only for a routed run, whose price is its frozen ceiling at the markup. */
+  readonly isPriceMaximum?: true;
+  /** A routed run's frozen cost ceiling in nano-USD, which the run is created with. */
+  readonly routedCeilingNanoUsd?: number;
 }
 
 export class InstantEvalEstimateService {
-  private constructor(
-    private readonly rowSource: InstantEvalRowSourceService,
-    private readonly textSource: InstantEvalTextSource,
-    private readonly judge: InstantEvalJudgeRates,
-  ) {}
+  private readonly rowSource: InstantEvalRowSourceService;
+  private readonly textSource: InstantEvalTextSource;
+  private readonly judge: InstantEvalJudgeRates;
+  private readonly routing: Pick<InstantEvalJudgeApi, "routedSearchCall"> | undefined;
 
-  static create({
-    rowSource,
-    textSource,
-    judge,
-  }: {
+  private constructor(deps: {
     rowSource: InstantEvalRowSourceService;
     textSource: InstantEvalTextSource;
     judge: InstantEvalJudgeRates;
+    routing: Pick<InstantEvalJudgeApi, "routedSearchCall"> | undefined;
+  }) {
+    this.rowSource = deps.rowSource;
+    this.textSource = deps.textSource;
+    this.judge = deps.judge;
+    this.routing = deps.routing;
+  }
+
+  static create(deps: {
+    rowSource: InstantEvalRowSourceService;
+    textSource: InstantEvalTextSource;
+    judge: InstantEvalJudgeRates;
+    /** The leaf's routed read, which a routed estimate asks for its one-row headroom. */
+    routing?: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }): InstantEvalEstimateService {
-    return new InstantEvalEstimateService(rowSource, textSource, judge);
+    return new InstantEvalEstimateService({ ...deps, routing: deps.routing });
   }
 
   async estimateRun({
@@ -93,11 +113,14 @@ export class InstantEvalEstimateService {
     protections,
     accepted,
     rowLimit,
+    isRouted = false,
   }: {
     caller: LangWatchQLCaller;
     protections: LangWatchQLProtections;
     accepted: AcceptedInstantEvalStatement;
     rowLimit: number;
+    /** The run routes: its price is its frozen cost ceiling, the most it can be charged. */
+    isRouted?: boolean;
   }): Promise<InstantEvalEstimate> {
     try {
       const { total, sample } = await this.#sampleSelection({
@@ -107,7 +130,10 @@ export class InstantEvalEstimateService {
         rowLimit,
       });
 
-      return this.#priceSample({ total, sample, accepted, rowLimit });
+      const estimate = this.#priceSample({ total, sample, accepted, rowLimit });
+      if (!isRouted || estimate.rows === 0) return estimate;
+
+      return (await this.#routedEstimate({ estimate, sample, accepted })) ?? estimate;
     } catch (error) {
       if (error instanceof InstantEvalRowCapExceededError) throw error;
       logger.error({ projectId: caller.id, error }, "Instant Eval estimate failed");
@@ -205,6 +231,53 @@ export class InstantEvalEstimateService {
       requests: rows,
       costUsd,
       priceUsd: instantEvalPriceUsd({ costUsd, pricing: this.judge.pricing }),
+    };
+  }
+
+  /**
+   * The routed run's estimate: its price is its ceiling at the markup, the most it can be charged.
+   * The ceiling is the judged tokens (the text once per question) at the ceiling rate, plus one
+   * row's worst case for the longest sampled text. None when the leaf says the run does not route.
+   */
+  async #routedEstimate({
+    estimate,
+    sample,
+    accepted,
+  }: {
+    estimate: InstantEvalEstimate;
+    sample: readonly Record<string, unknown>[];
+    accepted: AcceptedInstantEvalStatement;
+  }): Promise<InstantEvalEstimate | undefined> {
+    if (!this.routing) return undefined;
+    const questions = accepted.questions.map((question) => question.question);
+    const ids = accepted.questions.map((question) => question.id);
+    const text = "x".repeat(instantEvalLongestTextBytes({ rows: sample, questionIds: ids }));
+    const call = await this.routing.routedSearchCall({ text, questions });
+    if (call.outcome !== "routed") return undefined;
+
+    const averageBytes = instantEvalAverageTextBytes({ rows: sample, questionIds: ids });
+    const perRowTokens = questions.reduce(
+      (sum, question) =>
+        sum +
+        estimateInstantEvalRequestTokens({
+          text: "x".repeat(averageBytes),
+          questions: [question],
+          limits: this.judge.limits,
+        }),
+      0,
+    );
+    const ceilingNanoUsd = instantEvalRoutedRunCeilingNanoUsd({
+      judgedTokens: perRowTokens * estimate.rows,
+      oneRowHeadroomNanoUsd: call.ceilingNanoUsd,
+    });
+    const costUsd = ceilingNanoUsd / NANO_USD_PER_USD;
+
+    return {
+      ...estimate,
+      costUsd,
+      priceUsd: instantEvalPriceUsd({ costUsd, pricing: this.judge.pricing }),
+      isPriceMaximum: true,
+      routedCeilingNanoUsd: ceilingNanoUsd,
     };
   }
 }

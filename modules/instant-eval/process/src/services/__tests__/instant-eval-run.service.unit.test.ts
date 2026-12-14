@@ -85,6 +85,8 @@ class RecordingStatements {
 /** The create unit, minting one fixed id and recording what it was told. */
 class RecordingCreates {
   readonly created: { runId: string; rowLimit: number; name: string | null }[] = [];
+  /** Each call's own keys, so a key that is left out is told from one that is undefined. */
+  readonly calls: Record<string, unknown>[] = [];
 
   constructor(private readonly failure?: Error) {}
 
@@ -97,7 +99,9 @@ class RecordingCreates {
     runId?: string;
     name: string | null;
     rowLimit: number;
+    routedCeilingNanoUsd?: number;
   }): Promise<InstantEvalRunRow> {
+    this.calls.push({ ...input });
     if (this.failure) throw this.failure;
     this.created.push({
       runId: input.runId ?? "",
@@ -145,8 +149,13 @@ function harness(
     createFailure?: Error;
     releaseFailure?: Error;
     gatewayRefusal?: Error;
+    /** The routed flag's answer for the run, and what a routed estimate says. */
+    isRunRouted?: boolean;
+    routedEstimate?: InstantEvalEstimate;
+    estimateFailure?: Error;
   } = {},
 ) {
+  const estimated: Record<string, unknown>[] = [];
   const statements = new RecordingStatements();
   const creates = new RecordingCreates(options.createFailure);
   const budget = new RecordingBudget(options.standing ?? PAID, options.releaseFailure);
@@ -179,7 +188,14 @@ function harness(
           if (options.gatewayRefusal) throw options.gatewayRefusal;
         },
       },
-      estimates: { estimateRun: async () => ESTIMATE },
+      estimates: {
+        estimateRun: async (input) => {
+          estimated.push({ ...input });
+          if (input.isRouted && options.estimateFailure) throw options.estimateFailure;
+          return input.isRouted && options.routedEstimate ? options.routedEstimate : ESTIMATE;
+        },
+      },
+      routing: { isRunRouted: async () => options.isRunRouted ?? false },
       cancellations: {
         cancelRun: async (input) => {
           cancelled.push(input);
@@ -215,7 +231,17 @@ function harness(
     now: () => NOW,
   });
 
-  return { service, statements, creates, budget, cancelled, sampled, minted, gatewayChecked };
+  return {
+    service,
+    statements,
+    creates,
+    budget,
+    cancelled,
+    sampled,
+    minted,
+    gatewayChecked,
+    estimated,
+  };
 }
 
 describe("creating a run", () => {
@@ -714,5 +740,105 @@ describe("a project the key map holds no row for", () => {
 
     expect(ensured).toEqual(["project-1"]);
     expect(creates.created).toEqual([{ runId: "instanteval_new", rowLimit: 10_000, name: null }]);
+  });
+});
+
+const ROUTED_ESTIMATE: InstantEvalEstimate = {
+  ...ESTIMATE,
+  costUsd: 0.2,
+  priceUsd: 0.26,
+  isPriceMaximum: true,
+  routedCeilingNanoUsd: 200_000_000,
+};
+
+describe("creating a run behind the routed Instant flag", () => {
+  const create = (service: ReturnType<typeof harness>["service"]) =>
+    service.createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } });
+
+  /** @scenario "A routed run is created with a frozen cost ceiling and holds that ceiling" */
+  it("creates a routed run with its ceiling, and holds the same number on a free plan", async () => {
+    const { service, creates, budget, estimated } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.26 }]);
+    expect(estimated).toHaveLength(1);
+    expect(estimated[0]).toMatchObject({ isRouted: true });
+  });
+
+  /** @scenario "A routed run on a paid plan has a ceiling and holds nothing" */
+  it("gives a paid run its ceiling and holds nothing", async () => {
+    const { service, creates, budget } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A routed run is never created without an estimate" */
+  it("refuses a routed run on a paid plan whose estimate fails, never running it unbounded", async () => {
+    const { service, creates } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      estimateFailure: new Error("estimate unavailable"),
+    });
+
+    await expect(create(service)).rejects.toThrow("estimate unavailable");
+    expect(creates.calls).toEqual([]);
+  });
+
+  /** @scenario "A run that is not routed is created exactly as before" */
+  it("leaves the ceiling key out of an unrouted run and estimates only a free one, as before", async () => {
+    const free = harness({ standing: FREE });
+    await create(free.service);
+    const paid = harness({ standing: PAID });
+    await create(paid.service);
+
+    expect(free.creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(free.estimated).toHaveLength(1);
+    expect(free.estimated[0]).not.toHaveProperty("isRouted");
+    expect(paid.creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(paid.estimated).toEqual([]);
+  });
+
+  /** @scenario "A routed run with no rows is created unrouted" */
+  it("creates a run the estimate finds no routed ceiling for as unrouted", async () => {
+    const { service, creates, budget } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: { ...ESTIMATE, rows: 0 },
+    });
+
+    await create(service);
+
+    expect(creates.calls[0]).not.toHaveProperty("routedCeilingNanoUsd");
+    expect(budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.04 }]);
+  });
+
+  /** @scenario "A routed estimate's price is its maximum" */
+  it("estimates a routed run with its maximum price and says so", async () => {
+    const { service } = harness({
+      standing: PAID,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+    });
+
+    expect(
+      await service.estimateRun({
+        projectId: "project-1",
+        actor: ACTOR,
+        input: { sql: "SELECT 1" },
+      }),
+    ).toMatchObject({ priceUsd: 0.26, isPriceMaximum: true });
   });
 });

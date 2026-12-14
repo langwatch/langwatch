@@ -183,7 +183,12 @@ function routedProject() {
     }),
     holdPricing: () => judges.queryHoldPricing(),
     queryTokenBudget: 4_000_000,
-    searchRouting: InstantEvalSearchRoutingService.create({ flags, projects }),
+    searchRouting: InstantEvalSearchRoutingService.create({
+      flags,
+      projects,
+      judges: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+      ownModels: judge,
+    }),
     ownModels: judge,
     now: () => AT,
   });

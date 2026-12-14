@@ -499,3 +499,125 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Given a pass naming wrapper SQL, an unknown kind or an unlisted key column
     When it is asked to run
     Then it is refused before anything reaches the database
+
+  # --- Routed runs (ADR-190 decision 14) ---
+
+  @unit
+  Scenario: Runs route with the routed flag, never with the queries-only flag
+    Given a project whose organization has the routed Instant flag on
+    When a run is created
+    Then the decision is read once, at creation, for the project within its organization
+    And the queries-only search router flag never routes a run
+
+  @unit
+  Scenario: A run is never routed on an own decision model or a non-yes/no column
+    Given the routed Instant flag is on
+    When a run is created on an own decision model, with a score or category column, or with no search table
+    Then it is created unrouted, with today's event, intents, hold and price
+
+  @unit
+  Scenario: A flag or leaf read that fails leaves the run unrouted
+    Given the routed Instant flag or the judge's routed read throws at creation
+    When a run is created
+    Then it is created unrouted rather than refused
+
+  @unit
+  Scenario: A routed run is created with a frozen cost ceiling and holds that ceiling
+    Given a run that routes
+    When it is created on a free plan
+    Then its estimate is taken, and the request carries the estimate's cost ceiling
+    And the free budget holds the ceiling at the markup, the same number the estimate showed
+
+  @unit
+  Scenario: A routed run on a paid plan has a ceiling and holds nothing
+    Given a run that routes on a paid plan
+    When it is created
+    Then it carries its ceiling and holds nothing
+
+  @unit
+  Scenario: A routed run is never created without an estimate
+    Given a run that routes on a paid plan whose estimate cannot be taken
+    When it is created
+    Then it is refused, never run without a ceiling
+
+  @unit
+  Scenario: A run that is not routed is created exactly as before
+    Given a run that does not route
+    When it is created
+    Then the request, intents and hold carry no routed field and no estimate is taken for a paid plan
+    And its page judges send no route and no cost ceiling
+
+  @unit
+  Scenario: A routed run with no rows is created unrouted
+    Given a run that routes whose statement matches no row
+    When it is created
+    Then it is created unrouted
+
+  @unit
+  Scenario: A routed estimate's price is its maximum
+    Given an estimate for a run that routes
+    When it is read
+    Then its price is the run's cost ceiling at the markup and it says the price is a maximum
+
+  @unit
+  Scenario: A routed run's estimate is its ceiling, and its price is the most it can cost
+    Given a run that routes over a sample of its texts
+    When it is estimated
+    Then the ceiling is the judged tokens, the text once per question, at the ceiling rate, plus one row's worst case
+    And more questions raise the maximum, not the typical charge
+
+  @unit
+  Scenario: A routed run of one row can hold its first send
+    Given a run that routes over one row
+    When it is estimated
+    Then its ceiling is at least one row's worst case, so the row is judged and not skipped
+
+  @unit
+  Scenario: A run keeps the ceiling it was created with, page after page
+    Given a run created with a ceiling
+    When it plans and each page is judged
+    Then every page intent carries the ceiling and what the run has spent, in nano-USD
+    And a flag turned off meanwhile changes nothing
+
+  @unit
+  Scenario: An old requested event, state or intent reads as unrouted on the new code
+    Given a requested event, a process state or a page intent written before routed runs
+    When the new code reads it
+    Then it reads as unrouted, and no routed field appears on anything it emits
+
+  @unit
+  Scenario: A new requested event read by an older pod is judged unrouted
+    Given a requested event that carries a ceiling
+    When an older pod reads it through its own schema
+    Then the ceiling is dropped and the run is judged unrouted, charged less than its hold
+
+  @unit
+  Scenario: A routed run's page judges under what is left of its ceiling
+    Given a page intent of a routed run
+    When the page is judged
+    Then every request carries the "search" route and a ceiling holding the run's ceiling less what it has spent
+
+  @unit
+  Scenario: A routed run on an own model or a table that no longer routes judges unrouted
+    Given a page intent of a routed run
+    When the project is now on an own decision model or the judge says the questions no longer route
+    Then the page sends no route, and the run is billed as a mixed run is
+
+  @unit
+  Scenario: A routed run's budget check is its exact spend at the markup
+    Given a routed run that has spent part of its ceiling
+    When the next page checks the free and gateway budgets
+    Then each is asked with that spend at the markup, not its tokens priced again at the published rate
+
+  @unit
+  Scenario: A routed run with no room left skips its rows at the ceiling, not as failures
+    Given a routed run whose ceiling is spent
+    When a page is judged
+    Then each row nothing was sent for is skipped as "query_cost_ceiling", never failed
+    And the page is written and the run finishes and reports the skips
+
+  @unit
+  Scenario: A routed run never recalls an unrouted verdict, and an unrouted one never a routed
+    Given a text a run kept a verdict for, routed or not
+    When the same text is judged by a run of the other kind
+    Then it is judged again, and each kind recalls only its own

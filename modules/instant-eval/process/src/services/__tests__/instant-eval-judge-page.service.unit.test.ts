@@ -204,6 +204,7 @@ async function judging({
   runCostUsd = 0,
   results,
   isOwnDecisionModel = true,
+  routing,
 }: {
   keyPage?: InstantEvalKeyPage;
   keySource?: Pick<InstantEvalRowSourceService, "keys">;
@@ -221,6 +222,12 @@ async function judging({
   results?: EvalResultsRecallService;
   /** Whether the project judges on its own decision model rather than LangWatch's. */
   isOwnDecisionModel?: boolean;
+  /** The leaf's routed read a routed page asks again; absent, the own-model check alone. */
+  routing?: {
+    routedSearchCall: () => Promise<
+      { outcome: "unrouted" } | { outcome: "routed"; ceilingNanoUsd: number }
+    >;
+  };
 }): Promise<{
   service: InstantEvalJudgePageService;
   judge: ScriptedJudge;
@@ -268,6 +275,7 @@ async function judging({
       concurrency,
       now,
       ...(results ? { results } : {}),
+      ...(routing ? { routing } : {}),
     }),
     judge,
     judgments,
@@ -889,5 +897,184 @@ describe("given judgements that cannot be written", () => {
 
       await expect(service.judgePage(INPUT)).rejects.toThrow(/unreachable/);
     });
+  });
+});
+
+describe("given a page of a routed run", () => {
+  const CEILING_NANO_USD = 200_000_000;
+  const SPENT_NANO_USD = 50_000_000;
+  const routedInput = {
+    ...INPUT,
+    routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: SPENT_NANO_USD },
+  };
+  const keyPage = { keys: [rowKey("t1"), rowKey("t2")], hasMore: false };
+  const rows = [
+    { TraceId: "t1", annoyed: "one" },
+    { TraceId: "t2", annoyed: "two" },
+  ];
+  const routedRead = async () => ({ outcome: "routed", ceilingNanoUsd: 1 }) as const;
+
+  /** @scenario "A routed run's page judges under what is left of its ceiling" */
+  it("sends the search route and a ceiling holding what is left of the run's", async () => {
+    const { service, judge } = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: routedRead },
+    });
+
+    await service.judgePage(routedInput);
+
+    const [request] = judge.requests;
+    expect(request?.route).toEqual({ job: "search" });
+    const room = CEILING_NANO_USD - SPENT_NANO_USD;
+    expect(await request?.costCeiling?.hold(room)).toBe(true);
+    request?.costCeiling?.settle({ heldNanoUsd: room, costNanoUsd: 0 });
+    expect(await request?.costCeiling?.hold(room + 1)).toBe(false);
+  });
+
+  /** @scenario "A run that is not routed is created exactly as before" */
+  it("sends no route and no ceiling for an intent that carries none", async () => {
+    const { service, judge } = await judging({ keyPage, rows, isOwnDecisionModel: false });
+
+    await service.judgePage(INPUT);
+
+    expect(judge.requests).toHaveLength(2);
+    for (const request of judge.requests) {
+      expect(request).not.toHaveProperty("route");
+      expect(request).not.toHaveProperty("costCeiling");
+    }
+  });
+
+  /** @scenario "A routed run on an own model or a table that no longer routes judges unrouted" */
+  it("sends no route once the project is on an own model or the leaf no longer routes", async () => {
+    const own = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: true,
+      routing: { routedSearchCall: routedRead },
+    });
+    await own.service.judgePage(routedInput);
+    const gone = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    });
+    await gone.service.judgePage(routedInput);
+    const broken = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: false,
+      routing: {
+        routedSearchCall: async () => {
+          throw new Error("leaf down");
+        },
+      },
+    });
+    await broken.service.judgePage(routedInput);
+
+    for (const { judge } of [own, gone, broken]) {
+      expect(judge.requests).toHaveLength(2);
+      expect(judge.requests.every((request) => !("route" in request))).toBe(true);
+    }
+  });
+
+  /** @scenario "A routed run's budget check is its exact spend at the markup" */
+  it("checks both budgets with the run's spend at the markup, not its tokens priced again", async () => {
+    const free: number[] = [];
+    const gateway: number[] = [];
+    const { service } = await judging({
+      keyPage: { keys: [], hasMore: false },
+      rows: [],
+      isOwnDecisionModel: false,
+      runCostUsd: 0.5,
+      routing: { routedSearchCall: routedRead },
+      assertWithinBudget: async ({ inFlightUsd }) => {
+        free.push(inFlightUsd ?? 0);
+        return undefined;
+      },
+      assertWithinGatewayBudget: async ({ inFlightUsd }) => {
+        gateway.push(inFlightUsd ?? 0);
+        return undefined;
+      },
+    });
+
+    await service.judgePage(routedInput);
+
+    // 0.11 + 0.042 per million would pass its own 0.15 ceiling; the exact figure never does.
+    expect(free).toEqual([0.065]);
+    expect(gateway).toEqual([0.065]);
+  });
+
+  /** @scenario "A routed run with no room left skips its rows at the ceiling, not as failures" */
+  it("skips rows as the query cost ceiling when none is left, and finishes the page", async () => {
+    const { service, judgments } = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: routedRead },
+      answer: async ({ request }) => {
+        const isHeld = await request.costCeiling?.hold(1_000_000);
+        return isHeld ? judged(0.9) : instantEvalSkipped("query_cost_ceiling");
+      },
+    });
+
+    const outcome = await service.judgePage({
+      ...routedInput,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: CEILING_NANO_USD },
+    });
+
+    expect(outcome).toMatchObject({ rows: 2, failed: 0, skipped: 2, requests: 2 });
+    expect(judgments.written[0]?.every((record) => record.Status === "skipped")).toBe(true);
+    expect(judgments.written[0]?.[0]).toMatchObject({ Error: "query_cost_ceiling" });
+  });
+});
+
+describe("given a text a run kept its verdict for", () => {
+  const routedInput = {
+    ...INPUT,
+    routed: { ceilingNanoUsd: 200_000_000, spentNanoUsd: 0 },
+  };
+  const keptQuestion = {
+    ...QUESTION,
+    judgedText: { function: "llm_readable_trace", keyKind: "trace" as const },
+  };
+  const row = { TraceId: "t1", OccurredAt: "2026-09-18 09:00:00.000", annoyed: "the first" };
+  const keyPage = { keys: [rowKey("t1")], hasMore: false };
+
+  function keptResults() {
+    return EvalResultsRecallService.create({
+      results: MemoryEvalResultsRepository.create(),
+      peers: {
+        isReleased: async () => true,
+        judgeModelOf: async ({ route }) =>
+          route ? "langwatch/instant-evals/routed?job=search" : "langwatch/instant-evals",
+        retentionDaysOf: async () => 30,
+      },
+      now: () => AT.epochMilliseconds,
+    });
+  }
+  const run = (results: EvalResultsRecallService, input: typeof INPUT) =>
+    judging({
+      keyPage,
+      rows: [row],
+      results,
+      questions: [keptQuestion],
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: async () => ({ outcome: "routed", ceilingNanoUsd: 1 }) },
+    }).then(async (judged) => {
+      await judged.service.judgePage(input);
+      return judged.judge.requests.length;
+    });
+
+  /** @scenario "A routed run never recalls an unrouted verdict, and an unrouted one never a routed" */
+  it("judges it again on the route, and again unrouted, never recalling the other's row", async () => {
+    const results = keptResults();
+
+    expect(await run(results, INPUT)).toBe(1);
+    expect(await run(results, routedInput)).toBe(1);
+    expect(await run(results, INPUT)).toBe(0);
+    expect(await run(results, routedInput)).toBe(0);
   });
 });

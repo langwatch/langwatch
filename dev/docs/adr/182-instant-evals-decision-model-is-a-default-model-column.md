@@ -4,6 +4,8 @@
 
 **Status:** Accepted
 
+**Amended:** 2026-12-14: LangWatch Instant (preview) may route its yes-or-no calls through the judge router behind `release_instant_evals_routed` (ADR-190 decision 14); the hosted classifier is still the answer wherever that flag is off, for score, category and mixed calls, and wherever the deployed table has no search slot for an LLM.
+
 > One line: Settings > Model Providers > Default models gains an **Instant Evals** column. It defaults to **LangWatch Instant (preview)**, the hosted classifier, metered and capped as today. An organization can pick a decision model from another provider, run on its own key, which LangWatch neither meters nor caps.
 
 ## Context

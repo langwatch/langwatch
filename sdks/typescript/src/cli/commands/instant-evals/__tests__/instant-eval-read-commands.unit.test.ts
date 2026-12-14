@@ -89,6 +89,36 @@ describe("instant-eval estimate, given the same inputs a run takes", () => {
     });
   });
 
+  describe("when the estimate is a routed run's maximum", () => {
+    /** @scenario "estimate says a routed run's price is the most it can cost" */
+    it("says at most beside the price", async () => {
+      estimateSpy.mockResolvedValue({ ...ESTIMATE, isPriceMaximum: true });
+
+      const result = await estimateInstantEvalCommand(
+        "annoyed",
+        { target: "threads", last: "30d" },
+        [],
+      );
+      result?.table?.();
+
+      expect(printed()).toContain("at most");
+    });
+
+    /** @scenario "estimate says a routed run's price is the most it can cost" */
+    it("says nothing of a maximum for an ordinary estimate", async () => {
+      estimateSpy.mockResolvedValue(ESTIMATE);
+
+      const result = await estimateInstantEvalCommand(
+        "annoyed",
+        { target: "threads", last: "30d" },
+        [],
+      );
+      result?.table?.();
+
+      expect(printed()).not.toContain("at most");
+    });
+  });
+
   describe("when the organization is on a paid plan", () => {
     /** @scenario "estimate prints no free budget line for a paid organization" */
     it("prints no free budget line", async () => {

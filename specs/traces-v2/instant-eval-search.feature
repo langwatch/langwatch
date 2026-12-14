@@ -33,6 +33,13 @@ Feature: Instant Evals inside the Trace Explorer
       And the dialog and the refusal popover close with it
 
     @integration
+    Scenario: A routed run's confirm dialog says the cost is the most it can be
+      Given an estimate for a routed run, whose price is its cost ceiling
+      When the confirm dialog opens
+      Then it reads "Cost, at most" beside the price
+      And an estimate that is not a routed run's still reads "Estimated cost"
+
+    @integration
     Scenario: A chip typed by hand starts its run on Enter
       Given the reader types `status:error AND eval:"the user is annoyed"` and no run has answered that chip
       When Enter is pressed

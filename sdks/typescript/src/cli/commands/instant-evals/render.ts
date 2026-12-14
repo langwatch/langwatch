@@ -100,11 +100,16 @@ export function printRun(run: InstantEvalRun): void {
   }
 }
 
+/** The price, said as the most the run can cost when the estimate is a routed run's ceiling. */
+function priceOf(estimate: InstantEvalEstimate & { isPriceMaximum?: true }): string {
+  return `${money(estimate.priceUsd)}${estimate.isPriceMaximum ? " at most" : ""}`;
+}
+
 /** The one line a plain `run` prints before it spends anything. */
 export function estimateLine(estimate: InstantEvalEstimate): string {
   return (
     `${grouped(estimate.rows)} row${estimate.rows === 1 ? "" : "s"}, ` +
-    `${grouped(estimate.totalTokens)} tokens, ${money(estimate.priceUsd)}`
+    `${grouped(estimate.totalTokens)} tokens, ${priceOf(estimate)}`
   );
 }
 
@@ -118,7 +123,7 @@ export function printEstimate(estimate: InstantEvalEstimate): void {
   console.log(
     `    ${chalk.gray("Requests:")} ${grouped(estimate.requests)}  ${chalk.gray("Tokens:")} ${grouped(estimate.totalTokens)} (${grouped(estimate.avgTokens)} per row)`,
   );
-  console.log(`    ${chalk.gray("Price:")}    ${chalk.cyan(money(estimate.priceUsd))}`);
+  console.log(`    ${chalk.gray("Price:")}    ${chalk.cyan(priceOf(estimate))}`);
   if (estimate.freeBudgetRemainingUsd !== undefined) {
     console.log(`    ${chalk.gray("Free budget:")} ${money(estimate.freeBudgetRemainingUsd)} left`);
   }
