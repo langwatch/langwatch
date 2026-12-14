@@ -34,6 +34,8 @@ function conversation(overrides: Partial<LangyConversationStateData>): LangyConv
     LastError: null,
     LastModel: null,
     Origin: "interactive",
+    ScopeType: null,
+    Visibility: "private",
     PendingHandoffToken: null,
     PendingHandoffTurnId: null,
     RunToken: null,

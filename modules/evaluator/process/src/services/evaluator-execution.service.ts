@@ -6,6 +6,7 @@ import {
   EvaluatorWorkflowNotFoundError,
   parseEvaluatorAddress,
   resolvedEvaluatorExecutionSchema,
+  readVerdictEngine,
   type Evaluator,
   type EvaluatorIdOrSlugInput,
   type ResolvedEvaluatorExecution,
@@ -72,6 +73,7 @@ export class EvaluatorExecutionService {
       });
     }
 
+    const verdict = readVerdictEngine(evaluator);
     return resolvedEvaluatorExecutionSchema.parse({
       evaluatorId: evaluator.id,
       name: evaluator.name,
@@ -80,6 +82,7 @@ export class EvaluatorExecutionService {
         : `evaluators/${input.idOrSlug}`,
       settings,
       version,
+      verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });
   }
 

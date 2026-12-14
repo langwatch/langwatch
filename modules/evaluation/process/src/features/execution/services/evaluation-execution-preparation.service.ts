@@ -4,10 +4,16 @@ import {
   resolveEvaluatorEngine,
   type ExecuteEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
+import {
+  judgeEngineOnSettings,
+  readEvaluatorEngine,
+  type EvaluatorEngine,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
-import type { EvaluationTraceEvent } from "@langwatch/trace-contract";
+import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
@@ -21,6 +27,7 @@ import {
 } from "./evaluation-confirmed-organization.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "./evaluation-execution-intent.service.ts";
 import { EvaluationPreconditionService } from "./evaluation-precondition.service.ts";
+import type { EvaluationQueryMatch } from "./evaluation-query-match.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 
 const logger = createLogger("langwatch:evaluation-processing:execute-evaluation");
@@ -33,12 +40,20 @@ export type PreparedEvaluation = {
   evaluatorType: string;
   /** The version number the monitor resolved; null when the evaluator has no versions. */
   evaluatorVersion: number | null;
+  /** How the resolved version judges (ADR-234); null when its legacy type is unknown. */
+  engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
+  /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
+  variables?: Readonly<Record<string, unknown>>;
 };
 
 /** The engine and version a monitor that was read resolved; absent before the monitor is read. */
-export type ResolvedEvaluatorVersion = { evaluatorType: string; evaluatorVersion: number | null };
+export type ResolvedEvaluatorVersion = {
+  evaluatorType: string;
+  evaluatorVersion: number | null;
+  engine: EvaluatorEngine | null;
+};
 
 type ReportedSkip = { kind: "reported-skip"; details: string; resolved?: ResolvedEvaluatorVersion };
 
@@ -49,12 +64,23 @@ export type EvaluationPreparationResult =
 
 /** The engine and version number of the evaluator version the monitor read. */
 function resolvedVersionOf(monitor: Monitor): ResolvedEvaluatorVersion {
+  const { evaluator } = monitor;
+  // A monitor with no evaluator row reads as a built-in evaluator on its own check type.
+  const reading = readEvaluatorEngine({
+    ...(evaluator ?? {
+      type: "evaluator",
+      config: { evaluatorType: monitor.checkType, settings: monitor.parameters },
+    }),
+    isDecisionModel: isDecisionModelId,
+  });
   return {
     evaluatorType: resolveEvaluatorEngine({
-      config: monitor.evaluator?.config,
+      config: evaluator?.config,
       checkType: monitor.checkType,
+      evaluator,
     }),
-    evaluatorVersion: monitor.evaluator?.version ?? null,
+    evaluatorVersion: evaluator?.version ?? null,
+    engine: reading.kind === "engine" ? reading.engine : null,
   };
 }
 
@@ -65,6 +91,7 @@ export class EvaluationExecutionPreparationService {
     azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
     settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
     confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+    queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
   }): EvaluationExecutionPreparationService {
     return new EvaluationExecutionPreparationService(
       input,
@@ -80,6 +107,7 @@ export class EvaluationExecutionPreparationService {
       azureSafetyCredentials: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
       settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
       confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
+      queryMatch?: ExecuteEvaluationCommandDeps["queryMatch"];
     },
     private readonly preconditions: EvaluationPreconditionService,
     private readonly settings: EvaluatorSettingsService,
@@ -103,7 +131,7 @@ export class EvaluationExecutionPreparationService {
     }
 
     const resolvedVersion = resolvedVersionOf(monitor);
-    const { evaluatorType, evaluatorVersion } = resolvedVersion;
+    const { evaluatorType } = resolvedVersion;
     const drop = (reason: string) => ({ kind: "drop" as const, reason, resolved: resolvedVersion });
     const skip =
       (await this.unconfirmedSkip({ data, resolved: resolvedVersion })) ??
@@ -115,6 +143,14 @@ export class EvaluationExecutionPreparationService {
     if (!this.isSampled(data, monitor.sample)) {
       return drop("Excluded by sampling");
     }
+
+    const match: EvaluationQueryMatch = this.deps.queryMatch
+      ? await this.deps.queryMatch.decide({ data, monitor })
+      : { kind: "preconditions" };
+    const decided = await this.decidedByMatch({ data, monitor, match, resolvedVersion });
+    if (decided) return decided;
+    if (match.kind === "matched" && match.mappings)
+      monitor = { ...monitor, mappings: match.mappings };
 
     const spans = await this.deps.traces.getEvaluationSpans({
       tenantId: data.tenantId,
@@ -134,27 +170,82 @@ export class EvaluationExecutionPreparationService {
       return drop("Evaluator required fields not met");
     }
 
-    const events = await this.loadEvents(data, monitor.preconditions);
-    if (
-      !this.preconditions.areMet({
-        data,
-        preconditions: monitor.preconditions,
-        spans,
-        events,
-      })
-    ) {
-      logger.debug(
-        {
-          tenantId: data.tenantId,
-          evaluatorId: data.evaluatorId,
-          traceId: data.traceId,
-        },
-        "Preconditions not met — skipping evaluation",
-      );
+    if (match.kind === "matched") {
+      return {
+        kind: "ready",
+        value: await this.readyEvaluation({ data, monitor, resolvedVersion }),
+      };
+    }
 
+    if (!(await this.preconditionsMet({ data, monitor, spans }))) {
       return drop("Preconditions not met");
     }
 
+    return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
+  }
+
+  /**
+   * What the match plan settles before the trace's spans are read: a drop, a reported skip, or a
+   * run the micro-batch matched with the variables it carries (ADR-246). Null when it settles none.
+   */
+  private async decidedByMatch({
+    data,
+    monitor,
+    match,
+    resolvedVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    match: EvaluationQueryMatch;
+    resolvedVersion: ResolvedEvaluatorVersion;
+  }): Promise<EvaluationPreparationResult | null> {
+    if (match.kind === "unmatched") {
+      return { kind: "drop", reason: match.reason, resolved: resolvedVersion };
+    }
+    if (match.kind === "skipped") {
+      return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
+    }
+    if (match.kind !== "matched" || !match.variables) return null;
+    const ready = await this.readyEvaluation({ data, monitor, resolvedVersion });
+    return { kind: "ready", value: { ...ready, variables: match.variables } };
+  }
+
+  /** The monitor's preconditions on the trace's spans, and its events when one reads them. */
+  private async preconditionsMet({
+    data,
+    monitor,
+    spans,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    spans: EvaluationTraceSpan[];
+  }): Promise<boolean> {
+    const events = await this.loadEvents(data, monitor.preconditions);
+    const met = this.preconditions.areMet({
+      data,
+      preconditions: monitor.preconditions,
+      spans,
+      events,
+    });
+    if (!met) {
+      logger.debug(
+        { tenantId: data.tenantId, evaluatorId: data.evaluatorId, traceId: data.traceId },
+        "Preconditions not met — skipping evaluation",
+      );
+    }
+    return met;
+  }
+
+  /** The settings a ready run hands the judge, and the judge engine those settings dispatch. */
+  private async readyEvaluation({
+    data,
+    monitor,
+    resolvedVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    resolvedVersion: ResolvedEvaluatorVersion;
+  }): Promise<PreparedEvaluation> {
     const resolved = this.settings.resolve({
       config: monitor.evaluator?.config as Record<string, unknown> | null,
       parameters: monitor.parameters as Record<string, unknown> | null,
@@ -162,8 +253,15 @@ export class EvaluationExecutionPreparationService {
       recoveryDisabled: await this.deps.settingsRecovery.isDisabled(),
     });
     this.logRecovery(data, resolved.source, resolved.settings);
+    const engine = resolvedVersion.engine
+      ? judgeEngineOnSettings({
+          engine: resolvedVersion.engine,
+          settings: resolved.settings,
+          isDecisionModel: isDecisionModelId,
+        })
+      : null;
 
-    return { kind: "ready", value: { monitor, evaluatorType, evaluatorVersion, ...resolved } };
+    return { monitor, ...resolvedVersion, engine, ...resolved };
   }
 
   private async azureSkip({

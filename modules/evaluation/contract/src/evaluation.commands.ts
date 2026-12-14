@@ -21,6 +21,8 @@ const executeEvaluationCommandSchemaDefinition = z.object({
   /** The evaluator version a code evaluator runs; absent, its latest. */
   evaluatorVersion: z.number().int().positive().nullable().optional(),
   idempotencyKey: z.string().optional(),
+  /** The variables an online evaluation's statement selected; they replace the mappings. */
+  variables: z.record(z.string(), z.unknown()).optional(),
 });
 export interface ExecuteEvaluationCommandSchema extends Named<
   typeof executeEvaluationCommandSchemaDefinition

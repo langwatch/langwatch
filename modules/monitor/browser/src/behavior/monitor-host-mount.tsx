@@ -14,6 +14,8 @@ import {
   type UiRoute,
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
+import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -34,6 +36,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
   private readonly navigation: UiNavigation;
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
+  private readonly flags: UiFlags;
 
   constructor({
     hostScope,
@@ -42,6 +45,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     navigation,
     uiRoute,
     feedback,
+    flags,
   }: {
     hostScope: MonitorScope;
     session: UiSession;
@@ -49,6 +53,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     navigation: UiNavigation;
     uiRoute: UiRoute;
     feedback: UiFeedback;
+    flags: UiFlags;
   }) {
     super();
     this.hostScope = hostScope;
@@ -57,6 +62,7 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.navigation = navigation;
     this.uiRoute = uiRoute;
     this.feedback = feedback;
+    this.flags = flags;
   }
 
   scope(): MonitorScope {
@@ -89,6 +95,14 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.navigation.navigate(to);
   }
 
+  isEditorEnabled(): boolean | undefined {
+    return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
+  }
+
+  isMicrobatchEnabled(): boolean | undefined {
+    return this.flags.flag(FrontendFlags.release_online_evaluations_microbatch);
+  }
+
   openOverlay(request: MonitorOverlayRequest): void {
     const next: Record<string, string | undefined> = {};
     for (const [key, value] of Object.entries(this.uiRoute.reading().query)) {
@@ -117,6 +131,7 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const { session, navigation, route, feedback } = useUiHostServices();
   const lent = useUiCopyTargets();
   const scopeHost = useUiScope().scopeHost();
+  const flags = useUiFlags();
 
   const hostScope = useMemo<MonitorScope>(
     () => ({ projectId: scopeHost?.project()?.id, projectSlug: scopeHost?.project()?.slug }),
@@ -132,8 +147,9 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
         navigation,
         uiRoute: route,
         feedback,
+        flags,
       }),
-    [hostScope, session, lent, navigation, route, feedback],
+    [hostScope, session, lent, navigation, route, feedback, flags],
   );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;

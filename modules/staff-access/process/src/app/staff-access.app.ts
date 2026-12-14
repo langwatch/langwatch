@@ -100,6 +100,7 @@ import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.ser
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
+import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
@@ -164,7 +165,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
-    /** How Strict batches routed to the PII redaction model ended, per day and organization. */
+    /**
+     * How Strict batches routed to the PII redaction model ended, per day and organization, and
+     * each project's model scope, which an approved support session may set.
+     */
     dataPrivacy: DataPrivacyApi,
     /** Subscription facts, subscription counts and the Stripe price catalogue; Cloud only. */
     billing: BillingApi,
@@ -356,6 +360,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
           topics: dependencies.topics,
         }),
         digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
+        privacy: StaffAccessPrivacyFunctionService.create({
+          projects: dependencies.projects,
+          dataPrivacy: dependencies.dataPrivacy,
+        }),
       }),
       refusals,
       now,

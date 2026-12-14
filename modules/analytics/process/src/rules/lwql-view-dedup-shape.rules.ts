@@ -54,9 +54,30 @@ export interface LangWatchQLViewDedup {
    */
   readonly signColumn?: string;
   /**
-   * An in-tuple or latest-in-order dataset's column that never falls from one version of a row
-   * to the next, so a read bounded below on it may dedup from that bound alone (analytics
-   * ADR-005, ADR-006). Under `settled`, any column a retraction copies unchanged (ADR-007).
+   * A column that never falls from one version of a row to the next, so a bounded read may dedup
+   * (in-tuple, latest-in-order) or join (a `select`) from that bound alone; under `settled`, any
+   * column a retraction copies unchanged (analytics ADR-005 and its 2026-12-11 amendment, 006-007).
    */
   readonly floorColumn?: string;
+  /**
+   * How a floored twin reads its bound. `stable` (the default) keeps the versions from it, exact
+   * only for the column above. `keyed`, for a time column a newer version can move earlier,
+   * keeps every version of each key that has any version from it (analytics ADR-006, 2026-12-11).
+   */
+  readonly floorKind?: "stable" | "keyed";
+  /** The release flag that opens a keyed floor; absent, `release_lwql_keyed_floor`. */
+  readonly floorFlag?: LangWatchQLKeyedFloorFlag;
 }
+
+/** The release flags that open keyed floors (analytics ADR-006, amendment 2026-12-11). */
+export const LWQL_KEYED_FLOOR_FLAG = "release_lwql_keyed_floor";
+export const LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG = "release_lwql_keyed_floor_more_views";
+export type LangWatchQLKeyedFloorFlag =
+  | typeof LWQL_KEYED_FLOOR_FLAG
+  | typeof LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG;
+
+/**
+ * The keyed floors a run reads: the flags on for every project it reads, or every keyed floor
+ * (`true`, as provisioning does) or none (`false`).
+ */
+export type LangWatchQLKeyedFloorGate = boolean | ReadonlySet<LangWatchQLKeyedFloorFlag>;
