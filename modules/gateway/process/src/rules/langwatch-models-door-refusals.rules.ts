@@ -3,6 +3,7 @@
  * statuses it may use and the answers a charge without a verdict earns. Pure.
  * Specs: specs/ai-gateway/systemone-langwatch-models and decisions-endpoint (.feature).
  */
+import { HandledError } from "@langwatch/handled-error";
 import {
   type InstantEvalJudgeRefusalCode,
   InstantEvalJudgeStoppedError,
@@ -84,9 +85,15 @@ export function refusal(
   return { status, body: { error: { type: code, code, message } } };
 }
 
-export function refusalStatusOf(status: number): RefusalStatus {
+function refusalStatusOf(status: number): RefusalStatus {
   const declared = LANGWATCH_MODELS_REFUSAL_STATUSES.find((candidate) => candidate === status);
   return declared ?? (status >= 500 ? 503 : 400);
+}
+
+/** A failure a peer raised on purpose keeps its own code; any other is not the door's to answer. */
+export function handledAnswer(error: unknown): LangwatchModelsDoorAnswer {
+  if (!HandledError.isHandled(error)) throw error;
+  return refusal(refusalStatusOf(error.httpStatus), error.code, error.message);
 }
 
 /**

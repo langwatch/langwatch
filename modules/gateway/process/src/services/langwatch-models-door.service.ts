@@ -5,7 +5,6 @@
  */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { HandledError } from "@langwatch/handled-error";
 import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
@@ -28,10 +27,10 @@ import {
   type LangwatchModelsDoorAnswer,
   type SystemOneUsage,
   JUDGE_REFUSALS,
+  handledAnswer,
   incompleteAnswer,
   publicRefusal,
   refusal,
-  refusalStatusOf,
   stoppedAnswer,
   unchargedSkipRefusal,
 } from "../rules/langwatch-models-door-refusals.rules.ts";
@@ -191,8 +190,7 @@ export class LangwatchModelsDoorService {
           );
       }
     } catch (error) {
-      if (!HandledError.isHandled(error)) throw error;
-      return refusal(refusalStatusOf(error.httpStatus), error.code, error.message);
+      return handledAnswer(error);
     }
   }
 
