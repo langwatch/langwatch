@@ -465,9 +465,10 @@ describe("given every ClickHouse view over a 30-day and a 300-day history", () =
       });
       const bodies = await reader.bodies(view);
 
-      expect(
-        bodies.map((body) => body.includes(CODING_AGENT_SESSION_DECLARATIONS_TABLE)),
-      ).toEqual([true, true]);
+      expect(bodies.map((body) => body.includes(CODING_AGENT_SESSION_DECLARATIONS_TABLE))).toEqual([
+        true,
+        true,
+      ]);
       expect(entry.reference.long.answer?.rows).toBeGreaterThan(0);
       expect(await reader.longAnswer({ view, sql: plain })).toEqual(entry.reference.long.answer);
       expect(await reader.longAnswer({ view, sql: reader.sent(plain) })).toEqual(
