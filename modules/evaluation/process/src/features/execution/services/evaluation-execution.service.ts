@@ -262,7 +262,6 @@ export class EvaluationExecutionService {
 
     const normalizedSettings = settings && typeof settings === "object" ? settings : undefined;
 
-    // 4. Build evaluation data
     const data = await this.evaluationData.buildDataForEvaluation({
       evaluatorType,
       trace,
