@@ -111,6 +111,7 @@ function recordingAnnouncer(refuse?: OrganizationRowCommand) {
     recordSeatCheckoutsAbandoned: rowSender("recordSeatCheckoutsAbandoned"),
     recordOverPlanChanged: rowSender("recordOverPlanChanged"),
     recordSeatInvoicePaid: rowSender("recordSeatInvoicePaid"),
+    recordCreditsPurchased: rowSender("recordCreditsPurchased"),
   });
   return { announcer, sent };
 }
@@ -1684,6 +1685,7 @@ describe("EEWebhookService with the lifecycle announcer composed", () => {
       recordSeatCheckoutsAbandoned: { send: async () => {}, ...unused },
       recordOverPlanChanged: { send: async () => {}, ...unused },
       recordSeatInvoicePaid: { send: async () => {}, ...unused },
+      recordCreditsPurchased: { send: async () => {}, ...unused },
     });
     service = EEWebhookService.create({
       licenses,

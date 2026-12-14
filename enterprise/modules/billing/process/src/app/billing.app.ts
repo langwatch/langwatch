@@ -4,6 +4,9 @@ import { AuthzApi, PLATFORM_TENANT_ID } from "@langwatch/authz-contract";
 import {
   AmbiguousSubscriptionError,
   BillingApi,
+  CreditsUnavailableError,
+  type CreditReturnTo,
+  type CreditsCheckout,
   billingBrowserConfig,
   billingConfig,
   BillingPriceCatalogue,
@@ -109,6 +112,8 @@ import { StripeWebhookReceiptService } from "../services/billing-stripe-webhook-
 import { EEWebhookService } from "../services/billing-stripe-webhook.service.ts";
 import { NotificationService as BillingUsageNoticeService } from "../services/billing-usage-notice.service.ts";
 import { BlockedSeatChangeService } from "../services/blocked-seat-change.service.ts";
+import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
+import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
 import { CustomerService } from "../services/customer.service.ts";
 import {
@@ -157,6 +162,7 @@ import {
 } from "../services/usage-reporting.service.ts";
 import { UsageWarningService } from "../services/usage-warning.service.ts";
 import type { BillingStripeWebhookApi } from "../transport/billing-stripe-webhook.rest.ts";
+import type { BillingCreditsApi } from "../transport/credits.trpc.ts";
 import type { BillingCurrencyApi } from "../transport/currency.trpc.ts";
 import type { BillingSubscriber, BillingSubscriptionApi } from "../transport/subscription.trpc.ts";
 
@@ -228,8 +234,19 @@ type SubscriptionComposition = Readonly<{
   fixedMail?: Readonly<{ emails: BillingFixedEmailChannel; publicBaseUrl: string }>;
 }>;
 
+/**
+ * Prepaid credits (ADR-250). `released` reads the release flag for an organisation; billing
+ * cannot ask feature flags itself (a peer cycle through organization), so absent, nothing is
+ * released and every purchase is refused credits_unavailable.
+ */
+type CreditsComposition = Readonly<{
+  publicBaseUrl: string;
+  released?: (input: { organizationId: string }) => Promise<boolean>;
+}>;
+
 type SubscriptionDoor = Readonly<{
   customers: CustomerService;
+  credits: CreditCheckoutService;
   subscriptions: BillingSubscriptionService;
   seatPurchases: SeatPurchaseService;
   seatLines: SeatLineRepairService;
@@ -269,7 +286,12 @@ function composeOpsFacts({
 }
 
 export class BillingModule
-  implements BillingApi, BillingStripeWebhookApi, BillingCurrencyApi, BillingSubscriptionApi
+  implements
+    BillingApi,
+    BillingStripeWebhookApi,
+    BillingCurrencyApi,
+    BillingSubscriptionApi,
+    BillingCreditsApi
 {
   static readonly contract = BillingApi;
   static readonly dependencies = {
@@ -354,6 +376,7 @@ export class BillingModule
           publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         },
       },
+      credits: { publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL },
     });
   }
 
@@ -478,6 +501,7 @@ export class BillingModule
     subscription,
     lifecycle,
     billingRoles,
+    credits,
   }: {
     repositories: Pick<
       BillingRepositories,
@@ -498,6 +522,7 @@ export class BillingModule
       | "projects"
       | "paymentRecovery"
       | "overPlan"
+      | "creditPurchases"
     >;
     config: Pick<
       BillingServerConfig,
@@ -520,6 +545,8 @@ export class BillingModule
     lifecycle?: BillingLifecycleAnnouncerService;
     /** Hands the Billing role to a checkout's starter; absent where a suite composes none. */
     billingRoles?: CheckoutBillingRoles;
+    /** Prepaid credits' checkout; absent, it returns to the default public address, unreleased. */
+    credits?: CreditsComposition;
   }): BillingModule {
     const { isSaas, nodeEnvironment } = config;
     const repository = repositories.connectedBilling;
@@ -615,6 +642,7 @@ export class BillingModule
       subscription && isSaas
         ? BillingModule.#composeSubscriptions({
             subscription,
+            credits: credits ?? { publicBaseUrl: DEFAULT_PUBLIC_BASE_URL },
             stripe,
             nodeEnvironment,
             repositories,
@@ -679,12 +707,14 @@ export class BillingModule
   /** Main's `createSubscriptionRouter` services: customers, subscriptions and seat checkouts. */
   static #composeSubscriptions({
     subscription,
+    credits,
     stripe,
     nodeEnvironment,
     repositories,
     seatsInUse,
   }: {
     subscription: SubscriptionComposition;
+    credits: CreditsComposition;
     stripe: Pick<BillingStripe, "channels">;
     nodeEnvironment: string | undefined;
     seatsInUse: SeatsInUseCounter & DevelopersInUseCounter;
@@ -722,8 +752,17 @@ export class BillingModule
       stripeErrors,
       seatsInUse,
     });
+    const { released } = credits;
     return {
       customers: customerService,
+      // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
+      credits: CreditCheckoutService.create({
+        availability: { isSaas: true, isReleased: released ?? (async () => false) },
+        customers: customerService,
+        customerCurrency: StripeCustomerCurrencyService.create({ customers, stripeErrors }),
+        payments: stripe.channels.payments,
+        publicBaseUrl: credits.publicBaseUrl,
+      }),
       subscriptions,
       seatPurchases: SeatPurchaseService.create({
         seats: seatEventService,
@@ -1018,7 +1057,7 @@ export class BillingModule
     nodeEnvironment: string | undefined;
     repositories: Pick<
       BillingRepositories,
-      "webhookSubscriptions" | "webhookOrganizations" | "licenseRenewalClaims"
+      "webhookSubscriptions" | "webhookOrganizations" | "licenseRenewalClaims" | "creditPurchases"
     >;
     licensePaymentLinkId: string | undefined;
     connectedBilling: ConnectedBillingService;
@@ -1054,6 +1093,10 @@ export class BillingModule
       ...(overPlan ? { overPlan } : {}),
       ...(duplicates ? { duplicates } : {}),
       ...(seatPurchases ? { seatPurchases } : {}),
+      credits: CreditPurchaseWebhookService.create({
+        purchases: repositories.creditPurchases,
+        ...(announcer ? { announcer } : {}),
+      }),
       ...(webhook.stripeConsistencyDelayMs === undefined
         ? {}
         : { stripeConsistencyDelayMs: webhook.stripeConsistencyDelayMs }),
@@ -1201,6 +1244,19 @@ export class BillingModule
       expiringIn30DaysUsd: 0,
       purchases: [],
     };
+  }
+
+  /** Opens the one-off credits checkout (ADR-250); off LangWatch Cloud credits are not sold. */
+  async buyCredits(input: {
+    organizationId: string;
+    amountUsd: number;
+    currency?: Currency;
+    returnTo?: CreditReturnTo;
+    customerEmail: string | null;
+    purchasedByUserId?: string;
+  }): Promise<CreditsCheckout> {
+    if (!this.#isSaas) throw new CreditsUnavailableError({ reason: "not_cloud" });
+    return this.#subscriptionDoor.credits.buy(input);
   }
 
   notifyResourceLimitReached(input: ResourceLimitNotifierInput): Promise<void> {

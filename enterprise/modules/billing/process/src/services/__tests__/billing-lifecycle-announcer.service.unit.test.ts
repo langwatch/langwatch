@@ -21,6 +21,7 @@ import type {
   RecordSeatCheckoutsAbandonedCommandData,
   RecordOverPlanChangedCommandData,
   RecordSeatInvoicePaidCommandData,
+  RecordCreditsPurchasedCommandData,
 } from "../../eventing/billing-lifecycle.events.ts";
 import type { BillingReportOrganizationLookup } from "../../repositories/billing-report-organization.repository.ts";
 import {
@@ -109,6 +110,7 @@ function announcerOver(input: {
     recordSeatCheckoutsAbandoned: recorder<RecordSeatCheckoutsAbandonedCommandData>([]),
     recordOverPlanChanged: recorder<RecordOverPlanChangedCommandData>([]),
     recordSeatInvoicePaid: recorder<RecordSeatInvoicePaidCommandData>([]),
+    recordCreditsPurchased: recorder<RecordCreditsPurchasedCommandData>([]),
   });
   return { service, changed, started, checkouts, usageBilling, usageSends, pauses, lines };
 }
@@ -308,6 +310,7 @@ describe("BillingLifecycleAnnouncerService", () => {
       recordSeatCheckoutsAbandoned: recorder<RecordSeatCheckoutsAbandonedCommandData>([]),
       recordOverPlanChanged: recorder<RecordOverPlanChangedCommandData>([]),
       recordSeatInvoicePaid: recorder<RecordSeatInvoicePaidCommandData>([]),
+      recordCreditsPurchased: recorder<RecordCreditsPurchasedCommandData>([]),
     });
 
     await expect(service.subscriptionActivated(activation)).resolves.toBeUndefined();
