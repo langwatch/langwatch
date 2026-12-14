@@ -22,6 +22,7 @@ import { MemoryConnectedInvoicingChannel } from "./memory.connected-invoicing.ch
 import { MemoryStripeCustomersChannel } from "./memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "./memory.stripe-invoices.channel.ts";
 import { MemoryStripeMetersChannel } from "./memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "./memory.stripe-payments.channel.ts";
 import { MemoryStripePricesChannel } from "./memory.stripe-prices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "./memory.stripe-subscriptions.channel.ts";
 import { MemoryStripeWebhooksChannel } from "./memory.stripe-webhooks.channel.ts";
@@ -43,6 +44,7 @@ export class MemoryBillingChannels {
             invoices: MemoryStripeInvoicesChannel.create(),
             prices: MemoryStripePricesChannel.create(),
             meters: MemoryStripeMetersChannel.create(),
+            payments: MemoryStripePaymentsChannel.create(),
             connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
           }
         : void 0,

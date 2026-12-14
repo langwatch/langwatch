@@ -15,6 +15,7 @@ import { MemoryConnectedInvoicingChannel } from "../../channels/memory/memory.co
 import { MemoryStripeCustomersChannel } from "../../channels/memory/memory.stripe-customers.channel.ts";
 import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
 import { MemoryStripeMetersChannel } from "../../channels/memory/memory.stripe-meters.channel.ts";
+import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
 import { MemoryStripePricesChannel } from "../../channels/memory/memory.stripe-prices.channel.ts";
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
 import { MemoryStripeWebhooksChannel } from "../../channels/memory/memory.stripe-webhooks.channel.ts";
@@ -129,6 +130,7 @@ function stripeTwins({ webhookSecret }: { webhookSecret: string | undefined }) {
     invoices: MemoryStripeInvoicesChannel.create(),
     prices: MemoryStripePricesChannel.create(),
     meters: MemoryStripeMetersChannel.create(),
+    payments: MemoryStripePaymentsChannel.create(),
     connectedInvoicing: MemoryConnectedInvoicingChannel.create(),
   };
   return { channels };
