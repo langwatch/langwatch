@@ -1161,7 +1161,13 @@ export const prismaModelFieldCatalogue = {
     "autoPausedReason",
     "evaluatorLabel",
     "createdById",
-    "updatedById"
+    "updatedById",
+    "query",
+    "endRule",
+    "schedule",
+    "dailyCapUsd",
+    "cappedUntil",
+    "matchPlan"
   ],
   "Cost": [
     "id",
@@ -2344,6 +2350,7 @@ export const prismaModelFieldCatalogue = {
     "slug",
     "type",
     "config",
+    "engine",
     "workflowId",
     "workflow",
     "copiedFromEvaluatorId",
@@ -2365,6 +2372,7 @@ export const prismaModelFieldCatalogue = {
     "name",
     "type",
     "config",
+    "engine",
     "workflowId",
     "commitMessage",
     "authorId",

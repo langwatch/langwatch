@@ -8477,6 +8477,60 @@
           "isList": false,
           "isOptional": true,
           "documentation": ""
+        },
+        {
+          "name": "query",
+          "columnName": "query",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endRule",
+          "columnName": "endRule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "schedule",
+          "columnName": "schedule",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "dailyCapUsd",
+          "columnName": "dailyCapUsd",
+          "type": "Float",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "cappedUntil",
+          "columnName": "cappedUntil",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "matchPlan",
+          "columnName": "matchPlan",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
         }
       ]
     },
@@ -19416,6 +19470,15 @@
           "documentation": ""
         },
         {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "How the evaluator judges (evaluatorEngineSchema, ADR-234); null until a write records it."
+        },
+        {
           "name": "workflowId",
           "columnName": "workflowId",
           "type": "String",
@@ -19628,6 +19691,15 @@
           "isList": false,
           "isOptional": false,
           "documentation": ""
+        },
+        {
+          "name": "engine",
+          "columnName": "engine",
+          "type": "Json",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The engine this version snapshots (ADR-234); null for versions written before it."
         },
         {
           "name": "workflowId",
@@ -34084,7 +34156,8 @@
         "TRACE_CHECK",
         "GUARDRAIL",
         "CLUSTERING",
-        "BATCH_EVALUATION"
+        "BATCH_EVALUATION",
+        "EVALUATION_TEST"
       ]
     },
     {

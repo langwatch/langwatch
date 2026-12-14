@@ -18,7 +18,7 @@ import scenario
 
 import support_app
 
-scenario.configure(default_model="openai/gpt-5-mini")
+scenario.configure(default_model="openai/gpt-6-luna")
 
 # The world this scenario tests: only the fields it cares about. A different world, such as a
 # customer whose order is still in transit, is a different scenario with its own test data.

@@ -10,12 +10,22 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  onlineEvaluationTestInputSchema,
+  onlineEvaluationTestPreviewInputSchema,
+  onlineEvaluationTestPreviewSchema,
+  onlineEvaluationTestResultSchema,
+  onlineEvaluationEstimateInputSchema,
+  onlineEvaluationEstimateSchema,
   runTraceEvaluationInputSchema,
   warmupEvaluatorsInputSchema,
 } from "./evaluation-trpc.schemas.ts";
 import {
   monitorPerformanceForProjectInputSchema,
   onlineEvaluationPerformanceSchema,
+  onlineEvaluationResultsInputSchema,
+  onlineEvaluationResultsSchema,
+  onlineEvaluationSummariesInputSchema,
+  onlineEvaluationSummariesSchema,
 } from "./evaluation.performance.ts";
 import {
   evaluationRunOutcomeSchema,
@@ -46,6 +56,23 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .withInput(runTraceEvaluationInputSchema)
   .withOutput(evaluationRunOutcomeSchema)
 
+  /**
+   * Runs an unsaved online evaluation on up to 10 traces of the last 7 days its query matches, or
+   * on the previewed `traceIds` it still matches. Reports nothing; each call's cost is an
+   * EVALUATION_TEST cost row (ADR-244).
+   */
+  .mutation("testOnlineEvaluation")
+  .withInput(onlineEvaluationTestInputSchema)
+  .withOutput(onlineEvaluationTestResultSchema)
+
+  /**
+   * The traces a test of the draft's query would run on, with their variables, before any judge
+   * runs: the test's reads alone, calling no evaluator and writing no cost (ADR-244).
+   */
+  .query("previewOnlineEvaluationTest")
+  .withInput(onlineEvaluationTestPreviewInputSchema)
+  .withOutput(onlineEvaluationTestPreviewSchema)
+
   /** Keeps the evaluator runtime warm ahead of a run. */
   .mutation("warmupLambda")
   .withInput(warmupEvaluatorsInputSchema)
@@ -67,4 +94,22 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("getEvaluationInputs")
   .withInput(evaluationInputsInputSchema)
   .withOutput(evaluationInputsSchema)
+
+  /**
+   * The cost strip of a draft online evaluation: matched traces, judge calls and cost a day.
+   * Ask after ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS without an edit (ADR-243).
+   */
+  .query("estimateOnlineEvaluationCost")
+  .withInput(onlineEvaluationEstimateInputSchema)
+  .withOutput(onlineEvaluationEstimateSchema)
+
+  /** The online evaluations list: each one's runs, result and cost a day over 7 days (ADR-245). */
+  .query("listOnlineEvaluationSummaries")
+  .withInput(onlineEvaluationSummariesInputSchema)
+  .withOutput(onlineEvaluationSummariesSchema)
+
+  /** One online evaluation's Results tab over any window, split by version (ADR-245). */
+  .query("getOnlineEvaluationResults")
+  .withInput(onlineEvaluationResultsInputSchema)
+  .withOutput(onlineEvaluationResultsSchema)
   .build();

@@ -158,6 +158,7 @@ function recordingAnalytics(refusal?: Error) {
       executed.push(input);
       return { rows: [] } as never;
     },
+    assertLangWatchQLTimeBoundOnSave: async () => void 0,
   });
 
   return { analytics, validated, executed };
