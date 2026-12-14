@@ -76,6 +76,7 @@ export function creditsWorld({
     credits,
     purchases,
     rowReads,
+    ledger,
     /** Records a paid purchase at our clock `atMs`, expiring 12 calendar months later. */
     async buy({ usd, atMs, intent }: { usd: number; atMs: number; intent?: string }) {
       const purchasedAt = instantOf(atMs);

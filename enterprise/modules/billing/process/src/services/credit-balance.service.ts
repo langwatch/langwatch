@@ -212,8 +212,9 @@ export class CreditBalanceService {
   }
 
   /**
-   * Allocation over every purchase bought before `toMs`, with the billable rows from the read
-   * start (and the acceptance) to `toMs`; `no_credits` when no purchase could pay in the window.
+   * Allocation over every purchase bought before `toMs`, with the billable rows from the earlier
+   * of the read start and `fromMs` (never before the acceptance) to `toMs`; `no_credits` when no
+   * purchase could pay in the window.
    */
   async #ledger({
     organizationId,
@@ -231,7 +232,12 @@ export class CreditBalanceService {
       .filter(({ purchasedAtMs }) => purchasedAtMs < toMs);
     const start = creditRowsReadStart({ purchases, fromMs, toMs });
     if (start.outcome === "none") return "no_credits";
-    const rows = await this.#billableRows({ organizationId, fromMs: start.fromMs, toMs });
+    // The window's own rows are read too: its billable total counts spend from before a purchase.
+    const rows = await this.#billableRows({
+      organizationId,
+      fromMs: Math.min(start.fromMs, fromMs),
+      toMs,
+    });
     return { ...allocateCredits({ purchases, rows }), purchases, rows };
   }
 

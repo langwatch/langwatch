@@ -523,6 +523,7 @@ describe.skipIf(!goPresent)(
           windowStarts.push(input.fromMs);
           return ledger.nanoUsd;
         },
+        findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
       });
       const reportDeps: Omit<ReportUsageForMonthCommandDeps, "selfDispatch"> = {
         organizations: reportOrganizations,

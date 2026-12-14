@@ -1981,6 +1981,7 @@ describe("ReportUsageForMonthCommand: the PII redaction price", () => {
           ledger
             .filter((row) => row.atMs >= fromMs && row.atMs < toMs)
             .reduce((sum, row) => sum + row.nanoUsd, 0),
+        findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
       });
       const checkpoints = MemoryBillingCheckpointRepository.create(MemoryBillingStore.create());
       mockOrganizations.getOrganizationForBilling.mockResolvedValue(usageBilledOrg());

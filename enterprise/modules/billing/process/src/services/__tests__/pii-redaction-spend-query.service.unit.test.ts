@@ -8,6 +8,7 @@
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import type { CreditSpendInWindow } from "../credit-balance.service.ts";
 import { PiiRedactionSpendQueryService } from "../pii-redaction-spend-query.service.ts";
 
 function utcMs(date: string): number {
@@ -20,12 +21,20 @@ function serviceWith({
   nanoUsd = 0,
   isSpendSourceAvailable = true,
   acceptedAtMs = utcMs("2026-01-15"),
-}: { nanoUsd?: number; isSpendSourceAvailable?: boolean; acceptedAtMs?: number | null } = {}) {
+  credits = { outcome: "no_credits" },
+}: {
+  nanoUsd?: number;
+  isSpendSourceAvailable?: boolean;
+  acceptedAtMs?: number | null;
+  credits?: CreditSpendInWindow;
+} = {}) {
   const sumSpendNanoUsdByRequestType = vi.fn(async () => nanoUsd);
   const acceptanceReads: string[] = [];
+  const creditReads: { organizationId: string; fromMs: number; toMs: number }[] = [];
   return {
     sumSpendNanoUsdByRequestType,
     acceptanceReads,
+    creditReads,
     service: PiiRedactionSpendQueryService.create({
       isSpendSourceAvailable: () => isSpendSourceAvailable,
       listProjectIds: async () => ["proj_1", "proj_2"],
@@ -34,6 +43,10 @@ function serviceWith({
         return acceptedAtMs;
       },
       sumSpendNanoUsdByRequestType,
+      findCreditSpendInWindow: async (input) => {
+        creditReads.push(input);
+        return credits;
+      },
     }),
   };
 }
@@ -183,5 +196,61 @@ describe("given a deployment with no spend ledger", () => {
       }),
     ).toEqual({ outcome: "unavailable" });
     expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+  });
+});
+
+describe("given an organization with credits that paid part of February", () => {
+  it("bills the billable spend minus what credits paid, from the same rows, and sums nothing", async () => {
+    const { service, sumSpendNanoUsdByRequestType, creditReads } = serviceWith({
+      nanoUsd: 9_000_000_000,
+      credits: {
+        outcome: "allocated",
+        billableNanoUsd: 5_000_000_000,
+        creditPaidNanoUsd: 3_000_000_000,
+      },
+    });
+
+    const result = await service.queryPiiRedactionSpendTotal({
+      organizationId: "org_1",
+      billingMonth: "2026-02",
+      usageBilledSinceMs: null,
+    });
+
+    expect(result).toEqual({ outcome: "counted", total: 20_000, fromMs: utcMs("2026-02-01") });
+    expect(creditReads).toEqual([
+      { organizationId: "org_1", fromMs: utcMs("2026-02-01"), toMs: utcMs("2026-03-01") },
+    ]);
+    expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+  });
+
+  it("converts to meter units only after subtracting, so a fraction is never billed twice", async () => {
+    const { service } = serviceWith({
+      nanoUsd: 150_000,
+      credits: { outcome: "allocated", billableNanoUsd: 150_000, creditPaidNanoUsd: 60_000 },
+    });
+
+    const result = await service.queryPiiRedactionSpendTotal({
+      organizationId: "org_1",
+      billingMonth: "2026-02",
+      usageBilledSinceMs: null,
+    });
+
+    expect(result).toMatchObject({ outcome: "counted", total: 0 });
+  });
+});
+
+describe("given an organization that never bought credits", () => {
+  /** @scenario "An organisation that never bought credits reads no spend rows" */
+  it("sums the ledger as before", async () => {
+    const { service, sumSpendNanoUsdByRequestType } = serviceWith({ nanoUsd: 1_100_000_000 });
+
+    const result = await service.queryPiiRedactionSpendTotal({
+      organizationId: "org_1",
+      billingMonth: "2026-02",
+      usageBilledSinceMs: null,
+    });
+
+    expect(result).toMatchObject({ outcome: "counted", total: 11_000 });
+    expect(sumSpendNanoUsdByRequestType).toHaveBeenCalledOnce();
   });
 });

@@ -285,6 +285,38 @@ function notBelowReportedInNarrowedWindow({
 }
 
 /**
+ * The PII redaction total never falls below what was sent, in any window (ADR-250 decision 5):
+ * credits only pay spend after a purchase is recorded, so a fall is an anomaly. It is held and
+ * logged at error, never sent as a negative adjustment.
+ */
+function piiTotalNeverBelowReported({
+  measured,
+  organizationId,
+  billingMonth,
+  lastReportedTotal,
+}: {
+  measured: BillableEventsTotalResult;
+  organizationId: string;
+  billingMonth: string;
+  lastReportedTotal: number;
+}): BillableEventsTotalResult {
+  if (measured.outcome !== "counted" || measured.total >= lastReportedTotal) return measured;
+
+  logger.error(
+    {
+      organizationId,
+      billingMonth,
+      meter: PII_REDACTION_USD_EVENT_NAME,
+      measured: measured.total,
+      reported: lastReportedTotal,
+    },
+    "the PII redaction total read below what was already sent; keeping the sent total",
+  );
+
+  return { ...measured, total: lastReportedTotal };
+}
+
+/**
  * Reports usage to Stripe via two-phase checkpoints and self-dispatch convergence.
  * Handles all errors internally; framework sees every job as successful.
  */
@@ -371,23 +403,17 @@ export class ReportUsageForMonthCommandHandler implements CommandHandler<
           billingMonth,
           usageBilledSinceMs,
           lastReportedTotal,
-        }) => {
-          const measured = await deps.queryPiiRedactionSpendTotal({
+        }) =>
+          piiTotalNeverBelowReported({
+            measured: await deps.queryPiiRedactionSpendTotal({
+              organizationId,
+              billingMonth,
+              usageBilledSinceMs,
+            }),
             organizationId,
             billingMonth,
-            usageBilledSinceMs,
-          });
-          return notBelowReportedInNarrowedWindow({
-            measured,
-            meter: PII_REDACTION_USD_EVENT_NAME,
-            organizationId,
-            billingMonth,
-            // The acceptance narrows the month as the line does; only the spend read knows it.
-            usageBilledSinceMs:
-              measured.outcome === "counted" ? measured.fromMs : usageBilledSinceMs,
             lastReportedTotal,
-          });
-        },
+          }),
         toValue: instantEvalMeterUnitsToUsd,
         identifier: piiRedactionMeterIdentifier,
       },

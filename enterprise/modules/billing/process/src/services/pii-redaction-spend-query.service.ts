@@ -12,6 +12,7 @@ import {
   instantEvalWindowMs,
   nanoUsdToInstantEvalMeterUnits,
 } from "../rules/instant-eval-meter.rules.ts";
+import type { CreditSpendInWindow } from "./credit-balance.service.ts";
 
 const logger = createLogger("langwatch:billing:piiRedactionSpendQuery");
 
@@ -30,6 +31,12 @@ interface PiiRedactionSpendQueryPeers {
     fromMs?: number;
     toMs?: number;
   }): Promise<number>;
+  /** The window's billable spend and the part prepaid credits paid, or `no_credits`. */
+  findCreditSpendInWindow(input: {
+    organizationId: string;
+    fromMs: number;
+    toMs: number;
+  }): Promise<CreditSpendInWindow>;
 }
 
 /** The month's total, and the moment it was read from: the reporter floors a narrowed month. */
@@ -77,11 +84,17 @@ export class PiiRedactionSpendQueryService {
     if (window.fromMs >= window.toMs)
       return { outcome: "counted", total: 0, fromMs: window.fromMs };
 
-    const nanoUsd = await this.peers.sumSpendNanoUsdByRequestType({
-      tenantIds: await this.peers.listProjectIds({ organizationId }),
-      requestType: PII_REDACTION_REQUEST_TYPE,
-      ...window,
-    });
+    // Prepaid credits pay first (ADR-250): bill the window's billable rows minus what credits
+    // paid, in nano-USD, converted once. With no purchase that could pay here, sum as before.
+    const credited = await this.peers.findCreditSpendInWindow({ organizationId, ...window });
+    const nanoUsd =
+      credited.outcome === "allocated"
+        ? credited.billableNanoUsd - credited.creditPaidNanoUsd
+        : await this.peers.sumSpendNanoUsdByRequestType({
+            tenantIds: await this.peers.listProjectIds({ organizationId }),
+            requestType: PII_REDACTION_REQUEST_TYPE,
+            ...window,
+          });
 
     return {
       outcome: "counted",

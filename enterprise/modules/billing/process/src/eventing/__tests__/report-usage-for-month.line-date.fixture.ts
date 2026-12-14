@@ -132,6 +132,7 @@ export function billing({
   const piiRedaction = PiiRedactionSpendQueryService.create({
     ...peers,
     findPiiRedactionModelAcceptedAtMs: async () => piiAcceptedAtMs,
+    findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
   });
   const handler = ReportUsageForMonthCommandHandler.create({
     organizations: { getOrganizationForBilling: async () => organization },

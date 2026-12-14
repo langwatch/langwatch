@@ -84,6 +84,28 @@ describe("CreditBalanceService", () => {
     });
   });
 
+  describe("given $2 of spend in a window before a purchase and $1 after it", () => {
+    /** @scenario "Spend before a purchase is never paid from it" */
+    it("counts all $3 as billable in the window and only the $1 after as credit-paid", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS });
+      world.spend({ requestId: "before", atMs: NOW_MS - 10 * DAY_MS, usd: 2 });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "after", atMs: NOW_MS - DAY_MS, usd: 1 });
+
+      await expect(
+        world.credits.findCreditSpendInWindow({
+          ...ORG,
+          fromMs: NOW_MS - 14 * DAY_MS,
+          toMs: NOW_MS,
+        }),
+      ).resolves.toEqual({
+        outcome: "allocated",
+        billableNanoUsd: 3 * DOLLAR_NANO_USD,
+        creditPaidNanoUsd: DOLLAR_NANO_USD,
+      });
+    });
+  });
+
   describe("given an organisation that never accepted the Strict price", () => {
     it("keeps the whole purchase, since no row is billable", async () => {
       const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: null });
