@@ -34,7 +34,7 @@ catches, while a refusal costs one LLM call.
    another field says "there is none", which a decision does not know.
 5. **The caller's words travel.** A decision model never sees the schema, so the question carries the
    caller's instructions, the property name, the descriptions, the root title, any title that says
-   more than the name, and each required constant it writes, verbatim. The rule does not
+   more than the name, and each constant's value, title and description (written or not), verbatim. The rule does not
    interpret them.
 6. **Probabilities are not rounded or clamped.** Yes is a probability of 0.5 or more, as everywhere
    else. An answer that is missing, inconclusive, not finite or outside 0 to 1 is not written.

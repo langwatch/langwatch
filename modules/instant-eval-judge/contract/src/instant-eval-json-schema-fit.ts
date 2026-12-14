@@ -464,12 +464,11 @@ function isOwnTitle({ field }: { field: Field }): boolean {
 const squash = (text: string): string => text.toLowerCase().replace(/[\s_]+/g, "");
 
 function isPlainUnitScore(schema: Json): boolean {
-  const title = own({ record: schema, key: "title" });
   const keys = Object.keys(schema).filter((key) => !ANNOTATIONS.includes(key));
-  const isTitleOwn =
-    title === undefined || (typeof title === "string" && title.toLowerCase() === "score");
   return (
-    isTitleOwn &&
+    isOwnTitle({
+      field: { name: "score", schema, shape: { kind: "number" }, isRequired: false },
+    }) &&
     keys.length === 3 &&
     own({ record: schema, key: "type" }) === "number" &&
     own({ record: schema, key: "minimum" }) === 0 &&
@@ -537,6 +536,32 @@ function findAnswerProblem({
     : "probability_out_of_range";
 }
 
+function described({ label, schema }: { label: string; schema: Json }): string[] {
+  const text = own({ record: schema, key: "description" });
+  return typeof text === "string" && text !== "" ? [`${label}: ${text}`] : [];
+}
+
+function titled({ field }: { field: Field }): string[] {
+  const title = own({ record: field.schema, key: "title" });
+  const isTelling = typeof title === "string" && title !== "" && !isOwnTitle({ field });
+  return isTelling ? [`Title of the field ${JSON.stringify(field.name)}: ${title}`] : [];
+}
+
+/** What a constant field says, written or not, so two metrics are never asked alike. */
+function constantLines({ field }: { field: Field }): string[] {
+  const { shape, name } = field;
+  if (shape.kind !== "constant") return [];
+  const quoted = JSON.stringify(name);
+  const line = field.isRequired
+    ? `The answer also says ${quoted}: ${JSON.stringify(shape.value)}`
+    : `The field ${quoted} can only be ${JSON.stringify(shape.value)}`;
+  return [
+    line,
+    ...titled({ field }),
+    ...described({ label: `About the field ${quoted}`, schema: field.schema }),
+  ];
+}
+
 /** The caller's instructions, then the property the answer fills and the words they wrote on it. */
 function questionOf({
   root,
@@ -551,34 +576,21 @@ function questionOf({
   questionId: string;
   instructions: string;
 }): InstantEvalQuestion {
-  const described = (label: string, schema: Json): string[] => {
-    const text = own({ record: schema, key: "description" });
-    return typeof text === "string" && text !== "" ? [`${label}: ${text}`] : [];
-  };
-  const titled = (field: Field): string[] => {
-    const title = own({ record: field.schema, key: "title" });
-    const isTelling = typeof title === "string" && title !== "" && !isOwnTitle({ field });
-    return isTelling ? [`Title of the field ${JSON.stringify(field.name)}: ${title}`] : [];
-  };
   const rootTitle = own({ record: root.schema, key: "title" });
   const isRootTitleTelling =
     typeof rootTitle === "string" && rootTitle !== "" && squash(rootTitle) !== squash(verdict.name);
-  const constants = fields.flatMap((field) =>
-    field.shape.kind === "constant" && field.isRequired
-      ? [
-          `The answer also says ${JSON.stringify(field.name)}: ${JSON.stringify(field.shape.value)}`,
-          ...described(`About the field ${JSON.stringify(field.name)}`, field.schema),
-        ]
-      : [],
-  );
+  const constants = fields.flatMap((field) => constantLines({ field }));
   const text = [
     instructions,
     `The answer fills the field ${JSON.stringify(verdict.name)}.`,
     ...(isRootTitleTelling ? [`Title of the whole answer: ${rootTitle}`] : []),
     ...constants,
-    ...described("About the whole answer", root.schema),
-    ...titled(verdict),
-    ...described(`About the field ${JSON.stringify(verdict.name)}`, verdict.schema),
+    ...described({ label: "About the whole answer", schema: root.schema }),
+    ...titled({ field: verdict }),
+    ...described({
+      label: `About the field ${JSON.stringify(verdict.name)}`,
+      schema: verdict.schema,
+    }),
   ]
     .filter((part) => part !== "")
     .join("\n\n");

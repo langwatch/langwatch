@@ -459,6 +459,38 @@ describe("fitInstantEvalJsonSchema", () => {
     expect(ask("toxicity")).not.toBe(ask("safety"));
   });
 
+  it("asks differently when only an optional constant differs, and does not write it", () => {
+    const run = (metric: string) =>
+      fit(
+        object(
+          {
+            metric: { const: metric, default: metric, title: "Metric" },
+            result: { type: "boolean" },
+          },
+          ["result"],
+        ),
+      );
+    const [a, b] = [run("toxicity"), run("safety")];
+    if (a.outcome !== "fits" || b.outcome !== "fits") throw new Error("expected fits");
+    expect(a.question.instructions).toContain('The field "metric" can only be "toxicity"');
+    expect(a.question.instructions).not.toBe(b.question.instructions);
+    expect(filled(a, { probability: 0.9 })).toEqual({ result: true });
+  });
+
+  it("carries a constant's title, description in the question", () => {
+    const ask = (constant: Record<string, unknown>) => {
+      const result = fit(
+        object({ k: { const: "x", ...constant }, r: { type: "boolean" } }, ["k", "r"]),
+      );
+      return result.outcome === "fits" ? result.question.instructions : "refused";
+    };
+    expect(ask({ title: "Toxicity check" })).toContain('Title of the field "k": Toxicity check');
+    expect(ask({ title: "k" })).not.toContain("Title of the field");
+    expect(ask({ description: "Which metric is judged" })).toContain(
+      'About the field "k": Which metric is judged',
+    );
+  });
+
   it.each([
     ["a root title with words", { ...scoreShape(), title: "Share of unsupported claims" }],
     [
