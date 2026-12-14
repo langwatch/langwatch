@@ -46,3 +46,35 @@ export const searchFailedMessage = (search: string): string =>
  * needs to see which search this belongs to.
  */
 export const noSearchMatchesMessage = (search: string): string => `No records match “${search}”.`;
+
+/** Shown in place of the grid when column filters (with or without search text) match nothing. */
+export const NO_FILTER_MATCHES_MESSAGE = "No records match these filters.";
+
+/** Shown when the filtered read was refused or failed; never a partial answer. */
+export const FILTER_FAILED_MESSAGE = "Couldn’t filter this dataset.";
+
+export const CLEAR_FILTERS_LABEL = "Clear filters";
+
+/** The heading over values offered from the rows read so far. */
+export const SEEN_VALUES_HEADING = "From rows loaded so far";
+
+/** What a blank value is called in the pick list. */
+export const EMPTY_VALUE_LABEL = "Empty";
+
+/** "3 selected on this page": a selection never reaches rows on other pages. */
+export const selectedOnThisPageLabel = (count: number): string => `${count} selected on this page`;
+
+/** "3 hidden" beside the Columns menu. */
+export const hiddenColumnsLabel = (count: number): string => `${count} hidden`;
+
+/** The row panel's title: a position in the dataset, or among the matches while narrowed. */
+export const rowPanelTitle = ({
+  position,
+  total,
+  isNarrowed,
+}: {
+  position: number;
+  total: number;
+  isNarrowed: boolean;
+}): string =>
+  `${isNarrowed ? "Match" : "Row"} ${formatRecordCount(position)} of ${formatRecordCount(total)}`;

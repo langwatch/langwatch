@@ -482,10 +482,24 @@ export interface DatasetRecordLookupInputSchema extends Named<
 export const datasetRecordLookupInputSchema: DatasetRecordLookupInputSchema =
   datasetRecordLookupInputSchemaDefinition;
 
+const datasetColumnFilterSchemaDefinition = z.object({
+  column: z.string().min(1),
+  operator: z.enum(["contains", "is"]),
+  value: z.string().max(1000),
+});
+export interface DatasetColumnFilterSchema extends Named<
+  typeof datasetColumnFilterSchemaDefinition
+> {}
+/** One condition on one column's cell text: `contains` ignores case, `is` is exact. */
+export const datasetColumnFilterSchema: DatasetColumnFilterSchema =
+  datasetColumnFilterSchemaDefinition;
+export type DatasetColumnFilter = z.infer<typeof datasetColumnFilterSchema>;
+
 const datasetPageInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   page: z.number().int().positive().default(1),
   limit: z.number().int().positive().max(DATASET_PAGE_LIMIT_MAX).default(50),
   search: z.string().optional(),
+  columnFilters: z.array(datasetColumnFilterSchema).max(50).optional(),
 });
 export interface DatasetPageInputSchema extends Named<typeof datasetPageInputSchemaDefinition> {}
 export const datasetPageInputSchema: DatasetPageInputSchema = datasetPageInputSchemaDefinition;

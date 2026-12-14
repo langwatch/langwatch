@@ -1,0 +1,328 @@
+/**
+ * @vitest-environment jsdom
+ * The dataset page's reading tools, transport mocked: column filters, hidden columns and the
+ * row panel, in the editor the page mounts with `reviewTools`.
+ * Spec: specs/datasets/dataset-review-table.feature
+ */
+import { setUiStorageReader } from "@langwatch/browser-host/storage";
+import type { DatasetColumns } from "@langwatch/dataset-contract";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { DatasetEditorTable } from "../../ui/sections/datasets/editor/dataset-editor-table.tsx";
+
+vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
+  useOrganizationTeamProject: () => ({
+    project: { id: "proj-1", slug: "acme-app" },
+    organization: { id: "org-1", name: "Acme" },
+    team: { id: "team-1", name: "Platform" },
+  }),
+}));
+
+const updateMutate = vi.fn();
+const listPaginatedQuery = vi.fn();
+const refetchSpy = vi.fn();
+const downloadAsync = vi.fn();
+
+vi.mock("../dataset-api.ts", () => ({ datasetApi: { useUtils: () => ({}) } }));
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: {
+    useUtils: () => ({}),
+    datasetRecord: {
+      getAll: { useQuery: (...args: unknown[]) => listPaginatedQuery(...args) },
+      listPaginated: { useQuery: (...args: unknown[]) => listPaginatedQuery(...args) },
+      update: { useMutation: () => ({ mutate: updateMutate }) },
+      deleteMany: { useMutation: () => ({ mutate: vi.fn() }) },
+      create: { useMutation: () => ({ mutate: vi.fn() }) },
+      download: { useMutation: () => ({ mutateAsync: downloadAsync, isLoading: false }) },
+    },
+    dataset: { upsert: { useMutation: () => ({ mutate: vi.fn(), isLoading: false }) } },
+  },
+}));
+
+type Row = { id: string; entry: Record<string, string> };
+type Filter = { column: string; operator: "contains" | "is"; value: string };
+type Request = { page?: number; search?: string; columnFilters?: Filter[] };
+
+const defaultColumns: DatasetColumns = [
+  { name: "label", type: "string" },
+  { name: "text", type: "string" },
+  { name: "meta", type: "json" },
+];
+
+const matchesFilter = (entry: Record<string, string>, filter: Filter) => {
+  const cell = entry[filter.column] ?? "";
+  return filter.operator === "is"
+    ? cell === filter.value
+    : cell.toLowerCase().includes(filter.value.toLowerCase());
+};
+
+/** Serves the page asked for, narrowed by search text and column filters as the server does. */
+const serve = (
+  records: Row[],
+  {
+    pageSize = 50,
+    columnTypes = defaultColumns,
+  }: { pageSize?: number; columnTypes?: DatasetColumns } = {},
+) => {
+  const requests: Request[] = [];
+  const cache = new Map<string, unknown>();
+  listPaginatedQuery.mockImplementation((input: Request) => {
+    const page = input?.page ?? 1;
+    const search = input?.search?.trim().toLowerCase();
+    const filters = input?.columnFilters ?? [];
+    const key = JSON.stringify([page, search, filters, columnTypes]);
+    requests.push({ page, search: input?.search, columnFilters: input?.columnFilters });
+    const cached = cache.get(key);
+    if (cached) return cached;
+    const matching = records.filter(
+      (r) =>
+        filters.every((filter) => matchesFilter(r.entry, filter)) &&
+        (!search || Object.values(r.entry).some((v) => v.toLowerCase().includes(search))),
+    );
+    const result = {
+      data: {
+        id: "ds",
+        name: "ds",
+        columnTypes,
+        count: matching.length,
+        totalPages: Math.ceil(matching.length / pageSize),
+        page,
+        datasetRecords: matching.slice((page - 1) * pageSize, page * pageSize),
+      },
+      isLoading: false,
+      refetch: refetchSpy,
+    };
+    cache.set(key, result);
+    return result;
+  });
+  return requests;
+};
+
+const makeRows = (count: number): Row[] =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `r${i}`,
+    entry: {
+      label: i % 3 === 0 ? "spam" : "ham",
+      text: i === 0 ? "please refund me" : `message ${i}`,
+      meta: i === 0 ? '{"a":1,"b":[2,3]}' : "",
+    },
+  }));
+
+const smallRows = makeRows(3);
+/** 120 rows: 40 spam; with a page size of 50 the dataset spans three pages. */
+const manyRows = makeRows(120);
+
+const renderEditor = () =>
+  renderWithDesignSystem(<DatasetEditorTable datasetId="ds" reviewTools />);
+
+const applyContains = async (
+  user: ReturnType<typeof userEvent.setup>,
+  column: string,
+  text: string,
+) => {
+  await user.click(await screen.findByRole("button", { name: `Filter ${column}` }));
+  await user.type(await screen.findByRole("textbox", { name: `${column} contains` }), text);
+  await user.click(screen.getByRole("button", { name: "Apply" }));
+};
+
+beforeEach(() => {
+  updateMutate.mockReset();
+  listPaginatedQuery.mockReset();
+  refetchSpy.mockReset();
+  downloadAsync.mockReset();
+  window.localStorage.clear();
+  setUiStorageReader("user-1");
+  listPaginatedQuery.mockReturnValue({ data: undefined, isLoading: false, refetch: vi.fn() });
+});
+
+afterEach(() => {
+  cleanup();
+  setUiStorageReader(undefined);
+});
+
+describe("given the dataset page's reading tools", () => {
+  describe("when I filter a column by text", () => {
+    /** @scenario Filtering from a column header asks the server for the matches */
+    it("asks the server for the filtered rows and reports N of the total", async () => {
+      const user = userEvent.setup();
+      const requests = serve(manyRows);
+      renderEditor();
+
+      await applyContains(user, "text", "refund");
+
+      await waitFor(() =>
+        expect(requests.at(-1)?.columnFilters).toEqual([
+          { column: "text", operator: "contains", value: "refund" },
+        ]),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId("dataset-row-count")).toHaveTextContent("1 of 120 records"),
+      );
+      expect(screen.getByText("text contains refund")).toBeInTheDocument();
+    });
+  });
+
+  describe("when I pick a value seen in the rows loaded", () => {
+    /** @scenario A value seen in the rows loaded can be picked in one click */
+    it("filters to exactly that value", async () => {
+      const user = userEvent.setup();
+      const requests = serve(smallRows);
+      renderEditor();
+
+      await user.click(await screen.findByRole("button", { name: "Filter label" }));
+      expect(await screen.findByText("From rows loaded so far")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "spam" }));
+
+      await waitFor(() =>
+        expect(requests.at(-1)?.columnFilters).toEqual([
+          { column: "label", operator: "is", value: "spam" },
+        ]),
+      );
+      // The list does not collapse to the chosen value once the filter is on.
+      await user.click(screen.getByRole("button", { name: "Edit filter label is spam" }));
+      expect(await screen.findByRole("button", { name: "ham" })).toBeInTheDocument();
+    });
+  });
+
+  describe("when two filters and a search are on", () => {
+    /** @scenario Two filters and a search narrow together and each can be removed */
+    it("removes one chip at a time and clears only the filters", async () => {
+      const user = userEvent.setup();
+      const requests = serve(manyRows);
+      renderEditor();
+
+      await applyContains(user, "label", "spam");
+      await waitFor(() => expect(screen.getByText("label contains spam")).toBeInTheDocument());
+      await applyContains(user, "text", "message");
+      await waitFor(() => expect(screen.getByText("text contains message")).toBeInTheDocument());
+      await user.type(screen.getByTestId("dataset-row-search"), "5");
+      await waitFor(() => expect(requests.at(-1)?.search).toBe("5"));
+      expect(requests.at(-1)?.columnFilters).toHaveLength(2);
+
+      await user.click(screen.getByRole("button", { name: "Remove filter label contains spam" }));
+      await waitFor(() => expect(requests.at(-1)?.columnFilters).toHaveLength(1));
+      expect(requests.at(-1)?.search).toBe("5");
+
+      await user.click(screen.getByRole("button", { name: "Clear filters" }));
+      await waitFor(() => expect(requests.at(-1)?.columnFilters).toBeUndefined());
+      expect(requests.at(-1)?.search).toBe("5");
+      expect(screen.getByTestId("dataset-row-search")).toHaveValue("5");
+    });
+  });
+
+  describe("when a column filter is on", () => {
+    /** @scenario No way to add a row is offered while filtered */
+    it("withdraws Add row and Add rows", async () => {
+      const user = userEvent.setup();
+      serve(smallRows);
+      renderEditor();
+      expect(await screen.findByTestId("add-row")).toBeInTheDocument();
+
+      await applyContains(user, "text", "message");
+
+      await waitFor(() => expect(screen.queryByTestId("add-row")).not.toBeInTheDocument());
+      expect(screen.queryByTestId("add-rows-from-csv")).not.toBeInTheDocument();
+    });
+
+    /** @scenario A filter that matches nothing says so plainly */
+    it("says no records match and offers Clear filters", async () => {
+      const user = userEvent.setup();
+      serve(smallRows);
+      renderEditor();
+
+      await applyContains(user, "text", "zzz");
+
+      const notice = await screen.findByTestId("dataset-filter-notice");
+      expect(notice).toHaveTextContent("No records match these filters.");
+      await user.click(within(notice).getByRole("button", { name: "Clear filters" }));
+      await waitFor(() => expect(screen.queryByTestId("dataset-filter-notice")).toBeNull());
+    });
+
+    /** @scenario Selecting rows says the selection is for this page */
+    it("says a selection is for this page when the dataset spans pages", async () => {
+      const user = userEvent.setup();
+      serve(manyRows);
+      renderEditor();
+
+      await user.click(await screen.findByLabelText("Select row 1"));
+
+      expect(await screen.findByTestId("dataset-selection-bar")).toHaveTextContent(
+        "1 selected on this page",
+      );
+    });
+  });
+
+  describe("when a filter is typed while a cell is selected", () => {
+    /** @scenario Typing a space in the filter box works while a cell is selected */
+    it("keeps the space, as the grid's key handler is not swallowing it", async () => {
+      const user = userEvent.setup();
+      serve(smallRows);
+      renderEditor();
+
+      await user.click(await screen.findByTestId("cell-0-label_0"));
+      await user.click(screen.getByRole("button", { name: "Filter text" }));
+      const box = await screen.findByRole("textbox", { name: "text contains" });
+      // Focused, not clicked: a click outside the grid would clear the selection by itself.
+      act(() => box.focus());
+      await user.keyboard("two words");
+
+      expect(box).toHaveValue("two words");
+    });
+  });
+
+  describe("when an edit has not finished saving", () => {
+    /** @scenario Filters wait for pending saves */
+    it("disables applying and removing a filter", async () => {
+      updateMutate.mockImplementation(() => undefined);
+      const user = userEvent.setup();
+      serve(smallRows);
+      renderEditor();
+      await applyContains(user, "label", "ham");
+      await screen.findByText("label contains ham");
+
+      await user.dblClick(await screen.findByTestId("cell-0-text_1"));
+      const editor = await screen.findByRole("textbox");
+      await user.clear(editor);
+      await user.type(editor, "edited{Enter}");
+
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Remove filter label contains ham" }),
+        ).toBeDisabled(),
+      );
+    });
+  });
+
+  describe("when the filtered column is no longer in the dataset", () => {
+    /** @scenario A filter on a column that is gone is dropped */
+    it("removes the filter", async () => {
+      const user = userEvent.setup();
+      serve(smallRows);
+      const view = renderEditor();
+      await applyContains(user, "text", "message");
+      await screen.findByText("text contains message");
+
+      serve(smallRows, { columnTypes: [{ name: "label", type: "string" }] });
+      view.rerender(<DatasetEditorTable datasetId="ds" reviewTools />);
+
+      await waitFor(() => expect(screen.queryByText("text contains message")).toBeNull());
+    });
+  });
+});
+
+describe("given the grid is lent with a dataset but without the reading tools", () => {
+  /** @scenario The lent grid is unchanged */
+  it("has no filter, Columns menu or open button", async () => {
+    serve(smallRows);
+    renderWithDesignSystem(<DatasetEditorTable datasetId="ds" />);
+
+    await screen.findByTestId("cell-0-label_0");
+    expect(screen.queryByRole("button", { name: /^Filter / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show or hide columns" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open row/ })).toBeNull();
+    expect(screen.getByTestId("dataset-row-search")).toBeInTheDocument();
+  });
+});

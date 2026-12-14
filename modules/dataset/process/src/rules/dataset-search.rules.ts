@@ -1,4 +1,7 @@
-import { DatasetTooLargeToSearchError } from "@langwatch/dataset-contract";
+import {
+  DatasetTooLargeToSearchError,
+  type DatasetColumnFilter,
+} from "@langwatch/dataset-contract";
 
 /** Row search by cell content value (not columns). Predicate shared to keep
  * same rows across storage layouts (s3_jsonl vs postgres).
@@ -28,24 +31,76 @@ export const normalizeDatasetSearch = (search: string | undefined | null): strin
   return trimmed ? trimmed : undefined;
 };
 
+/** What one row search asks: text over every cell, and/or conditions on named columns. */
+export type DatasetRowSearch = {
+  text?: string;
+  columnFilters?: readonly DatasetColumnFilter[];
+};
+
+/**
+ * Reduce the raw text and column filters to a search. Blank `contains` values are dropped;
+ * `is ""` is kept to find empty cells. Nothing left means an inactive search.
+ */
+export const buildDatasetRowSearch = ({
+  search,
+  columnFilters,
+}: {
+  search?: string | null;
+  columnFilters?: readonly DatasetColumnFilter[] | null;
+}): DatasetRowSearch => {
+  const text = normalizeDatasetSearch(search);
+  const filters: DatasetColumnFilter[] = [];
+  for (const filter of columnFilters ?? []) {
+    if (filter.operator === "is") {
+      filters.push(filter);
+      continue;
+    }
+    const value = filter.value.trim();
+    if (value) filters.push({ ...filter, value });
+  }
+  return { text, columnFilters: filters.length > 0 ? filters : undefined };
+};
+
+/** Whether a search asks for anything: text, or at least one column filter. */
+export const isDatasetRowSearchActive = (search: DatasetRowSearch): boolean =>
+  !!search.text || (search.columnFilters?.length ?? 0) > 0;
+
+/** A cell as the editor shows it: empty for null, the string itself, JSON text otherwise. */
+const cellText = (value: unknown): string => {
+  if (value === null || value === undefined) return "";
+  return typeof value === "string" ? value : safeStringifyValue(value);
+};
+
+const matchesColumnFilter = (
+  entry: Record<string, unknown>,
+  filter: DatasetColumnFilter,
+): boolean => {
+  const text = cellText(Object.hasOwn(entry, filter.column) ? entry[filter.column] : undefined);
+  if (filter.operator === "is") return text === filter.value;
+  return text.toLowerCase().includes(filter.value.toLowerCase());
+};
+
 /** Search matches cell values only (not columns), case-insensitive. Non-string
- * values stringified; null/undefined never match.
+ * values stringified; null/undefined never match. Column filters must all hold too.
  */
 export const matchesDatasetSearch = ({
   entry,
   search,
 }: {
   entry: Record<string, unknown>;
-  search: string;
+  search: DatasetRowSearch;
 }): boolean => {
   // `entry` is whatever was stored: `adaptS3JsonlRecord` assigns it straight
   // from a JSONL line with no shape check, so a line of `null` or a bare scalar
-  // reaches here. Ordinary paging tolerates such a row and renders it blank —
-  // a search must not be the one path that throws on it, because throwing here
-  // fails the WHOLE search rather than skipping the one unreadable row.
+  // reaches here. A search must not throw on it, because that fails the WHOLE
+  // search rather than skipping the one unreadable row.
   if (entry === null || typeof entry !== "object") return false;
 
-  const needle = search.toLowerCase();
+  for (const filter of search.columnFilters ?? []) {
+    if (!matchesColumnFilter(entry, filter)) return false;
+  }
+  if (!search.text) return true;
+  const needle = search.text.toLowerCase();
 
   return Object.values(entry).some((value) => {
     if (value === null || value === undefined) return false;
