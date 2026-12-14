@@ -25,7 +25,10 @@ export function money(usd: number): string {
   return `$${usd.toFixed(2)}`;
 }
 
-/** Rounds up at the precision `money` prints, so a shown maximum never undercuts the charge. */
+/**
+ * Rounds up at the precision `money` prints, so a shown maximum never undercuts the charge.
+ * The confirm dialog has its own copy (`roundUpToCent`), as the SDK cannot import app code.
+ */
 export function roundUpUsd({ usd }: { usd: number }): number {
   const scale = usd < 0.01 ? 10_000 : 100;
   return Math.ceil(usd * scale - 1e-9) / scale;

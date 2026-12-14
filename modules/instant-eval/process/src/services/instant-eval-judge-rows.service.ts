@@ -17,6 +17,7 @@ import {
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
+  type InstantEvalQuestion,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -38,6 +39,8 @@ import type {
   EvalResultsRecallService,
   EvalResultsSourceReference,
 } from "./eval-results-recall.service.ts";
+
+const UTF8 = new TextEncoder();
 
 /**
  * Classifications one batch of rows keeps in flight. High enough that the judge's own token
@@ -257,13 +260,12 @@ export class InstantEvalJudgeRowsService {
     questions,
   }: {
     unit: InstantEvalJudgementUnit;
-    questions: unknown;
+    questions: readonly InstantEvalQuestion[];
   }): number {
-    const encoder = new TextEncoder();
     return this.#classifierCostNanoUsd(
       instantEvalClassifierSendWorstCaseTokens({
-        textBytes: encoder.encode(unit.text).length,
-        questionsBytes: encoder.encode(JSON.stringify(questions)).length,
+        textBytes: UTF8.encode(unit.text).length,
+        questionsBytes: UTF8.encode(JSON.stringify(questions)).length,
       }),
     );
   }

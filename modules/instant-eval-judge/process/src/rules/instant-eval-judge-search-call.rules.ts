@@ -65,10 +65,17 @@ export function instantEvalJudgeSearchCallOf({
   return { outcome: "routed", ceilingNanoUsd };
 }
 
-/** Whether any search slot, in any mode, can reach a backend that is not the hosted classifier. */
+/**
+ * Whether any search slot, in a mode the route can reach, has a backend that is not the hosted
+ * classifier. The route names no mode, so only modes up to the default one are ever used.
+ */
 function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
+  const reachableModes = INSTANT_EVAL_JUDGE_MODES.slice(
+    0,
+    INSTANT_EVAL_JUDGE_MODES.indexOf(table.defaultMode.search) + 1,
+  );
   return Object.values(table.routes.search).some((slot) =>
-    INSTANT_EVAL_JUDGE_MODES.some((mode) => {
+    reachableModes.some((mode) => {
       const entry = slot[mode];
       if (!entry) return false;
       return instantEvalJudgeEntryBackends(entry).some(

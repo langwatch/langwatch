@@ -97,6 +97,26 @@ describe("the routed search call", () => {
     });
   });
 
+  /** @scenario "A call with no search table sends no route" */
+  it("is unrouted when an LLM sits only in a mode above the search default", () => {
+    const base = syntheticRouteTable();
+    const classifierOnly = { instant: { primary: "decision-b" } };
+    const table = {
+      ...base,
+      defaultMode: { ...base.defaultMode, search: "instant" as const },
+      routes: {
+        ...base.routes,
+        search: {
+          short: { ...classifierOnly, balanced: { primary: "llm-b" } },
+          medium: classifierOnly,
+          long: classifierOnly,
+          arithmetic: classifierOnly,
+        },
+      },
+    } as typeof base;
+    expect(callOf({ table })).toEqual({ outcome: "unrouted" });
+  });
+
   /** @scenario "A routed call is held at its worst case" */
   it("counts every send of a gated plan, so it ceilings above an ungated one", () => {
     const gated = callOf({ table: gatedRouteTable() });

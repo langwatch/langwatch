@@ -36,6 +36,14 @@ export function formatUsd(amount: number): string {
   return `${amount.toFixed(2)} USD`;
 }
 
+/**
+ * Rounds up to the cent `formatUsd` prints, so a shown maximum never undercuts the charge. The
+ * epsilon absorbs float noise. The CLI has its own copy, as the SDK cannot import app code.
+ */
+export function roundUpToCent({ usd }: { usd: number }): number {
+  return Math.ceil(usd * 100 - 1e-9) / 100;
+}
+
 export function InstantEvalConfirmDialog({
   confirmation,
   isStarting,
@@ -106,7 +114,7 @@ export function InstantEvalConfirmDialog({
               >
                 {formatUsd(
                   confirmation.isPriceMaximum
-                    ? Math.ceil(confirmation.priceUsd * 100 - 1e-9) / 100
+                    ? roundUpToCent({ usd: confirmation.priceUsd })
                     : confirmation.priceUsd,
                 )}
               </Text>
