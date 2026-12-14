@@ -55,6 +55,7 @@ describe("ScenarioProcessorService.handleSucceeded", () => {
       cancellations: new SilentCancellations(),
       childProcesses: {} as ScenarioChildBootstrap,
       metrics: new SilentMetrics(),
+      batchStops: { isStopped: async () => false },
     });
   });
 

@@ -10,7 +10,6 @@ import {
 } from "../../../../model/run-parameter-rows.ts";
 import { checkConnectorForm, formFromAgent } from "../connector-form.ts";
 import { CALL_STARTER } from "../connector-starters.ts";
-import { BLANK_FIXTURE_TYPE_ROW, editedFixtureTypeRows } from "../fixture-type-rows.ts";
 
 describe("formFromAgent", () => {
   describe("given a saved config the schema now refuses", () => {
@@ -42,7 +41,6 @@ describe("formFromAgent", () => {
         secretNames,
         timeoutSeconds: "30",
         runParameters: { rows: [], touched: false },
-        fixtureTypes: { rows: [], touched: false },
         kept: { fixturesDatasetId: "dataset_1", description: "kept as stored" },
       });
       expect(form.callCode).not.toBe(CALL_STARTER);
@@ -107,108 +105,30 @@ describe("checkConnectorForm", () => {
   });
 });
 
-describe("given a connector's fixture types", () => {
+describe("given a connector saved with fixture types", () => {
   const call = { language: "python", code: "call()" };
   const users = {
     name: "users",
     list: true,
-    description: "Shop users",
-    schema: {
-      type: "object",
-      properties: { role: { type: "string", default: "member" } },
-      required: [],
-    },
+    schema: { type: "object", properties: { role: { type: "string", default: "member" } } },
   };
   const saved = {
     name: "Shop connector",
-    config: { call, secretNames: [], fixtureTypes: [users], fixturesDatasetId: "dataset_1" },
+    config: { call, secretNames: [], fixtureTypes: [users, "unreadable"], fixturesDatasetId: "d1" },
   };
 
-  /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-  it("loads each stored fixture type into a row", () => {
+  /** @scenario "The connector editor form writes a saved connector's fixture types back unchanged" */
+  it("keeps the stored fixture types out of the form and writes them back unchanged", () => {
     const form = formFromAgent(saved);
 
-    expect(form.fixtureTypes.rows).toEqual([
-      {
-        name: "users",
-        list: true,
-        description: "Shop users",
-        schemaText: JSON.stringify(users.schema, null, 2),
-      },
-    ]);
-    expect(form.fixtureTypes.touched).toBe(false);
+    expect(form.kept).toEqual({ fixtureTypes: saved.config.fixtureTypes, fixturesDatasetId: "d1" });
+    expect(checkConnectorForm(form)).toEqual({ ok: true, config: saved.config });
   });
 
-  /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-  it("writes the stored fixture types and fixtures dataset back unchanged while untouched", () => {
-    const check = checkConnectorForm(formFromAgent(saved));
-
-    expect(check).toEqual({ ok: true, config: saved.config });
-  });
-
-  /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-  it("saves edited rows as checked fixture types", () => {
-    const form = formFromAgent(saved);
-    const usersRow = {
-      name: "users",
-      list: true,
-      description: "",
-      schemaText: JSON.stringify(users.schema),
-    };
-    const check = checkConnectorForm({
-      ...form,
-      fixtureTypes: editedFixtureTypeRows({
-        rows: [usersRow, { ...BLANK_FIXTURE_TYPE_ROW, name: "project" }],
-      }),
-    });
-
-    expect(check.ok && check.config.fixtureTypes).toEqual([
-      { name: "users", list: true, schema: users.schema },
-      {
-        name: "project",
-        list: false,
-        schema: { type: "object", properties: {}, required: [] },
-      },
-    ]);
-  });
-
-  /** @scenario "The connector editor form keeps a saved connector's fixture types" */
-  it("saves no fixtureTypes key for a new connector that declares none", () => {
+  /** @scenario "The connector editor form writes a saved connector's fixture types back unchanged" */
+  it("saves no fixtureTypes key for a new connector", () => {
     const check = checkConnectorForm(formFromAgent({ name: "New", config: { call } }));
 
     expect(check.ok && "fixtureTypes" in check.config).toBe(false);
-  });
-
-  it("refuses a row with an empty name or a schema that is not JSON, per row", () => {
-    const form = formFromAgent(saved);
-    const check = checkConnectorForm({
-      ...form,
-      fixtureTypes: editedFixtureTypeRows({
-        rows: [
-          { ...BLANK_FIXTURE_TYPE_ROW, name: " " },
-          { ...BLANK_FIXTURE_TYPE_ROW, name: "orders", schemaText: "{" },
-        ],
-      }),
-    });
-
-    expect(!check.ok && check.errors.fixtureTypes?.rows).toEqual([
-      "Enter a fixture type name.",
-      "The schema is not valid JSON.",
-    ]);
-  });
-
-  it("puts a name a run parameter also declares on its row", () => {
-    const form = formFromAgent({
-      ...saved,
-      config: { ...saved.config, runParameters: [{ name: "users" }], fixtureTypes: [] },
-    });
-    const check = checkConnectorForm({
-      ...form,
-      fixtureTypes: editedFixtureTypeRows({ rows: [{ ...BLANK_FIXTURE_TYPE_ROW, name: "users" }] }),
-    });
-
-    expect(!check.ok && check.errors.fixtureTypes?.rows[0]).toBe(
-      '"users" is declared as both a run parameter and a fixture type',
-    );
   });
 });

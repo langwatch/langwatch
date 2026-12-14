@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-03 (updated 2026-12-01)
 
-**Status:** Proposed. The Connector is built on main, and this ADR records it. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below.
+**Status:** Proposed. The Connector is built on main, and this ADR records it. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below. Fixture types are superseded by [ADR-230](./230-scenario-fixtures-are-dropped.md): a connector declares none, and a stored `fixtureTypes` is kept and ignored.
 
 ## What the owner asked for
 

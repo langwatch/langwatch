@@ -57,13 +57,15 @@ const TRACES: UngatedViewDefinition = {
   timeColumn: "OccurredAt",
   freshness: PROJECTION_FRESHNESS,
   // Not grouped on `OccurredAt`: a row folded before the anchor froze (ADR-071) may have moved
-  // it, and the view keeps one row per trace (analytics ADR-006). No floor: a newer version may
-  // carry an earlier anchor (analytics ADR-006, amendment 2026-11-16).
+  // it, and the view keeps one row per trace (analytics ADR-006). A newer version may carry an
+  // earlier anchor, so the floor is keyed, not stable (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "TraceId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "OccurredAt",
+    floorKind: "keyed",
   },
   columns: [
     {
@@ -554,13 +556,16 @@ const EVALUATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "ScheduledAt",
   freshness: PROJECTION_FRESHNESS,
-  // No floor: a newer version may carry an earlier ScheduledAt (analytics ADR-006, amendment
-  // 2026-11-16).
+  // A newer version may carry an earlier ScheduledAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "EvaluationId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "ScheduledAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {
@@ -679,6 +684,53 @@ const EVALUATIONS: UngatedViewDefinition = {
         "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
       sourceColumns: ["EvaluatorVersion"],
     },
+    {
+      name: "Origin",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
+      sourceColumns: ["Origin"],
+      nullIsValue: true,
+    },
+    {
+      name: "Engine",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+      sourceColumns: ["Engine"],
+      nullIsValue: true,
+    },
+    {
+      name: "JudgedOn",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+      sourceColumns: ["JudgedOn"],
+      nullIsValue: true,
+    },
+    {
+      name: "Reason",
+      type: "Nullable(String)",
+      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      sourceColumns: ["Reason"],
+      nullIsValue: true,
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description:
+        "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+      sourceColumns: ["ConversationId"],
+      nullIsValue: true,
+    },
+    {
+      name: "CostUsd",
+      type: "Nullable(Float64)",
+      unit: "USD",
+      description:
+        "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+      sourceColumns: ["CostUsd"],
+    },
   ],
 };
 
@@ -691,11 +743,16 @@ const SIMULATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "ScenarioRunId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // A newer version may carry an earlier StartedAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "ScenarioRunId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {
@@ -1941,10 +1998,16 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "SessionId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // StartedAt is the minimum of the session's signals, so a newer version may carry an earlier
+  // one (ADR-071), and the dedup groups by the grain, not StartedAt. The floor is keyed: it keeps
+  // every version of a session with any version from the bound (analytics ADR-006, 2026-12-11).
   dedup: {
     strategy: "in-tuple",
     keyColumns: ["TenantId", "StartedAt", "SessionId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
   },
   columns: [
     {
@@ -2511,11 +2574,15 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
- * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`).
- * One aggregation and a plain join, so a session filter reaches it. A prompt hook's set starts
- * at the newest prompt within 30 s, if no earlier declaration followed it.
+ * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`); a
+ * prompt hook's set starts at the newest prompt within 30 s, if no earlier declaration followed it.
+ * Given a floored twin's bound: only sessions with a row from it, over all their history (ADR-005).
  */
-function attributeDeclarationsSql(table: string): string {
+function attributeDeclarationsSql(table: string, floor?: string): string {
+  const windowSessions =
+    floor === undefined
+      ? ""
+      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${table} WHERE TimeUnixMs >= ${floor})`;
   return `SELECT TenantId, SessionId,
   arrayMap(
     (declared, i) -> if(
@@ -2532,7 +2599,7 @@ FROM (
     arraySort(declared -> declared.1, groupArrayIf(
       (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
   FROM ${table}
-  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')
+  WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
   GROUP BY TenantId, SessionId
 )`;
 }
@@ -2554,6 +2621,7 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "TimeUnixMs",
   },
   join: {
     table: "coding_agent_session_events",
@@ -3139,6 +3207,12 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
       EvaluatorVersion: "inherit",
+      Origin: "inherit",
+      Engine: "inherit",
+      JudgedOn: "inherit",
+      Reason: { content: "output" },
+      ConversationId: "inherit",
+      CostUsd: { access: { allOf: ["cost:view"] } },
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -4385,6 +4459,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       PassRateBps: "inherit",
       PassedCount: "inherit",
       GradedCount: "inherit",
+      // Run-view plumbing (the runs a capped suite run holds back), not an analytics fact.
+      HeldBackRuns: "omit",
       CreatedAt: "inherit",
       UpdatedAt: "inherit",
       StartedAt: "inherit",

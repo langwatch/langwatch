@@ -631,7 +631,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
 
     /** @scenario "An unrouted judged query is held at the classifier's published rate" */
     it("holds an unrouted query at the classifier's published rate, so 0.30 USD left still runs it", async () => {
-      // 0.70 USD of the 1 USD free budget is spent: 0.2184 fits, a 0.52 hold at 0.10 per million would not.
+      // 0.70 USD of the 1 USD free budget is spent: a 0.2184 hold fits, 0.52 would not.
       const { service, judge, events } = harness({ spentNanoUsd: 0.7 * NANO });
 
       const judged = await service.judgeQuery({

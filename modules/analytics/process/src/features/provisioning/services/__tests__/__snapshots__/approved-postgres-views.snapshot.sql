@@ -1953,6 +1953,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -1976,6 +1977,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2001,6 +2003,8 @@ SELECT
   "m"."lastError" AS "LastError",
   "m"."lastModel" AS "LastModel",
   "m"."origin" AS "Origin",
+  "m"."scopeType" AS "ScopeType",
+  "m"."visibility" AS "Visibility",
   "m"."pendingHandoffTurnId" AS "PendingHandoffTurnId",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."ciFollowUpsInARow" AS "CiFollowUpsInARow",
@@ -2011,7 +2015,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true);
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team');
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
     DROP VIEW IF EXISTS "public"."lwql_langy_conversation_projections";
@@ -2033,6 +2037,8 @@ SELECT
   "m"."lastError" AS "LastError",
   "m"."lastModel" AS "LastModel",
   "m"."origin" AS "Origin",
+  "m"."scopeType" AS "ScopeType",
+  "m"."visibility" AS "Visibility",
   "m"."pendingHandoffTurnId" AS "PendingHandoffTurnId",
   "m"."archivedAt" AS "ArchivedAt",
   "m"."ciFollowUpsInARow" AS "CiFollowUpsInARow",
@@ -2043,7 +2049,7 @@ SELECT
   "m"."lastEventId" AS "LastEventId",
   "m"."projectionVersion" AS "ProjectionVersion"
 FROM "public"."LangyConversationProjection" AS "m"
-WHERE ("m"."isShared" = true);
+WHERE ("m"."isShared" = true AND "m"."visibility" IS DISTINCT FROM 'team');
 END
 $lwql$;
 
@@ -2076,6 +2082,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2106,6 +2113,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2132,6 +2140,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2155,6 +2164,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -2181,6 +2191,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 EXCEPTION
   WHEN feature_not_supported OR invalid_table_definition THEN
@@ -2204,6 +2215,7 @@ WHERE (EXISTS (
   WHERE "c"."projectId" = "m"."projectId"
     AND "c"."conversationId" = "m"."conversationId"
     AND "c"."isShared" = true
+    AND "c"."visibility" IS DISTINCT FROM 'team'
 ));
 END
 $lwql$;
@@ -3164,6 +3176,7 @@ SELECT
   "m"."judgeModel" AS "JudgeModel",
   "m"."traceQuietPeriodMs" AS "TraceQuietPeriodMs",
   "m"."traceWaitTimeoutMs" AS "TraceWaitTimeoutMs",
+  "m"."maxParallel" AS "MaxParallel",
   "m"."kind" AS "Kind",
   "m"."scope" AS "ScopeConfig",
   "m"."fields" AS "Fields",
@@ -3192,6 +3205,7 @@ SELECT
   "m"."judgeModel" AS "JudgeModel",
   "m"."traceQuietPeriodMs" AS "TraceQuietPeriodMs",
   "m"."traceWaitTimeoutMs" AS "TraceWaitTimeoutMs",
+  "m"."maxParallel" AS "MaxParallel",
   "m"."kind" AS "Kind",
   "m"."scope" AS "ScopeConfig",
   "m"."fields" AS "Fields",

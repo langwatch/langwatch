@@ -3744,62 +3744,6 @@
           }
         ]
       },
-      "__hoisted0": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "object",
-              "array",
-              "string",
-              "number",
-              "integer",
-              "boolean",
-              "null"
-            ]
-          },
-          "description": {
-            "type": "string",
-            "maxLength": 500
-          },
-          "default": {
-            "$ref": "#/components/schemas/JsonValue"
-          },
-          "enum": {
-            "minItems": 1,
-            "maxItems": 50,
-            "type": "array",
-            "items": {
-              "type": [
-                "string",
-                "number",
-                "boolean",
-                "null"
-              ]
-            }
-          },
-          "properties": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/__hoisted0"
-            }
-          },
-          "required": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "items": {
-            "$ref": "#/components/schemas/__hoisted0"
-          }
-        },
-        "additionalProperties": false
-      },
       "JsonValue": {
         "anyOf": [
           {
@@ -5522,10 +5466,35 @@
                                   "type": "string"
                                 },
                                 "defaultValue": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 },
                                 "secret": {
@@ -5559,37 +5528,6 @@
                               "additionalProperties": false
                             },
                             "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                          },
-                          "fixtureTypes": {
-                            "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
-                            }
                           },
                           "owner": {
                             "anyOf": [
@@ -6011,10 +5949,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -6048,37 +6011,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -6590,14 +6522,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7034,14 +6989,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7386,14 +7364,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -7879,14 +7880,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -8469,14 +8493,37 @@
                                 "defaultValue": {
                                   "anyOf": [
                                     {
-                                      "type": "string",
-                                      "maxLength": 4096
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 4096
+                                        },
+                                        {
+                                          "type": "number"
+                                        },
+                                        {
+                                          "type": "boolean"
+                                        }
+                                      ]
                                     },
                                     {
-                                      "type": "number"
-                                    },
-                                    {
-                                      "type": "boolean"
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
                                     }
                                   ]
                                 },
@@ -8588,36 +8635,9 @@
                             "minLength": 1
                           },
                           "fixtureTypes": {
-                            "description": "The fixture entity types this connector's setup creates, up to 20: name, list, description and a JSON Schema whose defaults fill the fields a scenario leaves out.",
-                            "maxItems": 20,
+                            "description": "Deprecated and ignored. Kept so stored configs read and save unchanged.",
                             "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "name": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 64,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                },
-                                "list": {
-                                  "type": "boolean"
-                                },
-                                "description": {
-                                  "type": "string",
-                                  "maxLength": 500
-                                },
-                                "schema": {
-                                  "$ref": "#/components/schemas/__hoisted0"
-                                }
-                              },
-                              "required": [
-                                "name",
-                                "list",
-                                "schema"
-                              ],
-                              "additionalProperties": false
-                            }
+                            "items": {}
                           },
                           "timeoutMs": {
                             "type": "integer",
@@ -8733,10 +8753,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -8770,37 +8815,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9193,10 +9207,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9230,37 +9269,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -9679,10 +9687,35 @@
                             "type": "string"
                           },
                           "defaultValue": {
-                            "type": [
-                              "string",
-                              "number",
-                              "boolean"
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "propertyNames": {
+                                      "type": "string"
+                                    },
+                                    "additionalProperties": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  },
+                                  {
+                                    "type": "array",
+                                    "items": {
+                                      "$ref": "#/components/schemas/JsonValue"
+                                    }
+                                  }
+                                ]
+                              }
                             ]
                           },
                           "secret": {
@@ -9716,37 +9749,6 @@
                         "additionalProperties": false
                       },
                       "description": "The run parameters the agent declares: a connected agent from its function signature, any other kind except voice from runParameters in its config. Each has a name, type, options, default and description. Empty when it declares none."
-                    },
-                    "fixtureTypes": {
-                      "description": "The fixture entity types a Scenario Connector declares, each with a JSON Schema whose defaults fill the fields a scenario leaves out. Empty for every other kind.",
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 64,
-                            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                          },
-                          "list": {
-                            "type": "boolean"
-                          },
-                          "description": {
-                            "type": "string",
-                            "maxLength": 500
-                          },
-                          "schema": {
-                            "$ref": "#/components/schemas/__hoisted0"
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "list",
-                          "schema"
-                        ],
-                        "additionalProperties": false
-                      }
                     },
                     "owner": {
                       "anyOf": [
@@ -10704,17 +10706,42 @@
                     "maxLength": 255
                   },
                   "params": {
-                    "description": "Run parameter values by name, as JSON scalars.",
+                    "description": "Run parameter values by name: JSON scalars, objects or lists.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string",
                       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                     },
                     "additionalProperties": {
-                      "type": [
-                        "string",
-                        "number",
-                        "boolean"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            },
+                            {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/JsonValue"
+                              }
+                            }
+                          ]
+                        }
                       ]
                     }
                   },
@@ -10738,38 +10765,6 @@
                       },
                       "batchRunId": {
                         "type": "string"
-                      },
-                      "fixtures": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string",
-                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                        },
-                        "additionalProperties": {
-                          "anyOf": [
-                            {
-                              "type": "object",
-                              "propertyNames": {
-                                "type": "string"
-                              },
-                              "additionalProperties": {
-                                "$ref": "#/components/schemas/JsonValue"
-                              }
-                            },
-                            {
-                              "type": "array",
-                              "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
-                              }
-                            }
-                          ]
-                        }
                       }
                     }
                   },
@@ -11272,10 +11267,35 @@
                                   "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
                                 },
                                 "additionalProperties": {
-                                  "type": [
-                                    "string",
-                                    "number",
-                                    "boolean"
+                                  "anyOf": [
+                                    {
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "number"
+                                    },
+                                    {
+                                      "type": "boolean"
+                                    },
+                                    {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "propertyNames": {
+                                            "type": "string"
+                                          },
+                                          "additionalProperties": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        },
+                                        {
+                                          "type": "array",
+                                          "items": {
+                                            "$ref": "#/components/schemas/JsonValue"
+                                          }
+                                        }
+                                      ]
+                                    }
                                   ]
                                 }
                               },
@@ -11316,38 +11336,6 @@
                                   },
                                   "batchRunId": {
                                     "type": "string"
-                                  },
-                                  "fixtures": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string",
-                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
-                                    },
-                                    "additionalProperties": {
-                                      "anyOf": [
-                                        {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
-                                        },
-                                        {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
-                                          }
-                                        }
-                                      ]
-                                    }
                                   }
                                 },
                                 "additionalProperties": false
@@ -33321,7 +33309,7 @@
             }
           }
         },
-        "description": "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema; their SQL is governed at run time by LW.query inside the sandbox, not at save.",
+        "description": "Saves a React source file and the named LangWatchQL queries it runs as one dashboard widget, with an optional description the card shows behind its info icon and an optional prompt Langy is drafted with when asked about it. `source` records where the widget came from; without it, the widget is recorded as made through the API. The queries' shape is validated against the widget schema, and their SQL runs only when the widget renders, through LW.query inside the sandbox. While release_lwql_require_time_bound is on for every project a query reads, a query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
         "summary": "Create a dashboard widget",
         "tags": [
           "Analytics / LangWatchQL"
@@ -34947,7 +34935,7 @@
             }
           }
         },
-        "description": "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused.",
+        "description": "Changes a dashboard widget's name, code, queries, description or source. A field the body leaves out keeps its stored value, so code alone keeps the queries and the source is kept unless the body names one. A body with none of these fields is refused. While release_lwql_require_time_bound is on for every project a query reads, a sent query that reads a whole-history view with no usable lower bound on its time column is refused here with the TIME_RANGE_REQUIRED violation its run would get.",
         "summary": "Update a dashboard widget",
         "tags": [
           "Analytics / LangWatchQL"
@@ -110096,6 +110084,372 @@
                       "platformUrl": {
                         "type": "string",
                         "format": "uri"
+                      },
+                      "query": {
+                        "description": "The LangWatchQL statement, where the project has the query fields.",
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 20000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "endRule": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "onEndedAttribute": {
+                                "type": "boolean"
+                              },
+                              "alsoEndsWhen": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 4000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "quietMinutes": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 10080
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "onEndedAttribute",
+                              "alsoEndsWhen",
+                              "quietMinutes"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "schedule": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "cron": {
+                                "type": "string"
+                              },
+                              "timezone": {
+                                "type": "string"
+                              },
+                              "windowDays": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 90
+                              }
+                            },
+                            "required": [
+                              "cron",
+                              "timezone",
+                              "windowDays"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "dailyCapUsd": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "cappedUntil": {
+                        "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "matchPlan": {
+                        "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "version": {
+                                "type": "number",
+                                "enum": [
+                                  1,
+                                  2
+                                ]
+                              },
+                              "mode": {
+                                "type": "string",
+                                "enum": [
+                                  "streaming",
+                                  "microbatch",
+                                  "conversation_end",
+                                  "scheduled"
+                                ]
+                              },
+                              "conditions": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "text": {
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "type": "string",
+                                      "enum": [
+                                        "attribute",
+                                        "trace_field",
+                                        "model",
+                                        "text_contains",
+                                        "span",
+                                        "evaluation",
+                                        "period",
+                                        "custom"
+                                      ]
+                                    },
+                                    "reads": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace",
+                                          "trace_content",
+                                          "spans",
+                                          "span_content",
+                                          "evaluations"
+                                        ]
+                                      }
+                                    },
+                                    "runsOn": {
+                                      "type": "string",
+                                      "enum": [
+                                        "arriving_trace",
+                                        "trace_microbatch",
+                                        "conversation",
+                                        "window"
+                                      ]
+                                    },
+                                    "dependsOn": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "filter": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "text",
+                                    "kind",
+                                    "reads",
+                                    "runsOn",
+                                    "dependsOn"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "end": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "onEndedAttribute": {
+                                        "type": "boolean"
+                                      },
+                                      "quietMinutes": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "conditions": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "text": {
+                                              "type": "string"
+                                            },
+                                            "kind": {
+                                              "type": "string",
+                                              "enum": [
+                                                "attribute",
+                                                "trace_field",
+                                                "model",
+                                                "text_contains",
+                                                "span",
+                                                "evaluation",
+                                                "period",
+                                                "custom"
+                                              ]
+                                            },
+                                            "reads": {
+                                              "type": "array",
+                                              "items": {
+                                                "type": "string",
+                                                "enum": [
+                                                  "trace",
+                                                  "trace_content",
+                                                  "spans",
+                                                  "span_content",
+                                                  "evaluations"
+                                                ]
+                                              }
+                                            },
+                                            "runsOn": {
+                                              "type": "string",
+                                              "enum": [
+                                                "arriving_trace",
+                                                "trace_microbatch",
+                                                "conversation",
+                                                "window"
+                                              ]
+                                            },
+                                            "dependsOn": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "filter": {
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "text",
+                                            "kind",
+                                            "reads",
+                                            "runsOn",
+                                            "dependsOn"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "onEndedAttribute",
+                                      "quietMinutes",
+                                      "conditions"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reads": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "trace",
+                                    "trace_content",
+                                    "spans",
+                                    "span_content",
+                                    "evaluations"
+                                  ]
+                                }
+                              },
+                              "dependsOn": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "variables": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "name": {
+                                      "type": "string"
+                                    },
+                                    "appFunction": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "text": {
+                                      "type": "string"
+                                    },
+                                    "source": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "trace_input",
+                                            "trace_output",
+                                            "trace_id",
+                                            "conversation_id",
+                                            "trace_digest"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "name",
+                                    "appFunction",
+                                    "text"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "version",
+                              "mode",
+                              "conditions",
+                              "end",
+                              "reads",
+                              "dependsOn",
+                              "variables"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -110252,6 +110606,372 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "enum": [
+                                1,
+                                2
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110381,10 +111101,13 @@
                   },
                   "level": {
                     "default": "trace",
+                    "description": "trace, conversation (sent as thread before), or batch.",
                     "type": "string",
                     "enum": [
                       "trace",
-                      "thread"
+                      "thread",
+                      "conversation",
+                      "batch"
                     ]
                   },
                   "threadIdleTimeout": {
@@ -110406,6 +111129,108 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "query": {
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endRule": {
+                    "description": "When a conversation ends, at level conversation.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "onEndedAttribute": {
+                            "type": "boolean"
+                          },
+                          "alsoEndsWhen": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "quietMinutes": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "onEndedAttribute",
+                          "alsoEndsWhen",
+                          "quietMinutes"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "schedule": {
+                    "description": "When a batch runs and over how many days, at level batch.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "type": "string"
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone",
+                          "windowDays"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dailyCapUsd": {
+                    "description": "The most the online evaluation spends in a UTC day; null for no cap.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
                       },
                       {
                         "type": "null"
@@ -110529,6 +111354,372 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "enum": [
+                                1,
+                                2
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110718,6 +111909,372 @@
                     "platformUrl": {
                       "type": "string",
                       "format": "uri"
+                    },
+                    "query": {
+                      "description": "The LangWatchQL statement, where the project has the query fields.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "endRule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "onEndedAttribute": {
+                              "type": "boolean"
+                            },
+                            "alsoEndsWhen": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 4000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "quietMinutes": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10080
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "onEndedAttribute",
+                            "alsoEndsWhen",
+                            "quietMinutes"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "schedule": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "cron": {
+                              "type": "string"
+                            },
+                            "timezone": {
+                              "type": "string"
+                            },
+                            "windowDays": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 90
+                            }
+                          },
+                          "required": [
+                            "cron",
+                            "timezone",
+                            "windowDays"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "dailyCapUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "cappedUntil": {
+                      "description": "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "matchPlan": {
+                      "description": "Which conditions run on the arriving trace and which need the conversation or the window.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "version": {
+                              "type": "number",
+                              "enum": [
+                                1,
+                                2
+                              ]
+                            },
+                            "mode": {
+                              "type": "string",
+                              "enum": [
+                                "streaming",
+                                "microbatch",
+                                "conversation_end",
+                                "scheduled"
+                              ]
+                            },
+                            "conditions": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "attribute",
+                                      "trace_field",
+                                      "model",
+                                      "text_contains",
+                                      "span",
+                                      "evaluation",
+                                      "period",
+                                      "custom"
+                                    ]
+                                  },
+                                  "reads": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "enum": [
+                                        "trace",
+                                        "trace_content",
+                                        "spans",
+                                        "span_content",
+                                        "evaluations"
+                                      ]
+                                    }
+                                  },
+                                  "runsOn": {
+                                    "type": "string",
+                                    "enum": [
+                                      "arriving_trace",
+                                      "trace_microbatch",
+                                      "conversation",
+                                      "window"
+                                    ]
+                                  },
+                                  "dependsOn": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "filter": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "text",
+                                  "kind",
+                                  "reads",
+                                  "runsOn",
+                                  "dependsOn"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "end": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "onEndedAttribute": {
+                                      "type": "boolean"
+                                    },
+                                    "quietMinutes": {
+                                      "anyOf": [
+                                        {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "conditions": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "text": {
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "enum": [
+                                              "attribute",
+                                              "trace_field",
+                                              "model",
+                                              "text_contains",
+                                              "span",
+                                              "evaluation",
+                                              "period",
+                                              "custom"
+                                            ]
+                                          },
+                                          "reads": {
+                                            "type": "array",
+                                            "items": {
+                                              "type": "string",
+                                              "enum": [
+                                                "trace",
+                                                "trace_content",
+                                                "spans",
+                                                "span_content",
+                                                "evaluations"
+                                              ]
+                                            }
+                                          },
+                                          "runsOn": {
+                                            "type": "string",
+                                            "enum": [
+                                              "arriving_trace",
+                                              "trace_microbatch",
+                                              "conversation",
+                                              "window"
+                                            ]
+                                          },
+                                          "dependsOn": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "filter": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "text",
+                                          "kind",
+                                          "reads",
+                                          "runsOn",
+                                          "dependsOn"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "onEndedAttribute",
+                                    "quietMinutes",
+                                    "conditions"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reads": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "trace",
+                                  "trace_content",
+                                  "spans",
+                                  "span_content",
+                                  "evaluations"
+                                ]
+                              }
+                            },
+                            "dependsOn": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "variables": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "appFunction": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "text": {
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "enum": [
+                                          "trace_input",
+                                          "trace_output",
+                                          "trace_id",
+                                          "conversation_id",
+                                          "trace_digest"
+                                        ]
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "appFunction",
+                                  "text"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "version",
+                            "mode",
+                            "conditions",
+                            "end",
+                            "reads",
+                            "dependsOn",
+                            "variables"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -110862,7 +112419,9 @@
                     "type": "string",
                     "enum": [
                       "trace",
-                      "thread"
+                      "thread",
+                      "conversation",
+                      "batch"
                     ]
                   },
                   "threadIdleTimeout": {
@@ -110884,6 +112443,108 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 64
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "query": {
+                    "description": "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_foundations on the project.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "endRule": {
+                    "description": "When a conversation ends, at level conversation.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "onEndedAttribute": {
+                            "type": "boolean"
+                          },
+                          "alsoEndsWhen": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 4000
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "quietMinutes": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10080
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "onEndedAttribute",
+                          "alsoEndsWhen",
+                          "quietMinutes"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "schedule": {
+                    "description": "When a batch runs and over how many days, at level batch.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "type": "string"
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone",
+                          "windowDays"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dailyCapUsd": {
+                    "description": "The most the online evaluation spends in a UTC day; null for no cap.",
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000
                       },
                       {
                         "type": "null"
@@ -122914,13 +124575,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -123174,13 +124829,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -123431,13 +125080,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -123729,13 +125372,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124017,13 +125654,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124276,13 +125907,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -124543,13 +126168,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -124802,13 +126421,7 @@
                                 {
                                   "type": "array",
                                   "items": {
-                                    "type": "object",
-                                    "propertyNames": {
-                                      "type": "string"
-                                    },
-                                    "additionalProperties": {
-                                      "$ref": "#/components/schemas/JsonValue"
-                                    }
+                                    "$ref": "#/components/schemas/JsonValue"
                                   }
                                 }
                               ]
@@ -125349,13 +126962,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -127066,13 +128673,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -136657,13 +138258,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -136726,6 +138321,19 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "maxParallel": {
+                        "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
                           },
                           {
                             "type": "null"
@@ -137083,13 +138691,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -137376,13 +138978,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -137579,7 +139175,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -137614,13 +139210,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -137632,6 +139222,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -137852,13 +139448,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -137921,6 +139511,19 @@
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the plan in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
                         },
                         {
                           "type": "null"
@@ -138383,13 +139986,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -138506,7 +140103,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -138541,13 +140138,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -138559,6 +140150,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 }
               }
@@ -140463,13 +142060,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -140719,13 +142310,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -140819,7 +142404,7 @@
                     "type": "string"
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name, and a target that names the same parameter in its runParameters overrides it for that target.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -140854,13 +142439,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]
@@ -140872,6 +142451,12 @@
                     "description": "One short line describing why this batch was run, e.g. a commit hash or what you changed. It is stored on every run of the batch and shown beside the run in the platform. Up to 200 characters.",
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "maxParallel": {
+                    "description": "The most runs of this batch in flight at once, from 1 to 100, overriding the run plan's own setting for this batch. Each next run is queued once a run in flight finished, its teardown included, whatever its outcome except cancellation, which stops the runs not yet started. 1 runs the scenarios one at a time; use it when scenarios share test data. Left out keeps the run plan's setting.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100
                   }
                 },
                 "required": [
@@ -141111,13 +142696,7 @@
                                       {
                                         "type": "array",
                                         "items": {
-                                          "type": "object",
-                                          "propertyNames": {
-                                            "type": "string"
-                                          },
-                                          "additionalProperties": {
-                                            "$ref": "#/components/schemas/JsonValue"
-                                          }
+                                          "$ref": "#/components/schemas/JsonValue"
                                         }
                                       }
                                     ]
@@ -141143,6 +142722,19 @@
                       },
                       "repeatCount": {
                         "type": "number"
+                      },
+                      "maxParallel": {
+                        "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "labels": {
                         "type": "array",
@@ -141438,13 +143030,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -141470,6 +143056,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -141728,13 +143327,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -142008,13 +143601,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142040,6 +143627,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -142352,13 +143952,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -142384,6 +143978,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -142644,13 +144251,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -143021,13 +144622,7 @@
                                     {
                                       "type": "array",
                                       "items": {
-                                        "type": "object",
-                                        "propertyNames": {
-                                          "type": "string"
-                                        },
-                                        "additionalProperties": {
-                                          "$ref": "#/components/schemas/JsonValue"
-                                        }
+                                        "$ref": "#/components/schemas/JsonValue"
                                       }
                                     }
                                   ]
@@ -143053,6 +144648,19 @@
                     },
                     "repeatCount": {
                       "type": "number"
+                    },
+                    "maxParallel": {
+                      "description": "The most runs of the suite in flight at once, or null to queue them all at once. 1 runs the scenarios one at a time. Always null for a folder. Absent on servers that predate the setting.",
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "labels": {
                       "type": "array",
@@ -143303,13 +144911,7 @@
                                         {
                                           "type": "array",
                                           "items": {
-                                            "type": "object",
-                                            "propertyNames": {
-                                              "type": "string"
-                                            },
-                                            "additionalProperties": {
-                                              "$ref": "#/components/schemas/JsonValue"
-                                            }
+                                            "$ref": "#/components/schemas/JsonValue"
                                           }
                                         }
                                       ]
@@ -143521,13 +145123,7 @@
                                   {
                                     "type": "array",
                                     "items": {
-                                      "type": "object",
-                                      "propertyNames": {
-                                        "type": "string"
-                                      },
-                                      "additionalProperties": {
-                                        "$ref": "#/components/schemas/JsonValue"
-                                      }
+                                      "$ref": "#/components/schemas/JsonValue"
                                     }
                                   }
                                 ]
@@ -143598,7 +145194,7 @@
                     ]
                   },
                   "parameters": {
-                    "description": "Constant values applied to every scenario in the run, e.g. a fixture id or a tenant. A value supplied here overrides the scenario's own default for that name.",
+                    "description": "Constant values applied to every scenario in the run, e.g. a customer id or a tenant. A value supplied here overrides the scenario's own default for that name.",
                     "type": "object",
                     "propertyNames": {
                       "type": "string"
@@ -143633,13 +145229,7 @@
                             {
                               "type": "array",
                               "items": {
-                                "type": "object",
-                                "propertyNames": {
-                                  "type": "string"
-                                },
-                                "additionalProperties": {
-                                  "$ref": "#/components/schemas/JsonValue"
-                                }
+                                "$ref": "#/components/schemas/JsonValue"
                               }
                             }
                           ]

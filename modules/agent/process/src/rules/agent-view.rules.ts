@@ -1,7 +1,6 @@
 import {
   agentInputSchemaOf,
   findLinkedWorkflowIds,
-  inputSchemaFixtureTypes,
   inputSchemaParameters,
   type Agent,
   type AgentInputSchema,
@@ -9,13 +8,10 @@ import {
   type AgentWithFields,
   type ConnectedAgentConfig,
   type ConnectedParameterDefinition,
-  type ConnectorFixtureType,
   type WorkflowAgentConfig,
-  readConnectorFixtureTypes,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
 import {
-  isFixtureValue,
   MAX_SCENARIO_PARAMETER_DEFINITIONS,
   scenarioParameterDefinitionSchema,
 } from "@langwatch/scenario-contract";
@@ -23,15 +19,12 @@ import {
 type StoredAgent = { type?: AgentType | null; config: unknown };
 
 /**
- * Every input an agent declares, as one schema (ADR-226): its run parameters and a connector's
- * fixture types. A connected agent's registered `inputSchema` is stored, not yet read here.
+ * Every input an agent declares, as one schema (ADR-226). A connected agent's registered
+ * `inputSchema` is stored, not yet read here.
  * @see modules/agent/specs/agent-input-schema.feature
  */
 export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
-  return agentInputSchemaOf({
-    parameters: storedAgentParameters(agent),
-    fixtureTypes: agent.type === "connector" ? readConnectorFixtureTypes(agent.config) : [],
-  });
+  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
 }
 
 /** The run parameters an agent declares, read through its input schema. */
@@ -41,8 +34,8 @@ export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterD
 
 /**
  * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
- * from `runParameters` in its config, read per entry: one this version cannot read (its config
- * holds only scalar defaults), a repeated name or a secret is dropped. Voice declares none.
+ * from `runParameters` in its config, read per entry: one this version cannot read, a repeated
+ * name or a secret is dropped. An object or list default is kept. Voice declares none.
  */
 function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
   if (agent.type === "voice" || !isRecord(agent.config)) return [];
@@ -56,20 +49,10 @@ function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition
   const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
     const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
     if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
-    const { defaultValue, ...definition } = parsed.data;
-    if (defaultValue !== undefined && isFixtureValue(defaultValue)) return [];
-    names.add(definition.name);
-    return [defaultValue === undefined ? definition : { ...definition, defaultValue }];
+    names.add(parsed.data.name);
+    return [parsed.data];
   });
   return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
-}
-
-/**
- * The fixture types a Scenario Connector declares, read through its input schema: an unreadable
- * entry, a repeated name or one its run parameters also declare is dropped. Other kinds have none.
- */
-export function declaredAgentFixtureTypes(agent: StoredAgent): ConnectorFixtureType[] {
-  return inputSchemaFixtureTypes(readAgentInputSchema(agent));
 }
 
 /**

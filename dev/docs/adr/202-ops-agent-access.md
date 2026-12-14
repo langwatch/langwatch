@@ -366,3 +366,36 @@ and how long a PII check takes. Both are histograms, which `platform.metric_rate
 
 - Counter answers gain `kind: "counter"` and are otherwise unchanged.
 - A histogram read is four Prometheus queries.
+
+## Amendment 2026-12-10: write functions
+
+**Status:** Accepted
+
+### Context
+
+A growth agent with a staff session needs to mail a LangWatch staff user a test weekly digest of
+their own organization. Every ops function read, and the only test path, `POST
+/api/digest/owner-tests`, takes the deployment ops key and mails only `DIGEST_OWNER_EMAIL`.
+
+### Decision
+
+- **A function entry may say `writes: true`.** A writing function is org scope and is reached
+  only by an `org:support` approval, the mode already approved as acting for the customer with
+  the organization's name typed. `org:metadata`, `org:content`, `ops:read` and `ops:lease` never
+  reach it.
+- **The audit row comes first.** After the input parses and before the function runs, the call
+  writes a `staffAccess.write` row in the organization's audit log naming the principal, the
+  approver, the reason and the function. If that write fails the call answers
+  `staff_access_audit_unavailable` and nothing runs. The trail row is written as for every call.
+- **`digest.send_test`** is the first. It mails one active member of the approved organization,
+  named by user id or by their account's address, test digests at that account's address, one
+  per template. The digest module refuses anyone who is not a member (`digest_member_not_found`),
+  records no send, tags the subject as a test and allows five calls an hour per organization
+  (`digest_member_tests_rate_limited`). The input has no field naming where to mail.
+
+### Consequences
+
+- A new write function is a contract entry with `writes: true` and nothing more on the access
+  side; what it may change is decided by the owning module's operation.
+- Turning a product release flag on for one organization stays with the `platform:feature-flag-rule`
+  scope (ADR-222), not with a write function.

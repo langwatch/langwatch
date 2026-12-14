@@ -9,13 +9,7 @@ import type { Logger } from "@langwatch/observability";
 import { injectTraceContextHeaders } from "@langwatch/observability/tracing";
 import type { AgentInput } from "@langwatch/scenario";
 import { AgentRole } from "@langwatch/scenario";
-import {
-  type ConnectedAgentData,
-  type FixtureValue,
-  isFixtureValue,
-  type RunParameterValues,
-  type ScalarParameterValue,
-} from "@langwatch/scenario-contract";
+import { type ConnectedAgentData, type RunParameterValues } from "@langwatch/scenario-contract";
 import { nowInstant } from "@langwatch/time";
 
 import { type ServedInstance, SerializedAgentChannel } from "../serialized-agent.channel.ts";
@@ -59,8 +53,6 @@ export interface ConnectedCallRun {
   scenarioRunId?: string;
   scenarioName?: string;
   batchRunId?: string;
-  /** The run's fixture parameters, which the relay's scalar `params` refuse. */
-  fixtures?: Record<string, FixtureValue>;
 }
 
 /** A scenario run's test data: what setup returned, or a turn's latest update. */
@@ -95,7 +87,7 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
 
   private readonly config: ConnectedAgentData;
   private readonly projectApiKey: string;
-  private readonly params: Record<string, ScalarParameterValue>;
+  private readonly params: RunParameterValues;
   private readonly logger: Logger;
   private readonly fetchImpl: FetchLike;
   private readonly sleep: (ms: number) => Promise<void>;
@@ -140,12 +132,11 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
     this.name = "SerializedConnectedAgentAdapter";
     this.config = config;
     this.projectApiKey = projectApiKey;
-    const { params, fixtures } = splitParameters(parameters ?? {});
-    this.params = params;
+    this.params = parameters ?? {};
     this.logger = logger;
     this.fetchImpl = fetchImpl ?? ((url, init) => fetch(url, init) as ReturnType<FetchLike>);
     this.sleep = sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    this.run = Object.keys(fixtures).length > 0 ? { ...run, fixtures } : (run ?? {});
+    this.run = run ?? {};
   }
 
   /** The instance that answered the last turn, or nothing yet. */
@@ -312,20 +303,6 @@ export class HttpSerializedConnectedAgentChannel extends SerializedAgentChannel 
       });
     }
   }
-}
-
-/** Scalars stay in `params`; fixtures travel in `run.fixtures`, which the relay accepts. */
-function splitParameters(parameters: RunParameterValues): {
-  params: Record<string, ScalarParameterValue>;
-  fixtures: Record<string, FixtureValue>;
-} {
-  const params: Record<string, ScalarParameterValue> = {};
-  const fixtures: Record<string, FixtureValue> = {};
-  for (const [name, value] of Object.entries(parameters)) {
-    if (isFixtureValue(value)) fixtures[name] = value;
-    else params[name] = value;
-  }
-  return { params, fixtures };
 }
 
 /**

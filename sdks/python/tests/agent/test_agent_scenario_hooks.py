@@ -314,23 +314,27 @@ def test_setup_receives_the_run_and_its_parameters():
     }
 
 
-# @scenario "A connected agent's setup reads the fixtures from run.fixtures"
-def test_setup_reads_the_fixtures_from_the_run():
+# @scenario "A connected agent reads object values from params"
+def test_setup_reads_object_and_list_values_from_params():
     agent = shop_assistant()
     seen: dict[str, Any] = {}
-    fixtures = {
-        "project": {},
-        "customers": [{"name": "Anna"}, {"referredBy": {"$ref": "customers[0].id"}}],
-    }
+    customers = [{"name": "Anna"}]
+    project: dict[str, Any] = {}
 
     @agent.scenario.setup
-    def setup(run, loyalty_tier: str = "none"):
-        seen.update(fixtures=run.fixtures, loyalty_tier=loyalty_tier)
+    def setup(
+        run,
+        customers: list[dict[str, Any]],
+        project: dict[str, Any] | None = None,
+        loyalty_tier: str = "none",
+    ):
+        seen.update(customers=customers, project=project, loyalty_tier=loyalty_tier)
 
-    run = {"scenarioRunId": "run-1", "fixtures": fixtures}
-    answer(agent, call_frame(kind="setup", params={"loyalty_tier": "gold"}, run=run))
+    params = {"customers": customers, "project": project, "loyalty_tier": "gold"}
+    answer(agent, call_frame(kind="setup", params=params))
 
-    assert seen == {"fixtures": fixtures, "loyalty_tier": "gold"}
+    assert seen == {"customers": customers, "project": project, "loyalty_tier": "gold"}
+
 
 
 # @scenario "Setup's return value is sent back as the state"

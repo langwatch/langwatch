@@ -1,8 +1,7 @@
 /**
- * One synchronous LangWatchQL query's judging (Alex, 2026-10-06, "Judge cycle"): held, judged,
- * recorded once, released; an unrecorded spend keeps its hold until it lapses. A routed query is
- * held at its cost ceiling, where its sends stop (ADR-190 decision 13); an unrouted one at the
- * classifier's published rate, the only rate it is charged at (decision 7).
+ * One synchronous LangWatchQL query's judging: held, judged, recorded once, released; an unrecorded
+ * spend keeps its hold until it lapses. A routed query is held at its cost ceiling (ADR-190
+ * decision 13), an unrouted one at the classifier's published rate, the only one it is charged at.
  * @see specs/lwql/eval-functions.feature
  */
 

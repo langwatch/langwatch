@@ -74,23 +74,6 @@ export const agentApiDouble = {
   ),
 };
 
-/** Stands in for Monaco under a fixture type's schema: a plain text area. */
-export const schemaEditorDouble = {
-  HttpBodyCodeEditor: ({
-    value,
-    onChange,
-  }: {
-    value: string;
-    onChange: (value: string) => void;
-  }) => (
-    <textarea
-      aria-label="Schema"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  ),
-};
-
 /** Stands in for Monaco: a plain text area over the block being edited. */
 export const codeEditorDouble = {
   WorkflowCodeEditorModal: ({
@@ -131,18 +114,6 @@ export const SAVED_CONNECTOR = {
     call: { language: "python", code: "class Code:\n    # call the shop\n" },
     teardown: { language: "python", code: "class Code:\n    # remove the account\n" },
     secretNames: ["SHOP_ADMIN_KEY"],
-    fixtureTypes: [
-      {
-        name: "users",
-        list: true,
-        description: "Shop users",
-        schema: {
-          type: "object",
-          properties: { email: { type: "string" }, role: { type: "string", default: "member" } },
-          required: [],
-        },
-      },
-    ],
     timeoutMs: 30_000,
   },
 };

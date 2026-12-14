@@ -290,7 +290,7 @@ with langwatch.trace(name="Initial Trace") as current_trace:
 </ParamField>
 
 <ParamField path="add_evaluation" type="Callable">
-  Adds an `Evaluation` object directly to the trace (or a specified span within it).
+  Adds an `Evaluation` object directly to the trace (or a specified span within it), sent as OpenTelemetry's `gen_ai.evaluation.result` span event.
 
   ```python
   from langwatch.domain import Evaluation, EvaluationTimestamps

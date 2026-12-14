@@ -8,11 +8,7 @@
  * Spec: enterprise/modules/governance/specs/security-lake-ingest.feature
  */
 import { createClient, type ClickHouseClient } from "@clickhouse/client";
-import {
-  migrateTestClickHouseOnce,
-  startTestClickHouseEndpoints,
-} from "@langwatch/clickhouse-client/testing";
-import { ClickHouseMigrateTask } from "@langwatch/clickhouse-migrations";
+import { startMigratedTestClickHouse } from "@langwatch/clickhouse-migrations/testing";
 import { securityLakePullConfigSchema } from "@langwatch/enterprise-governance-contract";
 import { PROJECT_KIND } from "@langwatch/project-contract";
 import { parquetWriteBuffer } from "hyparquet-writer";
@@ -78,25 +74,10 @@ function notification(key: string): string {
 
 describe.skipIf(!enabled)("the SIEM cursor over Security Lake events", () => {
   beforeAll(async () => {
-    const [endpoint] = await startTestClickHouseEndpoints({
+    const endpoint = await startMigratedTestClickHouse({
       suite: "governance-seclake-cursor",
-      names: ["cursor"],
+      name: "cursor",
       environment: process.env,
-    });
-    if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned for the cursor suite");
-    await migrateTestClickHouseOnce({
-      url: endpoint.url,
-      migrate: async () => {
-        const previousCluster = process.env.CLICKHOUSE_CLUSTER;
-        delete process.env.CLICKHOUSE_CLUSTER;
-        try {
-          await ClickHouseMigrateTask.createFromConfig({
-            config: { buildTime: false, sharedUrl: endpoint.url, privateEndpoints: [] },
-          }).execute();
-        } finally {
-          if (previousCluster !== undefined) process.env.CLICKHOUSE_CLUSTER = previousCluster;
-        }
-      },
     });
     client = createClient({
       url: endpoint.url,

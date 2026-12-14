@@ -9,7 +9,8 @@ Feature: A Studio evaluation run always closes
     finished_at or stopped_at.
 
     # Bindings: services/nlpgo/app/engine/evaluation_run_closes_test.go,
-    # modules/workflow/contract/src/__tests__/workflow-run-permissions.unit.test.ts and
+    # modules/workflow/contract/src/__tests__/workflow-run-permissions.unit.test.ts,
+    # modules/workflow/process/src/app/__tests__/workflow-evaluation-stop.unit.test.ts and
     # modules/experiment/process/src/eventing/__tests__/experiment-run-state.projection.unit.test.ts
 
   @unit
@@ -44,3 +45,10 @@ Feature: A Studio evaluation run always closes
   Scenario: The stop event may post the closing batch
     When the Studio sends a stop_evaluation_execution event
     Then the run key it is given may manage evaluations
+
+  @unit
+  Scenario: Stop cancels the rows on the engine that runs them, wherever it lands
+    Given an evaluation streaming through one API replica to one engine replica
+    When its Stop is posted through another API replica and reaches another engine replica
+    Then the API replica streaming the evaluation closes its request to the engine
+    And the engine running the rows cancels them

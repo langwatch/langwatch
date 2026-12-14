@@ -50,3 +50,9 @@ Feature: Trace answers a staff investigation with counts and times, never conten
     When its presence is asked in that project
     Then the answer names the trace, the project, the span count and the first and last arrival
     And asking for it in another project, or for an unknown id, answers nothing
+
+  @integration
+  Scenario: A trace's start time is its latest summary's start inside the asked window
+    Given a project with one trace summarised twice inside a window and one trace before it
+    When the start times of both, of an unknown id, and of the first in another project are asked
+    Then only the trace inside the window answers, once, with its start in epoch milliseconds

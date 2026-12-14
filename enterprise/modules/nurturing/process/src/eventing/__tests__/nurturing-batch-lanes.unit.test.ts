@@ -23,6 +23,7 @@ function nurturingRecordingDeliveries() {
   const counted: unknown[][] = [];
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    projectOrganization: async () => null,
     deliver: async ({ signal }) => void delivered.push(signal),
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,

@@ -1,12 +1,51 @@
+import {
+  mappingStateSchema,
+  SERVER_ONLY_THREAD_SOURCES,
+  SERVER_ONLY_TRACE_SOURCES,
+  THREAD_MAPPINGS,
+  TRACE_EXPANSIONS,
+  TRACE_MAPPINGS,
+} from "@langwatch/dataset-contract";
 import type { Named } from "@langwatch/module";
 /** Wire shapes for `/api/monitors`, distinct from domain schemas. */
 import { z } from "zod";
 
 import {
+  monitorDailyCapUsdSchema,
+  monitorEndRuleSchema,
+  monitorLevelInputSchema,
+  monitorMatchPlanSchema,
+  monitorQueryStatementSchema,
+  monitorScheduleSchema,
+} from "./monitor-query.ts";
+import {
   monitorEvaluatorLabelSchema,
   monitorExecutionModeSchema,
   monitorMappingStateSchema,
 } from "./monitor.ts";
+
+/** The query fields on a write: each left out keeps what the monitor has (ADR-235). */
+const monitorRestQueryWriteFields = {
+  query: monitorQueryStatementSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. " +
+        "Needs release_online_evaluations_foundations on the project.",
+    ),
+  endRule: monitorEndRuleSchema
+    .nullable()
+    .optional()
+    .describe("When a conversation ends, at level conversation."),
+  schedule: monitorScheduleSchema
+    .nullable()
+    .optional()
+    .describe("When a batch runs and over how many days, at level batch."),
+  dailyCapUsd: monitorDailyCapUsdSchema
+    .nullable()
+    .optional()
+    .describe("The most the online evaluation spends in a UTC day; null for no cap."),
+};
 
 const monitorRestIdParamsSchemaDefinition = z.object({
   id: z.string().min(1).describe("The monitor id."),
@@ -17,10 +56,33 @@ export interface MonitorRestIdParamsSchema extends Named<
 export const monitorRestIdParamsSchema: MonitorRestIdParamsSchema =
   monitorRestIdParamsSchemaDefinition;
 
+const TRACE_SOURCES = [...Object.keys(TRACE_MAPPINGS), ...SERVER_ONLY_TRACE_SOURCES].join(", ");
+const THREAD_SOURCES = [...Object.keys(THREAD_MAPPINGS), ...SERVER_ONLY_THREAD_SOURCES].join(", ");
+const EXPANSIONS = Object.keys(TRACE_EXPANSIONS).join(", ");
+
+/** Each mapped field in the shape the evaluation runtime reads, refused by field name otherwise. */
+function refuseFieldsTheRuntimeCannotRead(
+  mapping: Record<string, unknown>,
+  ctx: z.RefinementCtx,
+): void {
+  const fieldSchema = mappingStateSchema.shape.mapping.valueType;
+  for (const [field, entry] of Object.entries(mapping)) {
+    if (fieldSchema.validate(entry)) continue;
+    ctx.addIssue({
+      code: "custom",
+      path: [field],
+      message:
+        `Mapping "${field}" is not one the evaluator can read: send { "source": "<source>" }, ` +
+        `optionally with "key" and "subkey". Trace sources: ${TRACE_SOURCES}. ` +
+        `Thread sources, with "type": "thread": ${THREAD_SOURCES}.`,
+    });
+  }
+}
+
 /**
- * Nullable and optional as on main; a legacy `{}` reads as an empty mapping and
- * a mapping sent without `expansions` has none. Checked here, at the door, so a
- * malformed mapping is refused with the field named, not deep in the service.
+ * Nullable and optional as on main; a legacy `{}` reads as an empty mapping and an
+ * absent `expansions` is none. Checked at the door against the runtime's shape, so a
+ * mapping no run could use is refused by field instead of failing every run.
  */
 const monitorRestMappingsSchemaDefinition = z.preprocess(
   (value) => {
@@ -32,8 +94,14 @@ const monitorRestMappingsSchemaDefinition = z.preprocess(
   },
   z
     .object({
-      mapping: monitorMappingStateSchema.shape.mapping,
-      expansions: monitorMappingStateSchema.shape.expansions,
+      mapping: monitorMappingStateSchema.shape.mapping.superRefine(
+        refuseFieldsTheRuntimeCannotRead,
+      ),
+      expansions: monitorMappingStateSchema.shape.expansions.superRefine((expansions, ctx) => {
+        const runtimeExpansions = mappingStateSchema.shape.expansions;
+        if (runtimeExpansions.validate(expansions)) return;
+        ctx.addIssue({ code: "custom", message: `Expansions must be among: ${EXPANSIONS}.` });
+      }),
     })
     .nullable()
     .optional(),
@@ -80,6 +148,26 @@ const monitorRestResponseSchemaDefinition = z.object({
   createdById: z.string().nullable().describe("The user who created the monitor, when recorded."),
   updatedById: z.string().nullable().describe("The user who changed the monitor last."),
   platformUrl: z.string().url(),
+  query: monitorQueryStatementSchema
+    .nullable()
+    .optional()
+    .describe("The LangWatchQL statement, where the project has the query fields."),
+  endRule: monitorEndRuleSchema.nullable().optional(),
+  schedule: monitorScheduleSchema.nullable().optional(),
+  dailyCapUsd: z.number().nullable().optional(),
+  cappedUntil: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      "When the online evaluation runs again after reaching its daily cap: the next UTC midnight. Capped while in the future.",
+    ),
+  matchPlan: monitorMatchPlanSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Which conditions run on the arriving trace and which need the conversation or the window.",
+    ),
 });
 export interface MonitorRestResponseSchema extends Named<
   typeof monitorRestResponseSchemaDefinition
@@ -97,12 +185,15 @@ const monitorRestCreateInputSchemaDefinition = z.object({
   mappings: monitorRestMappingsSchema,
   sample: z.number().min(0).max(1).default(1.0),
   evaluatorId: z.string().min(1).optional(),
-  level: z.enum(["trace", "thread"]).default("trace"),
+  level: monitorLevelInputSchema
+    .default("trace")
+    .describe("trace, conversation (sent as thread before), or batch."),
   threadIdleTimeout: z.number().int().positive().nullable().optional(),
   evaluatorLabel: monitorEvaluatorLabelSchema
     .nullable()
     .optional()
     .describe("Run the evaluator at this deploy label, such as production; null runs the latest."),
+  ...monitorRestQueryWriteFields,
 });
 export interface MonitorRestCreateInputSchema extends Named<
   typeof monitorRestCreateInputSchemaDefinition
@@ -120,12 +211,13 @@ const monitorRestUpdateInputSchemaDefinition = z.object({
   mappings: monitorRestMappingsSchema,
   sample: z.number().min(0).max(1).optional(),
   evaluatorId: z.string().min(1).nullable().optional(),
-  level: z.enum(["trace", "thread"]).optional(),
+  level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(),
   evaluatorLabel: monitorEvaluatorLabelSchema
     .nullable()
     .optional()
     .describe("Run the evaluator at this deploy label, such as production; null runs the latest."),
+  ...monitorRestQueryWriteFields,
 });
 export interface MonitorRestUpdateInputSchema extends Named<
   typeof monitorRestUpdateInputSchemaDefinition

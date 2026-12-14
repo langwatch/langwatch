@@ -58,10 +58,30 @@ export const ATTR_LANGWATCH_SDK_LANGUAGE = "langwatch.sdk.language";
 export const ATTR_LANGWATCH_TIMESTAMPS = "langwatch.timestamps";
 
 /**
- * LangWatch custom evaluation attribute key
- * Used to store custom evaluation data
+ * LangWatch custom evaluation event name, as older SDK versions sent it.
+ * @deprecated Evaluations are sent as {@link EVENT_GEN_AI_EVALUATION_RESULT}; LangWatch still
+ * reads this one.
  */
 export const ATTR_LANGWATCH_EVALUATION_CUSTOM = "langwatch.evaluation.custom";
+
+/** OpenTelemetry's GenAI evaluation event, the event evaluations are sent as. */
+export const EVENT_GEN_AI_EVALUATION_RESULT = "gen_ai.evaluation.result";
+
+/** Evaluation attributes of OpenTelemetry's GenAI semantic conventions. */
+export const ATTR_GEN_AI_EVALUATION_NAME = "gen_ai.evaluation.name";
+export const ATTR_GEN_AI_EVALUATION_SCORE_VALUE = "gen_ai.evaluation.score.value";
+export const ATTR_GEN_AI_EVALUATION_SCORE_LABEL = "gen_ai.evaluation.score.label";
+export const ATTR_GEN_AI_EVALUATION_EXPLANATION = "gen_ai.evaluation.explanation";
+export const ATTR_ERROR_TYPE = "error.type";
+export const ATTR_EXCEPTION_MESSAGE = "exception.message";
+export const ATTR_EXCEPTION_STACKTRACE = "exception.stacktrace";
+
+/** LangWatch's extension of `gen_ai.evaluation.result`, for what the convention lacks. */
+export const ATTR_LANGWATCH_EVALUATION_ID = "langwatch.evaluation.id";
+export const ATTR_LANGWATCH_EVALUATION_TYPE = "langwatch.evaluation.type";
+export const ATTR_LANGWATCH_EVALUATION_STATUS = "langwatch.evaluation.status";
+export const ATTR_LANGWATCH_EVALUATION_PASSED = "langwatch.evaluation.passed";
+export const ATTR_LANGWATCH_EVALUATION_IS_GUARDRAIL = "langwatch.evaluation.is_guardrail";
 
 /**
  * LangWatch parameters attribute key

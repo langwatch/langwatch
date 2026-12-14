@@ -23,7 +23,7 @@ import {
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { generate } from "@langwatch/ksuid";
-import { MAX_SUITE_REPEAT_COUNT } from "@langwatch/suite-contract";
+import { MAX_PARALLEL_RUNS, MAX_SUITE_REPEAT_COUNT } from "@langwatch/suite-contract";
 import { ChevronDown, ChevronRight, Play } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Controller } from "react-hook-form";
@@ -40,6 +40,7 @@ import { useSuiteRunMutation } from "../../../behavior/suites/use-suite-run-muta
 import { useSuite } from "../../../behavior/suites/use-suite.ts";
 import { useTestSuites } from "../../../behavior/suites/use-test-suites.ts";
 import { judgeTraceWaitMsOf } from "../../../model/judge-trace-wait.ts";
+import { maxParallelOf } from "../../../model/max-parallel.ts";
 import { type SuiteFormData } from "../../../model/suite/suite-form.types.ts";
 import { JudgeTraceWaitSettings } from "../../elements/judge-trace-wait-settings.tsx";
 import { ScenarioPicker } from "../../elements/suite/pickers/scenario-picker.tsx";
@@ -69,6 +70,7 @@ function buildMutationPayload(data: SuiteFormData, projectId: string) {
     labels: data.labels,
     simulatorModel: data.simulatorModel,
     judgeModel: data.judgeModel,
+    maxParallel: maxParallelOf(data.maxParallel),
     ...judgeTraceWaitMsOf(data.traceWait),
   };
 }
@@ -339,12 +341,12 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
 
             {/* Execution Options */}
             <Collapsible.Root
-              open={suiteForm.executionOptionsOpen}
+              open={suiteForm.executionOptionsOpen || !!errors.maxParallel}
               onOpenChange={(d) => suiteForm.setExecutionOptionsOpen(d.open)}
             >
               <Collapsible.Trigger asChild>
                 <HStack cursor="pointer" gap={2}>
-                  {suiteForm.executionOptionsOpen ? (
+                  {suiteForm.executionOptionsOpen || errors.maxParallel ? (
                     <ChevronDown size={14} />
                   ) : (
                     <ChevronRight size={14} />
@@ -390,6 +392,7 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
                         {errors.repeatCount.message}
                       </Text>
                     )}
+                    <MaxParallelField form={form} error={errors.maxParallel?.message} />
                   </VStack>
                 </Box>
               </Collapsible.Content>
@@ -405,6 +408,43 @@ export function SuiteFormDrawer(props: SuiteFormDrawerProps) {
 }
 
 type SuiteForm = ReturnType<typeof useSuiteForm>["form"];
+
+/** The most runs in flight at once; an error shows under the field in place of its help. */
+function MaxParallelField({ form, error }: { form: SuiteForm; error: string | undefined }) {
+  return (
+    <VStack align="start" gap={0.5} paddingTop={2}>
+      <HStack gap={2} align="center">
+        <Text fontSize="sm">Max parallel runs</Text>
+        <Controller
+          control={form.control}
+          name="maxParallel"
+          render={({ field }) => (
+            <Input
+              type="number"
+              size="sm"
+              width="80px"
+              min={1}
+              max={MAX_PARALLEL_RUNS}
+              placeholder="No limit"
+              aria-label="Max parallel runs"
+              aria-describedby="suite-max-parallel-help"
+              aria-invalid={error ? true : undefined}
+              borderColor={error ? "red.fg" : undefined}
+              {...field}
+            />
+          )}
+        />
+        <Text fontSize="xs" color="fg.muted">
+          (max {MAX_PARALLEL_RUNS})
+        </Text>
+      </HStack>
+      <Text id="suite-max-parallel-help" fontSize="xs" color={error ? "red.fg" : "fg.muted"}>
+        {error ??
+          "Leave empty to run every scenario at once. 1 runs them one at a time, for scenarios that share test data."}
+      </Text>
+    </VStack>
+  );
+}
 
 /** Create or update the run plan, and optionally run it once it is saved. */
 function useSuiteSave({
