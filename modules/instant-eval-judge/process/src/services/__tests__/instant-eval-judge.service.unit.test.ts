@@ -1008,12 +1008,12 @@ describe("given a routed search call", () => {
 
   /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
   it.each([
-    ["just under", 384_615_384, "judged"],
-    ["just over", 384_615_385, "refused"],
+    ["just under", 384_615_384, true],
+    ["just over", 384_615_385, false],
   ])(
-    "answers a free organization at 0.50 USD %s the line by its worst case at the markup",
-    async (_, ceiling, outcome) => {
-      const { service, seed } = harness({
+    "sends the call routed %s the line by its worst case at the markup, else unrouted",
+    async (_, ceiling, isRouted) => {
+      const { service, seed, classifier } = harness({
         spentNanoUsd: HALF_DOLLAR,
         searchCeilingNanoUsd: ceiling,
       });
@@ -1021,12 +1021,21 @@ describe("given a routed search call", () => {
 
       const answer = await service.judge(routed);
 
-      expect(answer).toMatchObject({
-        outcome,
-        ...(outcome === "refused" ? { code: "instant_eval_free_budget_exhausted" } : {}),
-      });
+      expect(answer.outcome).toBe("judged");
+      expect(vi.mocked(classifier.classify).mock.calls.length > 0).toBe(!isRouted);
     },
   );
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("still refuses a free organization that has spent its dollar", async () => {
+    const { service, seed } = harness({ spentNanoUsd: ONE_DOLLAR, searchCeilingNanoUsd: 1 });
+    await seed();
+
+    expect(await service.judge(routed)).toMatchObject({
+      outcome: "refused",
+      code: "instant_eval_free_budget_exhausted",
+    });
+  });
 
   /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
   it("admits a usage-billed organization whatever the worst case", async () => {

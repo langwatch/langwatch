@@ -416,7 +416,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: A free organization is admitted for a routed call only if its worst case fits
     Given a free organization that has spent part of its dollar
     When a call with the "search" route arrives whose worst case at the markup passes what is left
-    Then it is refused as the free budget exhausted and nothing is sent
+    Then it is answered unrouted by the classifier, as the same call is today, and never refused for its worst case
+    And a free organization that has spent its whole dollar is still refused as the free budget exhausted
     And a call that fits, a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
 
   # --- A judged query's cost ceiling (ADR-190 decision 13) ---

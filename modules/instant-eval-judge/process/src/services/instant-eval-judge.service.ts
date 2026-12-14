@@ -200,17 +200,28 @@ export class InstantEvalJudgeService {
     }
   }
 
-  async judge({ requestKey, ...call }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
-    const { projectId, decisionModel } = call;
+  async judge({ requestKey, ...input }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
+    const { projectId, decisionModel } = input;
     if (decisionModel) {
-      const judgement = await this.classifyOnce({ ...call, requestKey });
+      const judgement = await this.classifyOnce({ ...input, requestKey });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
-    const admission = await this.admit({
+    const reserveNanoUsd = this.searchReserveNanoUsd(input);
+    let call: InstantEvalClassification = input;
+    let admission = await this.admit({
       projectId,
-      isRouted: call.route !== undefined,
-      reserveNanoUsd: this.searchReserveNanoUsd(call),
+      isRouted: input.route !== undefined,
+      reserveNanoUsd,
     });
+    if (admission.outcome === "refused" && reserveNanoUsd > 0) {
+      // A worst case too big for what is left must not refuse a call the classifier can answer.
+      const { route: _route, ...unrouted } = input;
+      const retry = await this.admit({ projectId, isRouted: false });
+      if (retry.outcome === "admitted") {
+        admission = retry;
+        call = unrouted;
+      }
+    }
     if (admission.outcome === "refused") return admission;
 
     const spend = { organizationId: admission.organizationId, projectId, requestKey };

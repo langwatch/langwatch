@@ -7,6 +7,7 @@ import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   InstantEvalClassifierUnavailableError,
+  InstantEvalJudgeStoppedError,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalQuestion,
@@ -100,14 +101,24 @@ describe("the routed search call", () => {
   it("counts every send of a gated plan, so it ceilings above an ungated one", () => {
     const gated = callOf({ table: gatedRouteTable() });
     const plain = callOf();
-    expect(gated.outcome).toBe("routed");
-    expect(plain.outcome).toBe("routed");
+    if (gated.outcome !== "routed" || plain.outcome !== "routed") {
+      throw new Error("both tables are expected to route");
+    }
+    expect(gated.ceilingNanoUsd).toBeGreaterThan(plain.ceilingNanoUsd);
   });
 });
 
-function judgedOf(probability: number, text: string): InstantEvalJudgement {
+function judgedOf({
+  probability,
+  text,
+  questions,
+}: {
+  probability: number;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}): InstantEvalJudgement {
   return {
-    verdicts: [{ questionId: Q.id, probability }],
+    verdicts: questions.map((question) => ({ questionId: question.id, probability })),
     inputTokens: text.length + 200,
     isTextTruncated: false,
   };
@@ -118,16 +129,18 @@ type LegPattern = { decisionFails: boolean; llmFails: boolean; probability: numb
 function routerOf({
   table,
   text,
+  questions,
   pattern,
 }: {
   table: ReturnType<typeof syntheticRouteTable>;
   text: string;
+  questions: readonly InstantEvalQuestion[];
   pattern: LegPattern;
 }) {
   const { decisionFails, llmFails, probability } = pattern;
   const decisionAnswer = () => {
     if (decisionFails) throw new InstantEvalClassifierUnavailableError();
-    return judgedOf(probability, text);
+    return judgedOf({ probability, text, questions });
   };
   return InstantEvalJudgeRouterService.create({
     table,
@@ -161,23 +174,51 @@ const LEG_PATTERNS: LegPattern[] = [false, true].flatMap((decisionFails) =>
   ),
 );
 
+/** What the call cost: its answer, or the legs a stop paid for; a stop with none cost nothing. */
+async function spentOn({
+  router,
+  text,
+  questions,
+}: {
+  router: InstantEvalJudgeRouterService;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}): Promise<number> {
+  try {
+    const judged = await router.classify({ projectId: "p", text, questions, route: SEARCH_ROUTE });
+    return judged.costNanoUsd ?? 0;
+  } catch (error) {
+    if (error instanceof InstantEvalJudgeStoppedError) return error.costNanoUsd;
+    if (error instanceof InstantEvalClassifierUnavailableError) return 0;
+    throw error;
+  }
+}
+
 describe("a routed search call's ceiling", () => {
   /** @scenario "A routed call is held at its worst case" */
-  it.each([
-    ["synthetic", syntheticRouteTable],
-    ["gated", gatedRouteTable],
-  ])(
-    "is never passed by the summed cost of any pattern of failing and answering legs, %s",
-    async (_, makeTable) => {
+  it.each(
+    [1, 2, 3].flatMap((count) => [
+      ["synthetic", count, syntheticRouteTable] as const,
+      ["gated", count, gatedRouteTable] as const,
+    ]),
+  )(
+    "is never passed by the summed cost of any pattern of failing and answering legs, %s with %i questions",
+    async (_, count, makeTable) => {
       const table = makeTable();
+      const questions = [Q, yesNo("q2", "is the user polite"), yesNo("q3", "is it urgent")].slice(
+        0,
+        count,
+      );
       for (const text of [TEXT, "x ".repeat(4_000), "word ".repeat(20_000)]) {
-        const call = callOf({ table, text });
+        const call = callOf({ table, text, questions });
         if (call.outcome !== "routed") continue;
         for (const pattern of LEG_PATTERNS) {
-          const judgement = await routerOf({ table, text, pattern })
-            .classify({ projectId: "p", text, questions: [Q], route: SEARCH_ROUTE })
-            .catch(() => ({ costNanoUsd: 0 }));
-          expect(judgement.costNanoUsd ?? 0).toBeLessThanOrEqual(call.ceilingNanoUsd);
+          const cost = await spentOn({
+            router: routerOf({ table, text, questions, pattern }),
+            text,
+            questions,
+          });
+          expect(cost).toBeLessThanOrEqual(call.ceilingNanoUsd);
         }
       }
     },
