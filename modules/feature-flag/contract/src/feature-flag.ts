@@ -36,6 +36,12 @@ export interface FeatureFlagDefinition {
    */
   envOverridable?: false;
   /**
+   * What the flag resolves to while its operator row can't be read. Unset, the registry default
+   * answers; `"off"` makes a kill switch fail closed, so an operator's off is never undone by an
+   * outage. The env override and FEATURE_FLAG_FORCE_ENABLE still win first.
+   */
+  whenUnreadable?: "off";
+  /**
    * Present when the flag is a user-selectable experiment. Its effective
    * value is then base availability combined with tenant policy and the
    * individual's opt-in, rather than availability alone.
@@ -418,6 +424,7 @@ export const FEATURE_FLAGS = [
     key: "release_langy_team_enabled",
     scope: "SYSTEM",
     defaultValue: true,
+    whenUnreadable: "off",
     family: "Langy",
     description:
       "Team Langy (ADR-232 decision 17, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. On by default on cloud and self-hosted, so team Langy is on wherever release_langy_enabled is on; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_LANGY_TEAM_ENABLED=0. Off, every new conversation is private and records nothing new, team conversations are hidden and none is deleted, exactly as before team Langy.",

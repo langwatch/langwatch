@@ -211,6 +211,14 @@ Feature: Team and private Langy conversations
       Then it starts a private conversation
       And the person can still start a team conversation from New chat
 
+    # ADR-232 decision 10: private until the product owner rules on tasks#1419 (decided 14 Dec 2026).
+    @integration
+    Scenario: A conversation started from a page or a board is private, even where team is on offer
+      Given team is on offer in the project
+      When a team member sends a draft a page wrote for them, or starts a chat about a board
+      Then it starts a private conversation, with no Team marker
+      And the person can still start a team conversation from New chat
+
     @integration
     Scenario: A message in a conversation already open never waits for team access
       Given a team member has a conversation open
@@ -909,11 +917,11 @@ Feature: Team and private Langy conversations
       And an install that sets RELEASE_LANGY_TEAM_ENABLED=0 has team Langy off everywhere
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
-    @integration
-    Scenario: Team Langy stays off for an organisation while flag settings can't be reached
-      Given team Langy is switched off for the organisation
-      When the flag settings can't be reached for a moment
-      Then team Langy stays off for it
+    @unit
+    Scenario: Team Langy is off while its flag settings can't be read
+      Given an organisation on the default, or one switched off for team Langy
+      When team Langy's flag settings can't be read, including in a process that has not read them yet
+      Then team Langy is off for that organisation
 
     # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
     @integration

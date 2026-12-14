@@ -197,6 +197,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
   };
 });
 
+import { createLangyAsk } from "../../../../../behavior/langy-ask.capability.ts";
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
 import {
   LangyHostApi,
@@ -625,6 +626,7 @@ describe("given team is on offer in the project", () => {
     expect(await askAndCreate({ askedFrom: "trace-page" })).toMatchObject({
       visibility: "private",
     });
+    expect(teamMarker()).toBeNull();
     expect(await startTeamFromNewChat()).toBe("team");
   });
 
@@ -632,6 +634,42 @@ describe("given team is on offer in the project", () => {
   it("creates the command bar question's conversation as private, and New chat still starts a team one", async () => {
     // The command bar hands its question over without saying which page it was asked from.
     expect(await askAndCreate({ askedFrom: undefined })).toMatchObject({ visibility: "private" });
+    expect(await startTeamFromNewChat()).toBe("team");
+  });
+
+  /** Renders the panel on its default new chat, which wears the Team marker before `start`. */
+  async function startFromPage(start: () => void) {
+    renderPanel({ host: new TeamMemberHost() });
+    await openingSettled();
+    expect(await screen.findByRole("button", { name: /^Team/ })).toBeInTheDocument();
+    act(start);
+    await waitFor(() => expect(teamMarker()).toBeNull());
+    await sendFirstMessage();
+    return createInput();
+  }
+
+  /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
+  it("creates a draft a page seeded as private, and New chat still starts a team one", async () => {
+    const seeded = await startFromPage(() =>
+      createLangyAsk().ask({ draft: 'Follow up on the insight "Costs doubled": ' }),
+    );
+
+    expect(seeded).toMatchObject({ visibility: "private" });
+    expect(await startTeamFromNewChat()).toBe("team");
+  });
+
+  /** @scenario "A conversation started from a page or a board is private, even where team is on offer" */
+  it("creates a chat about a board as private, and New chat still starts a team one", async () => {
+    const aboutBoard = await startFromPage(() =>
+      createLangyAsk().startChat({
+        title: "Weekly costs",
+        intro: "I read this board, its data and its period.",
+        topic: "About this board",
+        questions: ["Where does my money go?"],
+      }),
+    );
+
+    expect(aboutBoard).toMatchObject({ visibility: "private" });
     expect(await startTeamFromNewChat()).toBe("team");
   });
 });

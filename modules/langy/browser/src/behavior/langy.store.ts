@@ -255,9 +255,9 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   draft: string;
   setDraft: (draft: string) => void;
   /**
-   * The kind the new conversation about to start was picked as (New chat menu, or private for a
-   * question asked from a page or the command bar), or null for the default. Read it through
-   * `selectDraftVisibility`, which knows whether team is on offer.
+   * The kind the new conversation about to start was picked as (New chat menu, or
+   * `PAGE_STARTED_VISIBILITY` for one started from a page, a board or the command bar), or null
+   * for the default. Read it through `selectDraftVisibility`, which knows whether team is on offer.
    */
   draftVisibility: LangyConversationVisibility | null;
   setDraftVisibility: (visibility: LangyConversationVisibility) => void;
@@ -502,6 +502,13 @@ const emptyConversationState = () => ({
   pendingConversationId: null as string | null,
 });
 
+/**
+ * What a conversation started from a page, a board or the command bar is: private until the
+ * product owner rules on tasks#1419 (ADR-232, decision 10). Only New chat's menu offers team.
+ */
+export const PAGE_STARTED_VISIBILITY: LangyConversationVisibility =
+  LANGY_CONVERSATION_VISIBILITY.PRIVATE;
+
 /** An ask that starts a clean conversation, like a new chat, remembering where it came from. */
 const freshAsk = ({
   prompt,
@@ -524,8 +531,7 @@ const freshAsk = ({
   ...emptyConversationState(),
   // AFTER the spread: emptyConversationState() nulls `pendingPrompt` and `draftVisibility`.
   pendingPrompt: prompt.trim() || null,
-  // Private until the product owner rules on tasks#1419 (ADR-232, decision 10).
-  draftVisibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE,
+  draftVisibility: PAGE_STARTED_VISIBILITY,
   askOrigin: askedFrom === void 0 ? null : { from: askedFrom, conversationId: null, at: now },
   // The reader expects to keep typing in the panel they just opened.
   composerFocusRequested: true,
@@ -1092,6 +1098,8 @@ export const useLangyStore = defineSlice<LangyState>({
       // The panel opens if it was closed (ADR-003, Revisions R2), as a deliberate open does.
       set({
         chatStart: { ...start, earlierConversationId: activeConversationId },
+        // After the reset, which clears `draftVisibility`: a chat started from a board.
+        draftVisibility: PAGE_STARTED_VISIBILITY,
         composerFocusRequested,
         isOpen: true,
         savedOpenBeforeLink: null,
@@ -1291,8 +1299,9 @@ export const useLangyStore = defineSlice<LangyState>({
 });
 
 /**
- * What the next new conversation asks to be: the person's pick where team is on offer, team by
- * default (ADR-232, decision 1), and always private where `canTeam` is false.
+ * What the next new conversation asks to be: its pick where team is on offer, team by default
+ * (ADR-232, decision 1), and always private where `canTeam` is false. A page-started chat picks
+ * `PAGE_STARTED_VISIBILITY`, so a tasks#1419 ruling for team changes that constant, not this.
  */
 export function selectDraftVisibility(
   s: Pick<LangyState, "draftVisibility">,

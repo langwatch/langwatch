@@ -3,12 +3,18 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureFlagCache, FeatureFlagRow } from "../app/feature-flag.app.ts";
 import type { FeatureFlagRepository } from "../repositories/feature-flag.repository.ts";
 
+/** A read the repository could not answer, told apart from an absent row (`null`). */
+export const UNREADABLE_ROW = "unreadable" as const;
+
+/** An operator row, `null` for an absent row, or `UNREADABLE_ROW` when the store can't be read. */
+export type FeatureFlagRowRead = FeatureFlagRow | null | typeof UNREADABLE_ROW;
+
 /**
  * One operator row as the resolver reads it, with the caching tiers behind
  * it. `null` is an absent row, which resolves to the registry default.
  */
 export abstract class FeatureFlagRowStore {
-  abstract findRow(key: string): Promise<FeatureFlagRow | null>;
+  abstract findRow(key: string): Promise<FeatureFlagRowRead>;
 
   /** Drops every tier's copy, so the next read sees an operator write. */
   abstract invalidate(key: string): Promise<void>;
@@ -25,16 +31,13 @@ const LOCAL_MAX_KEYS = 5_000;
 type LocalEntry = { row: FeatureFlagRow | null; expiresAt: number };
 
 /**
- * Two-tier read of one operator row: per-process map, then shared cache, then the repository.
- * When the repository can't be read, the last row this process read for the key answers (no row
- * if it never read one), and the repository rests for the local window, so a schema still
- * upgrading is not polled per read.
+ * Two-tier read of one operator row: per-process map, then shared cache,
+ * then the repository. A repository failure answers `UNREADABLE_ROW` (logged once), and the
+ * repository rests for the local window, so a schema still upgrading is not polled per read.
  */
 export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
   private readonly logger = createLogger("langwatch:feature-flag-store");
   private readonly local = new Map<string, LocalEntry>();
-  /** The last row read per key, kept past the local window for reads the store can't answer. */
-  private readonly lastRead = new Map<string, FeatureFlagRow>();
   private unreadableUntil = 0;
 
   private constructor(
@@ -53,7 +56,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     return new CachedFeatureFlagRowService(options.repository, options.cache, options.now);
   }
 
-  async findRow(key: string): Promise<FeatureFlagRow | null> {
+  async findRow(key: string): Promise<FeatureFlagRowRead> {
     const now = this.now();
     const localHit = this.local.get(key);
     if (localHit) {
@@ -67,7 +70,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
       return cached.row;
     }
 
-    if (now < this.unreadableUntil) return this.lastReadOf(key);
+    if (now < this.unreadableUntil) return UNREADABLE_ROW;
     try {
       const row = await this.repository.findByKey(key);
       await this.cache.set(key, { row });
@@ -75,14 +78,11 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
       return row;
     } catch (error) {
       this.unreadableUntil = now + LOCAL_TTL_MS;
-      const kept = this.lastReadOf(key);
       this.logger.warn(
-        { key, keptLastRead: kept !== null, error: error instanceof Error ? error.message : error },
-        kept
-          ? "feature flag store read failed, using the last row read"
-          : "feature flag store read failed, falling back to registry default",
+        { key, error: error instanceof Error ? error.message : error },
+        "feature flag store read failed, resolving without the stored row",
       );
-      return kept;
+      return UNREADABLE_ROW;
     }
   }
 
@@ -92,21 +92,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     this.unreadableUntil = 0;
   }
 
-  private lastReadOf(key: string): FeatureFlagRow | null {
-    return this.lastRead.get(key) ?? null;
-  }
-
-  private rememberRead(key: string, row: FeatureFlagRow | null): void {
-    this.lastRead.delete(key);
-    if (row === null) return;
-    this.lastRead.set(key, row);
-    if (this.lastRead.size <= LOCAL_MAX_KEYS) return;
-    const oldest = this.lastRead.keys().next();
-    if (!oldest.done) this.lastRead.delete(oldest.value);
-  }
-
   private writeLocal(key: string, row: FeatureFlagRow | null, now: number): void {
-    this.rememberRead(key, row);
     this.local.set(key, { row, expiresAt: now + LOCAL_TTL_MS });
     if (this.local.size <= LOCAL_MAX_KEYS) return;
 

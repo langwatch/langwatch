@@ -37,7 +37,8 @@ function useQueuedPromptAsk({
   useEffect(() => {
     const waitingOnModel = !modelQueriesSettled || langyNeedsModel;
     if (!pendingPrompt || !projectId || isBusy) return;
-    // A fresh ask opened a new chat, which must know whether it is team or private first.
+    // A page-started chat is private (ADR-232 d10); the hold stays so a ruling for team needs
+    // no change here.
     if (waitingOnModel || holdsFirstMessage) return;
     askQueuedPrompt(pendingPrompt);
   }, [pendingPrompt, projectId, isBusy, holdsFirstMessage, modelQueriesSettled, langyNeedsModel]);
