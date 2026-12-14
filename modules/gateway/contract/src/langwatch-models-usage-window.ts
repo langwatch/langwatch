@@ -47,6 +47,22 @@ export function readLangWatchModelsUsageWindow({
   };
 }
 
+/** Why a window was refused: the one message the schema and the service both give. */
+export const LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE = `fromDay and toDay must be UTC days (YYYY-MM-DD), in order, at most ${LANGWATCH_MODELS_USAGE_MAX_DAYS} days apart`;
+
+/** Reads a window and refuses one longer than the limit: the check the schema and service share. */
+export function limitLangWatchModelsUsageWindow({
+  fromDay,
+  toDay,
+}: {
+  fromDay: string;
+  toDay: string;
+}): LangWatchModelsUsageWindow {
+  const window = readLangWatchModelsUsageWindow({ fromDay, toDay });
+  if (window.isValid && window.dayCount > LANGWATCH_MODELS_USAGE_MAX_DAYS) return NOT_A_WINDOW;
+  return window;
+}
+
 /** The `YYYY-MM-DD` UTC day an instant falls on. */
 export function utcDayOf(epochMs: number): string {
   return Temporal.Instant.fromEpochMilliseconds(epochMs)

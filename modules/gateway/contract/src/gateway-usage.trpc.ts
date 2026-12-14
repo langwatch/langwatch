@@ -13,8 +13,8 @@ import {
   gatewayVirtualKeyUsageSummarySchema,
 } from "./gateway.responses.ts";
 import {
-  LANGWATCH_MODELS_USAGE_MAX_DAYS,
-  readLangWatchModelsUsageWindow,
+  LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
+  limitLangWatchModelsUsageWindow,
 } from "./langwatch-models-usage-window.ts";
 
 const usageSummaryInputSchema = z.object({
@@ -39,16 +39,10 @@ const langwatchModelsUsageInputSchema = z
     fromDay: z.string(),
     toDay: z.string(),
   })
-  .refine(
-    (input) => {
-      const window = readLangWatchModelsUsageWindow(input);
-      return window.isValid && window.dayCount <= LANGWATCH_MODELS_USAGE_MAX_DAYS;
-    },
-    {
-      message: `fromDay and toDay must be UTC days (YYYY-MM-DD), in order, at most ${LANGWATCH_MODELS_USAGE_MAX_DAYS} days apart`,
-      path: ["fromDay"],
-    },
-  );
+  .refine((input) => limitLangWatchModelsUsageWindow(input).isValid, {
+    message: LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
+    path: ["fromDay"],
+  });
 
 export const gatewayUsageTrpc = defineTrpcContract("gatewayUsage")
   .query("summary")

@@ -554,6 +554,7 @@ export const instantEvalTraceResultSchema: InstantEvalTraceResultSchema =
 
 export type InstantEvalRunWire = z.infer<typeof instantEvalRunSchema>;
 export type InstantEvalJudgmentWire = z.infer<typeof instantEvalJudgmentSchema>;
+export type InstantEvalFreeAllowance = z.infer<typeof instantEvalFreeAllowanceSchema>;
 export type InstantEvalEstimateWire = z.infer<typeof instantEvalEstimateSchema>;
 export type InstantEvalResultsWire = z.infer<typeof instantEvalResultsSchema>;
 export type InstantEvalSampleWire = z.infer<typeof instantEvalSampleSchema>;

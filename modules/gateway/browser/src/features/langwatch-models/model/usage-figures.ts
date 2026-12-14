@@ -36,7 +36,7 @@ const LARGE_AMOUNT = new Intl.NumberFormat("en-GB", {
   maximumFractionDigits: 2,
 });
 
-// From a cent up, exactly two decimals; below a cent six keep small spends comparable.
+/** From a cent up, exactly two decimals; below a cent six keep small spends comparable. */
 function amountFormatOf({ usd }: { usd: number }): Intl.NumberFormat {
   return usd === 0 || Math.abs(usd) >= 0.01 ? LARGE_AMOUNT : SMALL_AMOUNT;
 }
@@ -49,8 +49,10 @@ export function usdAmountText({ usd }: { usd: number }): string {
   return amountFormatOf({ usd }).format(usd);
 }
 
-/** A dollar amount in the one written form of both pages: "0.62 USD".
- * Amounts below a cent show six digits. */
+/**
+ * A dollar amount in the one written form of both pages: "0.62 USD".
+ * Amounts below a cent show six digits.
+ */
 export function usdText({ usd }: { usd: number }): string {
   return `${usdAmountText({ usd })} USD`;
 }

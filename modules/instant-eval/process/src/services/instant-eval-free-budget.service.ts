@@ -5,6 +5,7 @@
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
+import type { InstantEvalFreeAllowance } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_REQUEST_TYPE,
   INSTANT_EVAL_FREE_BUDGET_USD,
@@ -23,11 +24,6 @@ import {
   type InstantEvalFreeBudgetStanding,
 } from "../rules/instant-eval-budget.rules.ts";
 import { NANO_USD_PER_USD } from "../rules/instant-eval-spend-outcome.rules.ts";
-
-/** The allowance an organization has left, or none where nothing bounds it. */
-export type InstantEvalFreeAllowance = {
-  allowance: { budgetUsd: number; remainingUsd: number } | null;
-};
 
 const CACHE_TTL_MS = 60_000;
 

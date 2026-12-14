@@ -18,6 +18,7 @@ import {
   type InstantEvalRunInput,
   type InstantEvalJudgmentStatus,
   type InstantEvalEstimateWire,
+  type InstantEvalFreeAllowance,
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
   type InstantEvalOptInAccess,
@@ -771,9 +772,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     return this.optIns.getAccess(input);
   }
 
-  getFreeAllowance(input: {
-    organizationId: string;
-  }): Promise<{ allowance: { budgetUsd: number; remainingUsd: number } | null }> {
+  getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance> {
     return this.budget.standingOfOrganization(input);
   }
 

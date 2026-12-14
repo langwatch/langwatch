@@ -7,8 +7,8 @@ import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   type GatewayLangWatchModelsUsage,
-  LANGWATCH_MODELS_USAGE_MAX_DAYS,
-  readLangWatchModelsUsageWindow,
+  LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE,
+  limitLangWatchModelsUsageWindow,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -45,12 +45,8 @@ export class GatewayLangWatchModelsSpendService {
     fromDay: string;
     toDay: string;
   }): Promise<GatewayLangWatchModelsUsage> {
-    const window = readLangWatchModelsUsageWindow({ fromDay, toDay });
-    if (!window.isValid || window.dayCount > LANGWATCH_MODELS_USAGE_MAX_DAYS) {
-      throw new ValidationError(
-        `fromDay and toDay must be UTC days, in order, at most ${LANGWATCH_MODELS_USAGE_MAX_DAYS} days apart`,
-      );
-    }
+    const window = limitLangWatchModelsUsageWindow({ fromDay, toDay });
+    if (!window.isValid) throw new ValidationError(LANGWATCH_MODELS_USAGE_WINDOW_MESSAGE);
     const { projects } = this.dependencies;
 
     const projectIds = await projects.listIdsByOrganization({ organizationId });

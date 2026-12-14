@@ -6,7 +6,11 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { gatewayUsageTrpc } from "../gateway-usage.trpc.ts";
-import { readLangWatchModelsUsageWindow, utcDayOf } from "../langwatch-models-usage-window.ts";
+import {
+  limitLangWatchModelsUsageWindow,
+  readLangWatchModelsUsageWindow,
+  utcDayOf,
+} from "../langwatch-models-usage-window.ts";
 
 const input = (fromDay: string, toDay: string) =>
   gatewayUsageTrpc.members.langwatchModels.input.safeParse({
@@ -16,6 +20,16 @@ const input = (fromDay: string, toDay: string) =>
   });
 
 describe("the Models Usage window", () => {
+  /** @scenario The window is whole UTC days, in order, and at most 400 of them */
+  it("limits a window to 400 days for the schema and the service alike", () => {
+    expect(
+      limitLangWatchModelsUsageWindow({ fromDay: "2025-01-01", toDay: "2026-02-04" }).isValid,
+    ).toBe(true);
+    expect(
+      limitLangWatchModelsUsageWindow({ fromDay: "2025-01-01", toDay: "2026-02-05" }).isValid,
+    ).toBe(false);
+  });
+
   /** @scenario The window is whole UTC days, in order, and at most 400 of them */
   it("accepts a single day and exactly 400 days", () => {
     expect(input("2026-09-14", "2026-09-14").success).toBe(true);

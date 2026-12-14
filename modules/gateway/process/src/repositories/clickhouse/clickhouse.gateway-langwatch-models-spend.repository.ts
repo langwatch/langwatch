@@ -3,14 +3,16 @@ import { z } from "zod";
 
 import { LANGWATCH_MODELS_REQUEST_TYPES } from "../../rules/gateway-langwatch-models-spend.rules.ts";
 import {
+  METERED_READ_MAX_EXECUTION_SECONDS,
+  tenantSet,
+} from "../../rules/gateway-tenant-read.rules.ts";
+import {
   GatewayLangWatchModelsSpendRepository,
   type LangWatchModelsSpendGroup,
 } from "../gateway-langwatch-models-spend.repository.ts";
 import type { GatewayClickHouseResolver } from "./clickhouse.gateway-session.store.ts";
 
 const TABLE = "gateway_spend";
-/** The same deadline as the metered reads of the spend record. */
-const READ_MAX_EXECUTION_SECONDS = 20;
 
 const count = z.union([z.string(), z.number()]).transform(Number);
 const groupRowsSchema = z.array(
@@ -25,14 +27,6 @@ const groupRowsSchema = z.array(
     CostNanoUsd: z.union([z.string(), z.number()]).transform((value) => BigInt(value)),
   }),
 );
-
-/** The `TenantId IN (...)` list and its params: the guard wants one bound String per tenant. */
-function tenantSet({ tenantIds }: { tenantIds: readonly string[] }) {
-  return {
-    placeholders: tenantIds.map((_, index) => `{tenant${index}:String}`).join(", "),
-    params: Object.fromEntries(tenantIds.map((id, index) => [`tenant${index}`, id])),
-  };
-}
 
 /**
  * Billing's own filter, so the two sums agree: confirmed rows only, each request at its latest
@@ -101,7 +95,7 @@ export class ClickHouseGatewayLangWatchModelsSpendRepository extends GatewayLang
       },
       format: "JSONEachRow",
       tenantIds: [...tenantIds],
-      clickhouse_settings: { max_execution_time: READ_MAX_EXECUTION_SECONDS },
+      clickhouse_settings: { max_execution_time: METERED_READ_MAX_EXECUTION_SECONDS },
     });
     return groupRowsSchema.parse(await result.json()).map((row) => ({
       day: row.Day,
