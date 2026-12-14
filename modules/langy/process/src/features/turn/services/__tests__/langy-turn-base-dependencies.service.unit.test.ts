@@ -36,6 +36,7 @@ function makeFixture(over: LangyTurnDepsOverrides = {}) {
       findEgressAllowlist: vi.fn(async () => null),
       resolveMirrorTier: vi.fn(async () => "content" as const),
       findModelsAllowed: vi.fn(async () => null),
+      mintTeamTurnKey: vi.fn(async () => ({ token: "team-key" })),
     },
     models: { resolve: vi.fn(async () => ({ modelId: "openai/gpt-5-mini" })) },
     worker: {
@@ -229,6 +230,80 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
         { userId: "user-1", projectId: "project-1", organizationId: "organization-1" },
       ]);
       expect(team.memberAsks).toEqual([{ userId: "user-1", projectId: "project-1" }]);
+    });
+  });
+
+  describe("when a panel-open warm left a worker running on the person's own key", () => {
+    /**
+     * @scenario "A team turn runs on a key held to its project"
+     * The warm worker answers the probe, so only the team role keeps the turn off it.
+     */
+    it("runs the first team turn on the team key, never the warm worker's", async () => {
+      const mint = vi.fn(async () => ({ token: "session-key", apiKeyId: "key-1" }));
+      const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
+      const fixture = newConversationFixture({
+        teamGate: teamGateOf().gate,
+        credentials: {
+          getOrProvision: vi.fn(async () =>
+            workerCredentials({ organizationId: "organization-1" }),
+          ),
+          findEgressAllowlist: vi.fn(async () => null),
+          resolveMirrorTier: vi.fn(async () => "content" as const),
+          findModelsAllowed: vi.fn(async () => null),
+          mintTeamTurnKey,
+        },
+        sessionKeys: { mint, revoke: vi.fn(async () => undefined) },
+      });
+      fixture.probe.mockResolvedValue(true);
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "team",
+      });
+
+      expect(mintTeamTurnKey).toHaveBeenCalledWith({
+        projectId: "project-1",
+        userId: "user-1",
+        team: "member",
+      });
+      expect(mint).not.toHaveBeenCalled();
+      expect(fixture.probe).not.toHaveBeenCalled();
+      // The team role rides the dispatch, so the pool cannot reuse a person-key worker.
+      expect(fixture.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          credentials: expect.objectContaining({
+            langwatchApiKey: "team-key",
+            langwatchKeyRole: "team",
+          }),
+        }),
+      );
+    });
+
+    it("still borrows the warm worker for a private conversation", async () => {
+      const mintTeamTurnKey = vi.fn(async () => ({ token: "team-key" }));
+      const fixture = newConversationFixture({
+        teamGate: teamGateOf().gate,
+        credentials: {
+          getOrProvision: vi.fn(async () =>
+            workerCredentials({ organizationId: "organization-1" }),
+          ),
+          findEgressAllowlist: vi.fn(async () => null),
+          resolveMirrorTier: vi.fn(async () => "content" as const),
+          findModelsAllowed: vi.fn(async () => null),
+          mintTeamTurnKey,
+        },
+      });
+      fixture.probe.mockResolvedValue(true);
+
+      await LangyTurnService.create(fixture.deps).startConversationTurn({
+        ...input,
+        visibility: "private",
+      });
+
+      expect(mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.probe).toHaveBeenCalledWith(
+        expect.objectContaining({ langwatchKeyRole: "person" }),
+      );
     });
   });
 

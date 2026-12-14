@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:353`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:354`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -474,6 +474,14 @@ warmPanelWorker(input: LangyPanelCall<typeof langyWarmWorkerInputSchema>): Promi
 
 ```typescript
 getModelsAllowed(input: LangyPanelCall<typeof langyProjectInputSchema>): Promise<{ modelsAllowed: string[] | null }>;
+```
+
+#### `getTeamAccess`
+
+Team only for a member where team Langy is released; anything else is no team.
+
+```typescript
+getTeamAccess(input: LangyPanelCall<typeof langyProjectInputSchema>): Promise<LangyTeamAccessDto>;
 ```
 
 #### `recordFeedback`
@@ -997,7 +1005,7 @@ type Response = unknown;
 
 ### `langy`
 
-Contract `../contract/src/langy.trpc.ts:64`, router `src/transport/langy.trpc.ts:33`.
+Contract `../contract/src/langy.trpc.ts:65`, router `src/transport/langy.trpc.ts:33`.
 
 | Procedure                        | Kind         | Gate                      | Input                                     | Output                                |
 | -------------------------------- | ------------ | ------------------------- | ----------------------------------------- | ------------------------------------- |
@@ -1026,6 +1034,7 @@ Contract `../contract/src/langy.trpc.ts:64`, router `src/transport/langy.trpc.ts
 | `langy.renewLocalControlRequest` | mutation     | Permission `langy:create` | `langyPanelConversationInputSchema`       | `langyControlRequestRenewedSchema`    |
 | `langy.warmWorker`               | mutation     | Permission `langy:create` | `langyWarmWorkerInputSchema`              | `langyWarmedWorkerSchema`             |
 | `langy.modelsAllowed`            | query        | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyModelsAllowedSchema`            |
+| `langy.teamAccess`               | query        | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyTeamAccessDtoSchema`            |
 | `langy.recordFeedback`           | mutation     | Permission `langy:create` | `langyRecordFeedbackInputSchema`          | –                                     |
 | `langy.feedbackPromptShown`      | mutation     | Permission `langy:create` | `langyFeedbackPromptShownInputSchema`     | –                                     |
 | `langy.onConversationUpdate`     | subscription | Permission `langy:view`   | `langyProjectInputSchema`                 | `langyConversationUpdateFrameSchema`  |
@@ -1033,7 +1042,7 @@ Contract `../contract/src/langy.trpc.ts:64`, router `src/transport/langy.trpc.ts
 
 ```typescript
 // langy.list
-// Input: langyListInputSchema, ../contract/src/langy-trpc.schemas.ts:83
+// Input: langyListInputSchema, ../contract/src/langy-trpc.schemas.ts:84
 interface Input {
   projectId: string;
   limit?: number;
@@ -1043,10 +1052,10 @@ interface Input {
   };
   query?: string;
 }
-type Output = z.infer<typeof langyConversationListPageDtoSchema>; // ../contract/src/langy.dtos.ts:133
+type Output = z.infer<typeof langyConversationListPageDtoSchema>; // ../contract/src/langy.dtos.ts:140
 
 // langy.conversationEventsAfter
-// Input: langyEventsAfterInputSchema, ../contract/src/langy-trpc.schemas.ts:94
+// Input: langyEventsAfterInputSchema, ../contract/src/langy-trpc.schemas.ts:95
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1055,34 +1064,35 @@ interface Input {
     eventId: string;
   };
 }
-type Output = z.infer<typeof langyConversationEventPageDtoSchema>; // ../contract/src/langy.dtos.ts:146
+type Output = z.infer<typeof langyConversationEventPageDtoSchema>; // ../contract/src/langy.dtos.ts:185
 
 // langy.detail
-// Input: langyPanelConversationInputSchema, ../contract/src/langy-trpc.schemas.ts:74
+// Input: langyPanelConversationInputSchema, ../contract/src/langy-trpc.schemas.ts:75
 interface Input {
   projectId: string;
   conversationId: string;
 }
-// Output: inline, ../contract/src/langy.trpc.ts:76
+// Output: inline, ../contract/src/langy.trpc.ts:77
 type Output = {
   id: string;
   title: string | null;
   isShared: boolean;
   isOwn: boolean;
   origin: "interactive" | "run";
+  visibility: "team" | "private";
   access: "open" | "closed";
   messageCount: number;
   lastActivityAtMs: number;
-  status: "active" | "running" | "idle" | "failed" | "archived";
+  status?: "active" | "running" | "idle" | "failed" | "archived";
 } | null;
 
 // langy.messages
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-type Output = z.infer<typeof langyConversationMessagesDtoSchema>; // ../contract/src/langy.dtos.ts:191
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
+type Output = z.infer<typeof langyConversationMessagesDtoSchema>; // ../contract/src/langy.dtos.ts:230
 
 // langy.deleteConversation
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-// Output: langyConversationDeletedSchema, ../contract/src/langy.dtos.ts:200
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
+// Output: langyConversationDeletedSchema, ../contract/src/langy.dtos.ts:239
 interface Output {
   success: boolean;
 }
@@ -1119,71 +1129,72 @@ interface Output {
 }
 
 // langy.renameConversation
-// Input: langyRenameInputSchema, ../contract/src/langy-trpc.schemas.ts:102
+// Input: langyRenameInputSchema, ../contract/src/langy-trpc.schemas.ts:103
 interface Input {
   projectId: string;
   conversationId: string;
   title: string;
 }
-// Output: langyConversationDetailSchema, ../contract/src/langy.dtos.ts:64
+// Output: langyConversationDetailSchema, ../contract/src/langy.dtos.ts:71
 interface Output {
   id: string;
   title: string | null;
   isShared: boolean;
   isOwn: boolean;
   origin: "interactive" | "run";
+  visibility: "team" | "private";
   access: "open" | "closed";
   messageCount: number;
   lastActivityAtMs: number;
-  status: "active" | "running" | "idle" | "failed" | "archived";
+  status?: "active" | "running" | "idle" | "failed" | "archived";
 }
 
 // langy.forkConversation
-// Input: langyForkInputSchema, ../contract/src/langy-trpc.schemas.ts:109
+// Input: langyForkInputSchema, ../contract/src/langy-trpc.schemas.ts:110
 interface Input {
   projectId: string;
   conversationId: string;
 }
-type Output = z.infer<typeof langyConversationDetailSchema>; // ../contract/src/langy.dtos.ts:64
+type Output = z.infer<typeof langyConversationDetailSchema>; // ../contract/src/langy.dtos.ts:71
 
 // langy.createConversation
-type Input = z.infer<typeof langyPanelCreateConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:134
-// Output: langyTurnStartedSchema, ../contract/src/langy.dtos.ts:208
+type Input = z.infer<typeof langyPanelCreateConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:137
+// Output: langyTurnStartedSchema, ../contract/src/langy.dtos.ts:247
 interface Output {
   conversationId: string;
   turnId: string;
 }
 
 // langy.continueConversation
-type Input = z.infer<typeof langyContinueConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:144
-type Output = z.infer<typeof langyTurnStartedSchema>; // ../contract/src/langy.dtos.ts:208
+type Input = z.infer<typeof langyContinueConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:147
+type Output = z.infer<typeof langyTurnStartedSchema>; // ../contract/src/langy.dtos.ts:247
 
 // langy.stopTurn
-// Input: langyStopTurnPanelInputSchema, ../contract/src/langy-trpc.schemas.ts:155
+// Input: langyStopTurnPanelInputSchema, ../contract/src/langy-trpc.schemas.ts:158
 interface Input {
   projectId: string;
   conversationId: string;
   turnId: string;
 }
-// Output: langyTurnStoppedSchema, ../contract/src/langy.dtos.ts:213
+// Output: langyTurnStoppedSchema, ../contract/src/langy.dtos.ts:252
 interface Output {
   stopped: boolean;
 }
 
 // langy.claimUiAction
-// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:166
+// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:169
 interface Input {
   projectId: string;
   conversationId: string;
   actionId: string;
 }
-// Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:221
+// Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:260
 interface Output {
   isClaimed: boolean;
 }
 
 // langy.completeUiAction
-// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:180
+// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:183
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1192,26 +1203,26 @@ interface Input {
   result?: unknown;
   errorCode?: string;
 }
-// Output: langyUiActionCompletedSchema, ../contract/src/langy.dtos.ts:229
+// Output: langyUiActionCompletedSchema, ../contract/src/langy.dtos.ts:268
 interface Output {
   isAccepted: boolean;
 }
 
 // langy.answerLocalPermission
-// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:192
+// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:195
 interface Input {
   projectId: string;
   conversationId: string;
   waitId: string;
   decision: "allow_once" | "allow_pattern" | "deny";
 }
-// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:290
+// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:293
 interface Output {
   answered: true;
 }
 
 // langy.answerQuestion
-// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:213
+// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:216
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1222,29 +1233,29 @@ interface Input {
     other?: string;
   }[];
 }
-type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:290
+type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:293
 
 // langy.setLocalPolicy
-// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:224
+// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:227
 interface Input {
   projectId: string;
   conversationId: string;
   skipPermissions: boolean;
 }
-// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:293
+// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:296
 interface Output {
   skipPermissions: boolean;
 }
 
 // langy.disconnectLocalWorkspace
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:299
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
+// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:302
 interface Output {
   disconnected: boolean;
 }
 
 // langy.setCodeAccessPreference
-// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:234
+// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:237
 interface Input {
   projectId: string;
   preference: "github" | null;
@@ -1255,14 +1266,14 @@ interface Output {
 }
 
 // langy.getCodeAccessPreference
-// Input: langyProjectInputSchema, ../contract/src/langy-trpc.schemas.ts:64
+// Input: langyProjectInputSchema, ../contract/src/langy-trpc.schemas.ts:65
 interface Input {
   projectId: string;
 }
 type Output = z.infer<typeof langyCodeAccessPreferenceSchema>; // ../contract/src/features/local-control/langy.local-control-http.ts:240
 
 // langy.localRecord
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
 // Output: langyLocalRecordSchema, ../contract/src/features/local-control/langy.local-control-http.ts:203
 interface Output {
   waits: {
@@ -1274,7 +1285,7 @@ interface Output {
 }
 
 // langy.getLocalWorkspace
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
 // Output: langyLocalWorkspaceStatusSchema, ../contract/src/features/local-control/langy.local-control-http.ts:230
 interface Output {
   connected: boolean;
@@ -1287,34 +1298,48 @@ interface Output {
 }
 
 // langy.renewLocalControlRequest
-type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:74
-// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:305
+type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
+// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:308
 interface Output {
   expiresAt: string;
 }
 
 // langy.warmWorker
-// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:245
+// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:248
 interface Input {
   projectId: string;
   conversationId?: string;
   modelOverride?: string;
 }
-// Output: langyWarmedWorkerSchema, ../contract/src/langy.dtos.ts:237
+// Output: langyWarmedWorkerSchema, ../contract/src/langy.dtos.ts:276
 interface Output {
   conversationId: string | null;
   warmed: boolean;
 }
 
 // langy.modelsAllowed
-type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:64
-// Output: langyModelsAllowedSchema, ../contract/src/langy.dtos.ts:247
+type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:65
+// Output: langyModelsAllowedSchema, ../contract/src/langy.dtos.ts:286
 interface Output {
   modelsAllowed: string[] | null;
 }
 
+// langy.teamAccess
+type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:65
+// Output: langyTeamAccessDtoSchema, ../contract/src/langy.dtos.ts:172
+interface Output {
+  canTeam: boolean;
+  members: {
+    userId: string;
+    name: string | null;
+    image: string | null;
+  }[];
+  membersTruncated: boolean;
+  latestTeamConversationId: string | null;
+}
+
 // langy.recordFeedback
-// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:262
+// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:265
 interface Input {
   projectId: string;
   conversationId?: string;
@@ -1327,22 +1352,22 @@ interface Input {
 }
 
 // langy.feedbackPromptShown
-// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:272
+// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:275
 interface Input {
   projectId: string;
   conversationId: string;
 }
 
 // langy.onConversationUpdate
-type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:64
-// Output: langyConversationUpdateFrameSchema, ../contract/src/langy.dtos.ts:258
+type Input = z.infer<typeof langyProjectInputSchema>; // ../contract/src/langy-trpc.schemas.ts:65
+// Output: langyConversationUpdateFrameSchema, ../contract/src/langy.dtos.ts:297
 interface Output {
   event: unknown;
   timestamp?: number;
 }
 
 // langy.onTurnStream
-// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:283
+// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:286
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1353,7 +1378,7 @@ type Output = z.infer<typeof langyStreamFrameSchema>; // ../contract/src/langy.s
 
 ### `langyEgress`
 
-Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.ts:238`.
+Contract `../contract/src/langy.trpc.ts:213`, router `src/transport/langy.trpc.ts:245`.
 
 | Procedure         | Kind     | Gate                      | Input                       | Output                   |
 | ----------------- | -------- | ------------------------- | --------------------------- | ------------------------ |
@@ -1362,28 +1387,28 @@ Contract `../contract/src/langy.trpc.ts:207`, router `src/transport/langy.trpc.t
 
 ```typescript
 // langyEgress.get
-// Input: langyEgressGetInputSchema, ../contract/src/langy-trpc.schemas.ts:47
+// Input: langyEgressGetInputSchema, ../contract/src/langy-trpc.schemas.ts:48
 interface Input {
   projectId: string;
 }
-// Output: langyEgressStateSchema, ../contract/src/langy-trpc.schemas.ts:39
+// Output: langyEgressStateSchema, ../contract/src/langy-trpc.schemas.ts:40
 interface Output {
   allowlist: string[];
   enforcing: boolean;
 }
 
 // langyEgress.set
-// Input: langyEgressSetInputSchema, ../contract/src/langy-trpc.schemas.ts:58
+// Input: langyEgressSetInputSchema, ../contract/src/langy-trpc.schemas.ts:59
 interface Input {
   projectId: string;
   allowlist: string[];
 }
-type Output = z.infer<typeof langyEgressStateSchema>; // ../contract/src/langy-trpc.schemas.ts:39
+type Output = z.infer<typeof langyEgressStateSchema>; // ../contract/src/langy-trpc.schemas.ts:40
 ```
 
 ### `setupSkills`
 
-Contract `../contract/src/langy.trpc.ts:223`, router `src/transport/setup-skills.trpc.ts:10`.
+Contract `../contract/src/langy.trpc.ts:229`, router `src/transport/setup-skills.trpc.ts:10`.
 
 | Procedure               | Kind  | Gate                      | Input  | Output |
 | ----------------------- | ----- | ------------------------- | ------ | ------ |
@@ -1391,12 +1416,12 @@ Contract `../contract/src/langy.trpc.ts:223`, router `src/transport/setup-skills
 
 ```typescript
 // setupSkills.getPrompt
-// Input: inline, ../contract/src/langy.trpc.ts:225
+// Input: inline, ../contract/src/langy.trpc.ts:231
 interface Input {
   projectId: string;
   skill: string;
 }
-// Output: inline, ../contract/src/langy.trpc.ts:226
+// Output: inline, ../contract/src/langy.trpc.ts:232
 interface Output {
   body: string;
 }
@@ -1436,7 +1461,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:318`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:319`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |
