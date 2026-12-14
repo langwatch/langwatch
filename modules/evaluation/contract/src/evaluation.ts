@@ -1,3 +1,4 @@
+import { EVALUATOR_ENGINE_KINDS } from "@langwatch/evaluator-contract";
 import { KSUID_LAYOUTS } from "@langwatch/ksuid";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -20,22 +21,16 @@ export const evaluationCostSchema: EvaluationCostSchema = evaluationCostSchemaDe
 export type EvaluationCost = z.infer<typeof evaluationCostSchema>;
 
 /**
- * Why a run happened. Alerts read `online` only, pass rates `online` and `backfill`, and only
- * the review checks read `audit` (a stronger model re-judging a sample).
+ * Why a run happened. Alerts read `online` only, pass rates `online` and `backfill`, only the
+ * review checks read `audit` (a stronger model re-judging a sample), and `evaluate` is a plain
+ * call to the evaluate route, never an online run (ADR-245).
  */
-export const EVALUATION_ORIGINS = ["online", "backfill", "audit"] as const;
+export const EVALUATION_ORIGINS = ["online", "backfill", "audit", "evaluate"] as const;
 export const evaluationOriginSchema = z.enum(EVALUATION_ORIGINS);
 export type EvaluationOrigin = z.infer<typeof evaluationOriginSchema>;
 
-/** The kind of evaluator that judged a run. */
-export const EVALUATION_ENGINES = [
-  "llm_judge",
-  "decision",
-  "agent",
-  "code",
-  "query",
-  "specialised",
-] as const;
+/** The kind of evaluator that judged a run: the evaluator engine kinds (ADR-234). */
+export const EVALUATION_ENGINES = EVALUATOR_ENGINE_KINDS;
 export const evaluationEngineSchema = z.enum(EVALUATION_ENGINES);
 export type EvaluationEngine = z.infer<typeof evaluationEngineSchema>;
 
@@ -173,6 +168,8 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   passed: z.boolean().optional(),
   label: z.string().optional(),
   details: z.string().optional(),
+  /** The reason code a decision model judge picked, recorded only when the run fails (ADR-240). */
+  reason: z.string().optional(),
   error: z.string().optional(),
   errorDetails: z.string().optional(),
   cost: evaluationCostSchema.optional(),

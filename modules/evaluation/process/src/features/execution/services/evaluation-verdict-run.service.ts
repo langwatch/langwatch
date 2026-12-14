@@ -1,0 +1,45 @@
+import type { RunEvaluatorInput } from "@langwatch/evaluation-contract";
+import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+
+import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
+import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
+
+/** The monitor id an unsaved draft runs under: no monitor holds it, so nothing is kept for it. */
+export const DRAFT_MONITOR_ID = "online-evaluation-draft";
+
+/**
+ * Runs one evaluator over a caller's data, the evaluate API and guardrails alike, and applies the
+ * failing answers of the judge engine the call names, as an online run does (ADR-238).
+ */
+export class EvaluationVerdictRunService {
+  private constructor(
+    private readonly execution: Pick<EvaluationExecutionService, "executeForData">,
+  ) {}
+
+  static create(input: {
+    execution: Pick<EvaluationExecutionService, "executeForData">;
+  }): EvaluationVerdictRunService {
+    return new EvaluationVerdictRunService(input.execution);
+  }
+
+  async runEvaluation(input: RunEvaluatorInput): Promise<SingleEvaluationResult> {
+    const { verdictEngine, ...run } = input;
+    const result = await this.execution.executeForData(run);
+    return failOnApplied({ engine: verdictEngine, result });
+  }
+
+  /**
+   * An unsaved online evaluation's run: handed its engine as an online run is handed the resolved
+   * version's, so the TypeScript judge, decision questions and code checks apply (ADR-244).
+   */
+  async runDraft(
+    input: Omit<RunEvaluatorInput, "verdictEngine" | "guardrailDirection"> & {
+      engine: EvaluatorEngine | null;
+    },
+  ): Promise<SingleEvaluationResult> {
+    const { engine, ...run } = input;
+    const monitor = { id: DRAFT_MONITOR_ID, isGuardrail: false, isThreadLevel: false, engine };
+    const result = await this.execution.executeForData({ ...run, monitor });
+    return failOnApplied({ engine, result });
+  }
+}

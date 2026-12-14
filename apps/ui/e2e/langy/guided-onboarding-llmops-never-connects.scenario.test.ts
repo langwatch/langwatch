@@ -31,7 +31,7 @@ import {
 import { runScenarioAndLog } from "./scenario-logger";
 import { allAssistantText, lastAssistantText } from "./scenario-transcript";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 let org: GuidedOrganization;
 
