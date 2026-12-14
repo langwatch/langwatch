@@ -3,53 +3,21 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { normaliseResultsView, visibleRowIndices } from "../results-view-order.ts";
+import { failedRowIndices, rowVerdict, summariseResults } from "../results-view-verdict.ts";
+import { DEFAULT_RESULTS_VIEW, gradedKeys, gradedKeysOfTarget } from "../results-view.ts";
+import type { TargetConfig } from "../types.ts";
 import {
-  DEFAULT_RESULTS_VIEW,
-  failedRowIndices,
-  gradedKeys,
-  gradedKeysOfTarget,
-  normaliseResultsView,
-  rerunOutcomeOf,
-  rowVerdict,
-  summariseResults,
-  visibleRowIndices,
-  type ResultsView,
-} from "../results-view.ts";
-import type { EvaluationResults, EvaluatorConfig, TargetConfig } from "../types.ts";
-
-const target = (id: string, type: TargetConfig["type"] = "prompt"): TargetConfig => ({
-  id,
-  type,
-  inputs: [],
-  outputs: [],
-  mappings: {},
-});
-const evaluator = (id: string): EvaluatorConfig => ({
-  id,
-  evaluatorType: "langevals/exact_match",
-  inputs: [],
-  mappings: {},
-});
-
-const passed = (score?: number) => ({ status: "processed", passed: true, score });
-const failed = (score?: number) => ({ status: "processed", passed: false, score });
-
-const resultsOf = (
-  partial: Partial<Pick<EvaluationResults, "targetOutputs" | "errors" | "evaluatorResults">>,
-): EvaluationResults => ({
-  status: "idle",
-  targetOutputs: { a: ["x"] },
-  targetMetadata: {},
-  errors: {},
-  evaluatorResults: {},
-  ...partial,
-});
-
-const targets = [target("a"), target("b")];
-const evaluators = [evaluator("e1"), evaluator("e2")];
-const verdictOf = (results: EvaluationResults, rowIndex = 0, scope = {}) =>
-  rowVerdict({ rowIndex, targets, evaluators, results, ...scope });
-const viewOf = (view: Partial<ResultsView>): ResultsView => ({ ...DEFAULT_RESULTS_VIEW, ...view });
+  evaluator,
+  evaluators,
+  failed,
+  passed,
+  resultsOf,
+  target,
+  targets,
+  verdictOf,
+  viewOf,
+} from "./results-view.test-helpers.ts";
 
 describe("given workbench run results", () => {
   describe("when an evaluator failed on a row", () => {
@@ -86,6 +54,24 @@ describe("given workbench run results", () => {
       const full = resultsOf({ evaluatorResults: { a: { e1: [passed()], e2: [passed()] } } });
       expect(verdictOf(partial, 0, { targetId: "a" })).toBe("neither");
       expect(verdictOf(full, 0, { targetId: "a" })).toBe("passed");
+    });
+  });
+
+  describe("when an evaluator only gives a score next to one that passed", () => {
+    /** @scenario "A score-only evaluator beside a passed one does not make the row passed" */
+    it("is not passed, and not failed", () => {
+      const results = resultsOf({
+        evaluatorResults: { a: { e1: [passed()], e2: [{ status: "processed", score: 0.8 }] } },
+      });
+      expect(verdictOf(results, 0, { targetId: "a" })).toBe("neither");
+      expect(summariseResults({ targets, evaluators, results, rowCount: 1 }).counts.passed).toBe(0);
+    });
+
+    it("ignores an evaluator that was skipped", () => {
+      const results = resultsOf({
+        evaluatorResults: { a: { e1: [passed()], e2: [{ status: "skipped" }] } },
+      });
+      expect(verdictOf(results, 0, { targetId: "a" })).toBe("passed");
     });
   });
 
@@ -167,65 +153,6 @@ describe("given workbench run results", () => {
     });
   });
 
-  describe("when a filter or sort is active", () => {
-    /** @scenario "The empty trailing row is never counted or shown when a filter is active" */
-    it("hides the trailing rows and leaves them out of the counts", () => {
-      const results = resultsOf({ evaluatorResults: { a: { e1: [failed(), passed()] } } });
-      const args = { targets, evaluators, results, rowCount: 2, displayRowCount: 3 };
-      expect(visibleRowIndices({ ...args, view: DEFAULT_RESULTS_VIEW })).toEqual([0, 1, 2]);
-      expect(
-        visibleRowIndices({
-          ...args,
-          view: viewOf({ status: "all", sort: { type: "failures-first" } }),
-        }),
-      ).toEqual([0, 1]);
-      expect(visibleRowIndices({ ...args, view: viewOf({ status: "failed" }) })).toEqual([0]);
-      expect(summariseResults(args).counts.all).toBe(2);
-    });
-  });
-
-  describe("when sorting by an evaluator score", () => {
-    /** @scenario "Sorting by evaluator score puts missing scores last and keeps dataset order for ties" */
-    it("puts missing scores last and keeps ties in dataset order", () => {
-      const results = resultsOf({
-        evaluatorResults: {
-          a: { e1: [passed(0.5), passed(), passed(0.9), passed(0.5)] },
-        },
-      });
-      const args = { targets, evaluators, results, rowCount: 4, displayRowCount: 5 };
-      const sorted = (direction: "asc" | "desc") =>
-        visibleRowIndices({
-          ...args,
-          view: viewOf({ sort: { type: "score", evaluatorId: "e1", direction } }),
-        });
-      expect(sorted("desc")).toEqual([2, 0, 3, 1]);
-      expect(sorted("asc")).toEqual([0, 3, 2, 1]);
-    });
-  });
-
-  describe("when sorting failures first", () => {
-    /** @scenario "Failures-first sort orders failed, then unscored, then passed rows" */
-    it("orders failed, then unscored, then passed", () => {
-      const results = resultsOf({
-        evaluatorResults: {
-          a: {
-            e1: [passed(), undefined, failed(), passed(), failed()],
-            e2: [passed(), undefined, undefined, passed(), undefined],
-          },
-        },
-      });
-      const rows = visibleRowIndices({
-        targets,
-        evaluators,
-        results,
-        rowCount: 5,
-        displayRowCount: 6,
-        view: viewOf({ sort: { type: "failures-first" } }),
-      });
-      expect(rows).toEqual([2, 4, 1, 0, 3]);
-    });
-  });
-
   describe("when the filter hides some failed rows", () => {
     /** @scenario "Rerun failed collects failed rows across the whole dataset, not just visible rows" */
     it("still collects the hidden failed rows", () => {
@@ -242,44 +169,6 @@ describe("given workbench run results", () => {
       });
       expect(shown).toEqual([1]);
       expect(failedRowIndices(args)).toEqual([0, 2]);
-    });
-  });
-
-  describe("when the chosen target or evaluator was removed", () => {
-    /** @scenario "A filter on a removed target or evaluator falls back to all rows" */
-    it("falls back to all rows when only the removed part was set", () => {
-      const normalise = (view: ResultsView) => normaliseResultsView({ view, targets, evaluators });
-      expect(normalise(viewOf({ targetId: "gone" }))).toEqual(DEFAULT_RESULTS_VIEW);
-      expect(normalise(viewOf({ evaluatorId: "gone" }))).toEqual(DEFAULT_RESULTS_VIEW);
-      expect(
-        normalise(viewOf({ sort: { type: "score", evaluatorId: "gone", direction: "asc" } })),
-      ).toEqual(DEFAULT_RESULTS_VIEW);
-      const kept = viewOf({ status: "failed", targetId: "a" });
-      expect(normalise(kept)).toBe(kept);
-    });
-
-    it("keeps the valid parts of the view when one part is gone", () => {
-      const normalise = (view: ResultsView) => normaliseResultsView({ view, targets, evaluators });
-      expect(normalise(viewOf({ status: "failed", targetId: "gone" }))).toEqual(
-        viewOf({ status: "failed" }),
-      );
-      expect(
-        normalise(
-          viewOf({
-            status: "failed",
-            sort: { type: "score", evaluatorId: "gone", direction: "asc" },
-          }),
-        ),
-      ).toEqual(viewOf({ status: "failed" }));
-    });
-
-    it("drops an evaluator target's key when another target is chosen", () => {
-      const judge = target("judge", "evaluator");
-      const withEvaluatorTarget = [...targets, judge];
-      const view = viewOf({ status: "failed", targetId: "a", evaluatorId: judge.id });
-      expect(normaliseResultsView({ view, targets: withEvaluatorTarget, evaluators })).toEqual(
-        viewOf({ status: "failed", targetId: "a" }),
-      );
     });
   });
 
@@ -323,6 +212,19 @@ describe("given workbench run results", () => {
     it("reports only evaluators with a numeric score as scored", () => {
       const summary = summariseResults({ targets, evaluators, results, rowCount: 3 });
       expect([...summary.scoredEvaluatorIds]).toEqual(["e1"]);
+    });
+  });
+
+  describe("when only one target has scores for an evaluator", () => {
+    /** @scenario "A score sort is only offered for a target that has scores" */
+    it("reports the scored evaluators per target", () => {
+      const results = resultsOf({
+        evaluatorResults: { a: { e1: [passed()] }, b: { e1: [passed(0.4)] } },
+      });
+      const summary = summariseResults({ targets, evaluators, results, rowCount: 1 });
+      expect([...summary.scoredEvaluatorIds]).toEqual(["e1"]);
+      expect([...(summary.scoredByTarget.a ?? [])]).toEqual([]);
+      expect([...(summary.scoredByTarget.b ?? [])]).toEqual(["e1"]);
     });
   });
 
@@ -413,32 +315,6 @@ describe("given workbench run results", () => {
       const grader = target("g", "evaluator");
       expect(gradedKeysOfTarget({ target: target("a"), evaluators })).toEqual(["e1", "e2"]);
       expect(gradedKeysOfTarget({ target: grader, evaluators })).toEqual(["e1", "e2", "g"]);
-    });
-  });
-
-  describe("when failed rows were rerun", () => {
-    const outcome = (verdicts: unknown[]) =>
-      rerunOutcomeOf({
-        rows: verdicts.map((_, i) => i),
-        targets: [target("a")],
-        evaluators: [evaluator("e1")],
-        results: resultsOf({ evaluatorResults: { a: { e1: verdicts } } }),
-      });
-
-    /** @scenario "Rerunning the failed rows says how many pass now" */
-    it("says how many pass, how many still fail, and nothing without a verdict", () => {
-      expect(outcome([passed(), failed(), failed()])).toEqual({
-        title: "1 of 3 rerun rows now passes",
-        description: "2 still fail.",
-        type: "success",
-      });
-      expect(outcome([passed()])).toEqual({
-        title: "1 of 1 rerun row now passes",
-        description: undefined,
-        type: "success",
-      });
-      expect(outcome([failed()])?.type).toBe("info");
-      expect(outcome([undefined])).toBeUndefined();
     });
   });
 });

@@ -1,8 +1,10 @@
 import { Menu } from "@langwatch/design-system/menu";
+import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { Check, ListFilter, RotateCcw, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { disambiguateNames } from "@langwatch/experiment-contract";
+import { Check, ListFilter, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -41,14 +43,11 @@ const useGraderNames = ({
 }: Pick<ResultsViewApi, "evaluators" | "targets">) => {
   const evaluatorNames = useEvaluatorNames(evaluators);
   const targetNames = useTargetNames(targets);
-  const targetName = useCallback(
-    (id: string) => targetNames[targets.findIndex((target) => target.id === id)] ?? id,
-    [targetNames, targets],
-  );
-  const graderName = useCallback(
-    (id: string) => evaluatorNames.get(id) ?? targetName(id),
-    [evaluatorNames, targetName],
-  );
+  // Duplicated prompts share a name, so numbered like the target headers.
+  const shownNames = disambiguateNames(targetNames);
+  const targetName = (id: string) =>
+    shownNames[targets.findIndex((target) => target.id === id)] ?? id;
+  const graderName = (id: string) => evaluatorNames.get(id) ?? targetName(id);
   return { graderName, targetName };
 };
 
@@ -58,6 +57,23 @@ const gradersFor = ({ api, targetId }: { api: ResultsViewApi; targetId?: string 
   return target
     ? gradedKeysOfTarget({ target, evaluators: api.evaluators })
     : gradedKeys({ evaluators: api.evaluators, targets: api.targets });
+};
+
+/** The evaluators with a score on the chosen target, or on any target while none is chosen. */
+const scoredOn = ({ api, targetId }: { api: ResultsViewApi; targetId?: string }): Set<string> =>
+  targetId === undefined ? api.scoredEvaluatorIds : (api.scoredByTarget[targetId] ?? new Set());
+
+/** Keeps a score sort only while the target now chosen has scores for it: else it sorts nothing. */
+const sortOnTarget = ({
+  api,
+  targetId,
+}: {
+  api: ResultsViewApi;
+  targetId?: string;
+}): ResultsSort => {
+  const { sort } = api.view;
+  const kept = sort.type !== "score" || scoredOn({ api, targetId }).has(sort.evaluatorId);
+  return kept ? sort : DEFAULT_RESULTS_VIEW.sort;
 };
 
 /** Reports a menu's open state so counts are only worked out while it shows. */
@@ -274,7 +290,8 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
       ? `Rerun failed${onTarget} (${counts.failed})`
       : `Rerun failed rows${onTarget}, all evaluators (${counts.failed})`;
   const graders = gradersFor({ api, targetId: view.targetId });
-  const scoredGraders = graders.filter((id) => api.scoredEvaluatorIds.has(id));
+  const scoredHere = scoredOn({ api, targetId: view.targetId });
+  const scoredGraders = graders.filter((id) => scoredHere.has(id));
 
   if (!hasResults) {
     return (
@@ -383,7 +400,9 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                 label="Any target"
                 testId="results-view-target-any"
                 checked={view.targetId === undefined}
-                onSelect={() => setView({ ...view, targetId: undefined })}
+                onSelect={() =>
+                  setView({ ...view, targetId: undefined, sort: sortOnTarget({ api }) })
+                }
               />
               {targetChoices.map((target) => (
                 <MenuLine
@@ -392,7 +411,13 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
                   label={targetName(target.id)}
                   testId={`results-view-target-${target.id}`}
                   checked={view.targetId === target.id}
-                  onSelect={() => setView({ ...view, targetId: target.id })}
+                  onSelect={() =>
+                    setView({
+                      ...view,
+                      targetId: target.id,
+                      sort: sortOnTarget({ api, targetId: target.id }),
+                    })
+                  }
                 />
               ))}
             </Menu.ItemGroup>
@@ -457,14 +482,12 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   return (
     <tr data-testid="results-view-empty">
       <td colSpan={columnCount} aria-label={message}>
-        <Box position="sticky" left={0} width="min(640px, 90vw)">
-          <HStack justify="center" gap={3} paddingY={8}>
-            <Text color="fg.muted">{message}</Text>
-            <Button size="xs" variant="outline" onClick={api.clearView}>
-              <RotateCcw size={12} />
-              Clear filter
-            </Button>
-          </HStack>
+        <Box position="sticky" left={0} width="min(640px, 90vw)" paddingY={6}>
+          <NoDataInfoBlock
+            size="line"
+            title={message}
+            action={{ label: "Clear filter", onClick: api.clearView }}
+          />
         </Box>
       </td>
     </tr>
@@ -482,7 +505,7 @@ function TargetResultsItems({ api, targetId }: { api: ResultsViewApi; targetId: 
   const failed = api.failedByTarget[targetId] ?? 0;
   const isGradable = gradableTargets({ targets: api.targets }).some((t) => t.id === targetId);
   const graders = isGradable
-    ? gradersFor({ api, targetId }).filter((id) => api.scoredEvaluatorIds.has(id))
+    ? gradersFor({ api, targetId }).filter((id) => scoredOn({ api, targetId }).has(id))
     : [];
   if (failed === 0 && graders.length === 0) return null;
   return (

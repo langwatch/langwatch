@@ -35,6 +35,11 @@ Feature: Workbench results filter, sort and rerun failed
     And once every evaluator passed the row is passed
 
   @unit
+  Scenario: A score-only evaluator beside a passed one does not make the row passed
+    Given one evaluator passed on a row and another only gave a score
+    Then the row is not passed
+
+  @unit
   Scenario: Rows not run, still running or only skipped are neither passed nor failed
     Given rows that were never run, are running, or only have skipped results
     Then none of them is passed or failed
@@ -159,8 +164,28 @@ Feature: Workbench results filter, sort and rerun failed
   @integration
   Scenario: A rerun that never started or was stopped reports nothing
     Given a run with failed rows
-    When the rerun is refused or stopped
+    When the rerun is refused, stopped, ends before it is done or hits a run-level error
     Then no message says how many rows pass
+
+  @integration
+  Scenario: A rerun reports nothing when the board changed while it ran
+    Given a run with failed rows
+    When the experiment or the active dataset changes before the rerun is done
+    Then no message says how many rows pass
+
+  @unit
+  @integration
+  Scenario: A rerun counts only the rows that ran
+    Given two failed rows and one of them is blank so the run skips it
+    When I rerun the failed rows and the run ends
+    Then the message counts the one row that ran and does not report the skipped row as failing
+
+  @unit
+  @integration
+  Scenario: Rerun failed only reruns a row on the targets that failed it
+    Given a row that fails on one target and passes on another
+    When I choose rerun failed without picking a target
+    Then only the target that failed the row runs it again
 
   @integration
   Scenario: The results filter sits with the dataset and opens beside its trigger
@@ -251,6 +276,12 @@ Feature: Workbench results filter, sort and rerun failed
     Then the shown rows do not change until the run ends
 
   @integration
+  Scenario: Rows hold still while a single evaluator is rerun
+    Given a failed filter is active
+    When one evaluator of a shown row is rerun
+    Then the shown rows do not change until it ends and rerun failed is disabled
+
+  @integration
   Scenario: The menu counts match the held rows during a run
     Given a failed filter is active and a run has cleared the failed rows
     When I open the menu
@@ -305,6 +336,23 @@ Feature: Workbench results filter, sort and rerun failed
     Given a run with results
     When I narrow the view to one target only
     Then the trigger is named "Filter and sort results" and does not say "Sorted"
+
+  @unit
+  Scenario: A score sort is only offered for a target that has scores
+    Given an evaluator that scored one target but not another
+    Then it is reported as scored on the first target only
+
+  @integration
+  Scenario: A score sort ends when the chosen target has no scores for it
+    Given a view sorted by a score that only one target has
+    When I pick the other target
+    Then the rows are back in dataset order
+
+  @integration
+  Scenario: Duplicate target names are numbered like the target headers
+    Given two targets with the same name
+    When I open the results filter
+    Then the targets are listed as "name (1)" and "name (2)"
 
   @integration
   Scenario: The results menu lists no score sort when evaluators only pass or fail

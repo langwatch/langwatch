@@ -38,6 +38,11 @@ import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
 export type ExecutionStatus = "idle" | "running" | "stopped" | "completed" | "error";
 
+/** How one `execute` call ended: whether its own stream reached `done`, and the rows it ran. */
+export type ExecutionOutcome = { completed: boolean; rowIndices: number[] };
+
+const NOT_RUN: ExecutionOutcome = { completed: false, rowIndices: [] };
+
 export type UseExecuteEvaluationReturn = {
   /** Current execution status */
   status: ExecutionStatus;
@@ -57,7 +62,7 @@ export type UseExecuteEvaluationReturn = {
   execute: (
     scope?: ExecutionScope,
     options?: { onRunStarted?: (runId: string) => void },
-  ) => Promise<void>;
+  ) => Promise<ExecutionOutcome>;
   /** Re-run a single evaluator for a specific cell, using existing target output */
   rerunEvaluator: (rowIndex: number, targetId: string, evaluatorId: string) => Promise<void>;
   /** Run an evaluator on all rows that have existing target outputs */
@@ -414,7 +419,10 @@ const streamExecution = async ({
   sink: ExecutionSink;
   onRunStarted?: (runId: string) => void;
   openLiteMemberRestriction?: OpenLiteMemberRestriction;
-}): Promise<void> => {
+}): Promise<{ completed: boolean }> => {
+  // Only this stream's own `done` counts, not the store's shared run status.
+  let sawDone = false;
+  let runFailed = false;
   const release = () => {
     useEvaluationsV3Store.setState((state) => ({
       results: resultsAfterRun({ results: state.results, executingCells }),
@@ -427,6 +435,10 @@ const streamExecution = async ({
       onEvent: (event) => {
         // Before the fold, so a caller waiting on the id hears it as soon as it exists.
         if (event.type === "execution_started") onRunStarted?.(event.runId);
+        if (event.type === "done") sawDone = true;
+        if (event.type === "error" && (event.rowIndex === undefined || !event.targetId)) {
+          runFailed = true;
+        }
         applyExecutionEvent(event, sink);
       },
       shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
@@ -444,6 +456,7 @@ const streamExecution = async ({
     failExecution({ err, sink });
     release();
   }
+  return { completed: sawDone && !runFailed };
 };
 
 /** The project a run starts in, or undefined after toasting why it cannot start. */
@@ -539,7 +552,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         projectId: project?.id,
         hasDataset: Boolean(activeDataset),
       });
-      if (projectId === undefined) return;
+      if (projectId === undefined) return NOT_RUN;
 
       // Reset state
       setStatus("running");
@@ -567,7 +580,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       });
       if (!built) {
         toastCannotExecute();
-        return;
+        return NOT_RUN;
       }
       const { request, executionCells } = built;
       const executingCellsSet = createExecutionCellSet(executionCells);
@@ -577,7 +590,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
 
       startRunResults({ scope, executionCells, executingCells: executingCellsSet, setResults });
 
-      await streamExecution({
+      const { completed } = await streamExecution({
         request,
         executingCells: executingCellsSet,
         sink,
@@ -586,6 +599,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
           ? (request) => upgradeModal.openLiteMemberRestriction(request)
           : undefined,
       });
+      return { completed, rowIndices: [...new Set(executionCells.map((c) => c.rowIndex))] };
     },
     [
       upgradeModal,

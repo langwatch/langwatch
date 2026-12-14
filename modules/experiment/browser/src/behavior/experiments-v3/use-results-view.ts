@@ -2,8 +2,6 @@
  * The workbench's results view: which rows show and in what order once a run has results.
  * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
  */
-import { toaster } from "@langwatch/design-system/toaster";
-import type { ExecutionScope } from "@langwatch/experiment-contract";
 import {
   createContext,
   useCallback,
@@ -16,29 +14,26 @@ import {
 } from "react";
 
 import {
+  normaliseResultsView,
+  visibleRowIndices,
+} from "../../model/experiments-v3/results-view-order.ts";
+import {
+  summariseResults,
+  type ResultsSummary,
+} from "../../model/experiments-v3/results-view-verdict.ts";
+import {
   DEFAULT_RESULTS_VIEW,
-  failedRowIndices,
   hasRunResults,
   isResultsViewActive,
-  normaliseResultsView,
-  rerunOutcomeOf,
   type ResultsView,
-  type ResultsSummary,
-  summariseResults,
-  visibleRowIndices,
 } from "../../model/experiments-v3/results-view.ts";
 import type {
   EvaluationResults,
   EvaluatorConfig,
   TargetConfig,
 } from "../../model/experiments-v3/types.ts";
-import {
-  keepOnlyShownRows,
-  selectOnlyRows,
-  useEvaluationsV3Store,
-} from "./use-evaluations-v3-store.ts";
-
-type ExecuteFailedRows = (scope: ExecutionScope) => unknown;
+import { failedRowRuns, runAndReport, type ExecuteFailedRows } from "./rerun-failed-rows.ts";
+import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
 
 export type ResultsViewApi = {
   view: ResultsView;
@@ -71,6 +66,8 @@ export type ResultsViewApi = {
   failedByEvaluator: Record<string, number>;
   /** Evaluators that produced a numeric score, so a score sort is worth offering. */
   scoredEvaluatorIds: Set<string>;
+  /** The same per target, for a menu scoped to one target. */
+  scoredByTarget: Record<string, Set<string>>;
   /** Menus report opening and closing; counts are only worked out while one is open. */
   setMenuOpen: (open: boolean) => void;
   /** Reruns the failed rows of a scope: every target, or one target's cells. */
@@ -85,6 +82,7 @@ const EMPTY_SUMMARY: ResultsSummary = {
   failedByTarget: {},
   failedByEvaluator: {},
   scoredEvaluatorIds: new Set(),
+  scoredByTarget: {},
 };
 
 export const ResultsViewContext = createContext<ResultsViewApi | null>(null);
@@ -143,17 +141,6 @@ const useMenuSummary = ({
   return { summary, setMenuOpen };
 };
 
-const rerunScope = ({
-  targetId,
-  rowIndices,
-}: {
-  targetId?: string;
-  rowIndices: number[];
-}): ExecutionScope =>
-  targetId === undefined
-    ? { type: "rows", rowIndices }
-    : { type: "target-rows", targetIds: [targetId], rowIndices };
-
 /** Without a view every real row counts; with one, only the rows showing. */
 const selectionOf = ({
   selectedRows,
@@ -171,33 +158,59 @@ const selectionOf = ({
   return { all: total > 0 && selected === total, some: selected > 0 && selected < total };
 };
 
-/**
- * Runs the failed rows and says what changed once that run ends: fixed rows leave the failed
- * filter, so without this the list only gets shorter. Silent when the run never started, was
- * stopped, or the board shows another experiment or dataset by then.
- */
-const runAndReport = async ({
+/** The stored view, kept per dataset: a different dataset, or coming back, starts clean. */
+const useStoredView = ({
+  activeDatasetId,
+  targets,
+  evaluators,
+  onViewChange,
+}: {
+  activeDatasetId: string;
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  onViewChange?: () => void;
+}) => {
+  const [stored, setStored] = useState({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  if (stored.datasetId !== activeDatasetId) {
+    setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
+  }
+  const view = useMemo(
+    () => normaliseResultsView({ view: stored.view, targets, evaluators }),
+    [stored, targets, evaluators],
+  );
+  const setView = useCallback(
+    (next: ResultsView) => {
+      setStored({ datasetId: activeDatasetId, view: next });
+      onViewChange?.();
+    },
+    [activeDatasetId, onViewChange],
+  );
+  const clearView = useCallback(() => setView(DEFAULT_RESULTS_VIEW), [setView]);
+  return { view, setView, clearView };
+};
+
+/** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
+const useRerunFailed = ({
   execute,
-  scope,
-  ...rerun
+  targets,
+  evaluators,
+  results,
+  rowCount,
 }: {
   execute: ExecuteFailedRows;
-  scope: ExecutionScope;
-  rows: number[];
-  targetId?: string;
-  evaluatorId?: string;
-}): Promise<void> => {
-  const before = useEvaluationsV3Store.getState();
-  await execute(scope);
-  const after = useEvaluationsV3Store.getState();
-  const isSameBoard =
-    after.experimentId === before.experimentId && after.activeDatasetId === before.activeDatasetId;
-  if (!isSameBoard || after.results === before.results) return;
-  if (after.results.status === "stopped") return;
-  const { targets, evaluators, results } = after;
-  const outcome = rerunOutcomeOf({ ...rerun, targets, evaluators, results });
-  if (outcome) toaster.create(outcome);
-};
+  targets: TargetConfig[];
+  evaluators: EvaluatorConfig[];
+  results: EvaluationResults;
+  rowCount: number;
+}) =>
+  useCallback(
+    ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
+      const runs = failedRowRuns({ targets, evaluators, results, rowCount, targetId, evaluatorId });
+      if (runs.length === 0) return;
+      void runAndReport({ execute, runs, evaluatorId });
+    },
+    [execute, targets, evaluators, results, rowCount],
+  );
 
 export const useResultsView = ({
   targets,
@@ -221,27 +234,19 @@ export const useResultsView = ({
   /** The rows shown are about to be others: the table goes back to its top. */
   onViewChange?: () => void;
 }): ResultsViewApi => {
-  const [stored, setStored] = useState({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
-  // A different dataset starts from a clean view, and coming back does not restore the old one.
-  if (stored.datasetId !== activeDatasetId) {
-    setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
-  }
-  const view = useMemo(
-    () => normaliseResultsView({ view: stored.view, targets, evaluators }),
-    [stored, targets, evaluators],
-  );
-  const setView = useCallback(
-    (next: ResultsView) => {
-      setStored({ datasetId: activeDatasetId, view: next });
-      onViewChange?.();
-    },
-    [activeDatasetId, onViewChange],
-  );
-  const clearView = useCallback(() => setView(DEFAULT_RESULTS_VIEW), [setView]);
+  const { view, setView, clearView } = useStoredView({
+    activeDatasetId,
+    targets,
+    evaluators,
+    onViewChange,
+  });
 
   const isActive = isResultsViewActive(view);
   const isRunning = (results.executingCells?.size ?? 0) > 0;
-  const holdsRows = isRunning && isActive;
+  // Any run holds the rows, also a single-evaluator rerun that adds no executing cells.
+  const isRunningAny =
+    isRunning || (results.runningEvaluators?.size ?? 0) > 0 || isExecutionRunning;
+  const holdsRows = isRunningAny && isActive;
   const hasResults = useMemo(
     () => hasRunResults({ results }) || isRunning || isExecutionRunning,
     [results, isRunning, isExecutionRunning],
@@ -285,29 +290,10 @@ export const useResultsView = ({
     targetId: view.targetId,
     evaluatorId: view.evaluatorId,
   });
-  const { counts, showCounts, failedByTarget, failedByEvaluator, scoredEvaluatorIds } = summary;
+  const { counts, showCounts, failedByTarget, failedByEvaluator } = summary;
+  const { scoredEvaluatorIds, scoredByTarget } = summary;
 
-  const rerunFailed = useCallback(
-    ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
-      const rowIndices = failedRowIndices({
-        targets,
-        evaluators,
-        results,
-        rowCount,
-        targetId,
-        evaluatorId,
-      });
-      if (rowIndices.length === 0) return;
-      void runAndReport({
-        execute,
-        scope: rerunScope({ targetId, rowIndices }),
-        rows: rowIndices,
-        targetId,
-        evaluatorId,
-      });
-    },
-    [execute, targets, evaluators, results, rowCount],
-  );
+  const rerunFailed = useRerunFailed({ execute, targets, evaluators, results, rowCount });
 
   const selectVisibleRows = useCallback(() => {
     selectOnlyRows({ rowIndices: visibleRows });
@@ -326,7 +312,7 @@ export const useResultsView = ({
       isActive,
       rowCount,
       hasResults,
-      isRunning: isRunning || isExecutionRunning,
+      isRunning: isRunningAny,
       targets,
       evaluators,
       visibleRows,
@@ -337,6 +323,7 @@ export const useResultsView = ({
       failedByTarget,
       failedByEvaluator,
       scoredEvaluatorIds,
+      scoredByTarget,
       setMenuOpen,
       rerunFailed,
       selectVisibleRows,
@@ -348,8 +335,7 @@ export const useResultsView = ({
       isActive,
       rowCount,
       hasResults,
-      isRunning,
-      isExecutionRunning,
+      isRunningAny,
       targets,
       evaluators,
       visibleRows,
@@ -359,6 +345,7 @@ export const useResultsView = ({
       failedByTarget,
       failedByEvaluator,
       scoredEvaluatorIds,
+      scoredByTarget,
       setMenuOpen,
       rerunFailed,
       selectVisibleRows,

@@ -4,6 +4,7 @@
  * @see specs/experiments-v3/workbench-results-filter.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { extractPersistedState } from "@langwatch/experiment-contract";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,24 +19,46 @@ import type {
 } from "../../../../model/experiments-v3/types.ts";
 import { EvaluationsV3Table } from "../evaluations-v3-table.tsx";
 
-const run = vi.hoisted(() => ({ execute: vi.fn(), isRunning: false }));
-const toast = vi.hoisted(() => ({ create: vi.fn() }));
+const sse = vi.hoisted(() => ({
+  requests: [] as { scope: unknown }[],
+  respond: undefined as undefined | ((payload: { scope: unknown }) => unknown[]),
+}));
+const errors = vi.hoisted(() => ({ showErrorToast: vi.fn() }));
 
-vi.mock("@langwatch/design-system/toaster", () => ({ toaster: toast }));
+// The network boundary: the real run handlers and execute hook run against scripted events.
+vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  fetchSSE: async ({
+    payload,
+    onEvent,
+    shouldStopProcessing,
+    onError,
+  }: {
+    payload: { scope: unknown };
+    onEvent: (event: unknown) => void;
+    shouldStopProcessing?: (event: unknown) => boolean;
+    onError?: (error: unknown) => void;
+  }) => {
+    sse.requests.push(payload);
+    try {
+      for (const event of sse.respond?.(payload) ?? [STARTED, DONE]) {
+        onEvent(event);
+        if (shouldStopProcessing?.(event)) return;
+      }
+    } catch (error) {
+      onError?.(error);
+    }
+  },
+}));
 
-vi.mock("../../../../behavior/experiments-v3/use-workbench-run-handlers.ts", () => ({
-  useWorkbenchRunHandlers: () => ({
-    execute: run.execute,
-    isAborting: false,
-    handleRunTarget: vi.fn(),
-    handleRunRow: vi.fn(),
-    handleRunCell: vi.fn(),
-    handleRerunEvaluator: vi.fn(),
-    handleRunEvaluatorOnAllRows: vi.fn(),
-    hasAnyTargetOutputs: () => true,
-    handleStopExecution: vi.fn(),
-    isExecutionRunning: run.isRunning,
-  }),
+vi.mock("@langwatch/browser-host/errors", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  showErrorToast: errors.showErrorToast,
+}));
+
+vi.mock("@langwatch/browser-host/lent", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLentHooks: () => undefined,
 }));
 
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
@@ -79,68 +102,121 @@ vi.mock("../../../../behavior/experiments-v3/use-evaluator-name.ts", () => ({
   useCodeEvaluatorIds: () => new Set(),
 }));
 
-vi.mock("../../../../behavior/experiment-api.ts", () => ({
-  experimentApi: {
-    useUtils: () => ({
-      agents: { getById: { fetch: vi.fn() } },
-      prompts: { getByIdOrHandle: { fetch: vi.fn().mockResolvedValue(null) } },
-      evaluators: { getById: { fetch: vi.fn().mockResolvedValue(null) } },
-    }),
-    agents: {
-      getAll: {
-        useQuery: () => ({ data: [], isLoading: false }),
+// Each client exposes only what the table calls; any other call fails by name.
+const clients = await vi.hoisted(async () => {
+  const { createApiFixture } = await import("@langwatch/test-harness/api-fixture");
+  type Query = { useQuery: () => { data: unknown; isLoading: boolean } };
+  type Mutation = { useMutation: () => { mutate: () => void } };
+  const query = (name: string, data: unknown = []) =>
+    createApiFixture<Query>({ useQuery: () => ({ data, isLoading: false }) }, name);
+  type Fetch = { fetch: () => Promise<null> };
+  type Utils = {
+    agents: { getById: Fetch };
+    prompts: { getByIdOrHandle: Fetch };
+    evaluators: { getById: Fetch };
+  };
+  const fetchNull = (name: string) => createApiFixture<Fetch>({ fetch: async () => null }, name);
+  const utils = () =>
+    createApiFixture<Utils>(
+      {
+        agents: createApiFixture({ getById: fetchNull("agents.getById") }, "agents"),
+        prompts: createApiFixture(
+          { getByIdOrHandle: fetchNull("prompts.getByIdOrHandle") },
+          "prompts",
+        ),
+        evaluators: createApiFixture({ getById: fetchNull("evaluators.getById") }, "evaluators"),
       },
-    },
-  },
-}));
-vi.mock("@langwatch/dataset-client", () => ({
-  datasetClient: {
-    useUtils: () => ({
-      agents: { getById: { fetch: vi.fn() } },
-      prompts: { getByIdOrHandle: { fetch: vi.fn().mockResolvedValue(null) } },
-      evaluators: { getById: { fetch: vi.fn().mockResolvedValue(null) } },
-    }),
-    datasetRecord: {
-      getAll: { useQuery: () => ({ data: null, isLoading: false }) },
-      update: { useMutation: () => ({ mutate: vi.fn() }) },
-      deleteMany: { useMutation: () => ({ mutate: vi.fn() }) },
-    },
-  },
-}));
+      "utils",
+    );
+  const mutation = (name: string) =>
+    createApiFixture<Mutation>({ useMutation: () => ({ mutate: () => undefined }) }, name);
+  return {
+    experimentApi: createApiFixture<{ useUtils: () => Utils; agents: { getAll: Query } }>(
+      { useUtils: utils, agents: createApiFixture({ getAll: query("agents.getAll") }, "agents") },
+      "experimentApi",
+    ),
+    datasetClient: createApiFixture<{
+      useUtils: () => Utils;
+      datasetRecord: { getAll: Query; update: Mutation; deleteMany: Mutation };
+    }>(
+      {
+        useUtils: utils,
+        datasetRecord: createApiFixture(
+          {
+            getAll: query("datasetRecord.getAll", null),
+            update: mutation("datasetRecord.update"),
+            deleteMany: mutation("datasetRecord.deleteMany"),
+          },
+          "datasetRecord",
+        ),
+      },
+      "datasetClient",
+    ),
+    evaluatorClient: createApiFixture<{ useUtils: () => Utils; evaluators: { getAll: Query } }>(
+      {
+        useUtils: utils,
+        evaluators: createApiFixture({ getAll: query("evaluators.getAll") }, "evaluators"),
+      },
+      "evaluatorClient",
+    ),
+    promptClient: createApiFixture<{
+      useUtils: () => Utils;
+      prompts: { getAllPromptsForProject: Query };
+    }>(
+      {
+        useUtils: utils,
+        prompts: createApiFixture(
+          { getAllPromptsForProject: query("prompts.getAllPromptsForProject") },
+          "prompts",
+        ),
+      },
+      "promptClient",
+    ),
+  };
+});
 
-vi.mock("@langwatch/evaluator-client", () => ({
-  evaluatorClient: {
-    useUtils: () => ({
-      agents: { getById: { fetch: vi.fn() } },
-      prompts: { getByIdOrHandle: { fetch: vi.fn().mockResolvedValue(null) } },
-      evaluators: { getById: { fetch: vi.fn().mockResolvedValue(null) } },
-    }),
-    evaluators: {
-      getAll: { useQuery: () => ({ data: [], isLoading: false }) },
-    },
-  },
+vi.mock("../../../../behavior/experiment-api.ts", () => ({
+  experimentApi: clients.experimentApi,
 }));
-
+vi.mock("@langwatch/dataset-client", () => ({ datasetClient: clients.datasetClient }));
+vi.mock("@langwatch/evaluator-client", () => ({ evaluatorClient: clients.evaluatorClient }));
 vi.mock("@langwatch/prompt-client", () => ({
   PromptEditorDrawerToken: { id: "promptEditor" },
-  promptClient: {
-    useUtils: () => ({
-      agents: { getById: { fetch: vi.fn() } },
-      prompts: { getByIdOrHandle: { fetch: vi.fn().mockResolvedValue(null) } },
-      evaluators: { getById: { fetch: vi.fn().mockResolvedValue(null) } },
-    }),
-    prompts: {
-      getAllPromptsForProject: {
-        useQuery: () => ({ data: [], isLoading: false }),
-      },
-    },
-  },
+  promptClient: clients.promptClient,
 }));
 
 vi.mock("../../../../behavior/experiments-v3/lent-dataset-capabilities.tsx", () => ({
   AddOrEditDatasetDrawer: () => null,
   DatasetRecordSync: () => null,
 }));
+
+const STARTED = { type: "execution_started", runId: "run-1", total: 2 };
+const DONE = {
+  type: "done",
+  summary: {
+    runId: "run-1",
+    totalCells: 2,
+    completedCells: 2,
+    failedCells: 0,
+    duration: 1,
+    timestamps: { startedAt: 0 },
+  },
+};
+const verdictEvent = ({
+  row,
+  targetId = "target-a",
+  passed: isPassed,
+}: {
+  row: number;
+  targetId?: string;
+  passed: boolean;
+}) => ({
+  type: "evaluator_result",
+  rowIndex: row,
+  targetId,
+  evaluatorId: "evaluator-1",
+  result: { status: "processed", passed: isPassed },
+});
 
 const ROWS = 8;
 const FAILED_ON_A = [3, 7];
@@ -222,12 +298,32 @@ const choose = async (user: ReturnType<typeof userEvent.setup>, testId: string) 
   await user.click(await screen.findByTestId(testId));
 };
 
-const renderTable = () => renderWithDesignSystem(<EvaluationsV3Table disableVirtualization />);
+const renderTable = () =>
+  renderWithDesignSystem(
+    <>
+      <Toaster />
+      <EvaluationsV3Table disableVirtualization />
+    </>,
+  );
+
+const lastScope = () => sse.requests.at(-1)?.scope;
+
+/** Waits for the run's cells to be released, then lets the report step run. */
+const runEnded = async () => {
+  await waitFor(() =>
+    expect(useEvaluationsV3Store.getState().results.executingCells).toBeUndefined(),
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+};
 
 describe("Workbench results filter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    run.isRunning = false;
+    sse.requests = [];
+    sse.respond = undefined;
+    toaster.remove();
     useEvaluationsV3Store.getState().reset();
   });
 
@@ -290,7 +386,7 @@ describe("Workbench results filter", () => {
       await user.click(screen.getAllByRole("checkbox")[0]!);
       await user.click(await screen.findByTestId("selection-run-btn"));
 
-      expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3, 7] });
+      await waitFor(() => expect(lastScope()).toEqual({ type: "rows", rowIndices: [3, 7] }));
     });
 
     /** @scenario "Select all while filtered selects only the visible rows" */
@@ -307,49 +403,126 @@ describe("Workbench results filter", () => {
     });
 
     /** @scenario "Rerun failed reruns only failed rows" */
-    it("reruns the failed rows across every target", async () => {
+    it("reruns the failed rows on the target that failed them", async () => {
       const user = userEvent.setup();
-      renderTable();
-
-      await choose(user, "results-view-rerun-failed");
-
-      expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3, 7] });
-    });
-
-    /** @scenario "Rerunning the failed rows says how many pass now" */
-    it("says how many rerun rows pass once the run ends", async () => {
-      const user = userEvent.setup();
-      run.execute.mockImplementationOnce(async () => {
-        useEvaluationsV3Store.setState({ results: resultsWith({ failedOnA: [7] }) });
-      });
       renderTable();
 
       await choose(user, "results-view-rerun-failed");
 
       await waitFor(() =>
-        expect(toast.create).toHaveBeenCalledWith({
-          title: "1 of 2 rerun rows now passes",
-          description: "1 still fails.",
-          type: "success",
+        expect(lastScope()).toEqual({
+          type: "target-rows",
+          targetIds: ["target-a"],
+          rowIndices: [3, 7],
         }),
       );
+      expect(sse.requests).toHaveLength(1);
+    });
+
+    /** @scenario "Rerun failed only reruns a row on the targets that failed it" */
+    it("sends one run per set of failed rows, so a passing target is not rerun", async () => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      await waitFor(() => expect(sse.requests).toHaveLength(2));
+      expect(sse.requests.map((request) => request.scope)).toEqual([
+        { type: "target-rows", targetIds: ["target-a"], rowIndices: [3, 7] },
+        { type: "target-rows", targetIds: ["target-b"], rowIndices: [7] },
+      ]);
+    });
+
+    /** @scenario "Rerunning the failed rows says how many pass now" */
+    it("says how many rerun rows pass once the run is done", async () => {
+      const user = userEvent.setup();
+      sse.respond = () => [
+        STARTED,
+        verdictEvent({ row: 3, passed: true }),
+        verdictEvent({ row: 7, passed: false }),
+        DONE,
+      ];
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      expect(await screen.findByText("1 of 2 rerun rows now passes")).toBeInTheDocument();
+      expect(screen.getByText("1 still fails.")).toBeInTheDocument();
     });
 
     /** @scenario "A rerun that never started or was stopped reports nothing" */
-    it("stays silent when the run was refused or stopped", async () => {
+    it.each([
+      ["was stopped", [STARTED, verdictEvent({ row: 3, passed: true }), { type: "stopped" }]],
+      ["ended before it was done", [STARTED, verdictEvent({ row: 3, passed: true })]],
+      [
+        "hit a run-level error after one row passed",
+        [
+          STARTED,
+          verdictEvent({ row: 3, passed: true }),
+          { type: "error", message: "lw.unnamed_failure" },
+          DONE,
+        ],
+      ],
+    ])("stays silent when the rerun %s", async (_name, events) => {
       const user = userEvent.setup();
+      sse.respond = () => events;
       renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+
+      expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A rerun that never started or was stopped reports nothing" */
+    it("stays silent when the server refuses the run", async () => {
+      const user = userEvent.setup();
+      sse.respond = () => {
+        throw new Error("refused");
+      };
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(errors.showErrorToast).toHaveBeenCalled());
+      await runEnded();
+
+      expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A rerun reports nothing when the board changed while it ran" */
+    it.each([
+      ["dataset", { activeDatasetId: "other-data" }],
+      ["experiment", { experimentId: "another-experiment" }],
+    ])("stays silent when the %s changed while the rerun went", async (_name, change) => {
+      const user = userEvent.setup();
+      sse.respond = () => {
+        useEvaluationsV3Store.setState(change);
+        return [STARTED, verdictEvent({ row: 3, passed: true }), DONE];
+      };
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+
+      expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A rerun counts only the rows that ran" */
+    it("leaves a blank row, which the run skips, out of the message", async () => {
+      const user = userEvent.setup();
+      const blank = dataset();
+      blank.inline!.records.question![7] = "";
+      useEvaluationsV3Store.setState({ datasets: [blank, dataset("other-data", "z")] });
+      sse.respond = () => [STARTED, verdictEvent({ row: 3, passed: true }), DONE];
+      renderTable();
+
       await choose(user, "results-view-rerun-failed");
 
-      run.execute.mockImplementationOnce(async () => {
-        useEvaluationsV3Store.setState({
-          results: { ...resultsWith({ failedOnA: [7] }), status: "stopped" },
-        });
-      });
-      await choose(user, "results-view-rerun-failed");
-
-      expect(run.execute).toHaveBeenCalledTimes(2);
-      expect(toast.create).not.toHaveBeenCalled();
+      expect(await screen.findByText("1 of 1 rerun row now passes")).toBeInTheDocument();
+      expect(screen.queryByText(/still fail/)).toBeNull();
     });
 
     /** @scenario "The results filter sits with the dataset and opens beside its trigger" */
@@ -423,16 +596,20 @@ describe("Workbench results filter", () => {
       await user.click(headerButton);
       await user.click(await screen.findByTestId("target-rerun-failed-target-a"));
 
-      expect(run.execute).toHaveBeenCalledWith({
-        type: "target-rows",
-        targetIds: ["target-a"],
-        rowIndices: [3, 7],
-      });
+      await waitFor(() =>
+        expect(lastScope()).toEqual({
+          type: "target-rows",
+          targetIds: ["target-a"],
+          rowIndices: [3, 7],
+        }),
+      );
     });
 
     /** @scenario "Rerun failed is disabled while a run is going" */
     it("disables rerun failed while a run is going", async () => {
-      run.isRunning = true;
+      useEvaluationsV3Store.setState((state) => ({
+        results: { ...state.results, status: "running" },
+      }));
       const user = userEvent.setup();
       renderTable();
 
@@ -539,7 +716,7 @@ describe("Workbench results filter", () => {
 
       expect(Array.from(useEvaluationsV3Store.getState().ui.selectedRows)).toEqual([3]);
       await user.click(await screen.findByTestId("selection-run-btn"));
-      expect(run.execute).toHaveBeenCalledWith({ type: "rows", rowIndices: [3] });
+      await waitFor(() => expect(lastScope()).toEqual({ type: "rows", rowIndices: [3] }));
     });
 
     /** @scenario "Keyboard navigation moves between visible rows only" */
@@ -644,6 +821,33 @@ describe("Workbench results filter", () => {
         })),
       );
       expect(shownRowIndices()).toEqual([7]);
+    });
+
+    /** @scenario "Rows hold still while a single evaluator is rerun" */
+    it("keeps the shown row while one evaluator reruns, which adds no executing cells", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      const base = useEvaluationsV3Store.getState().results;
+
+      act(() =>
+        useEvaluationsV3Store.setState({
+          results: {
+            ...base,
+            runningEvaluators: new Set(["3:target-a:evaluator-1"]),
+            evaluatorResults: {
+              ...base.evaluatorResults,
+              "target-a": { "evaluator-1": verdicts([7]).map((v, i) => (i === 3 ? "running" : v)) },
+            },
+          },
+        }),
+      );
+
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+      await openControl(user);
+      expect(await screen.findByTestId("results-view-rerun-failed")).toHaveAttribute(
+        "data-disabled",
+      );
     });
 
     /** @scenario "The menu counts match the held rows during a run" */
@@ -789,6 +993,51 @@ describe("Workbench results filter", () => {
       expect(screen.getByTestId("results-view-trigger")).toBeDisabled();
       await user.click(screen.getByTestId("results-view-clear"));
       expect(screen.queryByTestId("results-view-clear")).toBeNull();
+    });
+  });
+
+  describe("given two targets that share a name and a score only target B has", () => {
+    beforeEach(() => {
+      const base = resultsWith();
+      seed({
+        ...base,
+        evaluatorResults: {
+          ...base.evaluatorResults,
+          "target-b": {
+            "evaluator-1": Array.from({ length: ROWS }, (_, i) => ({
+              status: "processed",
+              passed: true,
+              score: i / 10,
+            })),
+          },
+        },
+      });
+    });
+
+    /** @scenario "Duplicate target names are numbered like the target headers" */
+    it("lists the targets with the same numbering as their headers", async () => {
+      const user = userEvent.setup();
+      renderTable();
+
+      await openControl(user);
+
+      expect(await screen.findByTestId("results-view-target-target-a")).toHaveTextContent(
+        "wf agent (1)",
+      );
+      expect(screen.getByTestId("results-view-target-target-b")).toHaveTextContent("wf agent (2)");
+    });
+
+    /** @scenario "A score sort ends when the chosen target has no scores for it" */
+    it("goes back to dataset order when the target picked has no score to sort by", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-sort-evaluator-1-desc");
+      expect(shownRowIndices().slice(0, 3)).toEqual([7, 6, 5]);
+
+      await choose(user, "results-view-target-target-a");
+
+      expect(shownRowIndices().slice(0, ROWS)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+      expect(screen.getByTestId("results-view-summary")).not.toHaveTextContent(/sorted/i);
     });
   });
 
