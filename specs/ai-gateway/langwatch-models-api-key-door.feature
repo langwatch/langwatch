@@ -85,7 +85,7 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
     Given the key resolved to the project's managed model key
     When the client calls GET /v1/usage, POST /a2a/<agent> or POST /v1/embeddings with the key
     Then each call is refused with code "model_not_allowed"
-    And GET /v1/models, POST /v1/systemone, POST /v1/pii/detect and POST /v1/pii/redact are still answered
+    And GET /v1/models, POST /v1/systemone, POST /v1/decisions, POST /v1/pii/detect and POST /v1/pii/redact are still answered
 
   @unit
   Scenario: A LangWatch models key carries no provider keys or agent targets
