@@ -38,7 +38,7 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       Given a member without subscription:manage
       When they open Plan & billing
       Then they see the balance
-      And Add credits is unavailable, saying only organisation admins can add credits
+      And Add credits is unavailable, saying only admins and Billing members can add credits
 
     @integration
     Scenario: A credits read that fails is said, not hidden
@@ -91,6 +91,14 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     Scenario: A paid checkout shows a success banner with the new balance
       Given an admin returns from a paid credits checkout
       Then a success banner shows the new balance
+
+    @integration
+    Scenario: A paid checkout whose purchase is not recorded yet says credits will appear shortly
+      Given an admin returns from a paid credits checkout
+      And billing has not recorded the purchase yet
+      Then a banner says the payment was received and the credits will appear shortly
+      And it shows no balance
+      And the credits are read again every 2 seconds for up to 30 seconds
 
     @integration
     Scenario: A cancelled checkout says nothing was charged

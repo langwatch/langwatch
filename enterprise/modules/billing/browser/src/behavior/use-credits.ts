@@ -10,8 +10,14 @@ import type {
   Currency,
 } from "@langwatch/enterprise-billing-contract";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import { nowEpochMs } from "@langwatch/time";
 
 import { useBillingHost } from "../model/billing-host.ts";
+import {
+  CREDITS_POLL_INTERVAL_MS,
+  CREDITS_POLL_WINDOW_MS,
+  paidCreditsLanded,
+} from "../model/credits-box.ts";
 import { billingApi } from "./billing-api.ts";
 
 /** Credits show on Cloud with release_strict_credits on; a gate renders their reads only then. */
@@ -22,12 +28,35 @@ export function useCreditsReleased(): boolean {
 }
 
 /** The summary once billing says credits are available; a failed read is said, never hidden. */
-export function useCreditsSummary({ organizationId }: { organizationId: string }): {
+export function useCreditsSummary({
+  organizationId,
+  awaitingPurchaseSince,
+}: {
+  organizationId: string;
+  /** Set on return from a paid checkout: the read repeats, for a bounded time, until it lands. */
+  awaitingPurchaseSince?: number;
+}): {
   summary: CreditsSummary | null;
   failed: boolean;
   retry: () => void;
 } {
-  const read = billingApi.credits.summary.useQuery({ organizationId }, { retry: false });
+  const read = billingApi.credits.summary.useQuery(
+    { organizationId },
+    {
+      retry: false,
+      refetchInterval:
+        awaitingPurchaseSince === undefined
+          ? false
+          : (query) => {
+              const data = query.state.data;
+              const landed =
+                data?.available === true &&
+                paidCreditsLanded({ purchases: data.purchases, openedAt: awaitingPurchaseSince });
+              const expired = nowEpochMs() - awaitingPurchaseSince > CREDITS_POLL_WINDOW_MS;
+              return landed || expired ? false : CREDITS_POLL_INTERVAL_MS;
+            },
+    },
+  );
   return {
     summary: read.data?.available === true ? read.data : null,
     failed: read.isError,

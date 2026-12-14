@@ -54,7 +54,7 @@ export function euroRateNote(currency: Currency): string | null {
 
 export const CREDITS_EXPIRY_NOTE = `Credits expire ${CREDIT_EXPIRY_MONTHS} months after purchase.`;
 export const CREDITS_LAG_NOTE = "Balance updates may lag recent usage";
-export const CREDITS_ADMIN_ONLY = "Only organisation admins can add credits";
+export const CREDITS_ADMIN_ONLY = "Only admins and Billing members can add credits";
 export const CREDITS_STRICT_AFTER_PAYMENT =
   "Strict turns on after payment, paid from these credits.";
 export const CREDITS_CANCELLED = "Checkout cancelled. Nothing was charged.";
@@ -73,16 +73,41 @@ export function creditPlanText({
   return planName;
 }
 
+/** "Between $10 and $5,000", from the purchase limits. */
+export function creditLimitsNote(): string {
+  return `Between $${CREDIT_MIN_USD} and $${CREDIT_MAX_USD.toLocaleString("en-US")}`;
+}
+
 /** A custom amount outside the limits, said in words; null when it may be bought. */
 export function customAmountError(amountUsd: number | null): string | null {
   if (amountUsd === null || !Number.isFinite(amountUsd)) {
-    return `Enter an amount between $${CREDIT_MIN_USD} and $${CREDIT_MAX_USD.toLocaleString("en-US")}.`;
+    return `Enter an amount ${creditLimitsNote().toLowerCase()}.`;
   }
   if (amountUsd < CREDIT_MIN_USD) return `The smallest purchase is $${CREDIT_MIN_USD}.`;
   if (amountUsd > CREDIT_MAX_USD) {
     return `The largest purchase is $${CREDIT_MAX_USD.toLocaleString("en-US")}.`;
   }
   return null;
+}
+
+export const CREDITS_PAYMENT_RECEIVED = "Payment received";
+export const CREDITS_APPEARING_SOON = "Your credits will appear shortly.";
+export const CREDITS_POLL_INTERVAL_MS = 2_000;
+export const CREDITS_POLL_WINDOW_MS = 30_000;
+const CREDITS_LANDING_SKEW_MS = 5 * 60_000;
+
+/**
+ * A paid checkout has landed once the summary holds a purchase made around the moment the page
+ * came back; the redirect alone proves nothing, the webhook records the purchase.
+ */
+export function paidCreditsLanded({
+  purchases,
+  openedAt,
+}: {
+  purchases: readonly CreditPurchaseView[];
+  openedAt: number;
+}): boolean {
+  return purchases.some((purchase) => purchase.purchasedAt >= openedAt - CREDITS_LANDING_SKEW_MS);
 }
 
 /** "25", "12.5" typed in the custom field, as dollars; anything else is null. */

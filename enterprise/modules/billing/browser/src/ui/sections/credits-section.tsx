@@ -7,6 +7,7 @@
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { PLAN_AND_BILLING_PATH } from "@langwatch/enterprise-billing-client";
 import type { Currency } from "@langwatch/enterprise-billing-contract";
+import { nowEpochMs } from "@langwatch/time";
 import { useState } from "react";
 
 import {
@@ -16,12 +17,15 @@ import {
 } from "../../behavior/use-credits.ts";
 import { useBillingHost } from "../../model/billing-host.ts";
 import {
+  CREDITS_APPEARING_SOON,
   CREDITS_CANCELLED,
+  CREDITS_PAYMENT_RECEIVED,
   CREDITS_UNREADABLE,
   creditPlanText,
   creditPurchaseRows,
   creditsAddressStateOf,
   formatCreditUsd,
+  paidCreditsLanded,
 } from "../../model/credits-box.ts";
 import { AddCreditsDialog } from "../blocks/add-credits-dialog.tsx";
 import { CreditsBox } from "../blocks/credits-box.tsx";
@@ -64,7 +68,11 @@ function ReleasedCreditsSection({
   const host = useBillingHost();
   const address = creditsAddressStateOf(host.routeQuery());
   const [isDialogOpen, setIsDialogOpen] = useState(address.openDialog);
-  const { summary, failed, retry } = useCreditsSummary({ organizationId });
+  const [openedAt] = useState(() => nowEpochMs());
+  const { summary, failed, retry } = useCreditsSummary({
+    organizationId,
+    awaitingPurchaseSince: address.outcome === "paid" ? openedAt : undefined,
+  });
   const buy = useBuyCredits({ organizationId });
   if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
@@ -76,11 +84,16 @@ function ReleasedCreditsSection({
 
   return (
     <>
-      {address.outcome === "paid" && (
-        <Banner status="success" title="Credits added" data-testid="credits-paid">
-          Your balance is {formatCreditUsd(summary.balanceUsd)}.
-        </Banner>
-      )}
+      {address.outcome === "paid" &&
+        (paidCreditsLanded({ purchases: summary.purchases, openedAt }) ? (
+          <Banner status="success" title="Credits added" data-testid="credits-paid">
+            Your balance is {formatCreditUsd(summary.balanceUsd)}.
+          </Banner>
+        ) : (
+          <Banner status="info" title={CREDITS_PAYMENT_RECEIVED} data-testid="credits-paid">
+            {CREDITS_APPEARING_SOON}
+          </Banner>
+        ))}
       {address.outcome === "cancelled" && (
         <Banner status="info" data-testid="credits-cancelled">
           {CREDITS_CANCELLED}

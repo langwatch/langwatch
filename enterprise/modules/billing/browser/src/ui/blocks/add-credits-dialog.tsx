@@ -18,6 +18,7 @@ import {
   CREDITS_STRICT_AFTER_PAYMENT,
   customAmountError,
   euroRateNote,
+  creditLimitsNote,
   formatCreditCharge,
   formatCreditUsd,
   parseCustomAmount,
@@ -106,7 +107,7 @@ export function AddCreditsDialog({
             {tried && error !== null ? (
               <Field.ErrorText data-testid="add-credits-error">{error}</Field.ErrorText>
             ) : (
-              <Field.HelperText>Between $10 and $5,000.</Field.HelperText>
+              <Field.HelperText>{creditLimitsNote()}.</Field.HelperText>
             )}
           </Field.Root>
         )}

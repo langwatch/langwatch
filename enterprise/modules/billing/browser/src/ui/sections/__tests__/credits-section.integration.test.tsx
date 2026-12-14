@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   summaryFailed: false,
   refetches: 0,
   buys: [] as unknown[],
+  queryOptions: undefined as unknown,
   checkoutUrl: "https://checkout.stripe.test/c/credits",
 }));
 
@@ -36,14 +37,17 @@ vi.mock("../../../behavior/billing-api.ts", () => ({
   billingApi: {
     credits: {
       summary: {
-        useQuery: () => ({
-          data: state.summaryFailed ? undefined : state.summary,
-          isLoading: false,
-          isError: state.summaryFailed,
-          refetch: async () => {
-            state.refetches += 1;
-          },
-        }),
+        useQuery: (_input: unknown, options: unknown) => {
+          state.queryOptions = options;
+          return {
+            data: state.summaryFailed ? undefined : state.summary,
+            isLoading: false,
+            isError: state.summaryFailed,
+            refetch: async () => {
+              state.refetches += 1;
+            },
+          };
+        },
       },
       buy: {
         useMutation: () => ({
@@ -162,6 +166,20 @@ function render_({
   return host;
 }
 
+function recentPurchase(): CreditPurchaseView {
+  const purchasedAt = Date.now();
+  return {
+    id: "p-new",
+    amountUsd: 25,
+    chargedAmountMinor: 2500,
+    chargedCurrency: "USD",
+    purchasedAt,
+    expiresAt: purchasedAt + 365 * DAY,
+    remainingUsd: 25,
+    status: "active",
+  };
+}
+
 const box = () => screen.getByTestId("credits-box");
 const rowText = (testId: string) => within(box()).getByTestId(testId).textContent ?? "";
 
@@ -175,6 +193,7 @@ beforeEach(() => {
   state.summaryFailed = false;
   state.refetches = 0;
   state.buys = [];
+  state.queryOptions = undefined;
 });
 afterEach(() => cleanup());
 
@@ -238,7 +257,7 @@ describe("the Credits box on Plan & billing", () => {
       expect(within(box()).getByTestId("credits-balance-amount").textContent).toBe("$25.00");
       expect(screen.getByRole("button", { name: "Add credits" })).toBeDisabled();
       expect(screen.getByTestId("credits-admin-only").textContent).toBe(
-        "Only organisation admins can add credits.",
+        "Only admins and Billing members can add credits.",
       );
     });
   });
@@ -292,15 +311,16 @@ describe("the Credits box on Plan & billing", () => {
 describe("the Add credits dialog", () => {
   describe("given a dollar organisation", () => {
     /** @scenario A dollar buyer picks a preset and goes to checkout */
-    it("buys $25 in USD and leaves for the checkout it answered", async () => {
+    it("buys $50 in USD and leaves for the checkout it answered", async () => {
       const host = render_();
+      const user = userEvent.setup();
 
       const dialog = await openDialog();
-      fireEvent.click(within(dialog).getByRole("radio", { name: "$25", hidden: true }));
+      await user.click(within(dialog).getByText("$50"));
       fireEvent.click(within(dialog).getByRole("button", { name: "Continue to checkout" }));
 
       expect(state.buys).toEqual([
-        { organizationId: "org-1", amountUsd: 25, currency: "USD", returnTo: "billing" },
+        { organizationId: "org-1", amountUsd: 50, currency: "USD", returnTo: "billing" },
       ]);
       expect(host.left).toEqual([state.checkoutUrl]);
     });
@@ -368,11 +388,33 @@ describe("the Add credits dialog", () => {
 
 describe("coming back from checkout", () => {
   /** @scenario A paid checkout shows a success banner with the new balance */
-  it("shows a success banner with the new balance after a paid checkout", () => {
-    state.summary = summaryWith({ balanceUsd: 25, payer: "credits" });
+  it("shows a success banner with the new balance once the purchase is recorded", () => {
+    state.summary = summaryWith({
+      balanceUsd: 25,
+      payer: "credits",
+      purchases: [recentPurchase()],
+    });
     render_({ query: { credits: "paid" } });
 
     expect(screen.getByTestId("credits-paid").textContent).toContain("Your balance is $25.00.");
+  });
+
+  /** @scenario A paid checkout whose purchase is not recorded yet says credits will appear shortly */
+  it("says the credits will appear shortly, with no balance, until the purchase lands", () => {
+    state.summary = summaryWith({ balanceUsd: 0 });
+    render_({ query: { credits: "paid" } });
+
+    const banner = screen.getByTestId("credits-paid");
+    expect(banner.textContent).toContain("Payment received");
+    expect(banner.textContent).toContain("Your credits will appear shortly.");
+    expect(banner.textContent).not.toContain("$0.00");
+    expect(state.queryOptions).toMatchObject({ refetchInterval: expect.any(Function) });
+  });
+
+  it("does not poll the summary when the page did not come back from a paid checkout", () => {
+    render_({ query: { credits: "cancelled" } });
+
+    expect(state.queryOptions).not.toHaveProperty("refetchInterval", expect.any(Function));
   });
 
   /** @scenario A cancelled checkout says nothing was charged */
