@@ -84065,6 +84065,11 @@ rules for specific projects and organizations, from `/ops/feature-flags` in your
 install. That page is open to the operators listed in `ADMIN_EMAILS`; see
 [operator access](/self-hosting/deployment/kubernetes-helm#operator-access-and-feature-flags).
 
+Team Langy (team conversations) is on by default wherever Langy is on. To turn it
+off for the whole install, set `RELEASE_LANGY_TEAM_ENABLED=0`. To turn it off for
+an organization or a project, switch `release_langy_team_enabled` off with a
+targeting rule on the same `/ops/feature-flags` page.
+
 ## Bringing your own secrets
 
 With `autogen.enabled: false` you supply the app Secret yourself. Add a

@@ -199,11 +199,6 @@ export class LangyConversationService {
     return { counts: countTurnOutcomes(rows), truncated };
   }
 
-  /** Whether the project holds the conversation, archived or not. */
-  conversationExists(input: { projectId: string; conversationId: string }): Promise<boolean> {
-    return this.repository.conversationExists(input);
-  }
-
   /** @throws {LangyConversationNotFoundError} when the project holds no such conversation */
   async getTurnFacts(input: {
     projectId: string;
@@ -221,6 +216,13 @@ export class LangyConversationService {
     input: Parameters<LangyConversationReadService["getPage"]>[0],
   ): ReturnType<LangyConversationReadService["getPage"]> {
     return this.reads.getPage(input);
+  }
+
+  /** For a reader already decided to be on the team; asks no team question. */
+  findRecentTeamConversationIds(
+    input: Parameters<LangyConversationReadService["findRecentTeamConversationIds"]>[0],
+  ): ReturnType<LangyConversationReadService["findRecentTeamConversationIds"]> {
+    return this.reads.findRecentTeamConversationIds(input);
   }
 
   ensureConversation(

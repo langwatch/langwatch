@@ -76,6 +76,7 @@
   },
   "devDependencies": {
     "@langwatch/skills": "workspace:*",
+    "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@testing-library/jest-dom": "catalog:",
