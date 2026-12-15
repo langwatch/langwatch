@@ -15,7 +15,7 @@ import type {
   InstantEvalJudgeApi,
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   LangwatchModelsDoorService,
@@ -236,6 +236,55 @@ describe("the LangWatch models door with release_model_credits on", () => {
       expect(answered.status).toBe(503);
       expect(codeOf(answered)).toBe("hosted_service_unavailable");
       expect(judge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given billing that has not answered when the door's deadline passes", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** @scenario "A payer read that outlasts the call's deadline refuses with a retry" */
+    it("answers 503 hosted_service_unavailable and never asks the judge", async () => {
+      vi.useFakeTimers();
+      const { call, judge, getModelCallPayer } = doorOver();
+      getModelCallPayer.mockImplementationOnce(() => new Promise(() => {}));
+
+      const answering = call("systemone", SYSTEM_ONE);
+      await vi.advanceTimersByTimeAsync(75_000);
+      const answered = await answering;
+
+      expect(answered.status).toBe(503);
+      expect(codeOf(answered)).toBe("hosted_service_unavailable");
+      expect(judge).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given billing that takes 20 seconds to answer", () => {
+    afterEach(() => vi.useRealTimers());
+
+    /** @scenario "The judge gets only what is left of the call's deadline" */
+    it("stops the judge 55 seconds after asking it, 75 seconds after the call came in", async () => {
+      vi.useFakeTimers();
+      const { call, judge, getModelCallPayer } = doorOver();
+      getModelCallPayer.mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(() => resolve(WITH_CREDITS), 20_000)),
+      );
+      judge.mockImplementationOnce(
+        ({ signal }) =>
+          new Promise((_, reject) =>
+            signal?.addEventListener("abort", () => reject(signal.reason)),
+          ),
+      );
+
+      const answering = call("systemone", SYSTEM_ONE);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const signal = judge.mock.calls[0]?.[0].signal;
+      await vi.advanceTimersByTimeAsync(54_999);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      const answered = await answering;
+
+      expect(signal?.aborted).toBe(true);
+      expect(answered.status).toBe(503);
     });
   });
 

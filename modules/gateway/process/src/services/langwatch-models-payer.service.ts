@@ -54,7 +54,11 @@ export class LangwatchModelsPayerService {
     this.#now = deps.now ?? Date.now;
   }
 
-  /** The organisation's payment for its next model call. A failed flag or billing read throws. */
+  /**
+   * The organisation's payment for its next model call. An unreadable flag row reads as the
+   * flag's default, off until launch: today's path, never a refusal (ADR-252 v3). A failed
+   * billing read throws.
+   */
   async paymentOf({ organizationId }: { organizationId: string }): Promise<ModelCallPayment> {
     const released = await this.#keep(this.#released, organizationId, async () => ({
       value: await this.deps.featureFlags.isEnabled(MODEL_CREDITS_FLAG, {

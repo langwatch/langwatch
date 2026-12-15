@@ -71,6 +71,20 @@ Feature: A LangWatch models call needs prepaid credits before the first purchase
     And the judge is never asked
 
   @unit
+  Scenario: A payer read that outlasts the call's deadline refuses with a retry
+    Given billing has not answered who pays when the door's 75 second deadline passes
+    When the client POSTs /v1/systemone on a LangWatch model
+    Then the response is 503 with code "hosted_service_unavailable"
+    And the judge is never asked, so nothing is charged
+
+  @unit
+  Scenario: The judge gets only what is left of the call's deadline
+    Given billing takes 20 seconds to answer who pays
+    When the client POSTs /v1/systemone on a LangWatch model
+    Then the judge's stop signal fires 55 seconds after the judge is asked
+    So the door answers, and names any charge, before the gateway stops waiting
+
+  @unit
   Scenario: With release_model_credits off a model call is admitted as before
     Given the release flag "release_model_credits" is off for the organization
     When the client POSTs /v1/systemone on a LangWatch model

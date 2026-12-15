@@ -54,7 +54,7 @@ type LangwatchModelsDoorCollaborators = Readonly<{
 /** Evals sends each question to the router on its own, so one call asks at most this many. */
 const EVALS_MAX_QUESTIONS = 20;
 
-/** The judge's time on one call, under the gateway's 90 s wait, so the door always answers. */
+/** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
 const LANGWATCH_MODELS_DOOR_DEADLINE_MS = 75_000;
 
 /** One door answer: the status, the JSON body and the headers the gateway relays. */
@@ -302,10 +302,42 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
-    // A failed flag or billing read is an unreadable balance: never free (ADR-252 decision 3).
-    const payment = await this.collaborators.payer
-      .paymentOf({ organizationId: envelope.organization_id })
-      .catch((): ModelCallPayment => ({ kind: "unreadable" }));
+    const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
+    try {
+      return await this.judgeBy({
+        operation,
+        envelope,
+        model,
+        text,
+        questions,
+        signal: deadline.signal,
+      });
+    } finally {
+      deadline.stop();
+    }
+  }
+
+  /** The payer's read and the judge share one deadline, so the door answers before the gateway. */
+  private async judgeBy({
+    operation,
+    envelope,
+    model,
+    text,
+    questions,
+    signal,
+  }: {
+    operation: "systemone" | "decisions";
+    envelope: Envelope;
+    model: QuestionModel;
+    text: string;
+    questions: InstantEvalQuestion[];
+    signal: AbortSignal;
+  }): Promise<JudgedOnce> {
+    // A failed or late payer read is an unreadable balance: never free (ADR-252 decision 3).
+    const payment = await beforeDeadline({
+      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
     if (payment.kind === "refused") {
       return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
     }
@@ -320,7 +352,7 @@ export class LangwatchModelsDoorService {
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
-        signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
+        signal,
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
       });
     } catch (error) {
@@ -475,6 +507,37 @@ function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
     return publicRefusal(NOT_ANSWERED);
   }
   throw error;
+}
+
+/** The call's one deadline, on the process clock; `stop` releases its timer once answered. */
+function startDeadline(ms: number): { signal: AbortSignal; stop: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("deadline", "TimeoutError")),
+    ms,
+  );
+  return { signal: controller.signal, stop: () => clearTimeout(timer) };
+}
+
+/** The promise's answer, or the signal's reason once it fires first. */
+async function beforeDeadline<T>({
+  promise,
+  signal,
+}: {
+  promise: Promise<T>;
+  signal: AbortSignal;
+}): Promise<T> {
+  let onAbort = () => {};
+  const late = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** `AbortSignal.timeout` aborts with a TimeoutError, a plain abort with an AbortError. */
