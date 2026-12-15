@@ -143,3 +143,10 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then the summary strip shows skeletons
       And no "could not be read" line is shown
+
+    @unit
+    Scenario: Figures wait until the organization in the address is selected
+      Given an address with "?org=" for another organization than the one selected
+      When the shell has not selected it yet
+      Then the summary strip and the quickstart show skeletons, and nothing is read for the organization left behind
+      And the figures are read and shown once it is selected

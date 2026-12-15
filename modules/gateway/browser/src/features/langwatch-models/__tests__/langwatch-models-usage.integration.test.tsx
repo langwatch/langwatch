@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeGatewayHost } from "../../../testing.tsx";
 import LangWatchModelsUsageScreen from "../ui/sections/langwatch-models-usage.screen.tsx";
 import { type ProcedureAnswer, renderModelsScreen } from "./support/models-test-providers.tsx";
+import { SwitchingOrganization } from "./support/switching-organization.tsx";
 
 const READ = {
   coverage: "organization",
@@ -156,6 +157,28 @@ describe("given an administrator opens Models usage", () => {
     expect(screen.queryByText("No usage in this period")).toBeNull();
     expect(screen.queryByText("Failed to load usage")).toBeNull();
     expect(rendered.calls).toHaveLength(0);
+  });
+
+  /** @scenario "Usage waits until the organization in the address is selected" */
+  it("draws no usage of the organization left behind while ?org is still to be applied", async () => {
+    const rendered = renderModelsScreen({
+      screen: (
+        <SwitchingOrganization>
+          <LangWatchModelsUsageScreen />
+        </SwitchingOrganization>
+      ),
+      answer: answering(READ),
+      host: fakeGatewayHost({ permissions: ["gatewayUsage:view"], query: { org: "new-co" } }),
+    });
+
+    // The answer comes at once; only the switch is slow.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByTestId("gateway-list-skeleton")).toBeVisible();
+    expect(screen.queryByText(/USD/)).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
+
+    await userEvent.click(screen.getByText("switch lands"));
+    expect(await screen.findByText("0.88 USD")).toBeVisible();
   });
 
   /** @scenario "While the read is on its way the page shows skeletons" */
