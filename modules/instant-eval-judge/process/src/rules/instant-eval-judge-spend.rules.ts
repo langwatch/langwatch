@@ -41,6 +41,7 @@ export function instantEvalJudgeSpendPricedOf({
   projectId,
   requestId,
   inputTokens,
+  outputTokens,
   occurredAt,
   requests,
   runId,
@@ -51,6 +52,8 @@ export function instantEvalJudgeSpendPricedOf({
   projectId: string;
   requestId: string;
   inputTokens: number;
+  /** Output tokens the answer reported; carried to the ledger row, not priced here. */
+  outputTokens?: number | undefined;
   occurredAt: number;
   /** A run's or query's classifications; a judge call is one and leaves it out. */
   requests?: number | undefined;
@@ -92,6 +95,7 @@ export function instantEvalJudgeSpendPricedOf({
         ? instantEvalJudgeRouteRateVersion({ routePricing: routed.pricing, pricing })
         : instantEvalRateVersion(pricing),
       inputTokens,
+      ...(outputTokens ? { outputTokens } : {}),
       priceNanoUsd: Math.round(priceUsd * NANO_USD_PER_USD),
       costNanoUsd: Math.round(costUsd * NANO_USD_PER_USD),
       ...(requests === undefined ? {} : { requests }),
