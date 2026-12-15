@@ -539,17 +539,12 @@ import type {
   CollectorIngestOutcome,
 } from "../features/ingestion/rules/trace-collector-body.rules.ts";
 import {
-  TRACE_ID_REFUSED,
-  type TraceIdEntry,
-  traceIdRefusalMessage,
-  traceIdVerdictOf,
-} from "../features/ingestion/rules/trace-id-admission.rules.ts";
-import {
   TraceCollectorDispatchService,
   type CollectorEvaluationReportInput,
   type CollectorSpanIngestInput,
   type CollectorSpanIngestResult,
 } from "../features/ingestion/services/trace-collector-dispatch.service.ts";
+import { TraceIdAdmissionService } from "../features/ingestion/services/trace-id-admission.service.ts";
 import { TraceSharedReadService } from "../features/read/services/trace-shared-read.service.ts";
 import { TraceTranscriptReadService } from "../features/read/services/trace-transcript-read.service.ts";
 import {
@@ -1573,6 +1568,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   #processing: TraceProcessingRuntimeAdapter | null = null;
+  readonly #traceIdAdmission = TraceIdAdmissionService.create();
   #removal: TraceRemovalComposition | null = null;
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
@@ -2096,7 +2092,7 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async recordCapturedSpan(input: RecordCapturedSpanInput): Promise<void> {
     const parsed = recordCapturedSpanInputSchema.parse(input);
-    this.#assertTraceIdNamesATrace({
+    this.#traceIdAdmission.assertNamesATrace({
       traceId: parsed.span.trace_id,
       entry: "module_api",
       projectId: parsed.projectId,
@@ -2118,7 +2114,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   async recordSpan(input: RecordSpanCommandData): Promise<void> {
-    this.#assertTraceIdNamesATrace({
+    this.#traceIdAdmission.assertNamesATrace({
       traceId: input.span.traceId,
       entry: "module_api",
       projectId: input.tenantId,
@@ -4370,7 +4366,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceId: string;
     metadata: TraceMetadataUpdate;
   }): Promise<void> {
-    this.#assertTraceIdNamesATrace({
+    this.#traceIdAdmission.assertNamesATrace({
       traceId: input.traceId,
       entry: "metadata",
       projectId: input.projectId,
@@ -4811,7 +4807,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TrackedEventInvalidError("Bad request");
     }
     const body = this.#validTrackedEvent({ rawBody, projectId: input.projectId });
-    this.#assertTraceIdNamesATrace({
+    this.#traceIdAdmission.assertNamesATrace({
       traceId: body.trace_id,
       entry: "tracked_event",
       projectId: input.projectId,
@@ -4827,26 +4823,6 @@ export class TraceModule implements TraceApi, CollectorApp {
       logger.error({ error }, "unable to dispatch tracked event span");
     }
     return { message: "Event tracked" };
-  }
-
-  /** Refuses, logged once, a write or span whose trace id names no trace (ADR-251). */
-  #assertTraceIdNamesATrace({
-    traceId,
-    entry,
-    projectId,
-    subject = "Trace ID",
-    refuse = (message) => new ValidationError(message, { meta: { field: "traceId" } }),
-  }: {
-    traceId: string;
-    entry: TraceIdEntry;
-    projectId: string;
-    subject?: string;
-    refuse?: (message: string) => Error;
-  }): void {
-    const verdict = traceIdVerdictOf({ traceId, format: "free_form" });
-    if (verdict === "names_a_trace") return;
-    logger.warn({ entry, projectId, refused: { [verdict]: 1 } }, TRACE_ID_REFUSED);
-    throw refuse(traceIdRefusalMessage({ refusal: verdict, subject }));
   }
 
   #validTrackedEvent({

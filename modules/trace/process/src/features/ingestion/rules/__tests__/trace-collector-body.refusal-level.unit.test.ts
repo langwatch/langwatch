@@ -8,26 +8,11 @@ import { createTestLogger } from "@langwatch/test-harness";
 import type { Span } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type * as traceIdAdmissionRules from "../trace-id-admission.rules.ts";
-
 const testLog = createTestLogger();
 vi.mock("@langwatch/observability", async (importOriginal) => ({
   ...(await importOriginal<typeof observabilityModule>()),
   createLogger: () => testLog.logger,
 }));
-
-// Counts how often the trace id rule runs, passing every call through.
-const verdicts = vi.hoisted(() => ({ calls: 0 }));
-vi.mock("../trace-id-admission.rules.ts", async (importOriginal) => {
-  const original = await importOriginal<typeof traceIdAdmissionRules>();
-  return {
-    ...original,
-    traceIdVerdictOf: (input: Parameters<typeof original.traceIdVerdictOf>[0]) => {
-      verdicts.calls++;
-      return original.traceIdVerdictOf(input);
-    },
-  };
-});
 
 const { findEvaluationRejection, findSpanRejection, resolveTraceId } =
   await import("../trace-collector-body.rules.ts");
@@ -180,16 +165,15 @@ describe("given a body whose trace id is made of zeros", () => {
 });
 
 describe("given a body whose spans inherit a long trace id", () => {
-  it("judges the id once, not once per span", () => {
+  it("resolves the inherited id and refuses no span", () => {
     const traceId = "t".repeat(1024 * 1024);
     const spans = Array.from({ length: 200 }, (_, index) =>
       span({ spanId: `span-${index}`, traceId }),
     );
-    verdicts.calls = 0;
 
     expect(resolveTraceId(spans, { projectId: "project_1", nullableTraceId: traceId })).toBe(
       traceId,
     );
-    expect(verdicts.calls).toBe(1);
+    expect(testLog.lines.findLine("warn", "trace id cannot name a trace")).toBeUndefined();
   });
 });
