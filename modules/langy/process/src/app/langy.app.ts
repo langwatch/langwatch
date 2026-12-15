@@ -555,6 +555,7 @@ export class LangyModule implements LangyApiContract {
         access,
         langy,
         confirmations: deleteConfirmations,
+        turnAccess: setup.repositories.turnAccess,
         turnBounds,
         rateLimits: setup.repositories.rateLimits,
         presence: setup.dependencies.presence,

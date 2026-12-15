@@ -3,6 +3,7 @@ import {
   type LangyConversationVisibility,
   type LangyTeamAccessDto,
   LANGY_CONVERSATION_STATUS,
+  LANGY_CONVERSATION_VISIBILITY,
   langyMessageRoleSchema,
   LangyRateLimitedError,
   type LangyConversationDetailDto,
@@ -31,6 +32,7 @@ import { createLogger } from "@langwatch/observability";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { z } from "zod";
 
+import type { LangyTurnAccessRepository } from "../../../repositories/langy-live-turn.repository.ts";
 import type { LangyRateLimitRepository } from "../../../repositories/langy-rate-limit.repository.ts";
 import {
   isPart,
@@ -78,6 +80,8 @@ export type LangyPanelConversationMembers = Readonly<{
   turnBounds: Pick<LangyTurnsBoundsService, "assertTurnWithinBounds">;
   /** Reads a confirmation card's click that arrives as the next message. */
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
+  /** Who started a turn; absent, a teammate's click in a team conversation counts nothing. */
+  turnAccess?: Pick<LangyTurnAccessRepository, "isTurnActor">;
   rateLimits: LangyRateLimitRepository;
   presence: Pick<PresenceApi, "getTenantEmitter" | "cleanupTenantEmitter">;
   uiActions: Pick<LangyUiActionPageService, "claim" | "complete">;
@@ -455,8 +459,8 @@ export class LangyPanelConversationService {
   }
 
   /**
-   * A click on a confirmation card that the panel sent as this message. Only the owner's own
-   * message in their own conversation can carry one: a teammate's cannot confirm their delete.
+   * A click on a confirmation card that the panel sent as this message. The owner's own message
+   * carries one; in a team conversation, so does a teammate's, for a card of a turn they started.
    */
   private async acceptConfirmationClick(
     input:
@@ -473,13 +477,22 @@ export class LangyPanelConversationService {
       projectId: input.projectId,
       userId: input.caller.userId,
     });
-    if (!conversation?.isOwn) return;
+    if (!conversation) return;
+    const isTeam = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    if (!conversation.isOwn && !isTeam) return;
+    const { projectId } = input;
+    const conversationId = input.conversationId;
+    const userId = input.caller.userId;
+    const mayAnswer = async ({ turnId }: { turnId: string }) =>
+      (await this.members.turnAccess?.isTurnActor({ projectId, conversationId, turnId, userId })) ??
+      false;
 
     await confirmations.acceptSelection({
-      projectId: input.projectId,
-      conversationId: input.conversationId,
-      userId: input.caller.userId,
+      projectId,
+      conversationId,
+      userId,
       parts,
+      ...(conversation.isOwn ? {} : { mayAnswer }),
     });
   }
 
