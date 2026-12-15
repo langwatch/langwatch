@@ -285,6 +285,7 @@ describe("the LangWatch models door", () => {
       judge.judge.mockRejectedValueOnce(
         new InstantEvalJudgeStoppedError({
           inputTokens: 700,
+          outputTokens: 40,
           costNanoUsd: 4000,
           priceUsd: 0.0000052,
           cause: new DOMException("deadline", "TimeoutError"),
@@ -301,7 +302,7 @@ describe("the LangWatch models door", () => {
       expect(answered?.status).toBe(422);
       expect(answered?.body).toMatchObject({
         error: { code: "model_call_incomplete" },
-        usage: { input_tokens: 700, cost_usd: 0.0000052 },
+        usage: { input_tokens: 700, output_tokens: 40, cost_usd: 0.0000052 },
       });
     });
   });

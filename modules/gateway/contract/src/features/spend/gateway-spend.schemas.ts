@@ -182,6 +182,8 @@ export interface GatewayPricedSpend {
   /** The stamp of the rating that produced the price. Never empty. */
   readonly rateVersion: string;
   readonly inputTokens: number;
+  /** Output tokens the outcome reported, stored on the row; the price is still the one given. */
+  readonly outputTokens?: number;
   /** The CUSTOMER price, which is what every ledger consumer charges. */
   readonly costNanoUsd: number;
   /** JSON the row carries beside the price. Empty when there is none. */

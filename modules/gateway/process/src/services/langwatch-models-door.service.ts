@@ -478,7 +478,7 @@ function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
   if (error instanceof InstantEvalJudgeStoppedError && (error.priceUsd ?? 0) > 0) {
     const usage = {
       input_tokens: error.inputTokens,
-      output_tokens: 0,
+      output_tokens: error.outputTokens ?? 0,
       cost_usd: error.priceUsd ?? 0,
     };
     return incompleteAnswer(usage);

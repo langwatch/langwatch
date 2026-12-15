@@ -33,6 +33,7 @@ import { pricedSpendCommandData } from "../../rules/gateway-spend-command.rules.
 import { buildGatewayInstantEvalJudgeSpendPipeline } from "../gateway-instant-eval-judge-spend.pipeline.ts";
 import { confirmSpendCommandDataSchema } from "../gateway-spend-commands.process.ts";
 import { ConfirmSpendCommand } from "../gateway-spend.intent.ts";
+import { GatewaySpendFoldProjection, type GatewaySpendState } from "../gateway-spend.projection.ts";
 
 const ORGANIZATION_ID = "organization-1";
 const PROJECT_ID = "project-1";
@@ -121,6 +122,29 @@ function harness({
   return { eventing, append, recorded, logger, spend };
 }
 
+/**
+ * The gateway_spend row a confirm leaves behind: the spine's confirmed event folded onto a
+ * new request.
+ */
+async function ledgerRowOf(input: GatewayPricedSpend): Promise<GatewaySpendState> {
+  const data = pricedSpendCommandData(input) as Parameters<
+    ConfirmSpendCommand["handle"]
+  >[0]["data"];
+  const [event] = await new ConfirmSpendCommand().handle({
+    tenantId: createTenantId(input.projectId),
+    aggregateId: input.requestId,
+    type: ConfirmSpendCommand.schema.type,
+    data,
+  } as Parameters<ConfirmSpendCommand["handle"]>[0]);
+  if (!event) throw new Error("the confirm command produced no event");
+  const fold = new (class extends GatewaySpendFoldProjection {
+    newRow(): GatewaySpendState {
+      return { ...this.initState(), createdAt: 0, updatedAt: 0, LastEventOccurredAt: 0 };
+    }
+  })({ store: {} as never });
+  return fold.handleGatewaySpendConfirmed(event, fold.newRow());
+}
+
 /** The spend spine's own key for a confirm: the one its event store keeps once. */
 async function confirmKeyOf(input: GatewayPricedSpend): Promise<string | undefined> {
   const data = pricedSpendCommandData(input) as Parameters<
@@ -156,6 +180,45 @@ describe("given gateway's Instant Evals judge spend pipeline beside the judge's 
         metadata: JSON.stringify({ instant_eval: { cost_usd: 0.076923077, requests: 1 } }),
         occurredAt: OCCURRED_AT,
       });
+      await eventing.close();
+    });
+  });
+
+  describe("when the judge's fact carries the output tokens the answer reported", () => {
+    /** @scenario "A System One call's spend row stores the output tokens its answer reports" */
+    it("writes them on the ledger row and keeps the price the fact gave", async () => {
+      const { eventing, append, recorded } = harness();
+
+      await append({ ...pricedFact(), outputTokens: 3 }, "evt-priced-output");
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+      expect(recorded[0]).toMatchObject({
+        inputTokens: 1_000,
+        outputTokens: 3,
+        costNanoUsd: 100_000_000,
+      });
+      const command = pricedSpendCommandData(recorded[0] as GatewayPricedSpend);
+      expect(command).toMatchObject({
+        cost_nano_usd: 100_000_000,
+        usage: { input_tokens: 1_000, output_tokens: 3 },
+      });
+      await eventing.close();
+    });
+  });
+
+  describe("when the confirmed outcome is folded into the gateway_spend row", () => {
+    /** @scenario "A System One call's spend row stores the output tokens its answer reports" */
+    it("keeps the answer's output tokens on the stored row beside the fact's price", async () => {
+      const { eventing, append, recorded } = harness();
+
+      await append({ ...pricedFact(), outputTokens: 3 }, "evt-priced-row");
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+      const row = await ledgerRowOf(recorded[0] as GatewayPricedSpend);
+      expect(row.status).toBe("confirmed");
+      expect(row.usage).toMatchObject({ input_tokens: 1_000, output_tokens: 3 });
+      expect(row.costNanoUsd).toBe(100_000_000);
+      expect(row.rateVersion).toBe("instant_eval@0.042x1.3");
       await eventing.close();
     });
   });

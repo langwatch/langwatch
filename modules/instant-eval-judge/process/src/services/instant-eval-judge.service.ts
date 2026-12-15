@@ -206,8 +206,13 @@ export class InstantEvalJudgeService {
     if (!isInstantEvalSpendBillable(judgement))
       return { outcome: "judged", judgement, priceUsd: 0 };
 
-    const { inputTokens, costNanoUsd } = judgement;
-    const priceUsd = await this.priceAndRecord({ ...spend, inputTokens, costNanoUsd });
+    const { inputTokens, outputTokens, costNanoUsd } = judgement;
+    const priceUsd = await this.priceAndRecord({
+      ...spend,
+      inputTokens,
+      outputTokens,
+      costNanoUsd,
+    });
     return { outcome: "judged", judgement, priceUsd };
   }
 
@@ -266,13 +271,14 @@ export class InstantEvalJudgeService {
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId } = spend;
-        const { inputTokens, costNanoUsd } = error;
+        const { inputTokens, outputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
             organizationId,
             projectId,
             inputTokens,
+            outputTokens,
             costNanoUsd,
           });
         } catch (recordError) {
@@ -284,6 +290,7 @@ export class InstantEvalJudgeService {
         }
         throw new InstantEvalJudgeStoppedError({
           inputTokens,
+          outputTokens,
           costNanoUsd,
           priceUsd,
           cause: error.cause,
@@ -302,6 +309,7 @@ export class InstantEvalJudgeService {
     projectId,
     requestKey,
     inputTokens,
+    outputTokens,
     costNanoUsd,
     model,
     requests,
@@ -310,6 +318,7 @@ export class InstantEvalJudgeService {
     projectId: string;
     requestKey?: string | undefined;
     inputTokens: number;
+    outputTokens?: number | undefined;
     costNanoUsd: number | undefined;
     model?: string | undefined;
     requests?: number | undefined;
@@ -323,6 +332,7 @@ export class InstantEvalJudgeService {
         mint: this.deps.mintRequestId,
       }),
       inputTokens,
+      outputTokens,
       occurredAt: this.deps.now().epochMilliseconds,
       requests,
       ...this.pricing(),

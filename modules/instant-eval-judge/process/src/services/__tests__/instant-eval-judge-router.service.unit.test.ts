@@ -167,6 +167,15 @@ describe("InstantEvalJudgeRouterService", () => {
       expect(judgement.inputTokens).toBe(3000);
     });
 
+    /** @scenario "A routed run carries the output tokens its legs reported" */
+    it("carries the output tokens the LLM leg reported, and none when no leg reported any", async () => {
+      const escalated = await harness({ decisions: () => judged(0.4) }).classify(SHORT);
+      expect(escalated).toMatchObject({ inputTokens: 3000, outputTokens: 100 });
+
+      const sure = await harness({ decisions: () => judged(0.05) }).classify(SHORT);
+      expect(sure).not.toHaveProperty("outputTokens");
+    });
+
     /** @scenario "An LLM leg that fails keeps the primary verdict, flagged" */
     it("keeps the unsure primary verdict when the escalation fails", async () => {
       const { classify } = harness({
@@ -535,6 +544,25 @@ describe("InstantEvalJudgeRouterService", () => {
     expect(error).toBeInstanceOf(InstantEvalJudgeStoppedError);
     // decision-a's 1000 tokens, plus the 2000 of the one LLM answer that came back.
     expect(error).toMatchObject({ inputTokens: 3000, costNanoUsd: 100_000 + 2_500_000 });
+  });
+
+  /** @scenario "A routed run carries the output tokens its legs reported" */
+  it("carries the output tokens of the LLM answer received before the caller stopped", async () => {
+    const stop = new AbortController();
+    let sends = 0;
+    const { classify } = harness({
+      decisions: () => judged(0.4),
+      llm: (signal) => {
+        sends += 1;
+        if (sends === 1) return llmSays(true);
+        setTimeout(() => stop.abort(new DOMException("stopped", "AbortError")), 5);
+        return hangUntilAborted(signal);
+      },
+    });
+    const both = [Q, yesNo("q2", "is the user confused")];
+    const error = await classify(SHORT, both, stop.signal).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(InstantEvalJudgeStoppedError);
+    expect(error).toMatchObject({ inputTokens: 3000, outputTokens: 100 });
   });
 
   /** @scenario "A caller's stop keeps the legs already paid billed" */
