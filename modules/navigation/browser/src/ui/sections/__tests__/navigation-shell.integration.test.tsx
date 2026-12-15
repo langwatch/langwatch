@@ -1174,7 +1174,7 @@ describe("the product-switcher top bar", () => {
     it("keeps the sidebar expanded", () => {
       // The legacy chrome's per-page `compactMenu` flag did not travel:
       // `NavigationShellProps` carries no such prop, and `isCompactSidebar`
-      // is derived from the viewport alone (`use-navigation-shell-state`).
+      // reads the viewport and the reader's own choice (`use-navigation-shell-state`).
       // A page has no way left to ask for a collapsed sidebar at all, which
       // is the strongest form of "the new modes ignore that request".
       renderShell();

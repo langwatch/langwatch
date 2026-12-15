@@ -53,6 +53,8 @@ export interface NavigationShellReadyState {
   /** A development build, unless it asked to hide the badge. */
   showDevelopmentIndicator: boolean;
   isCompactSidebar: boolean;
+  /** A wide screen lets the reader collapse the sidebar; a small one is always compact. */
+  isSidebarCollapsible: boolean;
   /** Phone-width viewport: the mobile bar + menu replace the sidebar chrome. */
   isMobile: boolean;
   /**
@@ -94,6 +96,7 @@ export function useNavigationShellState({
   const areaFallback = useAreaBoardFallback();
   const projectAddressDestination = useProjectAddressDestination();
   const rememberedWidth = useSidebarWidthStore((state) => state.rememberedWidth);
+  const isCollapsed = useSidebarWidthStore((state) => state.isCollapsed);
 
   const user = host.currentUser();
   const project = host.project();
@@ -139,7 +142,8 @@ export function useNavigationShellState({
     return { status: "loading" };
   }
 
-  const isCompactSidebar = isSmallScreen === true;
+  const isSidebarCollapsible = isSmallScreen !== true;
+  const isCompactSidebar = !isSidebarCollapsible || isCollapsed;
 
   return {
     status: "ready",
@@ -152,6 +156,7 @@ export function useNavigationShellState({
     openBoard,
     showDevelopmentIndicator: showsDevelopmentIndicator(host.deployment()),
     isCompactSidebar,
+    isSidebarCollapsible,
     isMobile,
     menuWidth: isCompactSidebar
       ? SHELL_SIDEBAR_WIDTH_COMPACT

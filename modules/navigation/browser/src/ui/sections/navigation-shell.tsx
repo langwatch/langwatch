@@ -164,7 +164,7 @@ function ShellContentRow({
   isIconRail: boolean;
   children: ReactNode;
 }) {
-  const { activeProductId, isCompactSidebar, menuWidth } = state;
+  const { activeProductId, isCompactSidebar, isSidebarCollapsible, menuWidth } = state;
   const host = useNavigationHost();
   // The rail is a sibling of this column, so its width is room the page does
   // not have, the same as the sidebar's.
@@ -184,6 +184,7 @@ function ShellContentRow({
         <ProductSidebar
           surface={activeProductId ?? detourSurface(host.pathname())}
           isCompact={isCompactSidebar}
+          isCollapsible={isSidebarCollapsible}
         />
 
         <Box
