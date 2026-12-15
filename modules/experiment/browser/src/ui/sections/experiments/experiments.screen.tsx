@@ -71,6 +71,10 @@ function experimentsPageState(
   return "list";
 }
 
+/** The rows are not there yet: the first read, or a new page while the old rows are held. */
+const isReadingRows = (experiments: ExperimentsListQuery) =>
+  experiments.isLoading || (experiments.isFetching && experiments.isPlaceholderData);
+
 function RunsCutNote({ narrowed, rows }: { narrowed: boolean; rows: ExperimentListRow[] }) {
   if (!narrowed || !runsMayBeCut({ rows })) return null;
   return (
@@ -162,6 +166,16 @@ export function ExperimentsPage() {
   };
 
   if (!project) return null;
+  if (compare.comparing) {
+    return (
+      <ExperimentCompareView
+        projectId={project.id}
+        projectSlug={project.slug}
+        experiments={selection.selected}
+        onBack={compare.close}
+      />
+    );
+  }
 
   const pageState = experimentsPageState(experiments);
 
@@ -174,19 +188,54 @@ export function ExperimentsPage() {
       </PageLayout.Header>
       <FullWidthListPageContent>
         <VStack width="full" gap={4} align="stretch">
-          <ExperimentCompareView
-            open={compare.comparing}
-            projectId={project.id}
-            projectSlug={project.slug}
-            experiments={selection.selected}
-            onBack={compare.close}
-          />
-          <VStack width="full" gap={4} align="stretch" hidden={compare.comparing}>
-            <Text color="fg.muted">
-              Each row is an experiment&apos;s latest run: its score, cost and status. Open a row to
-              load every target&apos;s numbers.
-            </Text>
-            {pageState === "error" && narrowed && (
+          <Text color="fg.muted">
+            Each row is an experiment&apos;s latest run: its score, cost and status. Open a row to
+            load every target&apos;s numbers.
+          </Text>
+          {pageState === "error" && narrowed && (
+            <ExperimentListToolbar
+              filters={controls.filters}
+              onFilters={controls.changeFilters}
+              kinds={kindOptions(loaded ?? [])}
+              grouping={controls.grouping}
+              onGrouping={controls.setGrouping}
+            />
+          )}
+          {/* Later pages failed: the rows read before the failure stay, with a way to retry. */}
+          {narrowedRead.failed && (
+            <Banner
+              status="error"
+              placement="inline"
+              title="Couldn't read every experiment"
+              action={<BannerAction onClick={narrowedRead.retry}>Try again</BannerAction>}
+            >
+              The matches found so far are shown. Try again to read the rest.
+            </Banner>
+          )}
+          {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
+          {experiments.isError && (
+            <Banner
+              status="error"
+              placement="inline"
+              title="Couldn't load experiments"
+              action={
+                <BannerAction onClick={() => void experiments.refetch()}>Try again</BannerAction>
+              }
+            >
+              Check your connection and try again. If it keeps failing, contact support.
+            </Banner>
+          )}
+          {pageState === "empty" && (
+            <NoDataInfoBlock
+              title="No experiments yet"
+              description="Test prompts, models and agents against a dataset before shipping changes."
+              icon={<LuSquareCheckBig size={24} />}
+              docsHref="https://langwatch.ai/docs/evaluations/experiments/overview"
+              secondaryAction={<SetupWithAgentButton surface="experiments" />}
+            />
+          )}
+          {(pageState === "loading" || pageState === "list") && (
+            <>
               <ExperimentListToolbar
                 filters={controls.filters}
                 onFilters={controls.changeFilters}
@@ -194,146 +243,101 @@ export function ExperimentsPage() {
                 grouping={controls.grouping}
                 onGrouping={controls.setGrouping}
               />
-            )}
-            {/* Later pages failed: the rows read before the failure stay, with a way to retry. */}
-            {narrowedRead.failed && (
-              <Banner
-                status="error"
-                placement="inline"
-                title="Couldn't read every experiment"
-                action={<BannerAction onClick={narrowedRead.retry}>Try again</BannerAction>}
-              >
-                The matches found so far are shown. Try again to read the rest.
-              </Banner>
-            )}
-            {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
-            {experiments.isError && (
-              <Banner
-                status="error"
-                placement="inline"
-                title="Couldn't load experiments"
-                action={
-                  <BannerAction onClick={() => void experiments.refetch()}>Try again</BannerAction>
-                }
-              >
-                Check your connection and try again. If it keeps failing, contact support.
-              </Banner>
-            )}
-            {pageState === "empty" && (
-              <NoDataInfoBlock
-                title="No experiments yet"
-                description="Test prompts, models and agents against a dataset before shipping changes."
-                icon={<LuSquareCheckBig size={24} />}
-                docsHref="https://langwatch.ai/docs/evaluations/experiments/overview"
-                secondaryAction={<SetupWithAgentButton surface="experiments" />}
-              />
-            )}
-            {(pageState === "loading" || pageState === "list") && (
-              <>
-                <ExperimentListToolbar
-                  filters={controls.filters}
-                  onFilters={controls.changeFilters}
-                  kinds={kindOptions(loaded ?? [])}
-                  grouping={controls.grouping}
-                  onGrouping={controls.setGrouping}
-                />
-                <Box containerType="inline-size">
-                  <ListTable width="full" loading={pageState === "loading"}>
-                    <ExperimentListHeader />
-                    <Table.Body>
-                      {experiments.isLoading ||
-                      (experiments.isFetching && experiments.isPlaceholderData) ? (
-                        <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
-                      ) : (
-                        <ExperimentListBody
-                          groups={groups}
-                          matching={matching}
-                          grouped={controls.grouping === "kind"}
-                          partial={loadingMore}
-                          collapsed={controls.collapsed}
-                          onToggleGroup={controls.toggleGroup}
-                          renderRow={(experiment) => (
-                            <ExperimentListRowSection
-                              key={experiment.id}
-                              experiment={experiment}
-                              projectId={project.id}
-                              projectSlug={project.slug}
-                              runSlots={runSlots}
-                              selection={{
-                                checked: selection.has(experiment.id),
-                                full: selection.full,
-                                onChange: () => selection.toggle(experiment),
-                              }}
-                              permissions={permissionsOf()}
-                              open={openIds.includes(experiment.id)}
-                              onToggle={() => toggleOpen(experiment.id)}
-                              onReplicate={() =>
-                                setCopyDialogState({
-                                  open: true,
-                                  experimentId: experiment.id,
-                                  experimentName: experiment.name ?? experiment.slug,
-                                  experimentType: experiment.type,
-                                })
-                              }
-                              onDelete={() =>
-                                handleDeleteExperiment(
-                                  experiment.id,
-                                  experiment.name ?? experiment.slug,
-                                )
-                              }
-                            />
-                          )}
-                        />
-                      )}
-                    </Table.Body>
-                  </ListTable>
-                </Box>
-                {loadingMore && (
+              <Box containerType="inline-size">
+                <ListTable width="full" loading={pageState === "loading"}>
+                  <ExperimentListHeader />
+                  <Table.Body>
+                    {isReadingRows(experiments) ? (
+                      <ListTable.LoadingRows rows={5} columns={LIST_COLUMN_COUNT} />
+                    ) : (
+                      <ExperimentListBody
+                        groups={groups}
+                        matching={matching}
+                        grouped={controls.grouping === "kind"}
+                        partial={loadingMore}
+                        collapsed={controls.collapsed}
+                        onToggleGroup={controls.toggleGroup}
+                        renderRow={(experiment) => (
+                          <ExperimentListRowSection
+                            key={experiment.id}
+                            experiment={experiment}
+                            projectId={project.id}
+                            projectSlug={project.slug}
+                            runSlots={runSlots}
+                            selection={{
+                              checked: selection.has(experiment.id),
+                              full: selection.full,
+                              onChange: () => selection.toggle(experiment),
+                            }}
+                            permissions={permissionsOf()}
+                            open={openIds.includes(experiment.id)}
+                            onToggle={() => toggleOpen(experiment.id)}
+                            onReplicate={() =>
+                              setCopyDialogState({
+                                open: true,
+                                experimentId: experiment.id,
+                                experimentName: experiment.name ?? experiment.slug,
+                                experimentType: experiment.type,
+                              })
+                            }
+                            onDelete={() =>
+                              handleDeleteExperiment(
+                                experiment.id,
+                                experiment.name ?? experiment.slug,
+                              )
+                            }
+                          />
+                        )}
+                      />
+                    )}
+                  </Table.Body>
+                </ListTable>
+              </Box>
+              {loadingMore && (
+                <Text textStyle="bodySm" color="fg.muted">
+                  Reading more experiments: {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
+                  {experiments.data?.totalHits?.toLocaleString("en-US")} so far.
+                </Text>
+              )}
+              {narrowed &&
+                !loadingMore &&
+                (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
                   <Text textStyle="bodySm" color="fg.muted">
-                    Reading more experiments: {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
-                    {experiments.data?.totalHits?.toLocaleString("en-US")} so far.
+                    Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
+                    {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
                   </Text>
                 )}
-                {narrowed &&
-                  !loadingMore &&
-                  (experiments.data?.totalHits ?? 0) > (loaded?.length ?? 0) && (
-                    <Text textStyle="bodySm" color="fg.muted">
-                      Showing the first {(loaded?.length ?? 0).toLocaleString("en-US")} of{" "}
-                      {experiments.data?.totalHits?.toLocaleString("en-US")} experiments.
-                    </Text>
-                  )}
-                <RunsCutNote narrowed={narrowed} rows={loaded ?? []} />
-                {narrowed ? (
-                  <FilteredPagination
-                    controls={controls}
-                    page={page}
-                    total={matching.length}
-                    visible={shown.length}
-                    partial={loadingMore}
-                    isLoading={experiments.isFetching}
-                  />
-                ) : (
-                  <Pagination
-                    page={Math.floor(navigationFooter.pageOffset / navigationFooter.pageSize) + 1}
-                    pageSize={navigationFooter.pageSize}
-                    totalCount={navigationFooter.totalHits}
-                    visibleCount={experiments.data?.experiments.length}
-                    unitLabel="experiments"
-                    pageSizeOptions={PAGE_SIZE_OPTIONS}
-                    isLoading={experiments.isFetching}
-                    onPageChange={(page) => navigationFooter.goToPage(page)}
-                    onPageSizeChange={navigationFooter.changePageSize}
-                  />
-                )}
-              </>
-            )}
-            <ExperimentCompareBar
-              ref={compare.compareButton}
-              count={selection.selected.length}
-              onCompare={compare.open}
-              onClear={selection.clear}
-            />
-          </VStack>
+              <RunsCutNote narrowed={narrowed} rows={loaded ?? []} />
+              {narrowed ? (
+                <FilteredPagination
+                  controls={controls}
+                  page={page}
+                  total={matching.length}
+                  visible={shown.length}
+                  partial={loadingMore}
+                  isLoading={experiments.isFetching}
+                />
+              ) : (
+                <Pagination
+                  page={Math.floor(navigationFooter.pageOffset / navigationFooter.pageSize) + 1}
+                  pageSize={navigationFooter.pageSize}
+                  totalCount={navigationFooter.totalHits}
+                  visibleCount={experiments.data?.experiments.length}
+                  unitLabel="experiments"
+                  pageSizeOptions={PAGE_SIZE_OPTIONS}
+                  isLoading={experiments.isFetching}
+                  onPageChange={(page) => navigationFooter.goToPage(page)}
+                  onPageSizeChange={navigationFooter.changePageSize}
+                />
+              )}
+            </>
+          )}
+          <ExperimentCompareBar
+            ref={compare.compareButton}
+            count={selection.selected.length}
+            onCompare={compare.open}
+            onClear={selection.clear}
+          />
         </VStack>
       </FullWidthListPageContent>
       {copyDialogState && (

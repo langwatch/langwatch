@@ -1,4 +1,5 @@
-import { Button, Heading, HStack, VStack } from "@langwatch/design-system/primitives";
+import { PageLayout } from "@langwatch/design-system/page-layout";
+import { Box, Button, Heading, HStack, VStack } from "@langwatch/design-system/primitives";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef } from "react";
 
@@ -8,25 +9,25 @@ import { compareRowsOf } from "../../../model/experiments/experiment-compare-row
 import { compareSummaryOf } from "../../../model/experiments/experiment-compare-summary.ts";
 import { experimentPathOf } from "../../../model/experiments/experiment-list-paths.ts";
 import type { ExperimentListRow } from "../../../model/experiments/experiment-list-row.ts";
+import { FullWidthListPageContent } from "../../../ui/elements/ui/layouts/full-width-list-page-content.tsx";
 import { ExperimentCompareNotice } from "../../blocks/experiments/experiment-compare-notice.tsx";
 import { ExperimentCompareTable } from "../../blocks/experiments/experiment-compare-table.tsx";
 
 /**
  * The picked experiments side by side, one column each: the latest finished run's numbers, and one
- * sentence on who leads or why nothing can be ranked. Replaces the list until "Back".
+ * sentence on who leads or why nothing can be ranked. Takes the page until "Back".
  */
-export function ExperimentCompareView({ open, ...rest }: ComparisonProps & { open: boolean }) {
-  return open ? <OpenComparison {...rest} /> : null;
-}
-
-type ComparisonProps = {
+export function ExperimentCompareView({
+  projectId,
+  projectSlug,
+  experiments,
+  onBack,
+}: {
   projectId: string;
   projectSlug: string;
   experiments: ExperimentListRow[];
   onBack: () => void;
-};
-
-function OpenComparison({ projectId, projectSlug, experiments, onBack }: ComparisonProps) {
+}) {
   const columns = useCompareColumns({ projectId, experiments });
   const nowMs = useMinuteClock();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -36,25 +37,32 @@ function OpenComparison({ projectId, projectSlug, experiments, onBack }: Compari
   const rows = compareRowsOf(ready);
   const byId = new Map(experiments.map((row) => [row.id, row]));
   return (
-    <VStack width="full" align="stretch" gap={4}>
-      <HStack gap={3} justify="space-between">
-        <Heading ref={heading} tabIndex={-1} as="h2" size="md">
-          Compare experiments
-        </Heading>
-        <Button size="sm" variant="outline" onClick={onBack}>
-          <ArrowLeft size={14} aria-hidden />
-          Back to experiments
-        </Button>
-      </HStack>
-      {columns.some((column) => column.state === "loading") ? null : (
-        <ExperimentCompareNotice summary={compareSummaryOf({ ready, rows })} />
-      )}
-      <ExperimentCompareTable
-        columns={columns}
-        rows={rows}
-        nowMs={nowMs}
-        hrefOf={(id) => experimentPathOf({ projectSlug, experiment: byId.get(id)! })}
-      />
-    </VStack>
+    <Box width="full">
+      <PageLayout.Header>
+        <PageLayout.Heading>Experiments</PageLayout.Heading>
+      </PageLayout.Header>
+      <FullWidthListPageContent>
+        <VStack width="full" align="stretch" gap={4}>
+          <HStack gap={3} justify="space-between">
+            <Heading ref={heading} tabIndex={-1} as="h2" size="md">
+              Compare experiments
+            </Heading>
+            <Button size="sm" variant="outline" onClick={onBack}>
+              <ArrowLeft size={14} aria-hidden />
+              Back to experiments
+            </Button>
+          </HStack>
+          {columns.some((column) => column.state === "loading") ? null : (
+            <ExperimentCompareNotice summary={compareSummaryOf({ ready, rows })} />
+          )}
+          <ExperimentCompareTable
+            columns={columns}
+            rows={rows}
+            nowMs={nowMs}
+            hrefOf={(id) => experimentPathOf({ projectSlug, experiment: byId.get(id)! })}
+          />
+        </VStack>
+      </FullWidthListPageContent>
+    </Box>
   );
 }
