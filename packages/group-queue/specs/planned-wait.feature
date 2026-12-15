@@ -20,6 +20,7 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
     When the worker processes it
     Then it runs again no sooner than that delay, on its first attempt
     And the wait counts on gq_jobs_waited_total, not on gq_jobs_retried_total
+    And it logs at debug and does not count as a long wait
     And its group records no failure
 
   @integration
@@ -30,8 +31,16 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
     Then the job runs again on the same attempt and succeeds
     And its group is not blocked
 
+  @integration
+  Scenario: A wait longer than the surfacing window logs at warn and counts as a long wait
+    Given a job that has been waiting longer than the surfacing window
+    When its handler waits again
+    Then the queue logs the wait at warn with when the job started waiting
+    And the wait counts on gq_jobs_long_waits_total as well as on gq_jobs_waited_total
+    And the job is re-staged on the same attempt and its group is not blocked
+
   @unit
-  Scenario: A wait longer than the surfacing window is surfaced
+  Scenario: The surfacing window counts from when the job started waiting
     Given a job that started waiting longer ago than the surfacing window
     When its handler waits again
     Then the wait is surfaced, keeping when the job started waiting

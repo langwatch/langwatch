@@ -9,6 +9,20 @@ import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } 
 import type { GroupQueueRuntimeDefinition, JobDelivery } from "../contracts.ts";
 import { GroupQueueError } from "../errors.ts";
 import { GroupQueueProcessor, JOB_RETRY_CONFIG } from "../groupQueue.ts";
+import type * as PlannedWait from "../plannedWait.ts";
+import { PLANNED_WAIT_CONFIG } from "../plannedWait.ts";
+
+/** The wait rule's clock alone, moved ahead in one test as if hours of waiting had passed. */
+const waitClock = vi.hoisted(() => ({ aheadMs: 0 }));
+
+vi.mock("../plannedWait.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof PlannedWait>();
+  return {
+    ...real,
+    plannedWaitOf: (args: Parameters<typeof real.plannedWaitOf>[0]) =>
+      real.plannedWaitOf({ ...args, nowMs: args.nowMs + waitClock.aheadMs }),
+  };
+});
 
 type TestPayload = { id: string; groupId: string };
 type Run = { id: string; attempt: number; at: number };
@@ -84,7 +98,7 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
       it("runs it again after the delay on its first attempt, as a wait and not a retry", async ({
         onTestFinished,
       }) => {
-        const { queue, name, keyPrefix, runs, labelled } = startQueue({
+        const { queue, name, keyPrefix, runs, labelled, lines } = startQueue({
           redis,
           onTestFinished,
           failures: [(queueName) => waitFor({ queueName, retryAfterMs: 1_500 })],
@@ -98,7 +112,52 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
         expect((runs[1]?.at ?? 0) - (runs[0]?.at ?? 0)).toBeGreaterThanOrEqual(1_500);
         expect(meter.valueOf("gq_jobs_waited_total", labelsOf(name))).toBe(1);
         expect(meter.valueOf("gq_jobs_retried_total", labelsOf(name))).toBe(0);
+        expect(meter.valueOf("gq_jobs_long_waits_total", labelsOf(name))).toBe(0);
+        expect(lines.findLine("debug", "Job waiting on other work")).toBeDefined();
+        expect(lines.findLine("warn", "past the surfacing window")).toBeUndefined();
         expect(await redis.exists(`${keyPrefix}group:group-a:failstreak`)).toBe(0);
+      });
+    });
+  });
+
+  describe("given a job that has been waiting longer than the surfacing window", () => {
+    describe("when its handler waits again", () => {
+      /** @scenario "A wait longer than the surfacing window logs at warn and counts as a long wait" */
+      it("logs the wait at warn with when it started waiting and counts it as a long wait", async ({
+        onTestFinished,
+      }) => {
+        onTestFinished(() => {
+          waitClock.aheadMs = 0;
+        });
+        const wait = (queueName: string) => waitFor({ queueName, retryAfterMs: 50 });
+        const { queue, name, keyPrefix, runs, labelled, lines } = startQueue({
+          redis,
+          onTestFinished,
+          failures: [
+            wait,
+            (queueName) => {
+              waitClock.aheadMs = PLANNED_WAIT_CONFIG.surfaceAfterMs + 60_000;
+              return wait(queueName);
+            },
+          ],
+        });
+        await queue.waitUntilReady();
+
+        await queue.send({ id: "waits", groupId: "group-a" });
+
+        await vi.waitFor(() => expect(runs).toHaveLength(3), { timeout: 30_000, interval: 50 });
+        expect(runs.map(labelled)).toEqual(["waits@1", "waits@1", "waits@1"]);
+        const started = lines.findLine("debug", "Job waiting on other work");
+        const surfaced = lines.findLine("warn", "past the surfacing window");
+        expect(surfaced).toMatchObject({
+          groupId: "group-a",
+          attempt: 1,
+          waitingSince: started?.waitingSince,
+        });
+        expect(meter.valueOf("gq_jobs_long_waits_total", labelsOf(name))).toBe(1);
+        expect(meter.valueOf("gq_jobs_waited_total", labelsOf(name))).toBe(2);
+        expect(meter.valueOf("gq_jobs_retried_total", labelsOf(name))).toBe(0);
+        expect(await redis.smembers(`${keyPrefix}blocked`)).toEqual([]);
       });
     });
   });

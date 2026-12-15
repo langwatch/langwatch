@@ -15,6 +15,7 @@ import {
   RETENTION_EXTENDED_EVENT_TYPE,
   RETENTION_EXTENSION_AGGREGATE_TYPE,
   RETENTION_EXTENSION_EVENT_VERSION,
+  RETENTION_EXTENSION_PIPELINE_NAME,
   type RetentionAppliedEvent,
   type RetentionExtendedEvent,
   RECORD_RETENTION_POLICY_CHANGE_COMMAND_TYPE,
@@ -192,7 +193,7 @@ export class RetentionRewriteStillRunningError extends GroupQueueError {
   }) {
     const running = cause.blocked.map(({ table, mutationId }) => `${table} (${mutationId})`);
     super({
-      queueName: "data_retention_extension",
+      queueName: RETENTION_EXTENSION_PIPELINE_NAME,
       operation: "applyRetentionExtension",
       message:
         `${category} waits for an earlier retention rewrite still running` +

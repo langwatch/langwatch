@@ -2127,10 +2127,12 @@ if releaseGroup then
 end
 addToReadyOrParked(readyKey, groupId, readyScore, false)
 
--- 4. Set the active key to the staged-job id with a TTL matching the backoff
---    period. While the key exists the group is locked (preserves FIFO
+-- 4. A retry sets the active key to the staged-job id with a TTL matching the
+--    backoff period. While the key exists the group is locked (preserves FIFO
 --    ordering); when it expires the dispatcher picks up the retry on its next
---    poll.
+--    poll. A wait (releaseGroup) deletes the key instead: the group is free at
+--    once, scored by its earliest job in step 3, so its other due jobs run
+--    first and the waiting job comes due after its delay.
 --
 --    THIS TTL IS WHAT MAKES THE BACKOFF REAL, and nothing here defends it.
 --    A REFRESH from the worker's heartbeat would reset it to the full
@@ -2153,8 +2155,10 @@ else
 end
 
 -- 5. A group waiting out its backoff runs nothing, so it frees its tenant slot
---    and unparks into the headroom, exactly as COMPLETE_LUA does. The active key
---    above still locks the group, so its jobs keep their order (ARCHITECTURE §9).
+--    and unparks into the headroom, exactly as COMPLETE_LUA does. For a retry the
+--    active key above still locks the group, so its jobs keep their order
+--    (ARCHITECTURE §9); a released group's next due job takes a slot again at
+--    dispatch, as after a completion.
 if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   local slashPos = string.find(groupId, "/", 1, true)
   if slashPos and slashPos > 1 then

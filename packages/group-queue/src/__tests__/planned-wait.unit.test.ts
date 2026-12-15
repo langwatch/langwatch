@@ -8,7 +8,7 @@ const NOW = 1_790_000_000_000;
 describe("plannedWaitOf", () => {
   describe("given a job that started waiting longer ago than the surfacing window", () => {
     describe("when its handler waits again", () => {
-      /** @scenario "A wait longer than the surfacing window is surfaced" */
+      /** @scenario "The surfacing window counts from when the job started waiting" */
       it("surfaces the wait and keeps when the job started waiting", () => {
         const since = NOW - PLANNED_WAIT_CONFIG.surfaceAfterMs - 60_000;
         const recent = NOW - PLANNED_WAIT_CONFIG.surfaceAfterMs + 60_000;
