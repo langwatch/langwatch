@@ -165,6 +165,19 @@ Feature: langwatch instant-eval, asking one question of a whole production histo
     Then the printed estimate says sixty cents of free budget is left
 
   @unit
+  Scenario: estimate says a routed run's price is the most it can cost
+    Given the estimate reports its price as a maximum
+    When the estimate is printed
+    Then the printed price reads "at most", rounded up to the cent as the app's confirm dialog does, and an ordinary estimate does not
+
+  @unit
+  Scenario: A run is created at the maximum its estimate printed
+    Given a run large enough to be priced first, whose price is a maximum
+    When the run is created
+    Then it carries that maximum, so it is never charged more than the line printed
+    And a run whose estimate is a typical price carries none
+
+  @unit
   Scenario: estimate prints no free budget line for a paid organization
     Given an estimate carrying no free budget figure
     When the user runs instant-eval estimate "annoyed" --target threads --last 30d

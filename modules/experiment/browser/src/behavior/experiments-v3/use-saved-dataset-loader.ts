@@ -14,6 +14,7 @@ import type {
   SavedRecord,
   SavedRecordsCut,
 } from "../../model/experiments-v3/types.ts";
+import { isDatasetHeld } from "./send-left-dataset-changes.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 
 /** A saved dataset's records as the workbench holds them: every value a string. */
@@ -54,6 +55,10 @@ const retryUnlessNotReady = (failureCount: number, error: unknown): boolean =>
     ? false
     : failureCount < 3;
 
+/** Rows read while a read is on its way, or writes sent on leaving are, are not the last saved. */
+const readIsOld = (isFetching: boolean, datasetId: string | undefined): boolean =>
+  isFetching || isDatasetHeld(datasetId ?? "");
+
 /**
  * Loads one saved dataset tab's records, then follows the read: when the dataset changes
  * elsewhere and its read refetches, the rows refresh under this tab's unsynced edits.
@@ -80,6 +85,8 @@ export const useSavedDatasetRecords = (dataset: DatasetReference | undefined) =>
 
   useEffect(() => {
     if (!dataset || !isSavedDataset || !query.data) return;
+    // Rows read before the last writes landed are old: wait for the read made after them.
+    if (needsLoading && readIsOld(query.isFetching, dataset.datasetId)) return;
     if (appliedAtRef.current === query.dataUpdatedAt && !needsLoading) return;
     // A read held for other columns stays unrecorded, so it applies once the tab's columns match.
     if (applySavedRead({ dataset, read: query.data, setSavedDatasetRecords })) {
@@ -91,6 +98,7 @@ export const useSavedDatasetRecords = (dataset: DatasetReference | undefined) =>
     needsLoading,
     query.data,
     query.dataUpdatedAt,
+    query.isFetching,
     setSavedDatasetRecords,
   ]);
 
