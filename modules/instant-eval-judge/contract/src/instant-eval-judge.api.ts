@@ -63,6 +63,12 @@ export interface InstantEvalJudgeApi {
    */
   queryHoldPricing(): Promise<InstantEvalPricing>;
   /**
+   * Whether yes or no questions really route with the search route, and the most it can cost us.
+   * Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search
+   * slots reach only the hosted classifier: callers then send no route.
+   */
+  routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
+  /**
    * Copies one confirmed Instant Evals row of the gateway ledger into the judge's own spend, for
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
@@ -206,6 +212,26 @@ export function isInstantEvalJudgeEvaluatorType(evaluatorType: string | undefine
  */
 export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled";
 
+/**
+ * Routes every use of LangWatch Instant (runs, judged queries, yes or no LLM judges, the API door)
+ * through the judge router with the search route. Read by each caller that would send the route.
+ */
+export const INSTANT_EVALS_ROUTED_FLAG = "release_instant_evals_routed";
+
+/** The questions and the longest text a routed search call may carry. */
+export interface InstantEvalRoutedSearchCallInput {
+  readonly text: string;
+  readonly questions: readonly InstantEvalQuestion[];
+}
+
+/** `ceilingNanoUsd`: the most the call's sends can cost us, summed over the plan, in nano-USD. */
+export type InstantEvalRoutedSearchCall =
+  | Readonly<{ outcome: "unrouted" }>
+  | Readonly<{ outcome: "routed"; ceilingNanoUsd: number }>;
+
+/** The most questions one routed call takes: Evals' own cap, and LLM legs send one each. */
+export const INSTANT_EVAL_ROUTED_MAX_QUESTIONS = 20;
+
 /** One judge call. A signal stops the classifier, never the record of what it was paid. */
 export interface InstantEvalJudgeCall extends InstantEvalClassification {
   /** The evaluation's retry key: the same key gives the same spend id (ADR-174 decision 9). */
@@ -272,6 +298,8 @@ export type InstantEvalJudgeAnswer =
       judgement: InstantEvalJudgement;
       /** The customer price in USD, which the evaluation's cost carries. Zero for no tokens. */
       priceUsd: number;
+      /** True when a routed call was answered unrouted: callers must not keep it as routed. */
+      isRouteDropped?: true;
     }>
   | Readonly<{ outcome: "refused"; code: InstantEvalJudgeRefusalCode; message: string }>;
 
@@ -342,7 +370,7 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
-  // A judged query's cost ceiling had no room for this send's worst case, so nothing was sent.
+  // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
   "query_cost_ceiling",
 ] as const;
 
