@@ -163,6 +163,10 @@ func responsesToolOutputParts(item bfschemas.ResponsesMessage) []textPart {
 			out = append(out, textPart{text: *b.Text, cache: b.CacheControl, tool: true})
 		}
 	}
+	// A marker on the item ends the output: its last fragment takes it unless it has its own.
+	if last := len(out) - 1; last >= 0 && out[last].cache == nil {
+		out[last].cache = item.CacheControl
+	}
 	return out
 }
 

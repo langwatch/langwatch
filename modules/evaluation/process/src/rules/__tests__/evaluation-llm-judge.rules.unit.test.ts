@@ -456,6 +456,27 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
     });
 
     /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("leaves the per-trace content its room when the task itself is long", () => {
+      const longTask = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          model: "anthropic/claude-sonnet-4-5",
+          prompt: `${"rule ".repeat(560)}{{output}}`,
+          max_tokens: 2000,
+        },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: longTask,
+        data: { system_prompt: huge, input: "hi", output: "Refund done" },
+        stableVariables: ["system_prompt"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
     it("cuts it the same way for every trace, so the prefix stays byte-identical", () => {
       const [stableA] = partsOf(askOf(oversizedFor("Refund done")));
       const [stableB] = partsOf(askOf(oversizedFor("No refund")));

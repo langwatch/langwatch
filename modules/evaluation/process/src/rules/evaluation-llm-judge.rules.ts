@@ -310,7 +310,7 @@ export function llmJudgeRequestOf({
   const stable = llmJudgeFittedStableOf({
     sections: stableOf({ data, stableVariables }),
     budget,
-    system,
+    reservedTexts: [system, instructions],
   });
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(

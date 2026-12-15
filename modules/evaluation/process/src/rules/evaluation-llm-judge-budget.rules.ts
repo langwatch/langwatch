@@ -184,23 +184,26 @@ export function llmJudgeOmissionNoteOf({
   return `${omittedTokens} tokens were omitted from the middle of the content to fit the maximum of ${budget} tokens.`;
 }
 
+/** For the stable heading, the section headings and the task's pointers to them. */
+const STABLE_OVERHEAD_TOKENS = 64;
+
 /**
- * The stable values cut to at most half of what the system turn leaves (ADR-249), keeping both
- * ends. The cut reads only the values and the system turn, so traces sharing them keep a
- * byte-identical prefix, and the per-trace content always keeps the other half.
+ * The stable values cut, keeping both ends, to half of the room the text every run sends leaves
+ * (the system turn, the task as written), so the cut is the same on every trace (ADR-249).
  */
 export function llmJudgeFittedStableOf<Section extends { text: string }>({
   sections,
   budget,
-  system,
+  reservedTexts,
 }: {
   sections: readonly Section[];
   budget: number;
-  system: string;
+  reservedTexts: readonly string[];
 }): Section[] {
   if (sections.length === 0) return [];
-  const half = Math.floor((budget - estimateTokensFromBytes(system)) / 2);
-  const share = Math.floor(half / sections.length) - FIELD_OVERHEAD_TOKENS;
+  const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
+  const room = (budget - reserved - STABLE_OVERHEAD_TOKENS) * (1 - TOKEN_COUNT_SLACK);
+  const share = Math.floor(room / 2 / sections.length) - FIELD_OVERHEAD_TOKENS;
   return sections.map((section) =>
     estimateTokensFromBytes(section.text) <= share
       ? section

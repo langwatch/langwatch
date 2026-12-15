@@ -182,6 +182,21 @@ func TestMessagesTranslated_BedrockVPCE_ToolResultNeverTakesALaterBlocksMarker(t
 	}
 }
 
+func TestMessagesTranslated_BedrockVPCE_ArrayToolResultKeepsItsMarker(t *testing.T) {
+	body := `{"model":"claude-sonnet-4-5","max_tokens":64,"messages":[` +
+		`{"role":"user","content":"look it up"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"lookup","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1",` +
+		`"content":[{"type":"text","text":"answer"}],"cache_control":{"type":"ephemeral"}}]}]}`
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	dispatchVPCEMessages(t, rec, bedrockSonnet, body)
+	sent := rec.sent()
+
+	kinds := converseBlockKinds(sent)
+	require.GreaterOrEqual(t, len(kinds), 2, "%s", sent.Get("messages").Raw)
+	assert.Equal(t, []string{"toolResult", "cachePoint"}, kinds[len(kinds)-2:], "%v", kinds)
+}
+
 // converseBlockKinds lists the message content blocks of a Converse request in
 // order: toolResult, cachePoint or text:<text>.
 func converseBlockKinds(sent gjson.Result) []string {
