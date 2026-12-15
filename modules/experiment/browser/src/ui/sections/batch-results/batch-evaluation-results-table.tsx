@@ -30,6 +30,7 @@ import type {
   DescribeBatchCellFailure,
   RenderBatchEvaluatorResult,
   RenderDatasetImage,
+  RenderResultFeedback,
   RenderTracePeek,
 } from "./presentation.tsx";
 import { SingleRunTable } from "./single-run-table.tsx";
@@ -62,6 +63,7 @@ type BatchEvaluationResultsTableProps = {
   describeFailure?: DescribeBatchCellFailure;
   renderEvaluatorResult?: RenderBatchEvaluatorResult;
   renderTracePeek?: RenderTracePeek;
+  renderFeedback?: RenderResultFeedback;
   onOpenTrace?: (traceId: string) => void;
   renderDatasetImage?: RenderDatasetImage;
 };
@@ -301,6 +303,7 @@ export function BatchEvaluationResultsTable({
   describeFailure,
   renderEvaluatorResult,
   renderTracePeek,
+  renderFeedback,
   onOpenTrace,
   renderDatasetImage,
 }: BatchEvaluationResultsTableProps) {
@@ -341,6 +344,7 @@ export function BatchEvaluationResultsTable({
       describeFailure={describeFailure}
       renderEvaluatorResult={renderEvaluatorResult}
       renderTracePeek={renderTracePeek}
+      renderFeedback={renderFeedback}
       onOpenTrace={onOpenTrace}
       renderDatasetImage={renderDatasetImage}
     />

@@ -1,10 +1,12 @@
 import { createHash, createHmac } from "node:crypto";
 
+import type { Authorize } from "@langwatch/api/access";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import { createCanonicalFamilyErrorHandler, createRestRuntime } from "@langwatch/api/rest";
 import type { ConnectApi } from "@langwatch/enterprise-connect-contract";
 import { ConnectServiceNotEntitledError } from "@langwatch/enterprise-licensing-contract";
 import { GatewayInternalAuthenticationError } from "@langwatch/gateway-contract";
+import { HandledError } from "@langwatch/handled-error";
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * @vitest-environment node
@@ -63,10 +65,14 @@ const signedDoor: RestIdentity = {
   },
 };
 
-function mount(app: Partial<ConnectApi>, door: RestIdentity = gatewayDoor) {
+function mount(
+  app: Partial<ConnectApi>,
+  door: RestIdentity = gatewayDoor,
+  authorization: Readonly<{ forRequest(): Authorize }> = restTestAuthorization(),
+) {
   const hono = createRestRuntime({
     audit: { record: () => {} },
-    authorization: restTestAuthorization(),
+    authorization,
     identity: door,
     doors: { internal_secret: door },
   }).mount(connectHostedRest.router(), {
@@ -96,6 +102,28 @@ function gatewayHeaders(operation: string, signed: string | undefined): Record<s
     "X-LangWatch-Gateway-Timestamp": timestamp,
     "X-LangWatch-Gateway-Signature": signatureOf({ path, timestamp, body: signed }),
   };
+}
+
+class EmailConfirmationRequired extends HandledError {
+  constructor() {
+    super("email_confirmation_required", "Confirm your email address to continue.", {
+      httpStatus: 403,
+    });
+  }
+}
+
+/** A hosted installation that sends email: only `org-acme` holds a confirmed member. */
+function mailSendingAuthorization() {
+  const asked: Parameters<Authorize["assertEmailConfirmed"]>[0][] = [];
+  const authorize: Authorize = {
+    ...restTestAuthorization().forRequest(),
+    organizationOf: async () => "org-of-the-project",
+    assertEmailConfirmed: async (subject) => {
+      asked.push(subject);
+      if (subject.organizationId !== "org-acme") throw new EmailConfirmationRequired();
+    },
+  };
+  return { asked, authorization: { forRequest: () => authorize } };
 }
 
 const CALLER = {
@@ -146,6 +174,66 @@ describe("a hosted call on the gateway's control plane", () => {
       payload,
       signal: expect.any(AbortSignal),
     });
+  });
+
+  /** @scenario A classify call is judged by the customer organization the gateway resolved */
+  it("asks the email check of the resolved organization, refusing one holding no confirmed member", async () => {
+    const classifyForHostedCaller = vi.fn().mockResolvedValue({
+      verdicts: [],
+      input_tokens: 0,
+      is_text_truncated: false,
+      charged_usd: 0,
+    });
+    const { asked, authorization } = mailSendingAuthorization();
+    const call = mount({ classifyForHostedCaller }, gatewayDoor, authorization);
+    const payload = { text: "t", questions: [], organization_id: "org-acme" };
+
+    const served = await call("instant-evals-classify", { ...CALLER, payload });
+    const refused = await call("instant-evals-classify", {
+      ...CALLER,
+      organization_id: "org-unconfirmed",
+      payload,
+    });
+
+    expect(served.status).toBe(200);
+    expect(refused.status).toBe(403);
+    await expect(refused.json()).resolves.toMatchObject({ code: "email_confirmation_required" });
+    expect(classifyForHostedCaller).toHaveBeenCalledOnce();
+    expect(asked).toEqual([
+      { userId: null, projectId: null, organizationId: "org-acme" },
+      { userId: null, projectId: null, organizationId: "org-unconfirmed" },
+    ]);
+  });
+
+  /** @scenario A classify call is judged by the customer organization the gateway resolved */
+  it("asks about the organization it charges, not the project's, when the gateway names a project", async () => {
+    const classifyForHostedCaller = vi.fn().mockResolvedValue({
+      verdicts: [],
+      input_tokens: 0,
+      is_text_truncated: false,
+      charged_usd: 0,
+    });
+    const { asked, authorization } = mailSendingAuthorization();
+    const call = mount({ classifyForHostedCaller }, gatewayDoor, authorization);
+    const payload = { text: "t", questions: [] };
+
+    const served = await call("instant-evals-classify", {
+      ...CALLER,
+      project_id: "project-acme",
+      payload,
+    });
+
+    expect(served.status).toBe(200);
+    expect(classifyForHostedCaller).toHaveBeenCalledWith(
+      expect.objectContaining({
+        caller: {
+          virtualKeyId: "vk-license-acme",
+          organizationId: "org-acme",
+          projectId: "project-acme",
+        },
+      }),
+    );
+    expect(asked).toEqual([{ userId: null, projectId: null, organizationId: "org-acme" }]);
   });
 
   /** @scenario A caller cannot name another customer's key in its request */
