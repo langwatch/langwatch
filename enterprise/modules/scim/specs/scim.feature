@@ -516,6 +516,13 @@ Feature: Enterprise SCIM package boundary
       When they mint a SCIM token for the organization
       Then the mint is refused with impersonation_cannot_mint_credential before any permission is asked
 
+    # ADR-201 §2: a key never braids, and a SCIM token is a key, so braids:manage is not asked.
+    @unit
+    Scenario: An organization admin's API key may mint a SCIM token
+      Given an API key bound as organization admin
+      When it mints a SCIM token for the organization
+      Then the permissions it is asked for leave out braids:manage, which no key holds
+
   Rule: A directory grant's id is a role-binding KSUID, never a per-process counter
 
     @unit

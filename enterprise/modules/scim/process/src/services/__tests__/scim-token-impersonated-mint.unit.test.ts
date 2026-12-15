@@ -25,4 +25,21 @@ describe("ScimTokenMintService.assertMayMint", () => {
     ).rejects.toMatchObject({ code: "impersonation_cannot_mint_credential" });
     expect(findPermissionsBeyondCaller).not.toHaveBeenCalled();
   });
+
+  /** @scenario An organization admin's API key may mint a SCIM token */
+  it("asks an admin's key for every admin permission but braids:manage", async () => {
+    const findPermissionsBeyondCaller = vi.fn<AuthzApi["findPermissionsBeyondCaller"]>(
+      async () => [],
+    );
+    const minting = ScimTokenMintService.create({ findPermissionsBeyondCaller });
+
+    await minting.assertMayMint({
+      organizationId: "organization-1",
+      by: { id: "member-1", apiKeyId: "key-1" },
+    });
+
+    const asked = findPermissionsBeyondCaller.mock.calls[0]?.[0].permissions ?? [];
+    expect(asked).toContain("organization:manage");
+    expect(asked).not.toContain("braids:manage");
+  });
 });

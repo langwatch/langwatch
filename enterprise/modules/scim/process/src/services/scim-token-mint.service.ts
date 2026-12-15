@@ -5,6 +5,7 @@ import { ImpersonationCannotMintCredentialError } from "@langwatch/authorization
  * minting one is a grant door. The minter must hold everything an organization admin holds.
  */
 import {
+  BRAIDS_MANAGE_PERMISSION,
   GrantExceedsCallerPermissionsError,
   permissionsConferred,
   type AuthzApi,
@@ -34,13 +35,12 @@ export class ScimTokenMintService {
       // The key a call arrived on bounds it, never its owner (as authz.module.ts rules).
       caller: by.apiKeyId ? { type: "apiKey", id: by.apiKeyId } : { type: "user", id: by.id },
       scope: { type: "organization", id: organizationId },
-      permissions: [
-        ...permissionsConferred({
-          role: "ADMIN",
-          scopeType: "ORGANIZATION",
-          customPermissions: [],
-        }),
-      ],
+      // A SCIM token is a key and a key never braids (ADR-201 §2), so it confers no braids:manage.
+      permissions: permissionsConferred({
+        role: "ADMIN",
+        scopeType: "ORGANIZATION",
+        customPermissions: [],
+      }).filter((permission) => permission !== BRAIDS_MANAGE_PERMISSION),
     });
     if (missing.length > 0) throw new GrantExceedsCallerPermissionsError(missing);
   }
