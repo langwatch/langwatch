@@ -40,6 +40,9 @@ class CreateInstantEvalRunBody:
         name (str | Unset): What to call the run. Yours to choose.
         limit (int | Unset): Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand
             on a plan that lifts the cap.
+        confirmed_max_price_usd (float | Unset): The priceUsd of an estimate whose isPriceMaximum was true, to hold the
+            run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run
+            that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
     """
 
     sql: str | Unset = UNSET
@@ -51,6 +54,7 @@ class CreateInstantEvalRunBody:
     questions: list[CreateInstantEvalRunBodyQuestionsItem] | Unset = UNSET
     name: str | Unset = UNSET
     limit: int | Unset = UNSET
+    confirmed_max_price_usd: float | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -85,6 +89,8 @@ class CreateInstantEvalRunBody:
 
         limit = self.limit
 
+        confirmed_max_price_usd = self.confirmed_max_price_usd
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -106,6 +112,8 @@ class CreateInstantEvalRunBody:
             field_dict["name"] = name
         if limit is not UNSET:
             field_dict["limit"] = limit
+        if confirmed_max_price_usd is not UNSET:
+            field_dict["confirmedMaxPriceUsd"] = confirmed_max_price_usd
 
         return field_dict
 
@@ -160,6 +168,8 @@ class CreateInstantEvalRunBody:
 
         limit = d.pop("limit", UNSET)
 
+        confirmed_max_price_usd = d.pop("confirmedMaxPriceUsd", UNSET)
+
         create_instant_eval_run_body = cls(
             sql=sql,
             parameters=parameters,
@@ -170,6 +180,7 @@ class CreateInstantEvalRunBody:
             questions=questions,
             name=name,
             limit=limit,
+            confirmed_max_price_usd=confirmed_max_price_usd,
         )
 
         create_instant_eval_run_body.additional_properties = d

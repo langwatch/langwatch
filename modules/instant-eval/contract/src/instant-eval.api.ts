@@ -42,6 +42,8 @@ export interface InstantEvalRunInput {
    * silently bill a paid plan for ten times what the caller meant to ask for.
    */
   readonly limit?: number;
+  /** The maximum an estimate showed and the caller confirmed: the run is never charged more. */
+  readonly confirmedMaxPriceUsd?: number;
 }
 
 /**
