@@ -117,6 +117,35 @@ describe("the routed search call", () => {
     expect(callOf({ table })).toEqual({ outcome: "unrouted" });
   });
 
+  /** @scenario "A call routes only where an enabled LLM can be reached" */
+  it.each([
+    ["is unrouted when the only LLM its search slots name is disabled", "disabled", "unrouted"],
+    [
+      "routes when an LLM is reached only as the hosted classifier's fallback",
+      "fallback",
+      "routed",
+    ],
+    ["is unrouted when that fallback LLM is disabled", "disabled fallback", "unrouted"],
+  ])("%s", (_, how, outcome) => {
+    const base = syntheticRouteTable();
+    const isEnabled = how === "fallback";
+    const backends = {
+      ...base.backends,
+      "llm-a": { ...base.backends["llm-a"]!, enabled: isEnabled },
+      "llm-b": { ...base.backends["llm-b"]!, enabled: isEnabled },
+      ...(how === "disabled"
+        ? {}
+        : { "decision-b": { ...base.backends["decision-b"]!, fallbacks: ["llm-b"] } }),
+    };
+    const classifierFirst = { instant: { primary: "decision-b" } };
+    const search =
+      how === "disabled" ? { ...classifierFirst, balanced: { primary: "llm-b" } } : classifierFirst;
+    const slots = { short: search, medium: search, long: search, arithmetic: search };
+    const table = { ...base, backends, routes: { ...base.routes, search: slots } } as typeof base;
+
+    expect(callOf({ table }).outcome).toBe(outcome);
+  });
+
   /** @scenario "A routed call is held at its worst case" */
   it("counts every send of a gated plan, so it ceilings above an ungated one", () => {
     const gated = callOf({ table: gatedRouteTable() });

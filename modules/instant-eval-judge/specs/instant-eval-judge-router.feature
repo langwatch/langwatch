@@ -409,6 +409,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the answer is unrouted, so no caller names a kept classifier answer as a routed one
 
   @unit
+  Scenario: A call routes only where an enabled LLM can be reached
+    Given a search slot whose only LLM is disabled, or one that reaches an LLM only as the hosted classifier's fallback
+    When a call of yes or no questions asks whether it routes
+    Then a disabled LLM never makes it route, and an enabled fallback LLM does
+
+  @unit
   Scenario: Score, category and mixed calls send no route
     Given a call with a score question, a category question, a mix of kinds, no question or more than 20
     When it asks whether it routes
@@ -483,6 +489,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the classifier's worst case is held before it is sent, as for any unrouted call
     And a skip the classifier gives is answered as that skip, never as a spent budget
     And a call whose unrouted worst case does not fit either is refused as the free budget exhausted, and nothing is sent
+
+  @unit
+  Scenario: A routed call that does not fit is refused where no classifier can answer it
+    Given a free organization, a routed call whose worst case does not fit its dollar, and an install with no hosted classifier
+    When the call is judged
+    Then it is refused as the free budget exhausted, nothing is sent and no hold is left
 
   @unit
   Scenario: A hold store that fails sends no routed call, and keeps a paid verdict

@@ -48,12 +48,7 @@ export function instantEvalJudgeSearchCallOf({
   }
   if (!questions.every((question) => question.kind === "boolean")) return UNROUTED;
   if (!isSearchReachingAnLlm({ table })) return UNROUTED;
-  let plan: InstantEvalJudgeRoutePlan;
-  try {
-    plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
-  } catch {
-    return UNROUTED;
-  }
+  const plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
   const ceilingNanoUsd = instantEvalJudgeSearchCeilingNanoUsd({
     plan,
     table,
