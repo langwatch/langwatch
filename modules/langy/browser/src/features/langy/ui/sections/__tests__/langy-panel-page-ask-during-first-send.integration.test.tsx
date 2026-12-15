@@ -181,8 +181,9 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         stopTurn: {
           useMutation: () => ({
             mutateAsync: (input: unknown) => {
-              server.stops.push(input as StopInput);
-              return Promise.resolve({ ok: true });
+              const stop = input as StopInput;
+              server.stops.push(stop);
+              return server.stopAnswer[stop.turnId]?.() ?? Promise.resolve({ ok: true });
             },
           }),
         },
@@ -293,6 +294,8 @@ const server = {
   holdNextCreate: null as Promise<void> | null,
   log: [] as { path: TurnPath; input: TurnInput; conversationId: string }[],
   stops: [] as StopInput[],
+  /** How the server answers a turn's stop, when not with a plain ok. */
+  stopAnswer: {} as Record<string, () => Promise<unknown>>,
   /** What a conversation's stored history reads back as, once a test has it persisted. */
   history: {} as Record<string, string>,
   /** The turn the durable record has in flight for a conversation, run from elsewhere. */
@@ -440,6 +443,16 @@ function listRunningOtherChat() {
   server.inFlight[OTHER_CHAT] = "turn-other";
 }
 
+const stopsOf = (turnId: string) => server.stops.filter((stop) => stop.turnId === turnId);
+
+/** Opens the other chat from Recent chats, its answer running. */
+async function openRunningOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  listRunningOtherChat();
+  await user.click(screen.getByRole("button", { name: "Recent chats" }));
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }));
+  await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("active"));
+}
+
 /** One stop, for the team turn, and no second one once everything pending has run. */
 async function expectOnlyTheTeamTurnStopped() {
   await waitFor(() => expect(server.stops).toHaveLength(1));
@@ -528,6 +541,7 @@ beforeEach(() => {
   server.holdNextCreate = null;
   server.log = [];
   server.stops = [];
+  server.stopAnswer = {};
   server.history = {};
   server.inFlight = {};
   server.listed = [];
@@ -766,6 +780,35 @@ describe("given a team member's first message in a new team chat is still sendin
       await expectOnlyTheTeamTurnStopped();
       expect(useLangyStore.getState().activeConversationId).toBeNull();
       expect(useLangyStore.getState().draft).toBe("");
+    });
+  });
+
+  describe("when the left Stop fails while another chat is Stopping", () => {
+    /** @scenario A failed Stop for the left first send leaves the open chat's Stop alone */
+    it("that chat stays Stopping and the team Stop can be retried", async () => {
+      const user = userEvent.setup();
+      server.stopAnswer["turn-conv-1"] = () => Promise.reject(new Error("stop failed"));
+      let failOpenChatStop: () => void = () => undefined;
+      server.stopAnswer["turn-other"] = () =>
+        new Promise((_resolve, reject) => {
+          failOpenChatStop = () => reject(new Error("stop failed"));
+        });
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await stopOnPageChat({ user });
+      await openRunningOtherChat({ user });
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+      await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("stopping"));
+
+      await act(async () => release());
+      await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(1));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(useLangyStore.getState().turnPhase).toBe("stopping");
+
+      // The open chat's own Stop fails too, so Stop is offered again: that press retries both.
+      delete server.stopAnswer["turn-conv-1"];
+      await act(async () => failOpenChatStop());
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+      await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(2));
     });
   });
 

@@ -296,6 +296,15 @@ Feature: Team and private Langy conversations
       And the panel stays on the new chat
 
     @integration
+    Scenario: A failed Stop for the left first send leaves the open chat's Stop alone
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And they opened another conversation whose answer is running and pressed Stop there
+      When the id arrives and the Stop for that team conversation's turn fails
+      Then the open conversation stays Stopping
+      And their next Stop press sends the team conversation's Stop again
+
+    @integration
     Scenario: A message queued behind the first send stays with it when a page writes a draft
       Given a team member's first message in a new team conversation is still waiting for its id
       And they have queued a message behind it
