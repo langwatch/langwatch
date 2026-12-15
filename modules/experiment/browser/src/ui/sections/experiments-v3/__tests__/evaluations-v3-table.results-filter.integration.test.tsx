@@ -1139,6 +1139,166 @@ describe("Workbench results filter", () => {
     });
   });
 
+  describe("given many failed rows", () => {
+    const MANY = 40;
+    const bigSeed = ({
+      failedCount,
+      targetsFailing = 1,
+    }: {
+      failedCount: number;
+      targetsFailing?: number;
+    }) => {
+      const col = [{ id: "question", name: "question", type: "string" as const }];
+      const big: DatasetReference = {
+        id: "test-data",
+        name: "test-data",
+        type: "inline",
+        columns: col,
+        inline: {
+          columns: col,
+          records: { question: Array.from({ length: MANY }, (_, i) => `q${i}`) },
+        },
+      };
+      const failing = new Set(Array.from({ length: failedCount }, (_, i) => i));
+      const column = (hasFailures: boolean) =>
+        Array.from({ length: MANY }, (_, i) => ({
+          status: "processed",
+          passed: !(hasFailures && failing.has(i)),
+        }));
+      useEvaluationsV3Store.setState({
+        targets: [target("target-a"), target("target-b")],
+        datasets: [big],
+        activeDatasetId: "test-data",
+        evaluators: [evaluator()],
+        results: {
+          status: "idle",
+          targetOutputs: {
+            "target-a": Array.from({ length: MANY }, () => "out"),
+            "target-b": Array.from({ length: MANY }, () => "out"),
+          },
+          targetMetadata: {},
+          errors: {},
+          evaluatorResults: {
+            "target-a": { "evaluator-1": column(true) },
+            "target-b": { "evaluator-1": column(targetsFailing > 1) },
+          },
+        },
+      });
+    };
+
+    /** @scenario "A large rerun asks before anything is sent" */
+    it("asks first when the rerun would run more than 25 cells, and sends nothing yet", async () => {
+      bigSeed({ failedCount: 26 });
+      const user = userEvent.setup();
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      expect(await screen.findByText("Rerun 26 failed rows?")).toBeInTheDocument();
+      expect(
+        screen.getByText("This runs 26 agents again and uses your model credits."),
+      ).toBeInTheDocument();
+      expect(sse.requests).toHaveLength(0);
+
+      await user.click(screen.getByRole("button", { name: "Rerun" }));
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      expect(sse.requests[0]?.scope).toEqual({
+        type: "target-rows",
+        targetIds: ["target-a"],
+        rowIndices: Array.from({ length: 26 }, (_, i) => i),
+      });
+    });
+
+    /** @scenario "A rerun of 25 cells or fewer runs at once" */
+    it("runs at once at exactly 25 cells", async () => {
+      bigSeed({ failedCount: 25 });
+      const user = userEvent.setup();
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      expect(screen.queryByText(/failed rows\?/)).toBeNull();
+    });
+
+    /** @scenario "The dialog counts the cells the run would make" */
+    it("counts cells over every target that failed, rows once", async () => {
+      bigSeed({ failedCount: 20, targetsFailing: 2 });
+      const user = userEvent.setup();
+      renderTable();
+
+      await choose(user, "results-view-rerun-failed");
+
+      expect(await screen.findByText("Rerun 20 failed rows?")).toBeInTheDocument();
+      expect(
+        screen.getByText("This runs 40 agents again and uses your model credits."),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Rerun" }));
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      const scope = sse.requests[0]?.scope as { targetIds: string[]; rowIndices: number[] };
+      expect(scope.targetIds.length * scope.rowIndices.length).toBe(40);
+    });
+
+    /** @scenario "Cancelling a large rerun sends nothing" */
+    it.each(["button", "escape"])("sends nothing when it is cancelled with %s", async (how) => {
+      bigSeed({ failedCount: 30 });
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+      await screen.findByText("Rerun 30 failed rows?");
+
+      if (how === "button") await user.click(screen.getByRole("button", { name: "Cancel" }));
+      else await user.keyboard("{Escape}");
+
+      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(sse.requests).toHaveLength(0);
+    });
+
+    /** @scenario "A large rerun is not run from a stale plan" */
+    it("does not run the old plan when the failed rows changed while it was open", async () => {
+      bigSeed({ failedCount: 30 });
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+      await screen.findByText("Rerun 30 failed rows?");
+
+      act(() =>
+        useEvaluationsV3Store.setState((state) => ({
+          results: {
+            ...state.results,
+            evaluatorResults: {
+              ...state.results.evaluatorResults,
+              "target-a": {
+                "evaluator-1": Array.from({ length: MANY }, () => ({
+                  status: "processed",
+                  passed: true,
+                })),
+              },
+            },
+          },
+        })),
+      );
+      await user.click(screen.getByRole("button", { name: "Rerun" }));
+
+      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(sse.requests).toHaveLength(0);
+    });
+
+    /** @scenario "A switch of experiment closes the question" */
+    it("closes the dialog when the experiment changes", async () => {
+      bigSeed({ failedCount: 30 });
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+      await screen.findByText("Rerun 30 failed rows?");
+
+      act(() => useEvaluationsV3Store.setState({ experimentId: "another" }));
+
+      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(sse.requests).toHaveLength(0);
+    });
+  });
+
   describe("given a run with no failures", () => {
     beforeEach(() => seed(resultsWith({ failedOnA: [] })));
 

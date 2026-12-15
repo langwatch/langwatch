@@ -1,3 +1,4 @@
+import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { Menu } from "@langwatch/design-system/menu";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
@@ -9,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
   useResultsViewContext,
+  type PendingRerun,
   type ResultsViewApi,
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
@@ -196,7 +198,44 @@ function MenuLine({
  */
 export function ResultsViewControl() {
   const api = useResultsViewContext();
-  return api ? <ResultsViewMenu api={api} /> : null;
+  if (!api) return null;
+  return (
+    <>
+      <ResultsViewMenu api={api} />
+      <RerunConfirm api={api} />
+    </>
+  );
+}
+
+/** What a rerun runs, in the word for the targets it runs: prompts, agents or runs. */
+const runNoun = (types: PendingRerun["targetTypes"]): string => {
+  const kinds = new Set(types);
+  if (kinds.size === 1 && kinds.has("prompt")) return "prompts";
+  if (kinds.size === 1 && kinds.has("agent")) return "agents";
+  return "target runs";
+};
+
+/** Asks before a rerun that runs many cells, since each one uses model credits. */
+function RerunConfirm({ api }: { api: ResultsViewApi }) {
+  const { pendingRerun, confirmRerun, cancelRerun } = api;
+  // Kept while the dialog leaves the screen, so its text does not blank mid-animation.
+  const shown = useRef(pendingRerun);
+  if (pendingRerun) shown.current = pendingRerun;
+  const pending = shown.current;
+  return (
+    <ConfirmDialog
+      open={pendingRerun !== undefined}
+      onClose={cancelRerun}
+      tone="default"
+      title={`Rerun ${pending?.rows} failed ${pending?.rows === 1 ? "row" : "rows"}?`}
+      description={`This runs ${pending?.cells} ${pending ? runNoun(pending.targetTypes) : ""} again and uses your model credits.`}
+      confirmLabel="Rerun"
+      onConfirm={confirmRerun}
+      finalFocusEl={() =>
+        document.querySelector<HTMLElement>('[data-testid="results-view-trigger"]')
+      }
+    />
+  );
 }
 
 function ClearViewButton({

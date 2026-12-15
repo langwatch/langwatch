@@ -6,6 +6,15 @@ import { targetsInScope, type ResultsContext, type Scope } from "./results-view.
 
 export type FailedRowRun = { targetIds: string[]; rows: number[] };
 
+/** A rerun that would run more cells than this (a row on a target) asks before it starts. */
+export const RERUN_CONFIRM_ABOVE_CELLS = 25;
+
+/** What a rerun plan would run: the distinct rows, and the cells (row times target). */
+export const rerunSizeOf = (runs: FailedRowRun[]): { rows: number; cells: number } => ({
+  rows: new Set(runs.flatMap((run) => run.rows)).size,
+  cells: runs.reduce((sum, run) => sum + run.rows.length * run.targetIds.length, 0),
+});
+
 /**
  * One run per set of failed rows, each only on the targets that failed them: a target that
  * passed a row is not paid for again and its passing result is left alone.

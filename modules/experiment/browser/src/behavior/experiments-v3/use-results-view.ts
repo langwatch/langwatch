@@ -17,7 +17,12 @@ import {
   normaliseResultsView,
   visibleRowIndices,
 } from "../../model/experiments-v3/results-view-order.ts";
-import { failedRowRuns } from "../../model/experiments-v3/results-view-rerun.ts";
+import {
+  failedRowRuns,
+  RERUN_CONFIRM_ABOVE_CELLS,
+  rerunSizeOf,
+  type FailedRowRun,
+} from "../../model/experiments-v3/results-view-rerun.ts";
 import {
   summariseResults,
   type ResultsSummary,
@@ -34,7 +39,22 @@ import type {
   TargetConfig,
 } from "../../model/experiments-v3/types.ts";
 import { runAndReport, type ExecuteFailedRows } from "./rerun-failed-rows.ts";
-import { keepOnlyShownRows, selectOnlyRows } from "./use-evaluations-v3-store.ts";
+import {
+  keepOnlyShownRows,
+  selectOnlyRows,
+  useEvaluationsV3Store,
+} from "./use-evaluations-v3-store.ts";
+
+type RerunScope = { targetId?: string; evaluatorId?: string };
+
+/** What a large rerun would do, with the plan it was worked out from. */
+export type PendingRerun = {
+  rows: number;
+  cells: number;
+  /** The kinds of target it runs, to word the message. */
+  targetTypes: TargetConfig["type"][];
+  plan: { scope: RerunScope; runs: FailedRowRun[]; rowCount: number };
+};
 
 export type ResultsViewApi = {
   view: ResultsView;
@@ -73,6 +93,10 @@ export type ResultsViewApi = {
   setMenuOpen: (open: boolean) => void;
   /** Reruns the failed rows of a scope: every target, or one target's cells. */
   rerunFailed: (scope: { targetId?: string; evaluatorId?: string }) => void;
+  /** A large rerun waiting for the person's yes; nothing is sent until they confirm. */
+  pendingRerun: PendingRerun | undefined;
+  confirmRerun: () => void;
+  cancelRerun: () => void;
   /** Ticks exactly the rows now showing. */
   selectVisibleRows: () => void;
 };
@@ -192,6 +216,7 @@ const useStoredView = ({
 
 /** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
 const useRerunFailed = ({
+  activeDatasetId,
   setIsChaining,
   execute,
   targets,
@@ -199,6 +224,7 @@ const useRerunFailed = ({
   results,
   rowCount,
 }: {
+  activeDatasetId: string;
   setIsChaining: (isChaining: boolean) => void;
   execute: ExecuteFailedRows;
   targets: TargetConfig[];
@@ -209,18 +235,46 @@ const useRerunFailed = ({
   // Every run of a chain calls the latest `execute`, so it sends what the board holds by then.
   const executeRef = useRef(execute);
   executeRef.current = execute;
-  return useCallback(
-    ({ targetId, evaluatorId }: { targetId?: string; evaluatorId?: string }) => {
-      const runs = failedRowRuns({ targets, evaluators, results, rowCount, targetId, evaluatorId });
-      if (runs.length === 0) return;
+  const [pendingRerun, setPendingRerun] = useState<PendingRerun>();
+  const experimentId = useEvaluationsV3Store((state) => state.experimentId);
+  // Another experiment or dataset is another board: the question no longer applies.
+  useEffect(() => setPendingRerun(undefined), [experimentId, activeDatasetId]);
+  const startRerun = useCallback(
+    ({ runs, evaluatorId }: { runs: FailedRowRun[]; evaluatorId?: string }) => {
       // The chain counts as running between two of its runs too.
       setIsChaining(true);
       void runAndReport({ getExecute: () => executeRef.current, runs, evaluatorId }).finally(() =>
         setIsChaining(false),
       );
     },
-    [targets, evaluators, results, rowCount, setIsChaining],
+    [setIsChaining],
   );
+
+  const rerunFailed = useCallback(
+    (scope: RerunScope) => {
+      const runs = failedRowRuns({ targets, evaluators, results, rowCount, ...scope });
+      if (runs.length === 0) return;
+      const size = rerunSizeOf(runs);
+      if (size.cells <= RERUN_CONFIRM_ABOVE_CELLS) {
+        return startRerun({ runs, evaluatorId: scope.evaluatorId });
+      }
+      const ids = new Set(runs.flatMap((run) => run.targetIds));
+      const targetTypes = targets.filter((t) => ids.has(t.id)).map((t) => t.type);
+      setPendingRerun({ ...size, targetTypes, plan: { scope, runs, rowCount } });
+    },
+    [targets, evaluators, results, rowCount, startRerun],
+  );
+  const confirmRerun = useCallback(() => {
+    const plan = pendingRerun?.plan;
+    setPendingRerun(undefined);
+    if (!plan) return;
+    // The dialog may have stood open while rows, targets or results moved: no stale plan.
+    const now = failedRowRuns({ targets, evaluators, results, rowCount, ...plan.scope });
+    if (rowCount !== plan.rowCount || JSON.stringify(now) !== JSON.stringify(plan.runs)) return;
+    startRerun({ runs: now, evaluatorId: plan.scope.evaluatorId });
+  }, [pendingRerun, targets, evaluators, results, rowCount, startRerun]);
+  const cancelRerun = useCallback(() => setPendingRerun(undefined), []);
+  return { rerunFailed, pendingRerun, confirmRerun, cancelRerun };
 };
 
 export const useResultsView = ({
@@ -305,7 +359,8 @@ export const useResultsView = ({
   const { counts, showCounts, failedByTarget, failedByEvaluator } = summary;
   const { scoredEvaluatorIds, scoredByTarget } = summary;
 
-  const rerunFailed = useRerunFailed({
+  const { rerunFailed, pendingRerun, confirmRerun, cancelRerun } = useRerunFailed({
+    activeDatasetId,
     setIsChaining,
     execute,
     targets,
@@ -345,6 +400,9 @@ export const useResultsView = ({
       scoredByTarget,
       setMenuOpen,
       rerunFailed,
+      pendingRerun,
+      confirmRerun,
+      cancelRerun,
       selectVisibleRows,
     }),
     [
@@ -367,6 +425,9 @@ export const useResultsView = ({
       scoredByTarget,
       setMenuOpen,
       rerunFailed,
+      pendingRerun,
+      confirmRerun,
+      cancelRerun,
       selectVisibleRows,
     ],
   );
