@@ -23,9 +23,10 @@ import {
 import { NANO_USD_PER_USD } from "../rules/instant-eval-spend-outcome.rules.ts";
 
 const CACHE_TTL_MS = 60_000;
+const RELEASE_WAIT_MS = 5_000;
 
 /** The peers the budget is resolved through, each one operation wide. */
-interface InstantEvalBudgetPeers {
+export interface InstantEvalBudgetPeers {
   /** The organization the project belongs to, or undefined when it has none. */
   findOrganizationId(input: { projectId: string }): Promise<string | undefined>;
   /** Whether the organization is on a plan without a subscription. */
@@ -168,7 +169,7 @@ export class InstantEvalFreeBudgetService {
     // read the spend again, after the hold, so it counts here (ADR-174 decision 8).
     const settledNanoUsd = await this.#readSpentNanoUsd(organizationId).catch(
       async (error: unknown) => {
-        await this.reservations.release({ organizationId, reservationId });
+        await this.#releaseWithin({ organizationId, reservationId });
         throw error;
       },
     );
@@ -181,6 +182,27 @@ export class InstantEvalFreeBudgetService {
       spentUsd: (settledNanoUsd + othersNanoUsd) / NANO_USD_PER_USD,
       budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
     });
+  }
+
+  /** Gives a hold back on a failed admission: never waits past the store's bound, never throws. */
+  async #releaseWithin({
+    organizationId,
+    reservationId,
+  }: {
+    organizationId: string;
+    reservationId: string;
+  }): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const lapsed = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, RELEASE_WAIT_MS);
+    });
+    try {
+      await Promise.race([this.reservations.release({ organizationId, reservationId }), lapsed]);
+    } catch {
+      // The hold lapses on its own; the read's failure is what the caller must see.
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

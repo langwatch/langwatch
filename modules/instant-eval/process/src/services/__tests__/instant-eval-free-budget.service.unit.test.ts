@@ -6,11 +6,15 @@
  */
 
 import { INSTANT_EVAL_FREE_BUDGET_USD } from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalBudgetReservationsRepository } from "../../repositories/memory/memory.instant-eval-budget-reservations.repository.ts";
-import { InstantEvalFreeBudgetService } from "../instant-eval-free-budget.service.ts";
+import {
+  InstantEvalFreeBudgetService,
+  type InstantEvalBudgetPeers,
+} from "../instant-eval-free-budget.service.ts";
 
 const NANO = 1_000_000_000;
 
@@ -403,31 +407,77 @@ describe("given a single judge call's charge the judge's spend counts and the ga
 });
 
 describe("given a free organization whose spend cannot be read again once a run holds", () => {
+  const readFailure = Object.assign(new Error("read failed"), { code: "spend_read_failed" });
+
+  function holdingRun() {
+    const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+    let reads = 0;
+    const service = InstantEvalFreeBudgetService.create({
+      peers: createApiFixture<InstantEvalBudgetPeers>({
+        findOrganizationId: async () => "org_1",
+        isFreePlan: async () => true,
+        isOwnDecisionModel: async () => false,
+        getSpendTotal: async () => {
+          reads += 1;
+          if (reads > 1) throw readFailure;
+          return { spendNanoUsd: 0.5 * NANO };
+        },
+      }),
+      reservations,
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+
+    return { service, reservations };
+  }
+
   describe("when the run's hold is taken and the second spend read fails", () => {
     /** @scenario "A hold whose second spend read fails is given back" */
     it("gives the hold back and raises the read's failure", async () => {
-      const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
-        now: () => Temporal.Instant.fromEpochMilliseconds(0),
-      });
-      let reads = 0;
-      const service = InstantEvalFreeBudgetService.create({
-        peers: {
-          findOrganizationId: async () => "org_1",
-          isFreePlan: async () => true,
-          getSpendTotal: async () => {
-            reads += 1;
-            if (reads > 1) throw new Error("the judge's spend could not be read");
-            return { spendNanoUsd: 0.5 * NANO };
-          },
-        },
-        reservations,
-        now: () => Temporal.Instant.fromEpochMilliseconds(0),
-      });
+      const { service, reservations } = holdingRun();
 
-      await expect(
-        service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 }),
-      ).rejects.toThrow("the judge's spend could not be read");
+      const error = await service
+        .reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 })
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toBe(readFailure);
+      expect((error as { code?: unknown }).code).toBe("spend_read_failed");
       expect(await reservations.heldNanoUsd({ organizationId: "org_1" })).toBe(0);
+    });
+  });
+
+  describe("when giving the hold back also fails", () => {
+    /** @scenario "A hold whose second spend read fails is given back" */
+    it("still raises the read's failure", async () => {
+      const { service, reservations } = holdingRun();
+      vi.spyOn(reservations, "release").mockRejectedValue(new Error("store down"));
+
+      const error = await service
+        .reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 })
+        .catch((thrown: unknown) => thrown);
+
+      expect(error).toBe(readFailure);
+    });
+  });
+
+  describe("when giving the hold back never answers", () => {
+    /** @scenario "A hold whose second spend read fails is given back" */
+    it("raises the read's failure once the store's wait of five seconds has passed", async () => {
+      vi.useFakeTimers();
+      try {
+        const { service, reservations } = holdingRun();
+        vi.spyOn(reservations, "release").mockReturnValue(new Promise<void>(() => {}));
+
+        const settled = service
+          .reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 })
+          .catch((thrown: unknown) => thrown);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(await settled).toBe(readFailure);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });
