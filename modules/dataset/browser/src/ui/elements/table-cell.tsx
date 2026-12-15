@@ -18,6 +18,8 @@ declare module "@tanstack/react-table" {
     columnId?: string;
     /** The name a header shows; also its hover title when the name is cut short. */
     columnName?: string;
+    /** Draws the filter funnel after the name (the dataset page). */
+    hasFilterControl?: boolean;
     dataType?: DatasetColumnType; // The actual data type (string, json, list, etc.)
     /**
      * The column sits at a fixed pixel width rather than sharing the flexible

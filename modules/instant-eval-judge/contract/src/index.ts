@@ -8,3 +8,4 @@ export * from "./instant-eval-classifier-wire.ts";
 export * from "./instant-eval-pricing.ts";
 export * from "./instant-eval-scenario-judge.ts";
 export * from "./instant-eval-token-budget.ts";
+export * from "./instant-eval-json-schema-fit.ts";
