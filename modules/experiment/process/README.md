@@ -1223,10 +1223,10 @@ type Output = z.infer<typeof experimentEvaluationsListPageSchema>; // ../contrac
 
 // experiments.getLastExperiment
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:30
-// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:247)
+// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:250)
 
 // experiments.deleteExperiment
-// Input: inline, ../contract/src/experiment.trpc.ts:255
+// Input: inline, ../contract/src/experiment.trpc.ts:258
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1247,15 +1247,15 @@ interface Input {
 type Output = z.infer<typeof experimentCopiedSchema>; // ../contract/src/experiment.responses.ts:178
 
 // experiments.getExperimentDSPyRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:265
+// Input: inline, ../contract/src/experiment.trpc.ts:268
 interface Input {
   projectId: string;
   experimentSlug: string;
 }
-// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:266)
+// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:269)
 
 // experiments.getExperimentDSPyStep
-// Input: inline, ../contract/src/experiment.trpc.ts:270
+// Input: inline, ../contract/src/experiment.trpc.ts:273
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1265,7 +1265,7 @@ interface Input {
 type Output = z.infer<typeof dSPyStepSchema>; // ../contract/src/experiment-legacy.ts:88
 
 // experiments.getExperimentBatchEvaluationRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:283
+// Input: inline, ../contract/src/experiment.trpc.ts:286
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1273,13 +1273,13 @@ interface Input {
 type Output = z.infer<typeof experimentRunListSchema>; // ../contract/src/experiment.responses.ts:159
 
 // experiments.getExperimentBatchEvaluationRun
-// Input: inline, ../contract/src/experiment.trpc.ts:294
+// Input: inline, ../contract/src/experiment.trpc.ts:297
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:295)
+// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:298)
 ```
 
 ## Sockets
