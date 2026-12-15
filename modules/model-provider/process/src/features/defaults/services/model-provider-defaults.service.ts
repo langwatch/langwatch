@@ -12,12 +12,18 @@ import {
   type ModelDefaultSnapshot,
   type ModelDefaultSnapshotInput,
   MODEL_ROLES,
-  UNSET_ROLE_FALLBACK,
-  isModelRole,
+  borrowedInheritKey,
+  unsetRoleFallbackKeys,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelDefaultRepository } from "../../../repositories/model-default.repository.ts";
 import type { ModelProviderRepository } from "../../../repositories/model-provider.repository.ts";
+import {
+  findBorrowedDefaults,
+  findConfiguredDefaults,
+  findDefaultsWithFallback,
+  type NormalizeDefaultModel,
+} from "../../../rules/model-default-cascade.rules.ts";
 import { inheritedChain, projectChain } from "../../../rules/model-default-scope-chain.rules.ts";
 import type { ModelProviderAuthorizationService } from "../../../services/model-provider-authorization.service.ts";
 import type { ModelProviderScopeService } from "../../../services/model-provider-scope.service.ts";
@@ -146,12 +152,6 @@ export class ModelProviderDefaultsService {
       return roleDefault;
     }
 
-    const langyFallback =
-      parsed.featureKey === "langy.chat" ? snapshot.effective["prompt.create_default"] : undefined;
-    if (langyFallback) {
-      return langyFallback;
-    }
-
     throw new ModelDefaultNotFoundError();
   }
 
@@ -206,40 +206,26 @@ export class ModelProviderDefaultsService {
     const effective: Record<string, ModelDefaultEffective | null> = {};
     for (const role of roles) {
       const feature = features.find((candidate) => candidate.role === role);
-      effective[role] = this.resolveWithFallback({
-        configs: input.configs,
-        chain: input.chain,
-        key: feature?.key ?? role,
-        role,
-      });
+      effective[role] =
+        findDefaultsWithFallback({
+          ...input,
+          key: feature?.key ?? role,
+          role,
+          normalize: this.normalize,
+        })[0] ?? null;
     }
 
     for (const feature of features) {
-      effective[feature.key] = this.resolveWithFallback({
-        configs: input.configs,
-        chain: input.chain,
-        key: feature.key,
-        role: feature.role,
-      });
+      effective[feature.key] =
+        findDefaultsWithFallback({
+          ...input,
+          key: feature.key,
+          role: feature.role,
+          normalize: this.normalize,
+        })[0] ?? null;
     }
 
     return effective;
-  }
-
-  /** The key's own chain first; an empty chain then reads the role's fallback role's chain. */
-  private resolveWithFallback(input: {
-    configs: ModelDefaultConfig[];
-    chain: ModelDefaultScope[];
-    key: string;
-    role: string;
-  }): ModelDefaultEffective | null {
-    const own = this.resolveConfigured(input);
-    const fallback = isModelRole(input.role) ? UNSET_ROLE_FALLBACK[input.role] : undefined;
-    if (own || !fallback) {
-      return own;
-    }
-
-    return this.resolveConfigured({ ...input, key: fallback, role: fallback });
   }
 
   private async resolveInherited(input: {
@@ -250,16 +236,18 @@ export class ModelProviderDefaultsService {
     const features = this.options.catalog.defaultFeatures();
     const keys = [...MODEL_ROLES, ...features.map((feature) => feature.key)];
     const inherited: ModelDefaultInheritedValues["inherited"] = {};
+    const base = { configs: input.configs, chain: input.tiers, normalize: keepStoredModel };
     for (const key of keys) {
       const role = features.find((feature) => feature.key === key)?.role ?? key;
-      const configured = this.resolveConfigured({
-        configs: input.configs,
-        chain: input.tiers,
-        key,
-        role,
-        expandModel: false,
-      });
+      const [configured] = findConfiguredDefaults({ ...base, key, role });
       inherited[key] = configured ?? (await this.inferDefault(input.projectId, key));
+    }
+
+    for (const role of MODEL_ROLES) {
+      for (const key of unsetRoleFallbackKeys(role)) {
+        const [borrowed] = findBorrowedDefaults({ ...base, key, role });
+        inherited[borrowedInheritKey(role, key)] = borrowed ?? null;
+      }
     }
 
     for (const feature of features) {
@@ -297,85 +285,12 @@ export class ModelProviderDefaultsService {
     };
   }
 
-  private resolveConfigured({
-    configs,
-    chain,
-    key,
-    role,
-    expandModel = true,
-  }: {
-    configs: ModelDefaultConfig[];
-    chain: ModelDefaultScope[];
-    key: string;
-    role: string;
-    expandModel?: boolean;
-  }): ModelDefaultEffective | null {
-    for (const tier of DEFAULT_TIERS) {
-      const configured = this.findConfigured({ configs, chain, key, tier, expandModel });
-      if (configured) {
-        return configured;
-      }
-
-      if (role !== key) {
-        const fallback = this.findConfigured({ configs, chain, key: role, tier, expandModel });
-        if (fallback) {
-          return fallback;
-        }
-      }
-    }
-
-    return null;
-  }
-
-  private findConfigured({
-    configs,
-    chain,
-    key,
-    tier,
-    expandModel,
-  }: {
-    configs: ModelDefaultConfig[];
-    chain: ModelDefaultScope[];
-    key: string;
-    tier: (typeof DEFAULT_TIERS)[number];
-    expandModel: boolean;
-  }): ModelDefaultEffective | null {
-    const scopeIds = new Set(
-      chain.filter((scope) => scope.scopeType === tier.type).map((scope) => scope.scopeId),
-    );
-    if (scopeIds.size === 0) {
-      return null;
-    }
-
-    const configsAtTier = configs
-      .filter((config) =>
-        config.scopes.some((scope) => scope.scopeType === tier.type && scopeIds.has(scope.scopeId)),
-      )
-      .toSorted((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
-    for (const config of configsAtTier) {
-      const raw = config.config[key];
-      if (!raw) {
-        continue;
-      }
-
-      const model = expandModel ? this.normalizeModel(key, raw) : raw;
-      if (!model) {
-        continue;
-      }
-
-      return {
-        model,
-        source: key.includes(".") ? "feature_override" : "role_default",
-        scope: tier.label,
-      };
-    }
-
-    return null;
-  }
-
   private normalizeModel(key: string, model: string): string | null {
     return this.options.catalog.normalizeDefaultModel({ key, model });
   }
+
+  private readonly normalize: NormalizeDefaultModel = (key, model) =>
+    this.normalizeModel(key, model);
 
   private async getConfigs(
     projectId: string,
@@ -489,8 +404,5 @@ export class ModelProviderDefaultsService {
   }
 }
 
-const DEFAULT_TIERS = [
-  { type: "PROJECT" as const, label: "project" as const },
-  { type: "TEAM" as const, label: "team" as const },
-  { type: "ORGANIZATION" as const, label: "organization" as const },
-];
+/** Inherited values show what each scope stored, before any alias is expanded. */
+const keepStoredModel: NormalizeDefaultModel = (_key, model) => model;

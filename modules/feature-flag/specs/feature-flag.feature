@@ -192,8 +192,16 @@ Feature: Resolve a feature flag, roll it out, and let people opt into experiment
     @unit
     Scenario: A database failure resolves the flag to its registry default
       Given the operator store cannot be read
-      When a caller resolves a registered flag
+      When a caller resolves a registered flag not marked off when unreadable
       Then the flag resolves to its registry default rather than raising
+
+    @unit
+    Scenario: A flag marked off when unreadable resolves to off when the store cannot be read
+      Given a flag whose registry entry is marked off when unreadable
+      And the operator store cannot be read, in a process that has or has not read the flag before
+      When a caller resolves the flag
+      Then the flag resolves to off rather than its registry default
+      And an env override for the flag still wins
 
     @unit
     Scenario: A malformed stored rules payload is ignored
