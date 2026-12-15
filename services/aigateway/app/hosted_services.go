@@ -23,10 +23,11 @@ func WithHostedServices(h HostedServices) Option {
 }
 
 // HostedCall is what a caller asks of a hosted service: the operation and the
-// body it sent, as it sent it.
+// body it sent, as it sent it, and the Idempotency-Key header it carried.
 type HostedCall struct {
-	Operation domain.HostedServiceOperation
-	Body      []byte
+	Operation      domain.HostedServiceOperation
+	Body           []byte
+	IdempotencyKey string
 }
 
 // CallHostedService serves one hosted-service call for an authenticated caller.
