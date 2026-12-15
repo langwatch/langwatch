@@ -578,10 +578,10 @@ getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<Team
 
 #### `requestTeamAccess`
 
-Tells the administrators the caller waits for a team, mailed once a day at most.
+Tells the administrators the caller waits for a team, mailed once a day at most. A project slug names the project link the caller could not open.
 
 ```typescript
-requestTeamAccess(input: Readonly<{ organizationId: string }>, by: OrganizationCaller): Promise<TeamAccessRequestOutcome>;
+requestTeamAccess(input: Readonly<{ organizationId: string; projectSlug?: string }>, by: OrganizationCaller): Promise<TeamAccessRequestOutcome>;
 ```
 
 #### `isMember`
@@ -2777,7 +2777,7 @@ Contract `../contract/src/features/seat-request/seat-request.trpc.ts:20`, router
 | `seatRequest.myAccessRequest`      | query    | Permission `members:view`                                                                                                             | `organizationApiScopeSchema`      | `myAccessRequestSchema`          |
 | `seatRequest.myHeldMemberships`    | query    | No permission: runs before or across organization membership: creating an organization, listing the caller's own, accepting an invite | inline                            | `heldMembershipsSchema`          |
 | `seatRequest.teamAccessContacts`   | query    | Permission `members:view`                                                                                                             | `organizationApiScopeSchema`      | `teamAccessContactsSchema`       |
-| `seatRequest.requestTeamAccess`    | mutation | Permission `members:view`                                                                                                             | `organizationApiScopeSchema`      | `teamAccessRequestOutcomeSchema` |
+| `seatRequest.requestTeamAccess`    | mutation | Permission `members:view`                                                                                                             | inline                            | `teamAccessRequestOutcomeSchema` |
 
 ```typescript
 // seatRequest.listOpen
@@ -2876,7 +2876,11 @@ interface Output {
 }
 
 // seatRequest.requestTeamAccess
-type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/organization.trpc-schemas.ts:15
+// Input: inline, ../contract/src/features/seat-request/seat-request.trpc.ts:59
+interface Input {
+  organizationId: string;
+  projectSlug?: string;
+}
 // Output: teamAccessRequestOutcomeSchema, ../contract/src/features/seat-request/team-access.ts:35
 interface Output {
   outcome: "sent" | "already_sent" | "not_delivered";
