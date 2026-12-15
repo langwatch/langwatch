@@ -35,6 +35,11 @@ const creditCheckoutMetadataSchema = z.object({
   chargedCurrency: currencySchema,
   returnTo: creditReturnToSchema,
   purchasedByUserId: z.string().min(1).optional(),
+  /** Absent on a checkout an earlier release opened: it sold credits only for Strict checks. */
+  paysStrict: z
+    .enum(["true", "false"])
+    .optional()
+    .transform((written) => written !== "false"),
 });
 export type CreditCheckoutMetadata = z.infer<typeof creditCheckoutMetadataSchema>;
 
@@ -46,6 +51,7 @@ export function creditCheckoutMetadataOf({
   chargedCurrency,
   returnTo,
   purchasedByUserId,
+  paysStrict,
 }: {
   organizationId: string;
   amountUsdCents: number;
@@ -53,6 +59,8 @@ export function creditCheckoutMetadataOf({
   chargedCurrency: Currency;
   returnTo: CreditReturnTo;
   purchasedByUserId?: string;
+  /** release_strict_credits was on at checkout, so Strict checks may draw it (ADR-252 v3). */
+  paysStrict: boolean;
 }): Record<string, string> {
   return {
     purpose: CREDIT_CHECKOUT_PURPOSE,
@@ -62,6 +70,7 @@ export function creditCheckoutMetadataOf({
     chargedCurrency,
     returnTo,
     ...(purchasedByUserId ? { purchasedByUserId } : {}),
+    paysStrict: String(paysStrict),
   };
 }
 

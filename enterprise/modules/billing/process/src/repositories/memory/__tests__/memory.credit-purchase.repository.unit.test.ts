@@ -22,6 +22,7 @@ function paid(overrides: Partial<CreditPurchasePaid> = {}): CreditPurchasePaid {
     stripePaymentIntentId: "pi_one",
     stripeInvoiceId: "in_one",
     purchasedByUserId: "user_owner",
+    paysStrict: true,
     purchasedAt: at("2026-01-15T10:05:00Z"),
     expiresAt: at("2027-01-15T10:05:00Z"),
     ...overrides,

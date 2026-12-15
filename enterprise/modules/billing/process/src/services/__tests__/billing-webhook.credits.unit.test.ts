@@ -36,6 +36,7 @@ const creditsMetadata = creditCheckoutMetadataOf({
   chargedCurrency: "EUR",
   returnTo: "billing",
   purchasedByUserId: "user_ana",
+  paysStrict: false,
 });
 
 function checkoutEvent({
@@ -167,6 +168,13 @@ describe("given the Stripe callback with credits composed", () => {
           state: "paid",
         },
       ]);
+    });
+
+    /** @scenario "A checkout says whether its credits may pay for Strict checks" */
+    it("records whether the checkout's credits may pay for Strict checks", async () => {
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(store.creditPurchases[0]?.paysStrict).toBe(false);
     });
 
     /** @scenario "A purchase counts from when we record it, not from Stripe's event time" */

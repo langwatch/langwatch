@@ -4,7 +4,10 @@
  * meter bills model calls minus what credits paid, the Strict meter only Strict (ADR-252 d6).
  * @see enterprise/modules/billing/specs/model-credits.feature
  */
-import { BILLING_REPORT_COMMAND_TYPES } from "@langwatch/enterprise-billing-contract";
+import {
+  BILLING_REPORT_COMMAND_TYPES,
+  GROWTH_PII_REDACTION_PRICE_NAMES,
+} from "@langwatch/enterprise-billing-contract";
 import { createTenantId } from "@langwatch/eventing";
 import {
   INSTANT_EVAL_REQUEST_TYPE,
@@ -30,11 +33,18 @@ import type { UsageReportingService } from "../../services/usage-reporting.servi
 import { ReportUsageForMonthCommandHandler } from "../report-usage-for-month.commands.ts";
 
 const JANUARY = "2026-01";
-const jan = (day: number, hour = 12) => Date.UTC(2026, 0, day, hour);
+const jan = ({ day, hour = 12 }: { day: number; hour?: number }) => Date.UTC(2026, 0, day, hour);
 const FEBRUARY_1ST = Date.UTC(2026, 1, 1);
 
 /** January's report with both usage meters provisioned and both price lines carried. */
-function monthlyReport(world: ReturnType<typeof creditsWorld>) {
+function monthlyReport({
+  world,
+  piiLineAddedAtMs = Date.UTC(2025, 11, 20),
+}: {
+  world: ReturnType<typeof creditsWorld>;
+  /** When the Strict price line was added; the Instant Evals line is on since December 20th. */
+  piiLineAddedAtMs?: number;
+}) {
   const repositories = MemoryBillingRepositories.create();
   const sent: Record<string, number[]> = {};
   const peers = {
@@ -63,7 +73,12 @@ function monthlyReport(world: ReturnType<typeof creditsWorld>) {
     isInstantEvalMeterProvisioned: () => true,
     queryPiiRedactionSpendTotal: (input) => piiRedaction.queryPiiRedactionSpendTotal(input),
     isPiiRedactionMeterProvisioned: () => true,
-    subscriptionPriceLine: async () => ({ carried: true, addedAtMs: Date.UTC(2025, 11, 20) }),
+    subscriptionPriceLine: async ({ prices }) => ({
+      carried: true,
+      addedAtMs: prices.includes(GROWTH_PII_REDACTION_PRICE_NAMES.monthly.USD)
+        ? piiLineAddedAtMs
+        : Date.UTC(2025, 11, 20),
+    }),
     selfDispatch: async () => {},
     organizationCache: repositories.organizationCache,
     errorReporter: BillingErrorReporterService.create(),
@@ -82,10 +97,18 @@ function monthlyReport(world: ReturnType<typeof creditsWorld>) {
   };
 }
 
-function modelCall(world: ReturnType<typeof creditsWorld>, day: number, usd: number) {
+function modelCall({
+  world,
+  day,
+  usd,
+}: {
+  world: ReturnType<typeof creditsWorld>;
+  day: number;
+  usd: number;
+}) {
   world.spend({
     requestId: `model_${day}`,
-    atMs: jan(day),
+    atMs: jan({ day }),
     usd,
     requestType: LANGWATCH_MODELS_REQUEST_TYPE,
   });
@@ -96,17 +119,17 @@ describe("the monthly report with credits paying model calls", () => {
     /** @scenario "A usage-billed organisation pays model calls from credits first, then the bill" */
     it("sends $5 on the Instant Evals meter: the $3 in-platform and the $2 credits did not pay", async () => {
       const world = creditsWorld({ nowMs: FEBRUARY_1ST, lookup: USAGE_BILLED, acceptedAtMs: null });
-      await world.buy({ usd: 10, atMs: jan(1, 0) });
-      for (const day of [2, 3, 4]) modelCall(world, day, 4);
+      await world.buy({ usd: 10, atMs: jan({ day: 1, hour: 0 }) });
+      for (const day of [2, 3, 4]) modelCall({ world, day, usd: 4 });
       for (const day of [5, 6, 7]) {
         world.spend({
           requestId: `instant_${day}`,
-          atMs: jan(day),
+          atMs: jan({ day }),
           usd: 1,
           requestType: INSTANT_EVAL_REQUEST_TYPE,
         });
       }
-      const january = monthlyReport(world);
+      const january = monthlyReport({ world });
 
       await january.report();
 
@@ -122,10 +145,10 @@ describe("the monthly report with credits paying model calls", () => {
         lookup: USAGE_BILLED,
         acceptedAtMs: Date.UTC(2025, 11, 1),
       });
-      await world.buy({ usd: 10, atMs: jan(1, 0) });
-      modelCall(world, 5, 4);
-      world.spend({ requestId: "strict_10", atMs: jan(10), usd: 3 });
-      const january = monthlyReport(world);
+      await world.buy({ usd: 10, atMs: jan({ day: 1, hour: 0 }) });
+      modelCall({ world, day: 5, usd: 4 });
+      world.spend({ requestId: "strict_10", atMs: jan({ day: 10 }), usd: 3 });
+      const january = monthlyReport({ world });
 
       await january.report();
 
@@ -138,13 +161,36 @@ describe("the monthly report with credits paying model calls", () => {
     /** @scenario "A usage-billed organisation with no credits pays model calls on the bill" */
     it("sends $2 on the Instant Evals meter", async () => {
       const world = creditsWorld({ nowMs: FEBRUARY_1ST, lookup: USAGE_BILLED, acceptedAtMs: null });
-      modelCall(world, 8, 1.5);
-      modelCall(world, 9, 0.5);
-      const january = monthlyReport(world);
+      modelCall({ world, day: 8, usd: 1.5 });
+      modelCall({ world, day: 9, usd: 0.5 });
+      const january = monthlyReport({ world });
 
       await january.report();
 
       expect(january.sentTo(INSTANT_EVAL_USD_EVENT_NAME)).toBe(2);
+    });
+  });
+});
+
+describe("the monthly report with meters whose windows start apart", () => {
+  describe("given $10 bought on January 1st and the Strict line added on January 15th", () => {
+    /** @scenario "Two meters with different windows never take the same credits twice" */
+    it("bills $2 between the two meters: $12 of spend less the $10 credits paid", async () => {
+      const world = creditsWorld({
+        nowMs: FEBRUARY_1ST,
+        lookup: USAGE_BILLED,
+        acceptedAtMs: Date.UTC(2025, 11, 1),
+      });
+      await world.buy({ usd: 10, atMs: jan({ day: 1, hour: 0 }) });
+      modelCall({ world, day: 2, usd: 1 });
+      world.spend({ requestId: "strict_20", atMs: jan({ day: 20 }), usd: 6 });
+      modelCall({ world, day: 21, usd: 5 });
+      const january = monthlyReport({ world, piiLineAddedAtMs: jan({ day: 15, hour: 0 }) });
+
+      await january.report();
+
+      expect(january.sentTo(INSTANT_EVAL_USD_EVENT_NAME)).toBe(0);
+      expect(january.sentTo(PII_REDACTION_USD_EVENT_NAME)).toBe(2);
     });
   });
 });
@@ -157,7 +203,7 @@ describe("a confirmed model call", () => {
         spend: {
           organization_id: ORG,
           request_type: LANGWATCH_MODELS_REQUEST_TYPE,
-          occurred_at: jan(3),
+          occurred_at: jan({ day: 3 }),
         },
       }),
     ).toBe(true);

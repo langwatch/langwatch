@@ -29,6 +29,7 @@ import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repos
 import { billingMonthOf } from "../rules/billing-month.rules.ts";
 import {
   allocateCredits,
+  allocateCreditsByStretch,
   type CreditAllocation,
   type CreditAllocationPurchase,
   creditAllocationEdgesMs,
@@ -109,7 +110,7 @@ export class CreditBalanceService {
    * (decision 8). It throws only when the organization lookup itself fails.
    */
   async getCreditPayer({ organizationId }: { organizationId: string }): Promise<CreditPayerRead> {
-    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId }).catch(
+    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId, strictOnly: true }).catch(
       (error: unknown) => {
         logger.error({ organizationId, error }, "could not read the credit balance");
         return null;
@@ -268,19 +269,24 @@ export class CreditBalanceService {
     };
   }
 
-  /** The balance now; zero without a purchase that is still alive, reading no row then. */
+  /**
+   * The balance now; zero without a purchase that is still alive, reading no row then.
+   * `strictOnly` counts only purchases Strict checks may draw (ADR-252 v3).
+   */
   async #balanceNanoUsd({
     organizationId,
     records: read,
+    strictOnly = false,
   }: {
     organizationId: string;
     records?: readonly CreditPurchaseRecord[];
+    strictOnly?: boolean;
   }): Promise<number> {
     const nowMs = this.now().epochMilliseconds;
     const records = read ?? (await this.peers.findPurchases({ organizationId }));
     const ledger = await this.#ledger({ organizationId, records, fromMs: nowMs, toMs: Infinity });
     if (ledger === "no_credits") return 0;
-    return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs });
+    return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs, strictOnly });
   }
 
   /**
@@ -340,7 +346,7 @@ export class CreditBalanceService {
       toMs,
       edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs, splitsMs }),
     });
-    return { ...allocateCredits({ purchases, rows }), purchases, rows };
+    return { ...allocateCreditsByStretch({ purchases, rows }), purchases, rows };
   }
 
   /**

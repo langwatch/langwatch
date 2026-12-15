@@ -3671,6 +3671,7 @@ export const prismaModelFieldCatalogue = {
     "stripePaymentIntentId",
     "stripeInvoiceId",
     "purchasedByUserId",
+    "paysStrict",
     "purchasedAt",
     "expiresAt",
     "state",

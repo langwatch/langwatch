@@ -824,6 +824,7 @@ describe("given prepaid credits on LangWatch Cloud", () => {
             chargedAmountMinor: 2500,
             chargedCurrency: "USD",
             returnTo: "billing",
+            paysStrict: true,
           }),
         },
       },

@@ -30,6 +30,7 @@ function toRecord(row: CreditPurchaseRow): CreditPurchaseRecord {
     stripePaymentIntentId: row.stripePaymentIntentId,
     stripeInvoiceId: row.stripeInvoiceId,
     purchasedByUserId: row.purchasedByUserId,
+    paysStrict: row.paysStrict,
     purchasedAt: instantOf(row.purchasedAt),
     expiresAt: instantOf(row.expiresAt),
     state: creditPurchaseStateSchema.parse(row.state),

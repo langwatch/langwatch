@@ -200,6 +200,7 @@ export class CreditPurchaseWebhookService {
       stripePaymentIntentId: paymentIntentId,
       stripeInvoiceId: typeof invoice === "string" ? invoice : (invoice?.id ?? null),
       purchasedByUserId: checkout.purchasedByUserId ?? null,
+      paysStrict: checkout.paysStrict,
       purchasedAt,
       expiresAt: creditExpiryOf({ purchasedAt }),
     });

@@ -252,6 +252,8 @@ type CreditsReleased = (input: { organizationId: string }) => Promise<boolean>;
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
   released?: CreditsReleased;
+  /** release_strict_credits: credits bought now pay for Strict checks too (ADR-252 v3). */
+  paysStrict?: CreditsReleased;
   /** The one email when credits run out; absent, nobody is told. */
   ranOut?: Readonly<{
     emails: CreditsRanOutEmailChannel;
@@ -397,6 +399,7 @@ export class BillingModule
       credits: {
         publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         released: (input) => creditRelease.isReleased(input),
+        paysStrict: (input) => creditRelease.paysStrict(input),
         ranOut: {
           emails: channels.creditsRanOutEmail,
           billingMembers: setup.dependencies.authorization,
@@ -788,12 +791,16 @@ export class BillingModule
       stripeErrors,
       seatsInUse,
     });
-    const { released } = credits;
+    const { released, paysStrict } = credits;
     return {
       customers: customerService,
       // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
       credits: CreditCheckoutService.create({
-        availability: { isSaas: true, isReleased: released ?? NOT_RELEASED },
+        availability: {
+          isSaas: true,
+          isReleased: released ?? NOT_RELEASED,
+          paysStrict: paysStrict ?? NOT_RELEASED,
+        },
         customers: customerService,
         customerCurrency: StripeCustomerCurrencyService.create({ customers, stripeErrors }),
         payments: stripe.channels.payments,

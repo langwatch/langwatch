@@ -4,6 +4,7 @@
  * draws table (ADR-250 decision 4). Money is integer nano-USD, times epoch milliseconds.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
+import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   type CreditPurchaseStatus,
   NANO_USD_PER_CENT,
@@ -20,6 +21,8 @@ export type CreditAllocationPurchase = Readonly<{
   disputedAtMs: number | null;
   keptAtMs: number | null;
   refundedAtMs: number | null;
+  /** Whether Strict rows may draw it: release_strict_credits was on at checkout (ADR-252 v3). */
+  paysStrict: boolean;
 }>;
 
 /**
@@ -48,7 +51,20 @@ export function creditAllocationPurchaseOf(record: CreditPurchaseRecord): Credit
     disputedAtMs: record.disputedAt?.epochMilliseconds ?? null,
     keptAtMs: record.keptAt?.epochMilliseconds ?? null,
     refundedAtMs: record.refundedAt?.epochMilliseconds ?? null,
+    paysStrict: record.paysStrict,
   };
+}
+
+/** A Strict row, or one naming no type, draws only purchases that pay for Strict (ADR-252 v3). */
+function mayPay({
+  purchase,
+  row,
+}: {
+  purchase: CreditAllocationPurchase;
+  row: CreditSpendRow;
+}): boolean {
+  const strict = row.requestType === undefined || row.requestType === PII_REDACTION_REQUEST_TYPE;
+  return purchase.paysStrict || !strict;
 }
 
 /**
@@ -107,7 +123,8 @@ export function allocateCredits({
     for (const purchase of ordered) {
       if (owed === 0) break;
       const left = remaining.get(purchase.id) ?? 0;
-      if (left === 0 || !isCreditUsableAt({ purchase, atMs: row.occurredAtMs })) continue;
+      if (left === 0 || !mayPay({ purchase, row })) continue;
+      if (!isCreditUsableAt({ purchase, atMs: row.occurredAtMs })) continue;
       const taken = Math.min(left, owed);
       remaining.set(purchase.id, left - taken);
       owed -= taken;
@@ -118,18 +135,65 @@ export function allocateCredits({
   return { perRow, remainingNanoUsdByPurchase: remaining };
 }
 
-/** The balance at `atMs`: what purchases usable then have left. Never below zero. */
+/**
+ * Allocation over stretches only purchases bound, whatever window asked (ADR-252 v3): a read cut
+ * at a window's edge is summed back into its stretch, allocated once, and the stretch's credit
+ * goes to its cut sums oldest first, so two meters with different windows split the same credit.
+ */
+export function allocateCreditsByStretch({
+  purchases,
+  rows,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  rows: readonly CreditSpendRow[];
+}): CreditAllocation {
+  const edgesMs = creditAllocationEdgesMs({ purchases, fromMs: NaN, toMs: NaN });
+  const stretchOf = (atMs: number) => edgesMs.filter((edgeMs) => edgeMs <= atMs).length;
+  const cuts = new Map<string, CreditSpendRow[]>();
+  for (const row of rows) {
+    const key = `stretch-${stretchOf(row.occurredAtMs)}:${row.requestType ?? ""}`;
+    cuts.set(key, [...(cuts.get(key) ?? []), row]);
+  }
+  const merged = [...cuts].map(([key, cut]) => ({
+    requestId: key,
+    occurredAtMs: Math.min(...cut.map(({ occurredAtMs }) => occurredAtMs)),
+    costNanoUsd: cut.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),
+    ...(cut[0]?.requestType === undefined ? {} : { requestType: cut[0].requestType }),
+  }));
+  const allocated = allocateCredits({ purchases, rows: merged });
+  const perRow = new Map<string, number>();
+  for (const [key, cut] of cuts) {
+    let left = allocated.perRow.get(key) ?? 0;
+    const oldestFirstCuts = cut.toSorted(
+      (a, b) => a.occurredAtMs - b.occurredAtMs || compareIds(a.requestId, b.requestId),
+    );
+    for (const row of oldestFirstCuts) {
+      const paid = Math.min(Math.max(row.costNanoUsd, 0), left);
+      perRow.set(row.requestId, (perRow.get(row.requestId) ?? 0) + paid);
+      left -= paid;
+    }
+  }
+  return { perRow, remainingNanoUsdByPurchase: allocated.remainingNanoUsdByPurchase };
+}
+
+/**
+ * The balance at `atMs`: what purchases usable then have left, never below zero; `strictOnly`
+ * counts only the purchases Strict checks may draw.
+ */
 export function creditBalanceNanoUsdAt({
   purchases,
   remainingNanoUsdByPurchase,
   atMs,
+  strictOnly = false,
 }: {
   purchases: readonly CreditAllocationPurchase[];
   remainingNanoUsdByPurchase: ReadonlyMap<string, number>;
   atMs: number;
+  strictOnly?: boolean;
 }): number {
   return purchases
     .filter((purchase) => isCreditUsableAt({ purchase, atMs }))
+    .filter((purchase) => purchase.paysStrict || !strictOnly)
     .reduce((sum, { id }) => sum + Math.max(remainingNanoUsdByPurchase.get(id) ?? 0, 0), 0);
 }
 

@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   allocateCredits,
+  allocateCreditsByStretch,
   type CreditAllocationPurchase,
   creditBalanceNanoUsdAt,
   creditPurchaseStatusAt,
@@ -34,6 +35,7 @@ function purchase(
     disputedAtMs: null,
     keptAtMs: null,
     refundedAtMs: null,
+    paysStrict: true,
     ...overrides,
   };
 }
@@ -45,6 +47,44 @@ const row = (requestId: string, occurredAtMs: number, costNanoUsd: number): Cred
 });
 
 const paid = (perRow: ReadonlyMap<string, number>) => Object.fromEntries(perRow);
+
+describe("allocateCreditsByStretch", () => {
+  describe("given one stretch read whole, or cut at a window's start on the 15th", () => {
+    const purchases = [purchase({ id: "a" })];
+    const models = "langwatch_models";
+    const strict = (id: string, atMs: number, cost: number) => ({
+      ...row(id, atMs, cost),
+      requestType: "pii_redaction",
+    });
+    const model = (id: string, atMs: number, cost: number) => ({
+      ...row(id, atMs, cost),
+      requestType: models,
+    });
+
+    /** @scenario "Two meters with different windows never take the same credits twice" */
+    it("splits the same $10 between the two types either way", () => {
+      const whole = allocateCreditsByStretch({
+        purchases,
+        rows: [model("m", day(2), 6 * DOLLAR), strict("s", day(20), 6 * DOLLAR)],
+      });
+      const cut = allocateCreditsByStretch({
+        purchases,
+        rows: [
+          model("m-before", day(2), DOLLAR),
+          model("m-after", day(21), 5 * DOLLAR),
+          strict("s", day(20), 6 * DOLLAR),
+        ],
+      });
+
+      expect(paid(whole.perRow)).toEqual({ m: 6 * DOLLAR, s: 4 * DOLLAR });
+      expect(paid(cut.perRow)).toEqual({
+        "m-before": DOLLAR,
+        "m-after": 5 * DOLLAR,
+        s: 4 * DOLLAR,
+      });
+    });
+  });
+});
 
 describe("allocateCredits", () => {
   describe("given a $10 purchase on the 1st and a $10 purchase on the 3rd", () => {

@@ -26,6 +26,48 @@ function modelCall(
   world.spend({ requestId, atMs, usd, requestType: LANGWATCH_MODELS_REQUEST_TYPE });
 }
 
+describe("a purchase and the Strict checks it may pay", () => {
+  const MONTH = { fromMs: Date.UTC(2026, 2, 1), toMs: Date.UTC(2026, 3, 1) };
+
+  describe("given $5 bought with only release_model_credits on, then $1 of Strict", () => {
+    /** @scenario "Credits bought with only release_model_credits on never pay for Strict checks" */
+    it("keeps $5 for model calls, credits none of the Strict and routes no Strict to credits", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: Date.UTC(2025, 0, 1) });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS, paysStrict: false });
+      world.spend({ requestId: "s1", atMs: NOW_MS - DAY_MS, usd: 1 });
+
+      const modelCalls = await world.credits.getModelCallPayer(ORG);
+      const strict = await world.credits.getCreditPayer(ORG);
+      const window = await world.credits.findCreditSpendInWindow({
+        ...ORG,
+        ...MONTH,
+        requestType: PII_REDACTION_REQUEST_TYPE,
+      });
+
+      expect(modelCalls.balanceNanoUsd).toBe(5 * DOLLAR_NANO_USD);
+      expect(strict).toEqual({ payer: "none", balanceNanoUsd: 0 });
+      expect(window).toEqual({
+        outcome: "allocated",
+        billableNanoUsd: DOLLAR_NANO_USD,
+        creditPaidNanoUsd: 0,
+      });
+    });
+  });
+
+  describe("given $5 bought with release_strict_credits on, then $1 of Strict", () => {
+    /** @scenario "Credits bought with release_strict_credits on pay for Strict checks" */
+    it("leaves $4", async () => {
+      const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: Date.UTC(2025, 0, 1) });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS, paysStrict: true });
+      world.spend({ requestId: "s1", atMs: NOW_MS - DAY_MS, usd: 1 });
+
+      const modelCalls = await world.credits.getModelCallPayer(ORG);
+
+      expect(modelCalls.balanceNanoUsd).toBe(4 * DOLLAR_NANO_USD);
+    });
+  });
+});
+
 describe("CreditBalanceService.getModelCallPayer", () => {
   describe("given $10 bought and $4 of model calls after it", () => {
     /** @scenario "An organisation with credits left pays from credits" */

@@ -101,6 +101,30 @@ Feature: Prepaid credits pay for calls to LangWatch models
       When the balance is read
       Then it is $8
 
+    @unit
+    Scenario: Credits bought with only release_model_credits on never pay for Strict checks
+      Given an organisation that accepted the Strict price long ago
+      And it bought $5 of credits while only release_model_credits was on
+      And Strict checks priced at $1 were recorded after the purchase
+      When the balance is read
+      Then it is $5, and the Strict meter bills the $1 as before
+      And Strict routing reads no credits to pay with
+
+    @unit
+    Scenario: Credits bought with release_strict_credits on pay for Strict checks
+      Given an organisation that accepted the Strict price
+      And it bought $5 of credits while release_strict_credits was on
+      And Strict checks priced at $1 were recorded after the purchase
+      When the balance is read
+      Then it is $4
+
+    @unit
+    Scenario: A checkout says whether its credits may pay for Strict checks
+      Given release_strict_credits is on or off for an organisation buying credits
+      When the paid checkout is recorded
+      Then the purchase pays for Strict checks only when release_strict_credits was on at checkout
+      And a checkout opened before this release, which never says, pays for Strict as it was sold
+
   Rule: The monthly bill charges only what credits did not pay
 
     @unit
@@ -124,6 +148,14 @@ Feature: Prepaid credits pay for calls to LangWatch models
       And its model calls were priced at $2 in January
       When January's Instant Evals meter is reported
       Then the meter total is $2
+
+    @unit
+    Scenario: Two meters with different windows never take the same credits twice
+      Given a usage-billed organisation that bought $10 of credits on January 1
+      And model calls priced at $1 on January 2 and $5 on January 21
+      And Strict checks priced at $6 on January 20, with the Strict price line added January 15
+      When January is reported
+      Then the two meters bill $2 between them: $12 of spend less the $10 credits paid
 
     @unit
     Scenario: A confirmed model call starts the month's report
