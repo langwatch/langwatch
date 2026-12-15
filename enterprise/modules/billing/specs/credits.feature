@@ -248,6 +248,13 @@ Feature: Prepaid credits are bought once and spent first
       And the same checkout delivered again stamps nothing more and tells ops nothing more
 
     @unit
+    Scenario: A checkout delivered again reads the payment once and stamps what it finds
+      Given a recorded credits purchase whose refund event never reached billing
+      When the same paid checkout is delivered again
+      Then billing reads the payment's standing at Stripe once, not twice
+      And it stamps the refund that read finds at our clock then, telling ops once
+
+    @unit
     Scenario: Any refund stops a purchase's remaining credit
       Given a $10 purchase with $6 left
       When part of its payment is refunded

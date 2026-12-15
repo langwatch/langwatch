@@ -15,6 +15,8 @@ export class MemoryStripePaymentsChannel extends StripePaymentsChannel {
     id: string;
     url: string;
   }[] = [];
+  /** Every payment whose standing was read, in order, once per read. */
+  readonly standingReads: string[] = [];
   private refusal: Error | undefined;
   private standingRefusal: Error | undefined;
   private readonly standings = new Map<string, BillingPaymentStanding>();
@@ -87,6 +89,7 @@ export class MemoryStripePaymentsChannel extends StripePaymentsChannel {
   }: {
     paymentIntentId: string;
   }): Promise<BillingPaymentStanding> {
+    this.standingReads.push(paymentIntentId);
     if (this.standingRefusal) throw this.standingRefusal;
     const read = this.standings.get(paymentIntentId) ?? UNTOUCHED;
     const change = this.afterRead.get(paymentIntentId);

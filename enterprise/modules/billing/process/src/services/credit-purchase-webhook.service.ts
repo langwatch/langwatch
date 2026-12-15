@@ -183,12 +183,12 @@ export class CreditPurchaseWebhookService {
   }): Promise<CreditWebhookRouting> {
     const { payment_intent: intent, invoice } = session;
     const paymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
-    // Read before recording: credit is never spendable while a refund or chargeback may be unseen.
+    // Read before recording: a refund or chargeback Stripe already reports is never spendable.
     const standing = paymentIntentId
       ? await this.options.payments.getPaymentStanding({ paymentIntentId })
       : null;
     const purchasedAt = this.now();
-    // Written with the row, so a refunded or charged-back payment is never spendable for a moment.
+    // Written with the row; one landing during the write is stamped by the read after it.
     const initial = standing ? { standing: creditStandingOf({ standing, at: purchasedAt }) } : {};
     const { purchase, recorded } = await this.options.purchases.recordPaid({
       ...initial,
@@ -216,14 +216,18 @@ export class CreditPurchaseWebhookService {
       });
       await this.alertStanding({ eventId, purchase });
     }
-    // Read again after the write: a refund, dispute or win that found no row meanwhile is here.
+    // A new row reads again: a reversal that found no row meanwhile is here. A replay's row
+    // existed before its one read, so anything after that read finds the row itself.
     if (purchase.stripePaymentIntentId) {
       await this.stampStanding({
         eventId,
         stripePaymentIntentId: purchase.stripePaymentIntentId,
-        standing: await this.options.payments.getPaymentStanding({
-          paymentIntentId: purchase.stripePaymentIntentId,
-        }),
+        standing:
+          recorded || !standing
+            ? await this.options.payments.getPaymentStanding({
+                paymentIntentId: purchase.stripePaymentIntentId,
+              })
+            : standing,
       });
     }
     // Restated on a replay from the stored row, so a fact lost before is sent again, as one.

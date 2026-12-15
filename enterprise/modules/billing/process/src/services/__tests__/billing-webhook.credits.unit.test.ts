@@ -622,6 +622,41 @@ describe("given the Stripe callback with credits composed", () => {
       ]);
     });
 
+    /** @scenario "A dispute won before the purchase is recorded keeps the credit when the opening comes late" */
+    it("writes a win read before the purchase with it, so an opening during the write stops nothing", async () => {
+      const won = { id: "dp_1", payment_intent: "pi_credits_1", status: "won" };
+      const wonStanding = { refunded: false, disputeStatuses: ["won"] };
+      payments.standing({ paymentIntentId: "pi_credits_1", standing: wonStanding });
+      payments.changeAfterNextRead({
+        paymentIntentId: "pi_credits_1",
+        standing: wonStanding,
+        land: async () =>
+          payments.changeAfterNextRead({
+            paymentIntentId: "pi_credits_1",
+            standing: wonStanding,
+            land: async () => {
+              clock = RECORDED_AT.add({ seconds: 1 });
+              const opening = chargeEvent("charge.dispute.created", {
+                ...won,
+                status: "needs_response",
+              });
+              await webhook().handleEvent(opening);
+            },
+          }),
+      });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      const [purchase] = store.creditPurchases;
+      expect(purchase).toMatchObject({ state: "kept", refundedAt: null });
+      expect(purchase?.disputedAt?.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(purchase?.keptAt?.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "dispute_won",
+      ]);
+    });
+
     /** @scenario "A refund or chargeback that lands while the purchase is written still stops it" */
     it.each([
       {
@@ -667,6 +702,29 @@ describe("given the Stripe callback with credits composed", () => {
         expect(host.creditsAlerts.map((each) => each.event)).toEqual(["purchase_recorded", alert]);
       },
     );
+
+    /** @scenario "A checkout delivered again reads the payment once and stamps what it finds" */
+    it("reads Stripe once on a replay and stamps the refund that read finds", async () => {
+      await webhook().handleEvent(checkoutEvent());
+      const readsOnFirstDelivery = payments.standingReads.length;
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputeStatuses: [] },
+      });
+      clock = RECORDED_AT.add({ hours: 1 });
+
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(readsOnFirstDelivery).toBe(2);
+      expect(payments.standingReads).toHaveLength(3);
+      const [purchase] = store.creditPurchases;
+      expect(purchase).toMatchObject({ state: "refunded_by_stripe" });
+      expect(purchase?.refundedAt?.toString()).toBe("2026-12-14T11:05:00Z");
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "refunded",
+      ]);
+    });
 
     it("keeps a purchase whose dispute is won while it is written", async () => {
       payments.standing({
