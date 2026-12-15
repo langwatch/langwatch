@@ -39,6 +39,7 @@ import { assertStoredRowWithinLimit } from "../rules/dataset-row-limits.rules.ts
 import {
   matchesDatasetSearch,
   refuseSearchScan,
+  type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
 import {
@@ -132,7 +133,7 @@ export class DatasetContentService implements DatasetContent {
     projectId: string;
     page: number;
     limit: number;
-    search: string;
+    search: DatasetRowSearch;
     caps: DatasetSearchCaps;
   }): Promise<DatasetRecordPage> {
     const { dataset, caps } = input;

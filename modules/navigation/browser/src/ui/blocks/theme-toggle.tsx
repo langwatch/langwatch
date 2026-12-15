@@ -1,7 +1,7 @@
 import { useColorModeValue } from "@langwatch/design-system/color-mode";
 import { Box, chakra, HStack } from "@langwatch/design-system/primitives";
 import { useTheme } from "next-themes";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { LuMonitor, LuMoon, LuSun } from "react-icons/lu";
 
 import { MENU_ITEM_HEIGHT } from "./side-menu-link.tsx";
@@ -18,8 +18,28 @@ const themeOptions: { value: ThemeOption; icon: ReactNode }[] = [
   { value: "dark", icon: <LuMoon size={15} /> },
 ];
 
+/** The rail's button and the open menu's radios replace each other; focus held in one moves on. */
+function useFocusAcrossVariants(showLabel: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  const isFocused = useRef(false);
+  useEffect(() => {
+    if (!isFocused.current || ref.current?.contains(document.activeElement)) return;
+    ref.current?.querySelector<HTMLElement>("button, input:checked")?.focus();
+  }, [showLabel]);
+  return {
+    ref,
+    onFocus: () => {
+      isFocused.current = true;
+    },
+    onBlur: () => {
+      isFocused.current = false;
+    },
+  };
+}
+
 export const ThemeToggle = ({ showLabel = true }: ThemeToggleProps) => {
   const { theme, setTheme } = useTheme();
+  const focusProps = useFocusAcrossVariants(showLabel);
 
   const selectedIndex = themeOptions.findIndex((o) => o.value === theme);
   const safeIndex = selectedIndex === -1 ? 0 : selectedIndex;
@@ -40,7 +60,8 @@ export const ThemeToggle = ({ showLabel = true }: ThemeToggleProps) => {
 
   if (!showLabel) {
     return (
-      <Box width="full" py={1}>
+      // As tall as the open menu's control, so the entries above stay under the pointer.
+      <Box width="full" py={3} {...focusProps}>
         <HStack
           as="button"
           width="auto"
@@ -64,7 +85,7 @@ export const ThemeToggle = ({ showLabel = true }: ThemeToggleProps) => {
   }
 
   return (
-    <Box width="full" px={2} py={3}>
+    <Box width="full" px={2} py={3} {...focusProps}>
       <HStack
         role="radiogroup"
         aria-label="Theme"
