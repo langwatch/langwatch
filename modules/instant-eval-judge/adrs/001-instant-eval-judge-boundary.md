@@ -141,7 +141,22 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
   Unset, the hosted classifier is priced at its published rate.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
-  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs.
+  LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one
+  unset falls back to the platform's own key for its provider: `OPENAI_API_KEY` for Decisions and
+  OpenAI, `ANTHROPIC_API_KEY` for Anthropic, `GEMINI_API_KEY` for Gemini. Its own name wins when set.
+
+  - The fallback applies where `isLangWatchJudgeHost` is true: LangWatch Cloud, and also a
+    development checkout (`NODE_ENV=development`). On a checkout, a developer's own `OPENAI_API_KEY`
+    (and the Anthropic and Gemini ones) feeds the legs whenever a route table is set locally. A
+    self-hosted production install builds no leg, even with the platform keys set.
+  - Before a route table is set on Cloud, confirm the platform OpenAI key can call the Decisions
+    endpoint. The fallback means the Decisions leg is always built there, so the boot check "no
+    decisions key or channel on this install" can no longer catch a platform key without Decisions
+    access. Each Decisions call then fails (`classifier_failed`) and fails over to the next backend
+    in the table, usually an LLM: slower and dearer for the customer. Setting
+    `INSTANT_EVAL_DECISIONS_API_KEY` to a key that has access restores the separate key.
+  - Trade-off: the legs share rate limits with model-provider's and evaluations' platform calls, and
+    the provider invoices no longer separate judge spend from the rest.
 
 ## Errors
 

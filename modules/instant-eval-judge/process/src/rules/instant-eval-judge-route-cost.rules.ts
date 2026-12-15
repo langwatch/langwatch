@@ -7,6 +7,7 @@
 import {
   instantEvalCostUsd,
   type InstantEvalJudgeJob,
+  type InstantEvalPricing,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
@@ -190,6 +191,46 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
   );
 }
 
+/**
+ * The most one LLM tool call built by its caller can cost us (a scenario judge's verdict or turn
+ * decision): a token per byte of its prompt and tools at the dearer rate, plus its output cap.
+ * Infinite for an unpriced or non-LLM backend, so it is never sent unheld.
+ */
+export function instantEvalJudgeLlmCallWorstCaseNanoUsd({
+  backend,
+  table,
+  pricing,
+  system,
+  user,
+  tools,
+}: {
+  backend: string;
+  table: InstantEvalJudgeRouteTable;
+  pricing: InstantEvalJudgeRoutePricing;
+  system: string;
+  user: string;
+  tools: readonly unknown[];
+}): number {
+  const config = table.backends[backend];
+  const price = pricing.backends[backend];
+  if (!config || !price || !isInstantEvalJudgeLlmKind(config.kind)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const rates = price.longContext ? [price, price.longContext] : [price];
+  const inputRate = Math.max(...rates.map((rate) => rate.usdPerMillionInputTokens));
+  const outputRate = Math.max(...rates.map((rate) => rate.usdPerMillionOutputTokens));
+  const outputTokens = instantEvalLlmJudgeMaxOutputTokensOf({
+    wire: config.kind,
+    reasoningEffort: config.reasoningEffort,
+    maxOutputTokens: config.maxOutputTokens,
+  });
+  const bytes = utf8BytesOf(system) + utf8BytesOf(user) + utf8BytesOf(JSON.stringify(tools));
+  return ceilNanoUsd(
+    ((bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS) * inputRate + outputTokens * outputRate) *
+      NANO_USD_PER_MILLION_TOKENS_PER_USD,
+  );
+}
+
 /** The hosted classifier's worst case for a call the router does not route, priced as it is. */
 export function instantEvalJudgeClassifierWorstCaseNanoUsd({
   table,
@@ -211,10 +252,25 @@ export function instantEvalJudgeClassifierWorstCaseNanoUsd({
     const [backend] = priced;
     return instantEvalJudgeSendWorstCaseNanoUsd({ backend, table, pricing, job, text, questions });
   }
+  return instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions });
+}
+
+/** The hosted classifier's worst case for a call that carries no route, at the published rate. */
+export function instantEvalJudgeUnroutedWorstCaseNanoUsd({
+  text,
+  questions,
+  pricing,
+}: {
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+  pricing?: InstantEvalPricing | undefined;
+}): number {
   const bytes =
     fittedClassifierBytesOf({ text, questions }) + utf8BytesOf(JSON.stringify(questions));
   const inputTokens = bytes + INSTANT_EVAL_JUDGE_SEND_SLACK_TOKENS;
-  return ceilNanoUsd(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
+  return ceilNanoUsd(
+    instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) }) * NANO_USD_PER_USD,
+  );
 }
 
 const utf8 = new TextEncoder();

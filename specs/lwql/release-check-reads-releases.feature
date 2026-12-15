@@ -46,6 +46,13 @@ Feature: The Release check finds an application's releases where the application
     And Langy's model is not the change it compares around
 
   @integration
+  Scenario: The Release check's constant bound on its checks changes none of their rows
+    Given application traces on "v14" and then "v14.1" inside the period
+    And checks at each trace's time, and checks on the same traces before the period start and more than 7 days before it
+    When the Release check's checks query runs with its bound on the period start minus 7 days, and in its form without it
+    Then both return the same rows, with checks counted on both sides of the change
+
+  @integration
   Scenario: A version only Langy's traces carry is not a release of the application
     Given Langy traces that name a version the application never sent
     When the changes query runs under the application list

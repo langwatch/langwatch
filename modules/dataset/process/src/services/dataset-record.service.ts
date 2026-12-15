@@ -34,7 +34,7 @@ import {
   assertPageWithinLimit,
   assertWholeReadWithinLimits,
 } from "../rules/dataset-row-limits.rules.ts";
-import { normalizeDatasetSearch } from "../rules/dataset-search.rules.ts";
+import { buildDatasetRowSearch, isDatasetRowSearchActive } from "../rules/dataset-search.rules.ts";
 import { isDatasetRecordNotFound, sanitizedEntry } from "../rules/dataset-selection.rules.ts";
 import { isSingleFileDataset } from "../rules/dataset-single-file.rules.ts";
 import type { InlineAttachmentScope } from "./dataset-inline-attachment.service.ts";
@@ -130,8 +130,8 @@ export class DatasetRecordService {
         projectId: parsed.projectId,
       }));
     this.deps.assertReady(dataset);
-    const search = normalizeDatasetSearch(parsed.search);
-    if (search) {
+    const search = buildDatasetRowSearch(parsed);
+    if (isDatasetRowSearchActive(search)) {
       return this.search.searchRecords({ dataset, input: parsed, search });
     }
     const content = this.contentOf(dataset);
@@ -167,7 +167,7 @@ export class DatasetRecordService {
     });
     this.deps.assertReady(dataset);
     const content = this.contentOf(dataset);
-    if (content && !normalizeDatasetSearch(parsed.search)) {
+    if (content && !isDatasetRowSearchActive(buildDatasetRowSearch(parsed))) {
       return content.getDatasetPage({ dataset, input: parsed });
     }
     const page = await this.readRecordsPage(parsed, dataset);
