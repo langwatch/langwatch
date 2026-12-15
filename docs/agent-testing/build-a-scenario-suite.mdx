@@ -99,7 +99,7 @@ A run plan starts one run per scenario, per target, per repeat: 20 scenarios aga
 
 Use cheaper models for the user simulator and the judge on routine scenarios, with the simulator and judge models of the run plan, and give critical scenarios a strong judge with **Override models** on the scenario. Each run is a conversation of up to the scenario's maximum turns, and you pay for your agent's model calls plus those of the user simulator and the judge.
 
-To estimate the cost, run the plan once with a repeat count of 1 and read the **Total cost** in the run header. Divide it by the number of runs for the cost of one run, then multiply by the runs a schedule adds up to. For example, a 20-scenario plan that costs $0.80 per run and runs nightly against one target costs about $16 a night.
+To estimate the cost, run the plan once with a repeat count of 1 and read the **Total cost** in the run header. Divide it by the number of runs for the cost of one run, then multiply by the runs a schedule adds up to. For example, a 20-scenario plan that costs \$0.80 per run and runs nightly against one target costs about \$16 a night.
 
 What the platform shows, per run and per plan:
 
