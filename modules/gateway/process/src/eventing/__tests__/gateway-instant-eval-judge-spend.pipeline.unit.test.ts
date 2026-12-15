@@ -160,6 +160,28 @@ describe("given gateway's Instant Evals judge spend pipeline beside the judge's 
     });
   });
 
+  describe("when the judge's fact carries the output tokens the answer reported", () => {
+    /** @scenario "A System One call's spend row stores the output tokens its answer reports" */
+    it("writes them on the ledger row and keeps the price the fact gave", async () => {
+      const { eventing, append, recorded } = harness();
+
+      await append({ ...pricedFact(), outputTokens: 3 }, "evt-priced-output");
+      await vi.waitFor(() => expect(recorded).toHaveLength(1));
+
+      expect(recorded[0]).toMatchObject({
+        inputTokens: 1_000,
+        outputTokens: 3,
+        costNanoUsd: 100_000_000,
+      });
+      const command = pricedSpendCommandData(recorded[0] as GatewayPricedSpend);
+      expect(command).toMatchObject({
+        cost_nano_usd: 100_000_000,
+        usage: { input_tokens: 1_000, output_tokens: 3 },
+      });
+      await eventing.close();
+    });
+  });
+
   describe("when the judge records a run's priced spend", () => {
     /** @scenario "A run's ledger row is written from the judge's priced record" */
     /** @scenario "The record is billed against the project's organization and team" */
