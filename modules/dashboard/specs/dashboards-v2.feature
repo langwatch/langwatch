@@ -1442,6 +1442,23 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     # Existing members' My dashboards get the same star once, by migration: favourites had not
     # shipped, so none of them could have unpinned one
 
+  # A Lite Member seat reads boards but holds no analytics:create, so it cannot make one.
+  @integration
+  Scenario: AC160c A member who cannot make boards lands on a board the project lists
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project lists the board "Weekly review"
+    When they open /[project]/dashboards
+    Then "Weekly review" opens
+    And no board is made, so no access refusal shows
+
+  @integration
+  Scenario: AC160d A member who cannot make boards, in a project with none, is told so
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project lists no board
+    When they open /[project]/dashboards
+    Then the page says the project has no dashboards yet and to ask a teammate to make one
+    And no board is made
+
   @unit
   Scenario: AC160c A member who unpins My dashboard keeps it unpinned
     Given a member's My dashboard is pinned

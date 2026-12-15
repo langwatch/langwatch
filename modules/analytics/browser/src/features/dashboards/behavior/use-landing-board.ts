@@ -1,7 +1,7 @@
 /**
- * Opens the member's My dashboard, where `/[project]/dashboards` lands. A member who has
- * none gets it made, empty; the server stars it for them. The ref keeps a re-run effect
- * (React strict mode) from making a second.
+ * Opens the member's My dashboard, where `/[project]/dashboards` lands; one who has none gets
+ * it made and starred. One who may not make boards (Lite) opens the first board listed. The
+ * ref keeps a re-run effect (React strict mode) from making a second.
  */
 
 import { useEffect, useRef } from "react";
@@ -21,15 +21,17 @@ export function useLandingBoard() {
   const userId = host.userId();
   const { projectSlug, isLoading, loadError } = saved;
   const myId = myDashboardId({ boards: saved.boards, userId });
+  const mayCreate = host.hasPermission("analytics:create");
+  const landingId = myId ?? (mayCreate ? void 0 : saved.boards[0]?.id);
   const { mutate: createBoard } = create;
 
   useEffect(() => {
     if (!projectSlug || isLoading || loadError || userId === void 0) return;
-    if (myId !== void 0) {
-      host.navigate(dashboardsPath({ projectSlug, dashboardId: myId }), { replace: true });
+    if (landingId !== void 0) {
+      host.navigate(dashboardsPath({ projectSlug, dashboardId: landingId }), { replace: true });
       return;
     }
-    if (createRequested.current) return;
+    if (!mayCreate || createRequested.current) return;
     createRequested.current = true;
     createBoard(
       { projectId, name: MY_DASHBOARD_NAME },
@@ -41,7 +43,20 @@ export function useLandingBoard() {
         },
       },
     );
-  }, [host, utils, projectId, projectSlug, userId, isLoading, loadError, myId, createBoard]);
+  }, [
+    host,
+    utils,
+    projectId,
+    projectSlug,
+    userId,
+    isLoading,
+    loadError,
+    landingId,
+    mayCreate,
+    createBoard,
+  ]);
 
-  return { loadError, createError: create.error };
+  const nothingToOpen =
+    !mayCreate && Boolean(projectSlug) && !isLoading && !loadError && landingId === void 0;
+  return { loadError, createError: create.error, nothingToOpen };
 }

@@ -223,6 +223,33 @@ describe("the Dashboards screens", () => {
       });
     });
 
+    describe("when a member who may not make boards has no My dashboard", () => {
+      const READER = ["analytics:view", "cost:view", "traces:view"];
+
+      /** @scenario "AC160c A member who cannot make boards lands on a board the project lists" */
+      it("opens the first board the project lists, making none", async () => {
+        const server = boardsServer([listed({ id: "team-1", name: "Weekly review" })]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/team-1"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160d A member who cannot make boards, in a project with none, is told so" */
+      it("says the project has none yet, making none", async () => {
+        const server = boardsServer([]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        expect((await screen.findByTestId("dashboards-none-to-open")).textContent).toMatch(
+          /no dashboards in this project yet/i,
+        );
+        expect(host.navigations).toEqual([]);
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+    });
+
     describe("when the member opens one of their own boards", () => {
       it("titles the page with the board's name", async () => {
         renderDashboards({

@@ -14,7 +14,7 @@ let database: MemoryOrganizationDatabase;
 let service: OrganizationSettingsService;
 
 beforeEach(() => {
-  database = new MemoryOrganizationDatabase();
+  database = MemoryOrganizationDatabase.create();
   const now = nowInstant();
   database.organizations.set("org-1", {
     id: "org-1",
