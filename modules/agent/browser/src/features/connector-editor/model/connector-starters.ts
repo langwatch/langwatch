@@ -16,7 +16,7 @@ export const CALL_STARTER = `class Code:
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
         # Also return "state" to replace the run's state for later turns and teardown, and
-        # "changes", a list of sentences on what this turn changed, for the judge and the simulated user.
+        # "changes", sentences on what this turn changed, shown under the turn; the judge does not read them.
         return {"reply": f"You said: {input['message']}"}
 `;
 
