@@ -12,7 +12,11 @@ describe("the root langwatch entry", () => {
       langwatch.ExperimentNotFoundError,
       platformErrors.ExperimentNotFoundError,
     ],
-    ["ExperimentTimeoutError", langwatch.ExperimentTimeoutError, platformErrors.ExperimentTimeoutError],
+    [
+      "ExperimentTimeoutError",
+      langwatch.ExperimentTimeoutError,
+      platformErrors.ExperimentTimeoutError,
+    ],
     [
       "ExperimentRunFailedError",
       langwatch.ExperimentRunFailedError,

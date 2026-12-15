@@ -35,13 +35,17 @@ export function hasLangWatchOutput(span: Span): boolean {
 class LangWatchSpanInternal implements LangWatchSpan {
   constructor(private span: Span) {}
   setAttributes(attributes: SemConvAttributes): this {
-    if (intSemconv.ATTR_LANGWATCH_OUTPUT in attributes) spansWithLangWatchOutput.add(this.span);
+    if (attributes[intSemconv.ATTR_LANGWATCH_OUTPUT] !== undefined) {
+      spansWithLangWatchOutput.add(this.span);
+    }
     this.span.setAttributes(attributes);
     return this;
   }
 
   setAttribute(key: SemConvAttributeKey, value: AttributeValue): this {
-    if (key === intSemconv.ATTR_LANGWATCH_OUTPUT) spansWithLangWatchOutput.add(this.span);
+    if (key === intSemconv.ATTR_LANGWATCH_OUTPUT && value !== undefined) {
+      spansWithLangWatchOutput.add(this.span);
+    }
     this.span.setAttribute(key, value);
     return this;
   }

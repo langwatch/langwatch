@@ -22,8 +22,8 @@ import { NoOpLogger } from "../../../logger";
 import { initializeObservabilitySdkConfig, resetObservabilitySdkConfig } from "../../config";
 import type { DataCaptureMode } from "../../features/data-capture/types";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../../semconv/attributes";
-import { getLangWatchTracerFromProvider } from "../implementation";
 import type { LangWatchSpan } from "../../span";
+import { getLangWatchTracerFromProvider } from "../implementation";
 import type { LangWatchTracer } from "../types";
 
 describe("withActiveSpan() automatic input and output capture", () => {
@@ -115,7 +115,12 @@ describe("withActiveSpan() automatic input and output capture", () => {
       const question = { role: "user", content: "hi" };
       const answer = { role: "assistant", content: "hello" };
 
-      tracer.withActiveSpan("Pair", (_span, _q: typeof question, _a: typeof answer) => "ok", question, answer);
+      tracer.withActiveSpan(
+        "Pair",
+        (_span, _q: typeof question, _a: typeof answer) => "ok",
+        question,
+        answer,
+      );
 
       const input = inputOf(await finishedSpan("Pair"));
       expect(input).toMatchObject({ type: "list" });
@@ -205,6 +210,19 @@ describe("withActiveSpan() automatic input and output capture", () => {
 
       expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
         JSON.stringify({ type: "text", value: "redacted" }),
+      );
+    });
+
+    it("still records the result after an ignored undefined output write", () => {
+      const provider = new OpaqueSpanTracerProvider();
+
+      getLangWatchTracerFromProvider(provider, "opaque").withActiveSpan("IgnoredWrite", (span) => {
+        span.setAttributes({ [ATTR_LANGWATCH_OUTPUT]: undefined });
+        return "ok";
+      });
+
+      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
+        JSON.stringify({ type: "text", value: "ok" }),
       );
     });
 
@@ -323,6 +341,26 @@ describe("withActiveSpan() automatic input and output capture", () => {
       });
     });
 
+    it("runs the callback when one of several arguments cannot even be turned into text", async () => {
+      const unprintable = Object.assign(() => undefined, {
+        toString: () => {
+          throw new Error("no text for you");
+        },
+      });
+
+      const result = tracer.withActiveSpan(
+        "Unprintable",
+        (_span, _fn: typeof unprintable, label: string) => label,
+        unprintable,
+        "second",
+      );
+
+      const span = await finishedSpan("Unprintable");
+      expect(result).toBe("second");
+      expect(span.status.code).toBe(SpanStatusCode.OK);
+      expect(inputOf(span)).toMatchObject({ type: "list" });
+    });
+
     /** @scenario A value that cannot be serialised never breaks the caller */
     it("never throws for a BigInt argument or a toJSON that throws", async () => {
       const hostile = {
@@ -359,7 +397,11 @@ describe("withActiveSpan() automatic input and output capture", () => {
         },
       };
 
-      const result = unsampled.withActiveSpan("Unsampled", (_span, arg: typeof watched) => arg, watched);
+      const result = unsampled.withActiveSpan(
+        "Unsampled",
+        (_span, arg: typeof watched) => arg,
+        watched,
+      );
 
       expect(result).toBe(watched);
       expect(serialised).toBe(0);
@@ -368,10 +410,9 @@ describe("withActiveSpan() automatic input and output capture", () => {
 
   describe("when an existing caller types the call the 3.1 way", () => {
     it("keeps explicit generics, generic wrappers and defaulted parameters compiling", async () => {
-      const explicit: Promise<number> = tracer.withActiveSpan<(span: LangWatchSpan) => Promise<number>>(
-        "Explicit",
-        async () => 1,
-      );
+      const explicit: Promise<number> = tracer.withActiveSpan<
+        (span: LangWatchSpan) => Promise<number>
+      >("Explicit", async () => 1);
       const wrap = <F extends (span: LangWatchSpan) => unknown>(fn: F): ReturnType<F> =>
         tracer.withActiveSpan("Wrapped", fn);
       const defaulted: number = tracer.withActiveSpan("Defaulted", (_span, k = 3) => k);

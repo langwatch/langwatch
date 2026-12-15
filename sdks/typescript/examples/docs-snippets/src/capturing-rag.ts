@@ -59,11 +59,17 @@ await spans.flush();
 const rag = spans.span("My Custom RAG Process");
 const io = ioOf(rag?.attributes);
 console.log(`RAG span attributes: input=${shown(io.input)} output=${shown(io.output)}`);
-check("RAG span records its contexts", typeof rag?.attributes["langwatch.rag.contexts"] === "string");
+check(
+  "RAG span records its contexts",
+  typeof rag?.attributes["langwatch.rag.contexts"] === "string",
+);
 check(
   "RAG span input is the query",
   io.input === JSON.stringify({ type: "text", value: "What is LangWatch used for?" }),
 );
-check("RAG span output is the answer", io.output === JSON.stringify({ type: "text", value: answer }));
+check(
+  "RAG span output is the answer",
+  io.output === JSON.stringify({ type: "text", value: answer }),
+);
 
 await spans.shutdown();

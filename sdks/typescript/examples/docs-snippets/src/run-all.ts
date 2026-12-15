@@ -22,11 +22,17 @@ console.log(`langwatch ${sdkPackage.version} (${sdkSource})`);
 let failed = 0;
 for (const page of pages) {
   console.log(`\n== ${page}`);
-  const run = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL(page, import.meta.url))], {
-    encoding: "utf8",
-  });
+  const run = spawnSync(
+    process.execPath,
+    ["--no-warnings", fileURLToPath(new URL(page, import.meta.url))],
+    {
+      encoding: "utf8",
+    },
+  );
   const lines = `${run.stdout}${run.stderr}`.trim().split("\n");
-  const readable = lines.filter((line) => /^(PASS|FAIL|\w*Error:|\w[\w ]* (attributes|received):|Answer:)/.test(line));
+  const readable = lines.filter((line) =>
+    /^(PASS|FAIL|\w*Error:|\w[\w ]* (attributes|received):|Answer:)/.test(line),
+  );
   console.log(readable.join("\n"));
   if (run.status !== 0) failed++;
 }

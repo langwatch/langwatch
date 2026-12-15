@@ -1,5 +1,9 @@
 // Snippet from docs/evaluations/experiments/ci-cd.mdx (Error Handling)
-import { ExperimentNotFoundError, ExperimentRunFailedError, ExperimentTimeoutError } from "langwatch";
+import {
+  ExperimentNotFoundError,
+  ExperimentRunFailedError,
+  ExperimentTimeoutError,
+} from "langwatch";
 
 import { check } from "./harness.ts";
 
@@ -14,7 +18,8 @@ function describeFailure(error: unknown): string {
 
 check(
   "ExperimentNotFoundError is catchable",
-  describeFailure(new ExperimentNotFoundError("my-experiment")) === "Experiment not found - check the slug",
+  describeFailure(new ExperimentNotFoundError("my-experiment")) ===
+    "Experiment not found - check the slug",
 );
 check(
   "ExperimentTimeoutError is catchable",

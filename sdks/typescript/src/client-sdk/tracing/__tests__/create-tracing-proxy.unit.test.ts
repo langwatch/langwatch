@@ -1,12 +1,11 @@
-import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import {
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+  TracerProvider,
+} from "@opentelemetry/sdk-trace";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { NoOpLogger } from "../../../logger";
-import {
-  initializeObservabilitySdkConfig,
-  resetObservabilitySdkConfig,
-} from "../../../observability-sdk/config";
-
 import { getLangWatchTracerFromProvider, type LangWatchTracer } from "../../../observability-sdk";
 import {
   type MockTracer,
@@ -14,6 +13,10 @@ import {
   setupTestEnvironment,
   createDelayedPromise,
 } from "../../../observability-sdk/__tests__/test-utils";
+import {
+  initializeObservabilitySdkConfig,
+  resetObservabilitySdkConfig,
+} from "../../../observability-sdk/config";
 import { createTracingProxy } from "../create-tracing-proxy";
 
 describe("createTracingProxy", () => {

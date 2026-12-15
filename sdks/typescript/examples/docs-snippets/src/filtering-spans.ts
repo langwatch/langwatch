@@ -8,7 +8,10 @@ const exporters = [
   new LangWatchTraceExporter({ apiKey: "sk-lw-example" }),
   new LangWatchTraceExporter({ apiKey: "sk-lw-example", filters: [] }),
   new LangWatchTraceExporter({ apiKey: "sk-lw-example", filters }),
-  new LangWatchTraceExporter({ apiKey: "sk-lw-example", filters: [{ preset: "excludeHttpRequests" }] }),
+  new LangWatchTraceExporter({
+    apiKey: "sk-lw-example",
+    filters: [{ preset: "excludeHttpRequests" }],
+  }),
 ];
 check(
   "LangWatchTraceExporter loads from langwatch/observability",

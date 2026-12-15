@@ -38,7 +38,12 @@ function createSafeFallbackValue(value: unknown): string {
     }
   }
 
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    // A function or object whose toString() throws
+    return "[Non-Serializable]";
+  }
 }
 
 /**

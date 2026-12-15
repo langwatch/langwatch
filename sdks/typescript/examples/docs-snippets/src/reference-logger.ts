@@ -9,4 +9,7 @@ consoleLogger.info("Application started");
 const noOpLogger = new logger.NoOpLogger();
 noOpLogger.info("This is discarded");
 
-check("ConsoleLogger and NoOpLogger construct", consoleLogger !== undefined && noOpLogger !== undefined);
+check(
+  "ConsoleLogger and NoOpLogger construct",
+  consoleLogger !== undefined && noOpLogger !== undefined,
+);

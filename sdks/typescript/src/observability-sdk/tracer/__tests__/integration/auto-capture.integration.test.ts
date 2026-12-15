@@ -44,8 +44,12 @@ describe("withActiveSpan automatic capture through setupObservability", () => {
       );
 
       const span = await exportedSpan("GreetUser");
-      expect(span.attributes[ATTR_LANGWATCH_INPUT]).toBe('{"type":"json","value":{"name":"Alice"}}');
-      expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBe('{"type":"text","value":"Hello, Alice!"}');
+      expect(span.attributes[ATTR_LANGWATCH_INPUT]).toBe(
+        '{"type":"json","value":{"name":"Alice"}}',
+      );
+      expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBe(
+        '{"type":"text","value":"Hello, Alice!"}',
+      );
     });
   });
 
@@ -69,7 +73,9 @@ describe("withActiveSpan automatic capture through setupObservability", () => {
 
       const span = await exportedSpan("GreetUser");
       expect(span.attributes[ATTR_LANGWATCH_INPUT]).toBeUndefined();
-      expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBe('{"type":"text","value":"Hello, Alice!"}');
+      expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBe(
+        '{"type":"text","value":"Hello, Alice!"}',
+      );
     });
   });
 });

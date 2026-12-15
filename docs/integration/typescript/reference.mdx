@@ -1184,7 +1184,9 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  // Capture less in production; a span that handles secrets passes { dataCapture: "none" }
+  // Capture less in production. A span that handles secrets passes { dataCapture: "none" },
+  // which stops automatic capture only: explicit setInput and setOutput still record values,
+  // so pass them sanitised values in such spans, or leave those calls out.
   dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,

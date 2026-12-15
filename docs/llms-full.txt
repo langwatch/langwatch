@@ -66499,7 +66499,9 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  // Capture less in production; a span that handles secrets passes { dataCapture: "none" }
+  // Capture less in production. A span that handles secrets passes { dataCapture: "none" },
+  // which stops automatic capture only: explicit setInput and setOutput still record values,
+  // so pass them sanitised values in such spans, or leave those calls out.
   dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,
@@ -67010,6 +67012,8 @@ Input or output you set yourself with `span.setInput()` or `span.setOutput()` al
 </Note>
 
 The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it. When you upgrade from an earlier version, existing `withActiveSpan` callbacks start recording what they return. If a return value holds data you don't want in traces, set `dataCapture: "input"` or `"none"` for the app or for that span.
+
+`dataCapture` governs automatic capture only. Values you pass to `span.setInput()` and `span.setOutput()` are always recorded, also on a span with `dataCapture: "none"`, so pass sanitised values there.
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
