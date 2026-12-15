@@ -4,6 +4,8 @@
  * @see modules/dashboard/specs/dashboards-organization-area.feature
  */
 
+import { resolveUiFailureCopy } from "@langwatch/browser-host/feedback";
+import { UiProcedureRefusal } from "@langwatch/browser/testing-transport";
 import { toaster } from "@langwatch/design-system/toaster";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -123,6 +125,29 @@ describe("the Dashboards library's move", () => {
         ]),
       );
       expect(inputsTo(calls, "boards.move")).toHaveLength(1);
+      expect(screen.getByRole("dialog")).toBeVisible();
+      expect(dialog.getByRole("radio", { name: /Gateway/ })).toBeChecked();
+      expect(screen.queryByText('Moved "Shared board" to Gateway')).toBeNull();
+      expect(host.successes).toEqual([]);
+    });
+
+    /** @scenario "Move an Organization board to Gateway" */
+    it("says why the server refused the move, by the refusal's own code", async () => {
+      const { host, user } = renderLibrary({
+        listed: [SHARED],
+        answers: { "boards.move": new UiProcedureRefusal("dashboard_scope_author_only", 403) },
+      });
+
+      const dialog = await openMoveDialog({ user, name: "Shared board" });
+      await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
+      await user.click(dialog.getByRole("button", { name: "Move" }));
+
+      // The host shows the registry's title for a code it knows, over the screen's fallback.
+      await waitFor(() =>
+        expect(host.failures.map((failure) => resolveUiFailureCopy(failure).title)).toEqual([
+          "Only the person who made this dashboard can change its scope",
+        ]),
+      );
       expect(screen.getByRole("dialog")).toBeVisible();
       expect(dialog.getByRole("radio", { name: /Gateway/ })).toBeChecked();
       expect(screen.queryByText('Moved "Shared board" to Gateway')).toBeNull();

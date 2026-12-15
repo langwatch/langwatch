@@ -785,7 +785,7 @@ Feature: Organization-wide Dashboards area
     Then a toast says "Moved "<name>" to Gateway" with "Open"
     And it leaves the LLM Ops sidebar and shows in the Gateway sidebar without a page reload, in the same tab
     And its id, its address and its scope are unchanged
-    And if the server refuses, the dialog stays open with Gateway picked, an error says "Couldn't move the dashboard", and no "Moved" toast shows
+    And if the server refuses, the dialog stays open with Gateway picked, an error says why it was refused (or "Couldn't move the dashboard" when the server gives no reason), and no "Moved" toast shows
     # Evidence: screenshots of the toast and both sidebars, and the quoted board before and after
 
   @unit @integration
