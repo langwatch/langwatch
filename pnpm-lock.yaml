@@ -11284,6 +11284,9 @@ importers:
       '@langwatch/skills':
         specifier: workspace:*
         version: link:../../../skills
+      '@langwatch/test-harness':
+        specifier: workspace:*
+        version: link:../../../packages/test-harness
       '@langwatch/vitest-config':
         specifier: workspace:*
         version: link:../../../packages/vitest-config

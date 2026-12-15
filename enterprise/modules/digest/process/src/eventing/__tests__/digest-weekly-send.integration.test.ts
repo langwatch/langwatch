@@ -661,7 +661,7 @@ describe("the digest's A/B test (ADR-004)", () => {
       digest.world.clockOffsetMs = WAKE_AT - Date.now();
     });
 
-    /** @scenario "A staff test send is always the feed" */
+    /** @scenario "A staff test of what they'd get is the feed, whatever the member's arm" */
     it("sends the operator the feed", async () => {
       traced();
 
@@ -696,6 +696,70 @@ describe("the digest's A/B test (ADR-004)", () => {
       const links = [props?.everythingUrl, ...(props?.rows ?? []).map((row) => row.url)];
       expect(links.length).toBeGreaterThan(1);
       for (const link of links) expect(link).toContain(testTags);
+    });
+  });
+
+  describe("when staff send themselves the simple stats test of a feed member's email", () => {
+    beforeEach(() => {
+      digest.world.clockOffsetMs = WAKE_AT - Date.now();
+    });
+
+    /** @scenario "A staff stats test sends the simple stats email, whatever the member's arm" */
+    it("sends the operator the simple stats email and records no send", async () => {
+      expect(digestArm({ userId: MEMBER })).toBe("feed");
+      traced();
+
+      const templateId = await digest.sendTest({
+        organizationId: ORGANIZATION,
+        userId: MEMBER,
+        operatorId: OPERATOR,
+        template: "stats",
+      });
+
+      expect(templateId).toBe("digest-traces-week");
+      expect(digest.mail).toHaveLength(1);
+      expect(digest.mail[0]).toMatchObject({
+        to: emailOf(OPERATOR),
+        templateId: "digest-traces-week",
+        test: true,
+        props: { projectName: "Support bot", traces: 1_500 },
+      });
+      expect(recorded()).toEqual([]);
+    });
+
+    /** @scenario "A stats test where no visible project had traces is skipped, not sent" */
+    it("is refused as nothing to send, never falling back to the feed", async () => {
+      everyoneNearTheLimit();
+
+      await expect(
+        digest.sendTest({
+          organizationId: ORGANIZATION,
+          userId: MEMBER,
+          operatorId: OPERATOR,
+          template: "stats",
+        }),
+      ).rejects.toMatchObject({ code: "digest_nothing_to_send" });
+      expect(digest.mail).toEqual([]);
+    });
+
+    /** @scenario "A staff stats test is marked [Test] and carries the test campaign" */
+    it("marks its subject and tags its link with the test campaign", async () => {
+      traced();
+
+      await digest.sendTest({
+        organizationId: ORGANIZATION,
+        userId: MEMBER,
+        operatorId: OPERATOR,
+        template: "stats",
+      });
+
+      const [mail] = digest.mail;
+      expect(mail?.email.subject).toBe("[Test] Acme: Support bot sent 1,500 traces this week");
+      expect(mail?.props).toMatchObject({
+        tracesUrl:
+          `${BASE_URL}/support-bot/traces?utm_source=langwatch&utm_medium=email` +
+          "&utm_campaign=weekly-digest-test&utm_content=digest-traces-week&utm_term=simple-stats",
+      });
     });
   });
 });
