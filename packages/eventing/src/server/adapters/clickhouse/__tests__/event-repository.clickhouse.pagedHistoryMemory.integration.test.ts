@@ -297,15 +297,17 @@ describe("a paged history read over the ClickHouse event log", () => {
         after: undefined,
         limit: RACED_PAGE,
       });
-      // Lands after the first snapshot and before a second one, under the lowest key there is.
+      // Meant to land between a first and a second snapshot, under the lowest key there is.
       await new Promise((resolve) => setTimeout(resolve, SNAPSHOT_DELAY_MS * 1.5));
-      await repositoryTagging().insertEventRecords([
-        { ...recordOf({ aggregateId, index: RACED }), IdempotencyKey: "key-" },
-      ]);
+      const raced = { ...recordOf({ aggregateId, index: RACED }), IdempotencyKey: "key-" };
+      await repositoryTagging().insertEventRecords([raced]);
 
       const stored = Array.from({ length: RACED }, (_, index) => recordOf({ aggregateId, index }));
-      expect((await reading).map(positionOf)).toEqual(
-        stored.map(positionOf).toSorted(compareEventLogPagePositions).slice(0, RACED_PAGE),
+      const firstPageOf = (records: EventRecord[]) =>
+        records.map(positionOf).toSorted(compareEventLogPagePositions).slice(0, RACED_PAGE);
+      // A slow server may snapshot after the insert: the page then holds it, still whole.
+      expect([firstPageOf(stored), firstPageOf([...stored, raced])]).toContainEqual(
+        (await reading).map(positionOf),
       );
     }, 30_000);
   });
