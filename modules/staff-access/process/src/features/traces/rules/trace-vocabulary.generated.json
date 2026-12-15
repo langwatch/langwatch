@@ -1211,6 +1211,7 @@
     "SlackRejectedError",
     "SocketError",
     "SpanNotFoundError",
+    "SpendWriteDeadlineError",
     "SpoolDestinationUnsupportedError",
     "SpoolTooLargeError",
     "SsoActivationArrivalsUndecidedError",

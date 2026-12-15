@@ -271,7 +271,7 @@ type StatusCase = {
 };
 
 describe("creditPurchaseStatusAt", () => {
-  /** @scenario "Each purchase shows whether it is active, used, expired or disputed" */
+  /** @scenario "Each purchase shows whether it is active, used, expired, disputed or refunded" */
   it.each<StatusCase>([
     {
       state: "with money left",
