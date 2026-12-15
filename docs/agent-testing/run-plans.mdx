@@ -112,7 +112,7 @@ When your scenarios share test data in your own environment, such as a seeded ac
 
 Choose **Max parallel runs** under **Customize your run** in the run dialog, or set it when you edit the plan. The plan then starts that many runs only, and each next run once a run in flight finished.
 
-Set it to 1 to run the scenarios one at a time. Leave it empty for no limit.
+Set it to a whole number from 1 to 100. Set it to 1 to run the scenarios one at a time. The limit counts only the runs started together. Starting the plan again, from the dialog, the CLI or the API, before the last start finishes lets the two overlap, so wait for it to finish. Leave it empty for no limit.
 
 The plan keeps the setting for its next runs until you remove the block or clear the field.
 
@@ -123,6 +123,8 @@ The plan keeps the setting for its next runs until you remove the block or clear
 - During a rolling deploy, a worker still on the previous version may ignore the setting and queue every run at once. Do not rely on isolation while an upgrade is in progress.
 
 From the CLI, `--max-parallel <n>` runs one batch this way without changing the plan, and `--one-at-a-time` is the same as `--max-parallel 1`. In the API it is `maxParallel` on the run request, which overrides the plan's own setting for that batch.
+
+On the [code path](/agent-testing/best-practices/overview#which-path-fits-your-team), pytest or vitest runs the scenarios, so this setting does not apply: set parallelism in the test runner, for example with pytest-asyncio-concurrent groups or vitest's `describe.concurrent` and `maxConcurrency`.
 
 ## From the CLI and the API
 
