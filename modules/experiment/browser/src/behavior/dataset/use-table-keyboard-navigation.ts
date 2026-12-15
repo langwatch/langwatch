@@ -121,6 +121,10 @@ function selectNextCell({
   if (row !== undefined) setSelectedCell({ row, columnId: allColumns[0]!.id });
 }
 
+/** Keys typed in a feedback control (thumbs, popover) are that control's, not the grid's. */
+const isFromFeedbackControl = (event: KeyboardEvent): boolean =>
+  event.target instanceof Element && event.target.closest("[data-feedback-control]") !== null;
+
 /** Applies one keydown to the table's cell selection/editing state. A no-op
  *  while a cell is being edited or nothing is selected. */
 function handleTableKeyDown({
@@ -259,7 +263,8 @@ export const useTableKeyboardNavigation = ({
   const allColumns = buildNavigableColumns(datasetColumns, targets);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) =>
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (isFromFeedbackControl(event)) return;
       handleTableKeyDown({
         event,
         editingCell,
@@ -271,6 +276,7 @@ export const useTableKeyboardNavigation = ({
         setEditingCell,
         toggleRowSelection,
       });
+    };
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
