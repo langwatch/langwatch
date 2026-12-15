@@ -13,6 +13,7 @@ import {
   type ResultsViewApi,
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
+import { rerunQuestion } from "../../../model/experiments-v3/results-view-rerun.ts";
 import {
   DEFAULT_RESULTS_VIEW,
   gradableTargets,
@@ -213,16 +214,18 @@ function RerunConfirm({ api }: { api: ResultsViewApi }) {
   const shown = useRef(pendingRerun);
   if (pendingRerun) shown.current = pendingRerun;
   const pending = shown.current;
+  const question = rerunQuestion(pending ?? { rows: 0, cells: 0 });
   return (
     <ConfirmDialog
       open={pendingRerun !== undefined}
       onClose={cancelRerun}
       tone="default"
-      title={`Rerun ${pending?.rows} failed ${pending?.rows === 1 ? "row" : "rows"}?`}
-      description={`This makes ${pending?.cells} new calls, which may add to your model costs.`}
+      title={question.title}
+      description={question.description}
       confirmLabel="Rerun"
       onConfirm={confirmRerun}
       finalFocusEl={() =>
+        (pending?.openerId ? document.getElementById(pending.openerId) : null) ??
         document.querySelector<HTMLElement>('[data-testid="results-view-trigger"]')
       }
     />

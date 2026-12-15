@@ -9,6 +9,18 @@ export type FailedRowRun = { targetIds: string[]; rows: number[] };
 /** A rerun that would run more cells than this (a row on a target) asks before it starts. */
 export const RERUN_CONFIRM_ABOVE_CELLS = 25;
 
+/** The question asked before a large rerun: every cell reruns with all of its evaluators. */
+export const rerunQuestion = ({
+  rows,
+  cells,
+}: {
+  rows: number;
+  cells: number;
+}): { title: string; description: string } => ({
+  title: `Rerun ${rows} failed ${rows === 1 ? "row" : "rows"}?`,
+  description: `This reruns ${cells} ${cells === 1 ? "result" : "results"} with all their evaluators, which may add to your model costs.`,
+});
+
 /** What a rerun plan would run: the distinct rows, and the cells (row times target). */
 export const rerunSizeOf = (runs: FailedRowRun[]): { rows: number; cells: number } => ({
   rows: new Set(runs.flatMap((run) => run.rows)).size,

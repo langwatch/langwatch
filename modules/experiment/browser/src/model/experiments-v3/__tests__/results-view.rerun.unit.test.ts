@@ -3,7 +3,13 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { failedRowsByTarget, groupTargetsByRows, rerunOutcomeOf } from "../results-view-rerun.ts";
+import {
+  failedRowsByTarget,
+  groupTargetsByRows,
+  rerunOutcomeOf,
+  rerunQuestion,
+  rerunSizeOf,
+} from "../results-view-rerun.ts";
 import {
   evaluator,
   evaluators,
@@ -40,6 +46,38 @@ describe("given failed rows to rerun", () => {
           { targetId: "b", rowIndices: [2] },
         ]),
       ).toEqual([{ targetIds: ["a", "b"], rowIndices: [2] }]);
+    });
+  });
+
+  describe("when a rerun is sized", () => {
+    /** @scenario "The dialog counts the cells the run would make" */
+    it("counts a row once and every row on every target as a cell", () => {
+      const rows = (from: number, to: number) =>
+        Array.from({ length: to - from + 1 }, (_, i) => from + i);
+      expect(
+        rerunSizeOf([
+          { targetIds: ["a"], rows: rows(0, 19) },
+          { targetIds: ["b"], rows: rows(10, 29) },
+        ]),
+      ).toEqual({ rows: 30, cells: 40 });
+      expect(rerunSizeOf([{ targetIds: ["a", "b"], rows: rows(0, 4) }])).toEqual({
+        rows: 5,
+        cells: 10,
+      });
+    });
+
+    /** @scenario "A large rerun asks before anything is sent" */
+    it("words the question for one result and for many", () => {
+      expect(rerunQuestion({ rows: 30, cells: 40 })).toEqual({
+        title: "Rerun 30 failed rows?",
+        description:
+          "This reruns 40 results with all their evaluators, which may add to your model costs.",
+      });
+      expect(rerunQuestion({ rows: 1, cells: 1 })).toEqual({
+        title: "Rerun 1 failed row?",
+        description:
+          "This reruns 1 result with all their evaluators, which may add to your model costs.",
+      });
     });
   });
 

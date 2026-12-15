@@ -185,6 +185,7 @@ Feature: Workbench results filter, sort and rerun failed
     When a target or a dataset cell is edited while the first run streams
     Then the second run is sent with the edited target and cell
 
+  @unit
   @integration
   Scenario: A large rerun asks before anything is sent
     Given failed rows that would run more than 25 cells
@@ -197,6 +198,7 @@ Feature: Workbench results filter, sort and rerun failed
     When I choose rerun failed
     Then the run starts without a question
 
+  @unit
   @integration
   Scenario: The dialog counts the cells the run would make
     Given rows that failed on two targets
@@ -212,8 +214,26 @@ Feature: Workbench results filter, sort and rerun failed
   @integration
   Scenario: A large rerun is not run from a stale plan
     Given the rerun dialog is open
-    When the failed rows change and I confirm
+    When the failed rows or the number of rows change and I confirm
     Then nothing is sent
+
+  @integration
+  Scenario: A switch of dataset closes the question
+    Given the rerun dialog is open
+    When the active dataset changes
+    Then the dialog closes and nothing is sent
+
+  @integration
+  Scenario: Focus goes back to the control that opened the question
+    Given the rerun dialog was opened from the filter control or from a target header menu
+    When I cancel it
+    Then focus is on the control that opened it
+
+  @integration
+  Scenario: A large rerun reports for the evaluator that was picked
+    Given an evaluator filter is on and the rerun dialog is confirmed
+    When the run is done
+    Then the message counts the rows that pass for that evaluator
 
   @integration
   Scenario: A switch of experiment closes the question

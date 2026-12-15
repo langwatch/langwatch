@@ -52,6 +52,8 @@ export type PendingRerun = {
   rows: number;
   cells: number;
   plan: { scope: RerunScope; runs: FailedRowRun[]; rowCount: number };
+  /** The menu button that opened the question, so focus can go back to it. */
+  openerId?: string;
 };
 
 export type ResultsViewApi = {
@@ -256,7 +258,9 @@ const useRerunFailed = ({
       if (size.cells <= RERUN_CONFIRM_ABOVE_CELLS) {
         return startRerun({ runs, evaluatorId: scope.evaluatorId });
       }
-      setPendingRerun({ ...size, plan: { scope, runs, rowCount } });
+      // The menu is still open as its item is chosen: its button is where focus belongs after.
+      const opener = document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
+      setPendingRerun({ ...size, plan: { scope, runs, rowCount }, openerId: opener?.id });
     },
     [targets, evaluators, results, rowCount, startRerun],
   );
