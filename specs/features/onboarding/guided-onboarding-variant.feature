@@ -109,6 +109,12 @@ Feature: Guided onboarding variant
     Then it parses, and the block keeps its paths in order
 
   @unit
+  Scenario: sign-up data never records the models path
+    Given sign-up data for a new organization whose guided block holds the models path
+    When the organization is created, whatever the card's flag says
+    Then the block is kept without models, since no offer has been made to that organization yet
+
+  @unit
   Scenario: a malformed guided state on the organization reads as the empty default
     Given an organization whose stored guided state is not the expected shape
     When the guided state is read

@@ -58,6 +58,16 @@ export const guidedOnboardingStateSchema: GuidedOnboardingStateSchema =
   guidedOnboardingStateSchemaDefinition;
 export type GuidedOnboardingState = z.infer<typeof guidedOnboardingStateSchema>;
 
+/** The state as it is kept and answered where the `models` path is not offered. */
+export function guidedStateWithoutModels(state: GuidedOnboardingState): GuidedOnboardingState {
+  return {
+    ...state,
+    paths: state.paths.filter((path) => path !== "models"),
+    donePaths: state.donePaths.filter((path) => path !== "models"),
+    currentPath: state.currentPath === "models" ? undefined : state.currentPath,
+  };
+}
+
 export const EMPTY_GUIDED_ONBOARDING_STATE: GuidedOnboardingState = {
   paths: [],
   donePaths: [],
@@ -100,7 +110,12 @@ const signUpDataSchemaDefinition = z.object({
   yourRole: z.string().optional().nullable(),
   featureUsage: z.string().optional().nullable(),
   onboardingVariant: onboardingVariantSchema.optional().nullable(),
-  guidedOnboarding: guidedOnboardingStateSchema.optional().nullable(),
+  // Sign-up creates the organization, before its offer can be read, so it never records `models`:
+  // the value step does, where the card's flag is checked.
+  guidedOnboarding: guidedOnboardingStateSchema
+    .transform(guidedStateWithoutModels)
+    .optional()
+    .nullable(),
   ...attributionShape,
 });
 export interface SignUpDataSchema extends Named<typeof signUpDataSchemaDefinition> {}

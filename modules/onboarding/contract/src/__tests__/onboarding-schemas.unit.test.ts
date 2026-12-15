@@ -34,6 +34,24 @@ describe("signUpDataSchema", () => {
   });
 });
 
+describe("signUpDataSchema with the models path", () => {
+  /** @scenario "sign-up data never records the models path" */
+  it("leaves the models path out and keeps every other path", () => {
+    const { guidedOnboarding } = signUpDataSchema.parse({
+      guidedOnboarding: {
+        paths: ["models", "llmops"],
+        currentPath: "models",
+        donePaths: ["models"],
+        provider: "openai",
+      },
+    });
+
+    expect(guidedOnboarding).toEqual({ paths: ["llmops"], donePaths: [], provider: "openai" });
+    expect(signUpDataSchema.parse({})).toEqual({});
+    expect(signUpDataSchema.parse({ guidedOnboarding: null })).toEqual({ guidedOnboarding: null });
+  });
+});
+
 describe("parseGuidedOnboardingState", () => {
   /** @scenario "a malformed guided state on the organization reads as the empty default" */
   it("returns the empty default when the stored shape does not match", () => {

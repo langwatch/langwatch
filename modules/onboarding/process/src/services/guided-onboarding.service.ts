@@ -10,6 +10,7 @@ import {
   GuidedOnboardingPathUnknownError,
   guidedOnboardingRecordedEventNameSchema,
   guidedOnboardingRecordedStateSchema,
+  guidedStateWithoutModels,
   isGuidedPath,
   type GuidedOnboardingRecord,
   type GuidedOnboardingRecordedEventData,
@@ -58,15 +59,6 @@ const PATHS_WITHOUT_MODELS = GUIDED_PATHS.filter((path) => path !== "models");
 
 function hasModelsPath(state: GuidedOnboardingState): boolean {
   return [...state.paths, ...state.donePaths, state.currentPath].includes("models");
-}
-
-function withoutModelsPath(state: GuidedOnboardingState): GuidedOnboardingState {
-  return {
-    ...state,
-    paths: state.paths.filter((path) => path !== "models"),
-    donePaths: state.donePaths.filter((path) => path !== "models"),
-    currentPath: state.currentPath === "models" ? undefined : state.currentPath,
-  };
 }
 
 function assertGuidedPath(path: string): GuidedPath {
@@ -324,7 +316,7 @@ export class GuidedOnboardingService {
   }): Promise<GuidedOnboardingState> {
     if (!hasModelsPath(state)) return state;
     if (await this.isModelsPathOffered({ organizationId, userId })) return state;
-    return withoutModelsPath(state);
+    return guidedStateWithoutModels(state);
   }
 
   private record(organizationId: string): Promise<GuidedOnboardingRecord> {
@@ -353,7 +345,7 @@ export class GuidedOnboardingService {
       organizationId,
       record: { state: next, variant: previous.variant },
     });
-    const shown = isModelsHidden ? withoutModelsPath : (full: GuidedOnboardingState) => full;
+    const shown = isModelsHidden ? guidedStateWithoutModels : (full: GuidedOnboardingState) => full;
     const state = shown(next);
     await this.publish({
       organizationId,
