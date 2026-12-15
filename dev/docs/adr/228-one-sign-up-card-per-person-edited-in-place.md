@@ -18,7 +18,7 @@
   new-organisation card (`organization-initialization.service.ts:152`). Identity posts a fourth kind for SSO joins
   (`sso-arrival.service.ts:361`). They disagree ("allowed", then "under review"), print their words twice
   (`packages/internal-slack/src/notice.ts:80-86`) and hide who decided.
-- Every one posts through an incoming webhook (`SLACK_CHANNEL_SIGNUPS`, `packages/secrets/src/shared-secrets.ts:76`).
+- Every one posts through an incoming webhook (`SLACK_CHANNEL_SIGNUPS`, `packages/secrets/src/shared-secrets.ts:82`).
   A webhook can only post: no edit, no thread, no message id back.
 - Ops already posts through the Slack Web API with a bot token
   (`modules/ops/process/src/channels/http/http.slack-alert.channel.ts:41`, token

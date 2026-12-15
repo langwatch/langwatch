@@ -565,8 +565,7 @@ export function installDigest(
       await spec.run(spec.schema.parse(payload), context(DIGEST_MEMBER_SEND_PROCESS_NAME));
     },
     /** An operator's test of a member's last week, as the app asks it once ops admitted them. */
-    sendTest: (input: { organizationId: string; userId: string; operatorId: string }) =>
-      sends.sendTest(input),
+    sendTest: (input: Parameters<DigestSendService["sendTest"]>[0]) => sends.sendTest(input),
     /** An operator's tests of their own week in every organization, once ops admitted them. */
     sendMyTests: (input: { operatorId: string }) => tests.sendMyTests(input),
     /** An operator's tests of another person's week, found by address, once ops admitted them. */
