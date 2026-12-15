@@ -346,7 +346,7 @@ describe("ExperimentResultFeedbackService", () => {
 
   /** @scenario "An erased author's verdict lists without a name" */
   it("lists an erased author as absent", async () => {
-    const { service, feedback } = await build({ run_1: [cell()] });
+    const { service } = await build({ run_1: [cell()] });
     await rate(service, ANA);
 
     await service.forgetUser({ userId: ANA.id, erasedProjectIds: [] });

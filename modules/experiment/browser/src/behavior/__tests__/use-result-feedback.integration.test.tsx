@@ -176,8 +176,7 @@ describe("useResultFeedback", () => {
     await waitFor(() => expect(ownVerdictOf(result)?.verdict).toBe("up"));
   });
 
-  // This suite runs without the React Compiler, so every render makes new inputs and callbacks.
-  it("reads once and keeps a pending write however often the table renders", async () => {
+  it("reads once, keeps its index and keeps a pending write however often the table renders", async () => {
     let answer: (response: Response) => void = () => {};
     const server = fakeServer({
       list: () => [entry({ id: "fb-other", traceId: "trace-2", rowIndex: 1 })],
@@ -187,10 +186,12 @@ describe("useResultFeedback", () => {
     await waitFor(() => expect(result.current.index.size).toBe(1));
     const readsOf = () =>
       server.calls.filter((call) => call.path === "experiments.listResultFeedback").length;
-    const { rate } = result.current;
+    const { index, rate } = result.current;
 
     for (let render = 0; render < 5; render += 1) rerender({ runId: "run-1" });
     expect(readsOf()).toBe(1);
+    // The React Compiler holds it, so a render does not index every verdict again.
+    expect(result.current.index).toBe(index);
 
     // The callback of an earlier render still writes.
     let saving: Promise<boolean> = Promise.resolve(false);
