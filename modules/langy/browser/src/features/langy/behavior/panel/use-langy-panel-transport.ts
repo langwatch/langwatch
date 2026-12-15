@@ -246,6 +246,8 @@ export function langyTurnContext({
 function landedAfterPageLeft(ids: { conversationId: string; turnId: string }): boolean {
   const store = useLangyStore.getState();
   if (!store.awaitingFirstSend?.leftForPage) return false;
+  // The open chat's own send names its conversation: the left send is a create.
+  if (ids.conversationId === store.activeConversationId) return false;
   // Before the note: ending the wait otherwise hands its queue back to the page's chat.
   useLangyMessageQueue.getState().adoptLeftFirstSend(ids.conversationId);
   store.noteLeftFirstSend(ids);
@@ -271,12 +273,20 @@ function idsLandElsewhere({
  * A first send a page left failed: nothing fails on the page's chat, and its words wait held in
  * the new chat's queue, where the words queued behind it come back too (ADR-232 d10).
  */
-function failedAfterPageLeft(lastSentTextRef: RefObject<string | null>): boolean {
+function failedAfterPageLeft({
+  sentTo,
+  lastSentTextRef,
+}: {
+  sentTo: string | null;
+  lastSentTextRef: RefObject<string | null>;
+}): boolean {
   const store = useLangyStore.getState();
-  if (!store.awaitingFirstSend?.leftForPage) return false;
-  const text = lastSentTextRef.current;
-  lastSentTextRef.current = null;
-  if (text) holdUnsent({ text, conversationId: null });
+  const waiting = store.awaitingFirstSend;
+  // A send that continued a conversation is another chat's: the left send is a create.
+  if (!waiting?.leftForPage || sentTo !== null) return false;
+  // Another chat's send since then holds its own words there, kept for its own failure.
+  if (lastSentTextRef.current === waiting.text) lastSentTextRef.current = null;
+  if (waiting.text) holdUnsent({ text: waiting.text, conversationId: null });
   store.abandonLeftFirstSend();
   return true;
 }
@@ -361,7 +371,10 @@ export function useLangyPanelTransport({
           const store = useLangyStore.getState();
           sentScopeRef.current = store.activeConversationScope;
           // What a first send asks to be is read now: a page later picks for its own chat.
-          store.recordSend({ visibility: turnContextRef.current?.visibility });
+          store.recordSend({
+            visibility: turnContextRef.current?.visibility,
+            text: lastSentTextRef.current,
+          });
         },
         onIds: ({ conversationId, turnId, projectId: sentFrom }) => {
           // The conversation exists either way, so a kickoff still learns which one it made.
@@ -395,7 +408,8 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: () => failedAfterPageLeft(lastSentTextRef),
+        onSendFailed: ({ conversationId }) =>
+          failedAfterPageLeft({ sentTo: conversationId, lastSentTextRef }),
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
           followNavigateInstruction({

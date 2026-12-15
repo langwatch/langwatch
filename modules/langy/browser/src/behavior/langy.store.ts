@@ -464,8 +464,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   conversationEpoch: number;
   /** A new chat's first send whose ids have not arrived yet (ADR-232, decision 10). */
   awaitingFirstSend: LangyAwaitingFirstSend | null;
-  /** A send starts; one from a new chat is kept with the visibility it asks for. */
-  recordSend: (args: { visibility?: LangyConversationVisibility }) => void;
+  /** A send starts; one from a new chat is kept with the visibility it asks for and its words. */
+  recordSend: (args: { visibility?: LangyConversationVisibility; text?: string | null }) => void;
   /** The first send's ids arrived after a page left it: noted as sent, never opened here. */
   noteLeftFirstSend: (args: { conversationId: string; turnId: string }) => void;
   /** A left first send's turn whose Stop was pressed before its ids arrived, still to stop. */
@@ -486,6 +486,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
 /** A new chat's first send whose ids have not arrived. */
 type LangyAwaitingFirstSend = Readonly<{
   visibility: LangyConversationVisibility | undefined;
+  /** Its words, handed back if it fails after a page left it; another chat may send meanwhile. */
+  text: string | null;
   /** A page started its own chat since, so the late ids are not opened here. */
   leftForPage: boolean;
   /** Stop was pressed for it; kept here too, as the chat on screen may reset its turn phase. */
@@ -561,7 +563,12 @@ function pageChatStarted(state: LangyState): Partial<LangyState> {
     // AFTER the spread: emptyConversationState() nulls `draftVisibility`.
     draftVisibility: PAGE_STARTED_VISIBILITY,
     askOrigin: null,
-    awaitingFirstSend: waiting && { ...waiting, leftForPage: true },
+    // A Stop pressed for it before the page came is kept with it, as this chat's phase resets.
+    awaitingFirstSend: waiting && {
+      ...waiting,
+      leftForPage: true,
+      stopPending: waiting.stopPending || state.stopPending,
+    },
     // The reader expects to keep typing in the panel they just opened.
     composerFocusRequested: true,
   };
@@ -573,11 +580,8 @@ function pageChatStarted(state: LangyState): Partial<LangyState> {
  */
 function draftChatStarted(state: LangyState): Partial<LangyState> {
   const { turnPhase, activeTurnId, settledTurnId, backendSawTurnInFlight, stopPending } = state;
-  const pageChat = pageChatStarted(state);
-  const left = pageChat.awaitingFirstSend;
   return {
-    ...pageChat,
-    awaitingFirstSend: left && { ...left, stopPending: left.stopPending || stopPending },
+    ...pageChatStarted(state),
     turnPhase,
     activeTurnId,
     settledTurnId,
@@ -593,22 +597,34 @@ export function isFirstSendShown(
   return s.activeConversationId === null && s.awaitingFirstSend?.leftForPage === false;
 }
 
-/** A send starts: one from a new chat is kept, with the visibility it asks for. */
+/** A first send a page left waits for its own ids, whatever another chat's send or turn does. */
+function keptWhenLeft({
+  waiting,
+}: {
+  waiting: LangyAwaitingFirstSend | null;
+}): LangyAwaitingFirstSend | null {
+  return waiting?.leftForPage ? waiting : null;
+}
+
+/** A send starts: one from a new chat is kept, with the visibility it asks for and its words. */
 function sendRecorded({
   state,
   visibility,
+  text,
 }: {
   state: LangyState;
   visibility: LangyConversationVisibility | undefined;
+  text: string | null;
 }): Pick<LangyState, "awaitingFirstSend"> {
-  const fromNewChat = state.activeConversationId === null;
-  const sent = { visibility, leftForPage: false, stopPending: false };
-  return { awaitingFirstSend: fromNewChat ? sent : null };
+  if (state.activeConversationId !== null) {
+    return { awaitingFirstSend: keptWhenLeft({ waiting: state.awaitingFirstSend }) };
+  }
+  return { awaitingFirstSend: { visibility, text, leftForPage: false, stopPending: false } };
 }
 
 /** Only the page's chat ran on the left send's phase; another chat's running turn is its own. */
 function leftFirstSendAbandoned(s: LangyState): Partial<LangyState> {
-  return s.activeConversationId === null ? sendAbandoned(s) : { awaitingFirstSend: null };
+  return { ...(s.activeConversationId === null ? sendAbandoned(s) : {}), awaitingFirstSend: null };
 }
 
 /** The left first send's conversation is this tab's: unconfirmed, with what it was sent as. */
@@ -814,7 +830,7 @@ function beganTurn(
       isMinted && visibility
         ? { ...s.startedVisibility, [conversationId]: visibility }
         : s.startedVisibility,
-    awaitingFirstSend: null,
+    awaitingFirstSend: keptWhenLeft({ waiting: s.awaitingFirstSend }),
     turnStatus: null,
     turnStatusIsReadiness: false,
     turnProgress: null,
@@ -909,7 +925,7 @@ function stopWasDispatched(s: LangyState): Partial<LangyState> {
 function sendAbandoned(s: LangyState): Partial<LangyState> {
   return {
     ...reduceAbandonSend(s),
-    awaitingFirstSend: null,
+    awaitingFirstSend: keptWhenLeft({ waiting: s.awaitingFirstSend }),
     // Nothing ran, so nothing was interrupted.
     interruptedConversationId: s.activeTurnId === null ? null : s.interruptedConversationId,
   };
@@ -1149,7 +1165,8 @@ export const useLangyStore = defineSlice<LangyState>({
     scopeAnnounced: false,
     conversationEpoch: 0,
     awaitingFirstSend: null,
-    recordSend: ({ visibility }) => set((s) => sendRecorded({ state: s, visibility })),
+    recordSend: ({ visibility, text = null }) =>
+      set((s) => sendRecorded({ state: s, visibility, text })),
     noteLeftFirstSend: ({ conversationId, turnId }) =>
       set((s) => withFirstSendLeft({ state: s, conversationId, turnId })),
     leftTurnToStop: null,

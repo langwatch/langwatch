@@ -479,6 +479,32 @@ async function openRunningOtherChat({
   await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("active"));
 }
 
+const OTHER_QUESTION = "and how many refunds were triaged?";
+
+/**
+ * Opens the other chat, its answer long finished, and sends there. Opening stops this tab's
+ * stream, which useChat ends as ready, so the send truly goes out; returns that chat's turn.
+ */
+async function sendInIdleOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
+  listRunningOtherChat();
+  delete server.inFlight[OTHER_CHAT];
+  chatStop.mockImplementation(() => engine.set("ready"));
+  await user.click(screen.getByRole("button", { name: "Recent chats" }));
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }));
+  await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+  await waitFor(() => expect(engine.read()).toBe("ready"));
+  await user.clear(await screen.findByRole("textbox"));
+  await typeAndSend({ user, text: OTHER_QUESTION });
+  await waitFor(() =>
+    expect(requestsCarrying(OTHER_QUESTION)).toEqual([
+      expect.objectContaining({ path: "continueConversation", conversationId: OTHER_CHAT }),
+    ]),
+  );
+  await waitFor(() => expect(useLangyStore.getState().activeTurnId).not.toBeNull());
+  expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
+  return turnState();
+}
+
 /** Nothing is left that could send a Stop: no press waiting for a turn id, no kept Stop. */
 function expectNoStopLeftToSend() {
   const { stopPending, leftTurnToStop } = useLangyStore.getState();
@@ -764,6 +790,21 @@ describe("given a team member's first message in a new team chat is still sendin
     });
   });
 
+  describe("when they press Stop before the id arrives and a page then asks a question", () => {
+    /** @scenario A Stop pressed during the first send still stops it when a page asks a question */
+    it("stops the team chat's turn once its id arrives, and only that turn", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+      act(() => createLangyAsk().ask({ question: PAGE_QUESTION, askedFrom: ASKED_FROM }));
+      await landHeldIds(release);
+      await waitFor(() => expect(server.log).toHaveLength(2));
+
+      await expectOnlyTheTeamTurnStopped();
+    });
+  });
+
   describe("when a page writes a draft and they then press Stop before the id arrives", () => {
     /** @scenario Stop stays available for the waiting first send after a page writes a draft */
     it("shows Stop on the page's chat; it stops the team turn once the id arrives", async () => {
@@ -832,18 +873,9 @@ describe("given a team member's first message in a new team chat is still sendin
       const release = await sendOwnFirstMessageAndHold({ user });
       await stopOnPageChat({ user });
 
-      listRunningOtherChat();
-      // Its answer finished long ago, so nothing runs there and the composer is free.
-      delete server.inFlight[OTHER_CHAT];
-      await user.click(screen.getByRole("button", { name: "Recent chats" }));
-      await user.click(
-        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
-      );
-      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
-      await typeAndSend({ user, text: "and how many refunds were triaged?" });
+      await sendInIdleOtherChat({ user });
       await act(async () => release());
 
-      // Noted or opened, the team chat is this tab's unconfirmed one once its ids land.
       await waitFor(() =>
         expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
       );
@@ -851,6 +883,26 @@ describe("given a team member's first message in a new team chat is still sendin
       await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(1));
       await waitFor(expectNoStopLeftToSend);
       expect(stopsOf("turn-conv-1")).toHaveLength(1);
+    });
+  });
+
+  describe("when a page writes a draft, then they open another chat and send there", () => {
+    /** @scenario A first send a page left stays left when they send in another chat */
+    it("stays on that chat with its turn running; the team chat is only noted", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      seedPageDraft(createLangyAsk());
+
+      const openChatTurn = await sendInIdleOtherChat({ user });
+      await act(async () => release());
+
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+      expect(turnState()).toEqual(openChatTurn);
+      expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(useLangyStore.getState().startedVisibility[TEAM_CHAT]).toBe("team");
     });
   });
 
