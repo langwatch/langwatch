@@ -179,7 +179,7 @@ describe("given the analytics host mounted over the project in scope", () => {
     ])("reports $isPersonal for the project of $workspace", ({ isPersonal }) => {
       firstMessage.mockReturnValue({});
       scopeGraph.mockReturnValue({
-        data: [{ teams: [{ isPersonal, projects: [{ id: PROJECT.id }] }] }],
+        data: [{ teams: [{ isPersonal, projects: [PROJECT] }] }],
       });
 
       render(<PersonalProjectReader />, { wrapper: Harness });

@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-03 (updated 2026-12-01)
 
-**Status:** Proposed. The Connector is built on main, and this ADR records it. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below. Fixture types are superseded by [ADR-230](./230-scenario-fixtures-are-dropped.md): a connector declares none, and a stored `fixtureTypes` is kept and ignored.
+**Status:** Proposed. The Connector is built on main, and this ADR records it. What is built so far: phase 1, merged: the agent type, the runner, the form and the flag (https://github.com/langwatch/langwatch/pull/9274), with follow-ups https://github.com/langwatch/langwatch/pull/10138, https://github.com/langwatch/langwatch/pull/10148 and https://github.com/langwatch/langwatch/pull/10150. Langy's prod dogfood runs as a connector, per Langy's agent's report (see Build plan); Langy proposing connector blocks is not built. The owner may revisit the two gate decisions recorded below. Fixture types are superseded by [ADR-230](./230-scenario-fixtures-are-dropped.md): a connector declares none. Per the 2026-12-14 amendment to [ADR-230](./230-scenario-fixtures-are-dropped.md), `fixturesDatasetId` and `fixtureTypes` were removed: a stored config that carries them still loads, and the keys drop on its next save.
 
 ## What the owner asked for
 
@@ -50,7 +50,7 @@ Only how to reach their own API, in three places:
 
 - **Call** (required): a code block. It gets the scenario's message and the run state, sends it to the customer's API, and returns the reply.
 - **Setup** and **teardown** (optional): code blocks. Setup makes test data and returns a state, for example the id of a created account. Teardown removes it.
-- **Secrets and fixtures**: the project secrets the blocks may read (from the secrets manager), and optional fixture types: entity types whose JSON Schema defaults fill the fixtures a scenario leaves out.
+- **Secrets and fixtures**: the project secrets the blocks may read (from the secrets manager), and, as first built, optional fixture types (removed on 2026-12-14 per the ADR-230 amendment).
 
 LangWatch stores the blocks, hosts the wrapper around them, and runs them. The customer hosts nothing. A customer who wants to run it on their own side still has the SDKs (ADR-128).
 
@@ -65,8 +65,7 @@ LangWatch stores the blocks, hosts the wrapper around them, and runs them. The c
     setup?: Block;
     teardown?: Block;
     secretNames: string[];   // project secrets the blocks may read; nothing else travels
-    fixturesDatasetId?: string;   // deprecated and ignored; kept so stored configs read and save unchanged
-    fixtureTypes?: FixtureType[]; // entity types setup creates (up to 20): name, list, description, JSON Schema whose defaults fill what a scenario omits
+    // fixturesDatasetId and fixtureTypes: removed 2026-12-14 (ADR-230 amendment); stored keys drop on next save
     runParameters?: RunParameter[]; // from the base agent config (code.ts); blocks read them as `params`
     timeoutMs?: number;      // the call block's budget per turn; 6 s to MAX_CALL_TIMEOUT_MS (300 s)
   }
@@ -75,12 +74,12 @@ LangWatch stores the blocks, hosts the wrapper around them, and runs them. The c
 
   Blocks are Python only (`CONNECTOR_BLOCK_LANGUAGES`, `modules/agent/contract/src/config/connector.ts`). JavaScript and TypeScript wait on the WebAssembly ADR (number pending; `connector.ts` cites 183, which on main is a different ADR). See References.
 
-- **The scenario module owns run behaviour.** The target prefetch (`modules/scenario/process/src/features/prefetch/services/scenario-target-prefetch.service.ts`) reads the agent through `AgentApi`, the named secrets through `SecretApi.getValuesByName`. It reads no fixture rows from a dataset: `fixturesDatasetId` is deprecated and ignored on main. It puts the agent and the secrets on a new `ConnectorAgentData` in `scenario-execution-data.ts`. The connector target service (`scenario-connector-target.service.ts`, beside the prefetch) reads the flag and turns any refusal into a `refusal` on that data. `adapterDeclaresHooks` (`modules/scenario/process/src/rules/scenario-run-hooks.rules.ts`) counts a connector as hooked when it has a setup, a teardown or a refusal, so the gate below can record its refusal.
+- **The scenario module owns run behaviour.** The target prefetch (`modules/scenario/process/src/features/prefetch/services/scenario-target-prefetch.service.ts`) reads the agent through `AgentApi`, the named secrets through `SecretApi.getValuesByName`. It reads no fixture rows from a dataset: `fixturesDatasetId` was removed on 2026-12-14 (ADR-230 amendment). It puts the agent and the secrets on a new `ConnectorAgentData` in `scenario-execution-data.ts`. The connector target service (`scenario-connector-target.service.ts`, beside the prefetch) reads the flag and turns any refusal into a `refusal` on that data. `adapterDeclaresHooks` (`modules/scenario/process/src/rules/scenario-run-hooks.rules.ts`) counts a connector as hooked when it has a setup, a teardown or a refusal, so the gate below can record its refusal.
 - **The child gets its own target.** A new row `connector` in `SERIALIZED_AGENT_RUNTIMES`, a new `TARGET_RESOURCE_CLASS` and stop signal, and a new channel `HttpSerializedConnectorAgentChannel` beside `http.serialized-code-agent.channel.ts`. `hookTargetOf` (`scenario-child-execution.service.ts`) returns the connector's hook caller only when it declares a setup or a teardown (a refusal counts as a setup); a connector with only a call block runs unhooked, like any other agent. Every connector run goes to the Node child, as voice runs do, whatever it declares: the child choice (`modules/scenario/process/src/features/child/services/scenario-child-choice.service.ts`) does not send it to the Go runner, which has no connector runtime.
 
 ### Relationship to ADR-226
 
-ADR-226 (`dev/docs/adr/226-setup-inputs-are-declared-once-in-sdk-code.md`, proposed) says: "The Connector is the same SDK code, hosted by LangWatch, for teams without a server: no pasted code, no second schema." Until a connector is migrated, "the platform fill stays for it", which is the `fixtureTypes` fill built here. Once hosting ships, "pasted setup/teardown is frozen: it still runs and carries a 'legacy, read-only' badge." This ADR records the pasted-block Connector as built; ADR-226 decides where it goes next.
+ADR-226 (`dev/docs/adr/226-setup-inputs-are-declared-once-in-sdk-code.md`, proposed) says: "The Connector is the same SDK code, hosted by LangWatch, for teams without a server: no pasted code, no second schema." Until a connector is migrated, "the platform fill stays for it", which was the `fixtureTypes` fill built here; that fill and the field were removed on 2026-12-14 (ADR-230 amendment). Once hosting ships, "pasted setup/teardown is frozen: it still runs and carries a 'legacy, read-only' badge." This ADR records the pasted-block Connector as built; ADR-226 decides where it goes next.
 
 ### How a run goes
 

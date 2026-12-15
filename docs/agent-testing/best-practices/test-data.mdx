@@ -47,7 +47,7 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
-Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In a pytest fixture, generate one.
+Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In pytest setup code, generate one.
 
 **Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
 
@@ -65,7 +65,7 @@ The rules above hold everywhere. Where the code runs depends on your path.
 
 | Your setup | Create the data with | Runs in | Read more |
 |---|---|---|---|
-| Scenarios in pytest or vitest | A pytest fixture, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
+| Scenarios in pytest or vitest | The pytest test itself, or `beforeEach` and `afterEach` | Your test process | [Test an agent fully in code](/cookbooks/scenario-testing-in-code) |
 | Scenarios in the platform, agent connected with `connectAgent` or `@langwatch.connect_agent` | Setup and teardown hooks | Your agent's process, with its database and secrets | [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) |
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 

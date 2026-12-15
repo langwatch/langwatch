@@ -13,6 +13,7 @@ import type {
   DashboardSidebarPlacements,
 } from "@langwatch/dashboard-contract";
 
+import type { AnalyticsScopeGraph } from "../../../model/analytics-personal-project.ts";
 import {
   filterLibraryBoards,
   type LibrarySort,
@@ -190,23 +191,30 @@ export type StarOnArea = { key: string; label: string; sidebar: DashboardSidebar
 
 /**
  * What "Star on…" lists, in order: Dashboards, Coding agents, Governance and Gateway (those two
- * only where the member may open them), then each non-personal project they read, by name: the
- * projects their library names and those they may create in.
+ * only where the member may open them), then by name the non-personal projects that matter to
+ * this board: its own, the one in view, and any whose sidebar the member already starred it on.
  */
 export function starOnAreas({
-  boards,
-  storeProjects,
+  board,
+  inView,
+  starredOn,
   isPersonal,
   mayOpen,
 }: {
-  boards: readonly LibraryBoard[];
-  storeProjects: readonly DashboardProject[];
+  board: Pick<LibraryBoard, "project">;
+  /** The project in view, if any. */
+  inView: DashboardProject | undefined;
+  /** The projects whose LLM Ops sidebar the member added this board to, so it can be unticked. */
+  starredOn: readonly DashboardProject[];
   /** Whether a project is a personal one, mine or another member's; none is ever offered. */
   isPersonal: (projectId: string) => boolean;
   mayOpen: (area: "gateway" | "governance") => boolean;
 }): StarOnArea[] {
   const projects = new Map<string, DashboardProject>();
-  for (const project of [...storeProjects, ...boards.flatMap((board) => board.project ?? [])]) {
+  const offered = [board.project, inView, ...starredOn].filter(
+    (project) => project !== null && project !== void 0,
+  );
+  for (const project of offered) {
     if (!isPersonal(project.id)) projects.set(project.id, project);
   }
   const products: StarOnArea[] = [
@@ -224,6 +232,47 @@ export function starOnAreas({
       sidebar: { area: "llm-ops" as const, projectId: project.id },
     }));
   return [...products, ...inProjects];
+}
+
+/** A project as the dashboards name it, from any richer record of it. */
+export function dashboardProjectOf({ id, slug, name }: DashboardProject): DashboardProject {
+  return { id, slug, name };
+}
+
+/** The ids of the projects whose LLM Ops sidebar the member added the board to. */
+export function starredOnProjectIds({
+  boardId,
+  all,
+}: {
+  boardId: string;
+  all: AllSidebarPlacements;
+}): string[] {
+  return all.sidebars.flatMap(({ sidebar, addedIds }) =>
+    sidebar.area === "llm-ops" && addedIds.includes(boardId) ? [sidebar.projectId] : [],
+  );
+}
+
+/**
+ * The projects "Star on…" lists by id. The scope graph names every project the member may open,
+ * a superset of the projects the server accepts a star on; a project it no longer names is not
+ * listed, even one kept since the menu opened.
+ */
+export function starredOnProjects({
+  ids,
+  graph,
+}: {
+  ids: readonly string[];
+  graph: AnalyticsScopeGraph;
+}): DashboardProject[] {
+  const projects = new Map(
+    graph
+      .flatMap(({ teams }) => teams.flatMap((team) => team.projects))
+      .map((project) => [project.id, project]),
+  );
+  return ids.flatMap((id) => {
+    const found = projects.get(id);
+    return found ? [dashboardProjectOf(found)] : [];
+  });
 }
 
 /** Rows the Add existing table shows a page at a time. */
