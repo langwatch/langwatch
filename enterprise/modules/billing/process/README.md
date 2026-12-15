@@ -303,21 +303,21 @@ Contract `../contract/src/credits.trpc.ts:16`, router `src/transport/credits.trp
 
 ```typescript
 // credits.summary
-// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:106
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:108
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:98
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:100
 
 // credits.buy
-// Input: creditsBuyInputSchema, ../contract/src/credits.ts:117
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:119
 interface Input {
   organizationId: string;
   amountUsd: number;
   currency?: "USD" | "EUR";
   returnTo?: "billing" | "data_privacy";
 }
-// Output: creditsCheckoutSchema, ../contract/src/credits.ts:123
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:125
 interface Output {
   url: string;
 }
