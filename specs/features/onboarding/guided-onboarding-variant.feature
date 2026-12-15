@@ -202,6 +202,26 @@ Feature: Guided onboarding variant
     Then the request fails with the code "guided_onboarding_path_unknown"
 
   @integration
+  Scenario: the models path is unknown while it is not offered
+    Given "release_onboarding_models_card" is off for the person and the organization
+    When the models path is recorded, begun or completed, in the browser, over REST or by the CLI
+    Then the request fails with the code "guided_onboarding_path_unknown", naming the four other paths
+    And nothing is written, so a pod from before the path existed has nothing to drop
+
+  @integration
+  Scenario: the models path is offered by the card's flag, read for the person
+    When the models path is recorded
+    Then the flag is read for the organization with the person's id and email, as the browser reads it
+    And a project key with no user is read as the organization's administrator
+
+  @integration
+  Scenario: a stored models path is left out of what is read while it is not offered
+    Given an organization that stored the models path before the flag was turned off
+    When its guided state is read or written again
+    Then the answer and the announced fact hold every other path and fact, without models
+    And the stored pick is kept, so turning the flag on again brings it back
+
+  @integration
   Scenario: attaching a conversation records its id
     Given an organization in the guided variant
     When the conversation "conv_1" is attached

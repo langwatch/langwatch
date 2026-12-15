@@ -6,6 +6,7 @@ import { createLogger } from "@langwatch/observability";
  * @see specs/features/onboarding/guided-onboarding-variant.feature
  */
 import {
+  GUIDED_PATHS,
   GuidedOnboardingPathUnknownError,
   guidedOnboardingRecordedEventNameSchema,
   guidedOnboardingRecordedStateSchema,
@@ -44,6 +45,30 @@ interface GuidedOnboardingActor {
   readonly userId: string | undefined;
 }
 
+/**
+ * Whether this person is offered the `models` path. While it is off the path is unknown here as
+ * it is to a pod from before it existed, so no progress is written that such a pod would drop.
+ */
+type ModelsPathOffer = (input: {
+  organizationId: string;
+  userId: string | undefined;
+}) => Promise<boolean>;
+
+const PATHS_WITHOUT_MODELS = GUIDED_PATHS.filter((path) => path !== "models");
+
+function hasModelsPath(state: GuidedOnboardingState): boolean {
+  return [...state.paths, ...state.donePaths, state.currentPath].includes("models");
+}
+
+function withoutModelsPath(state: GuidedOnboardingState): GuidedOnboardingState {
+  return {
+    ...state,
+    paths: state.paths.filter((path) => path !== "models"),
+    donePaths: state.donePaths.filter((path) => path !== "models"),
+    currentPath: state.currentPath === "models" ? undefined : state.currentPath,
+  };
+}
+
 function assertGuidedPath(path: string): GuidedPath {
   if (!isGuidedPath(path)) throw new GuidedOnboardingPathUnknownError(path);
   return path;
@@ -61,21 +86,25 @@ function assertGuidedPaths(paths: readonly string[]): GuidedPath[] {
 export class GuidedOnboardingService {
   private readonly organizations: OrganizationApi;
   private readonly announce: GuidedOnboardingAnnouncer;
+  private readonly isModelsPathOffered: ModelsPathOffer;
   private readonly now: () => string;
 
   private constructor(options: {
     organizations: OrganizationApi;
     announce: GuidedOnboardingAnnouncer;
+    isModelsPathOffered: ModelsPathOffer;
     now: () => string;
   }) {
     this.organizations = options.organizations;
     this.announce = options.announce;
+    this.isModelsPathOffered = options.isModelsPathOffered;
     this.now = options.now;
   }
 
   static create(options: {
     organizations: OrganizationApi;
     announce: GuidedOnboardingAnnouncer;
+    isModelsPathOffered: ModelsPathOffer;
     now?: () => string;
   }): GuidedOnboardingService {
     return new GuidedOnboardingService({
@@ -84,9 +113,12 @@ export class GuidedOnboardingService {
     });
   }
 
-  async getState(actor: { organizationId: string }): Promise<GuidedOnboardingState> {
-    const record = await this.record(actor.organizationId);
-    return record.state;
+  async getState(actor: {
+    organizationId: string;
+    userId?: string | undefined;
+  }): Promise<GuidedOnboardingState> {
+    const { state } = await this.record(actor.organizationId);
+    return this.readable({ ...actor, state });
   }
 
   /**
@@ -96,9 +128,11 @@ export class GuidedOnboardingService {
    */
   async getStateWithVariant(actor: {
     organizationId: string;
+    userId?: string | undefined;
   }): Promise<GuidedOnboardingState & { variant: GuidedOnboardingRecord["variant"] }> {
     const record = await this.record(actor.organizationId);
-    return { ...record.state, variant: record.variant };
+    const state = await this.readable({ ...actor, state: record.state });
+    return { ...state, variant: record.variant };
   }
 
   /** The picks from the value screen, in order. The first one starts now. */
@@ -107,6 +141,7 @@ export class GuidedOnboardingService {
     { paths }: { paths: readonly string[] },
   ): Promise<GuidedOnboardingState> {
     const picked = assertGuidedPaths(paths);
+    await this.assertPathsOffered(actor, picked);
     return this.write(actor, {
       event: "paths_selected",
       payload: { paths: picked, primaryPath: picked[0] },
@@ -183,6 +218,7 @@ export class GuidedOnboardingService {
     { path }: { path: string },
   ): Promise<GuidedOnboardingState> {
     const known = assertGuidedPath(path);
+    await this.assertPathsOffered(actor, [known]);
     return this.write(actor, {
       event: "path_begun",
       payload: { path: known },
@@ -203,6 +239,7 @@ export class GuidedOnboardingService {
     { path }: { path: string },
   ): Promise<GuidedOnboardingState> {
     const known = assertGuidedPath(path);
+    await this.assertPathsOffered(actor, [known]);
     const current = await this.getState(actor);
     if (current.donePaths.includes(known)) return current;
     return this.write(actor, {
@@ -266,6 +303,30 @@ export class GuidedOnboardingService {
     });
   }
 
+  /** Refuses `models` as any unknown path is refused, at every door, while it is not offered. */
+  private async assertPathsOffered(
+    actor: GuidedOnboardingActor,
+    paths: readonly GuidedPath[],
+  ): Promise<void> {
+    if (!paths.includes("models") || (await this.isModelsPathOffered(actor))) return;
+    throw new GuidedOnboardingPathUnknownError("models", { knownPaths: PATHS_WITHOUT_MODELS });
+  }
+
+  /** The state as it is answered: a stored `models` is left out while it is not offered. */
+  private async readable({
+    organizationId,
+    userId,
+    state,
+  }: {
+    organizationId: string;
+    userId?: string | undefined;
+    state: GuidedOnboardingState;
+  }): Promise<GuidedOnboardingState> {
+    if (!hasModelsPath(state)) return state;
+    if (await this.isModelsPathOffered({ organizationId, userId })) return state;
+    return withoutModelsPath(state);
+  }
+
   private record(organizationId: string): Promise<GuidedOnboardingRecord> {
     return this.organizations.readGuidedOnboardingState({ organizationId });
   }
@@ -283,20 +344,26 @@ export class GuidedOnboardingService {
     },
   ): Promise<GuidedOnboardingState> {
     const previous = await this.record(organizationId);
+    // The stored picks are kept whole: turning the offer off for a while must not erase one.
     const next = mutate(previous.state);
     await this.organizations.writeGuidedOnboardingState({
       organizationId,
       record: { state: next, variant: previous.variant },
     });
+    const isModelsHidden =
+      (hasModelsPath(next) || hasModelsPath(previous.state)) &&
+      !(await this.isModelsPathOffered({ organizationId, userId }));
+    const shown = isModelsHidden ? withoutModelsPath : (full: GuidedOnboardingState) => full;
+    const state = shown(next);
     await this.publish({
       organizationId,
       userId,
       event,
       payload,
-      state: next,
-      previousPaths: previous.state.paths,
+      state,
+      previousPaths: shown(previous.state).paths,
     });
-    return next;
+    return state;
   }
 
   /**

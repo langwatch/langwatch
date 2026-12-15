@@ -1,7 +1,7 @@
 import { HandledError } from "@langwatch/handled-error";
 import { moduleApi } from "@langwatch/module";
 
-import { GUIDED_PATHS } from "./onboarding-guided-paths.ts";
+import { GUIDED_PATHS, type GuidedPath } from "./onboarding-guided-paths.ts";
 import type { LangyStart, OnboardingVariant, GuidedOnboardingState } from "./onboarding-schemas.ts";
 import type { OrganizationInitialized } from "./onboarding.responses.ts";
 import type {
@@ -89,11 +89,14 @@ export const OnboardingApi = moduleApi<OnboardingApi>()("onboarding");
 export class GuidedOnboardingPathUnknownError extends HandledError {
   declare readonly code: "guided_onboarding_path_unknown";
 
-  constructor(path: string) {
+  constructor(
+    path: string,
+    { knownPaths = GUIDED_PATHS }: { knownPaths?: readonly GuidedPath[] } = {},
+  ) {
     super("guided_onboarding_path_unknown", `Unknown onboarding path: ${path}`, {
       httpStatus: 422,
       fault: "customer",
-      meta: { path, knownPaths: [...GUIDED_PATHS] },
+      meta: { path, knownPaths: [...knownPaths] },
     });
     this.name = "GuidedOnboardingPathUnknownError";
   }

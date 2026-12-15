@@ -18,6 +18,7 @@ function createService(): GuidedOnboardingService {
   return GuidedOnboardingService.create({
     organizations: createApiFixture<OrganizationApi>({}),
     announce: async () => {},
+    isModelsPathOffered: async () => true,
   });
 }
 
@@ -96,6 +97,7 @@ describe("GuidedOnboardingService path guards", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const failure = await service
@@ -118,6 +120,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const state = await service.recordProvider(
@@ -137,6 +140,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const state = await service.recordProviderSkipped({
@@ -156,6 +160,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
 
     await service.recordProviderSkipped({ organizationId: "org_1", userId: "user_1" });
@@ -189,6 +194,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
       now: () => "2026-10-18T09:05:00.000Z",
     });
 
@@ -214,6 +220,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
     const actor = { organizationId: "org_1", userId: "user_1" };
 
@@ -236,6 +243,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const state = await service.beginPath(
@@ -255,6 +263,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const state = await service.beginPath(
@@ -274,6 +283,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
     const actor = { organizationId: "org_1", userId: "user_1" };
 
@@ -300,6 +310,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
     const actor = { organizationId: "org_1", userId: "user_1" };
 
@@ -318,6 +329,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: async () => {},
+      isModelsPathOffered: async () => true,
     });
 
     const state = await service.attachConversation(
@@ -338,6 +350,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
 
     await service.recordPaths(
@@ -364,6 +377,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
     const actor = { organizationId: "org_1", userId: "user_1" };
 
@@ -400,6 +414,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
     const actor = { organizationId: "org_1", userId: "user_1" };
 
@@ -419,6 +434,7 @@ describe("GuidedOnboardingService over a real organization read/write", () => {
     const service = GuidedOnboardingService.create({
       organizations: api,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
 
     await service.attachConversation(
@@ -450,6 +466,7 @@ describe("GuidedOnboardingService attribution of a write with no user", () => {
     const service = GuidedOnboardingService.create({
       organizations,
       announce: announced.announce,
+      isModelsPathOffered: async () => true,
     });
     return { service, announced, records };
   }
@@ -486,5 +503,95 @@ describe("GuidedOnboardingService attribution of a write with no user", () => {
     ).resolves.toMatchObject({ donePaths: ["llmops"] });
     expect(announced.events).toEqual([]);
     expect(records.get("org_1")?.state.donePaths).toEqual(["llmops"]);
+  });
+});
+
+describe("given LangWatch Models is not offered to the person", () => {
+  const actor = { organizationId: "org_1", userId: "user_1" };
+
+  function notOffered(record?: GuidedOnboardingRecord) {
+    const { api, records, writes } = createOrganizations(record ? { org_1: record } : {});
+    const announced = collectAnnouncements();
+    const asked: { organizationId: string; userId: string | undefined }[] = [];
+    const service = GuidedOnboardingService.create({
+      organizations: api,
+      announce: announced.announce,
+      isModelsPathOffered: async ({ organizationId, userId }) => {
+        asked.push({ organizationId, userId });
+        return false;
+      },
+    });
+    return { service, records, writes, announced, asked };
+  }
+
+  const STORED: GuidedOnboardingRecord = {
+    state: {
+      paths: ["models", "llmops"],
+      currentPath: "models",
+      donePaths: ["models"],
+      providerSkippedAt: "2026-12-14T10:00:00Z",
+    },
+    variant: "guided",
+  };
+
+  /** @scenario "the models path is unknown while it is not offered" */
+  it.each([
+    [
+      "recorded",
+      (service: GuidedOnboardingService) =>
+        service.recordPaths(actor, { paths: ["llmops", "models"] }),
+    ],
+    ["begun", (service: GuidedOnboardingService) => service.beginPath(actor, { path: "models" })],
+    [
+      "completed",
+      (service: GuidedOnboardingService) => service.completePath(actor, { path: "models" }),
+    ],
+  ])("refuses the models path when it is %s and writes nothing", async (_, write) => {
+    const { service, writes, asked } = notOffered();
+
+    const failure = await write(service).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GuidedOnboardingPathUnknownError);
+    expect((failure as GuidedOnboardingPathUnknownError).meta).toEqual({
+      path: "models",
+      knownPaths: ["llmops", "coding", "gateway", "governance"],
+    });
+    expect(writes).toEqual([]);
+    expect(asked).toEqual([actor]);
+  });
+
+  /** @scenario "a stored models path is left out of what is read while it is not offered" */
+  it("reads the rest of the progress without the stored models path", async () => {
+    const { service } = notOffered(STORED);
+
+    const expected = {
+      paths: ["llmops"],
+      currentPath: undefined,
+      donePaths: [],
+      providerSkippedAt: "2026-12-14T10:00:00Z",
+    };
+    expect(await service.getState(actor)).toEqual(expected);
+    expect(await service.getStateWithVariant(actor)).toEqual({ ...expected, variant: "guided" });
+  });
+
+  /** @scenario "a stored models path is left out of what is read while it is not offered" */
+  it("keeps the stored pick through a later write, and neither answers nor announces it", async () => {
+    const { service, records, announced } = notOffered(STORED);
+
+    const answered = await service.beginPath(actor, { path: "gateway" });
+
+    expect(answered.paths).toEqual(["llmops", "gateway"]);
+    expect(records.get("org_1")?.state.paths).toEqual(["models", "llmops", "gateway"]);
+    expect(announced.events[0]?.state.paths).toEqual(["llmops", "gateway"]);
+    expect(announced.events[0]?.previousPaths).toEqual(["llmops"]);
+  });
+
+  it("asks nothing about the offer for progress without models", async () => {
+    const { service, asked } = notOffered();
+
+    await service.recordPaths(actor, { paths: ["llmops"] });
+    await service.getState(actor);
+
+    expect(asked).toEqual([]);
   });
 });
