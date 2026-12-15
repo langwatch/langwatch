@@ -1196,7 +1196,7 @@ describe("Workbench results filter", () => {
 
       expect(await screen.findByText("Rerun 26 failed rows?")).toBeInTheDocument();
       expect(
-        screen.getByText("This runs 26 agents again and uses your model credits."),
+        screen.getByText("This makes 26 new calls, which may add to your model costs."),
       ).toBeInTheDocument();
       expect(sse.requests).toHaveLength(0);
 
@@ -1231,7 +1231,7 @@ describe("Workbench results filter", () => {
 
       expect(await screen.findByText("Rerun 20 failed rows?")).toBeInTheDocument();
       expect(
-        screen.getByText("This runs 40 agents again and uses your model credits."),
+        screen.getByText("This makes 40 new calls, which may add to your model costs."),
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Rerun" }));
       await waitFor(() => expect(sse.requests).toHaveLength(1));

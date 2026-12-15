@@ -10,7 +10,6 @@ import { useEffect, useRef, useState } from "react";
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
   useResultsViewContext,
-  type PendingRerun,
   type ResultsViewApi,
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
@@ -207,15 +206,7 @@ export function ResultsViewControl() {
   );
 }
 
-/** What a rerun runs, in the word for the targets it runs: prompts, agents or runs. */
-const runNoun = (types: PendingRerun["targetTypes"]): string => {
-  const kinds = new Set(types);
-  if (kinds.size === 1 && kinds.has("prompt")) return "prompts";
-  if (kinds.size === 1 && kinds.has("agent")) return "agents";
-  return "target runs";
-};
-
-/** Asks before a rerun that runs many cells, since each one uses model credits. */
+/** Asks before a rerun that runs many cells, since each one is a paid call. */
 function RerunConfirm({ api }: { api: ResultsViewApi }) {
   const { pendingRerun, confirmRerun, cancelRerun } = api;
   // Kept while the dialog leaves the screen, so its text does not blank mid-animation.
@@ -228,7 +219,7 @@ function RerunConfirm({ api }: { api: ResultsViewApi }) {
       onClose={cancelRerun}
       tone="default"
       title={`Rerun ${pending?.rows} failed ${pending?.rows === 1 ? "row" : "rows"}?`}
-      description={`This runs ${pending?.cells} ${pending ? runNoun(pending.targetTypes) : ""} again and uses your model credits.`}
+      description={`This makes ${pending?.cells} new calls, which may add to your model costs.`}
       confirmLabel="Rerun"
       onConfirm={confirmRerun}
       finalFocusEl={() =>

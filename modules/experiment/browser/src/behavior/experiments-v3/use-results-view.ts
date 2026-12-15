@@ -51,8 +51,6 @@ type RerunScope = { targetId?: string; evaluatorId?: string };
 export type PendingRerun = {
   rows: number;
   cells: number;
-  /** The kinds of target it runs, to word the message. */
-  targetTypes: TargetConfig["type"][];
   plan: { scope: RerunScope; runs: FailedRowRun[]; rowCount: number };
 };
 
@@ -258,9 +256,7 @@ const useRerunFailed = ({
       if (size.cells <= RERUN_CONFIRM_ABOVE_CELLS) {
         return startRerun({ runs, evaluatorId: scope.evaluatorId });
       }
-      const ids = new Set(runs.flatMap((run) => run.targetIds));
-      const targetTypes = targets.filter((t) => ids.has(t.id)).map((t) => t.type);
-      setPendingRerun({ ...size, targetTypes, plan: { scope, runs, rowCount } });
+      setPendingRerun({ ...size, plan: { scope, runs, rowCount } });
     },
     [targets, evaluators, results, rowCount, startRerun],
   );
