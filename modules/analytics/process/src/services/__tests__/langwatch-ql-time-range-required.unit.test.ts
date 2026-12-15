@@ -2,9 +2,9 @@ import type { LangWatchQLProtections, LangWatchQLViolation } from "@langwatch/an
 import { HandledError } from "@langwatch/handled-error";
 /**
  * @vitest-environment node
- * `release_lwql_require_time_bound` refuses a read of a view that reads whole history first
- * (latest-in-order dedup or a derived join) when the read has no lower bound its scan can use.
- * Refused before anything is sent; off, unanswerable or exempted, the read runs as before.
+ * `release_lwql_require_time_bound` refuses a read of a view with a history floor whose bound is
+ * missing, unusable or seen only after its whole-history read, before anything is sent; off,
+ * unanswerable or exempted, the read runs as before.
  * @see specs/lwql/query-errors.feature
  */
 import type * as Observability from "@langwatch/observability";
@@ -262,10 +262,6 @@ const ACCEPTED: readonly { name: string; sql: string; parameters?: Record<string
     sql: `SELECT count() AS n FROM traces WHERE ${SEVEN_DAYS} <= OccurredAt`,
   },
   {
-    name: "a bound in PREWHERE",
-    sql: `SELECT count() AS n FROM traces PREWHERE OccurredAt >= ${SEVEN_DAYS}`,
-  },
-  {
     name: "a bounded CTE read from an unbounded outer query",
     sql:
       `WITH recent AS (SELECT TraceId FROM traces WHERE OccurredAt >= ${SEVEN_DAYS}) ` +
@@ -284,17 +280,74 @@ const ACCEPTED: readonly { name: string; sql: string; parameters?: Record<string
     sql: "SELECT count() AS n FROM coding_session_events WHERE SessionId = 'session-1'",
   },
   {
-    name: "a database-qualified bound",
-    sql: `SELECT count() AS n FROM analytics.traces WHERE analytics.traces.OccurredAt >= ${SEVEN_DAYS}`,
+    name: "a view with no floored twin, read with no bound",
+    sql: "SELECT count() AS n FROM trace_metrics_by_minute",
   },
-  { name: "a FINAL view with no bound", sql: "SELECT count() AS n FROM spans" },
   {
     name: "BETWEEN, which the parser gives as two comparisons",
     sql: `SELECT count() AS n FROM traces WHERE OccurredAt BETWEEN ${SEVEN_DAYS} AND now()`,
   },
 ];
 
+/** Bounds the floor rewrite cannot carry into traces' twin, so they apply after its dedup. */
+const AFTER_DEDUP: readonly { name: string; sql: string }[] = [
+  {
+    name: "a bound in PREWHERE",
+    sql: `SELECT count() AS n FROM traces PREWHERE OccurredAt >= ${SEVEN_DAYS}`,
+  },
+  {
+    name: "a bound on the right side of a LEFT JOIN",
+    sql:
+      "SELECT count() AS n FROM trace_metrics AS m " +
+      "LEFT JOIN traces AS t ON t.TraceId = m.TraceId " +
+      `WHERE m.OccurredAt >= ${SEVEN_DAYS} AND t.OccurredAt >= ${SEVEN_DAYS}`,
+  },
+  {
+    name: "a database-qualified bound",
+    sql:
+      "SELECT count() AS n FROM analytics.traces " +
+      `WHERE analytics.traces.OccurredAt >= ${SEVEN_DAYS}`,
+  },
+  {
+    name: "a bound on a qualifier a SELECT alias shares",
+    sql: `SELECT 1 AS t FROM traces AS t WHERE t.OccurredAt >= ${SEVEN_DAYS}`,
+  },
+  {
+    name: "a bound on a view whose name a WITH also spells",
+    sql:
+      `SELECT count() AS n FROM traces WHERE OccurredAt >= ${SEVEN_DAYS} AND TraceId IN ` +
+      "(WITH traces AS (SELECT 't-1' AS TraceId) SELECT TraceId FROM traces)",
+  },
+];
+
 describe("given release_lwql_require_time_bound is on", () => {
+  /** @scenario "A bound that reaches a whole-history view only after its whole-history read is refused" */
+  it.each(AFTER_DEDUP)("refuses $name, asking for the bound in WHERE", async ({ sql }) => {
+    const { error, sent } = await run({ sql });
+
+    const violations = violationsOf(error);
+
+    expect(sent).toEqual([]);
+    expect(new Set(violations.map(({ code, view }) => `${code} ${view}`))).toEqual(
+      new Set(["TIME_RANGE_REQUIRED traces"]),
+    );
+    expect(violations).toContainEqual(
+      expect.objectContaining({
+        timeColumn: "OccurredAt",
+        message: "traces applies the bound on OccurredAt only after reading its whole history.",
+        hint: expect.stringContaining("Move it into WHERE of the SELECT that reads traces"),
+      }),
+    );
+  });
+
+  /** @scenario "A bound that reaches a whole-history view only after its whole-history read is refused" */
+  it.each(AFTER_DEDUP)("runs $name as before while the flag is off", async ({ sql }) => {
+    const { error, sent } = await run({ sql, releaseFlags: () => Promise.resolve(false) });
+
+    expect(error).toBeUndefined();
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
   /** @scenario "A read of a whole-history view with no usable lower bound is refused before it runs" */
   it.each(REFUSED)(
     "refuses $name, naming the view and sending nothing",
@@ -327,6 +380,29 @@ describe("given release_lwql_require_time_bound is on", () => {
       "TIME_RANGE_REQUIRED",
       "TIME_RANGE_REQUIRED",
     ]);
+  });
+
+  /** @scenario "A refused read of a view whose time column is a month is shown a month bound" */
+  it("hints a month bound on the rollup's PartitionMonth, which then runs", async () => {
+    const week = "now() - INTERVAL 7 DAY";
+    const month = `WHERE PartitionMonth >= toYear(${week}) * 100 + toMonth(${week})`;
+    const period = "{dashboard_context_period_start:DateTime}";
+    const read = "SELECT count() AS n FROM simulation_metric_rollups";
+    const { error } = await run({ sql: read });
+    const [violation] = violationsOf(error);
+    const hinted = await run({ sql: `${read} ${month}` });
+
+    expect(violation).toMatchObject({
+      code: "TIME_RANGE_REQUIRED",
+      view: "simulation_metric_rollups",
+      timeColumn: "PartitionMonth",
+    });
+    expect(violation?.hint).toContain(
+      `WHERE PartitionMonth >= toYear(${period}) * 100 + toMonth(${period})`,
+    );
+    expect(violation?.hint).toContain(month);
+    expect(hinted.error).toBeUndefined();
+    expect(hinted.sent.length).toBeGreaterThan(0);
   });
 
   /** @scenario "Reads with a lower bound the scan can use run as before" */
