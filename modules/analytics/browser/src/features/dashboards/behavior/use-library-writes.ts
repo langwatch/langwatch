@@ -211,7 +211,7 @@ export function useLibraryMove() {
     board: LibraryBoard;
     homeProduct: DashboardHomeProduct;
   }) => {
-    // Asked in the owning project, as a rename is; the row offers no Move without one.
+    // Asked in the owning project, as a rename is; Move is disabled without one (no edit grant).
     if (!board.project) return false;
     const input = { projectId: board.project.id, dashboardId: board.id, homeProduct };
     const moved = await move.mutateAsync(input).catch((error: unknown) => {

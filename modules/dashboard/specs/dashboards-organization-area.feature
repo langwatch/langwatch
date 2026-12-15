@@ -335,7 +335,7 @@ Feature: Organization-wide Dashboards area
   @integration @unimplemented
   Scenario: A library row's menu offers what I may do
     Given my Organization board homed in Gateway, owned by "Shop", where I hold analytics:update and analytics:delete
-    Then its menu offers Rename, Move to product…, Duplicate, "Add to sidebar" or "Remove from sidebar" (dashboards-v4.feature), and Delete
+    Then its menu offers Rename, Move to product…, Star on…, Duplicate, "Add to sidebar" or "Remove from sidebar" (dashboards-v4.feature), and Delete
     And Rename edits the name in place: Enter or leaving the field saves it and says "Dashboard renamed", Escape cancels
     And My dashboard offers "Move to product…", and shows "Delete" disabled, saying "Your default dashboard can't be deleted"
     And the server refuses a delete of My dashboard with "dashboard_default_not_deletable"
@@ -775,8 +775,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots of the library and the four sections
 
   # ---- Move (D3; B12, S3; E16) ----
-  # Back after ADR-003, Revisions R8 had retired it (R11): the library row offers "Move to
-  # product…" again, beside "Star on…". A board's home is its default sidebar; a star is mine.
+  # The library row offers "Move to product…" beside "Star on…" (ADR-003 R11).
   @integration
   Scenario: Move an Organization board to Gateway
     Given an Organization board homed in LLM Ops that I may edit
@@ -818,7 +817,8 @@ Feature: Organization-wide Dashboards area
     And a move of another member's Only me board is refused with "dashboard_not_found"
     # Evidence: the quoted refusals, and the board before and after
 
-  @integration
+  # Only the "Current" line has a test so far (dashboards-library-move.integration.test.tsx).
+  @integration @unimplemented
   Scenario: Move edge cases
     Given boards I may edit
     Then "Move" is disabled while the picked product is the board's current one, marked "Current"
@@ -889,7 +889,8 @@ Feature: Organization-wide Dashboards area
     Then a "⋮" button shows at the row's right end, and it stays while its menu is open
     And otherwise the row looks as it did, with no "⋮", the row of the board I have open included
     And clicking a row to open its board leaves no "⋮" once the mouse moves away
-    And its menu offers, by the library row's rules, Rename, Move to product…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename, no Delete and a greyed-out Move where I may only view
+    And its menu offers, by the library row's rules, Rename, Star on…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
+    And it offers no "Move to product…"
     And in Coding agents and LLM Ops it also offers "Remove from <that product>", as dashboards-v4.feature says
     And opening the menu does not open the board
     And Rename edits the name in place in the row, and Enter saves it in the project that owns the board

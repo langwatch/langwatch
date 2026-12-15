@@ -54,7 +54,8 @@ function isPersonalIn({
 
 /**
  * The projects whose LLM Ops sidebar the member added the board to. The scope graph names every
- * project the member may open, a superset of the projects the server accepts a star on.
+ * project the member may open, a superset of the projects the server accepts a star on; a
+ * project the member can no longer open is not listed.
  */
 function starredOnProjects({
   boardId,

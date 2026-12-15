@@ -21,6 +21,7 @@ import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useLibraryCreateDialog } from "../../behavior/use-library-create-dialog.ts";
 import { useLibraryFilters } from "../../behavior/use-library-filters.ts";
+import { useLibraryMove } from "../../behavior/use-library-writes.ts";
 import { useOrganizationLibrary } from "../../behavior/use-organization-library.ts";
 import {
   LIBRARY_OWNER_CHOICES,
@@ -35,6 +36,7 @@ import {
 import { LIBRARY_COLUMNS } from "../blocks/library-row.tsx";
 import { BoardMenuDialogs } from "./board-menu-dialogs.tsx";
 import { LibraryBoardRow } from "./library-board-rows.tsx";
+import { MoveBoardDialog } from "./move-board-dialog.tsx";
 import { NewDashboardDialog } from "./new-dashboard-dialog.tsx";
 
 const LIBRARY_DOCS = "https://docs.langwatch.ai/features/dashboards";
@@ -298,6 +300,8 @@ function LibraryDialogs({
   onSettleDelete: () => void;
 }) {
   const { organizationName } = useBoardReader();
+  const host = useAnalyticsHost();
+  const moving = useLibraryMove();
   const { storeProject } = library;
   return (
     <>
@@ -314,12 +318,17 @@ function LibraryDialogs({
           onClose={onCloseNewDialog}
         />
       )}
-      <BoardMenuDialogs
-        pendingMove={pendingMove}
-        onSettleMove={onSettleMove}
-        pendingDelete={pendingDelete}
-        onSettleDelete={onSettleDelete}
-      />
+      {pendingMove && (
+        <MoveBoardDialog
+          key={pendingMove.id}
+          board={pendingMove}
+          userId={host.userId()}
+          isMoving={moving.isMoving}
+          onMove={(homeProduct) => moving.moveBoard({ board: pendingMove, homeProduct })}
+          onClose={onSettleMove}
+        />
+      )}
+      <BoardMenuDialogs pendingDelete={pendingDelete} onSettleDelete={onSettleDelete} />
     </>
   );
 }

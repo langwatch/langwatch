@@ -242,10 +242,10 @@ export function boardMenuActions({
   const duplicateLabel = mayEditInOwner ? "Duplicate" : "Duplicate to edit";
   const remove = isOwnMyDashboard({ board, userId }) ? {} : { onDelete: on.delete };
   const onMove = on.move;
-  const move = mayEditInOwner && onMove ? { onMove } : { refusal: VIEW_ONLY_MOVE_REFUSAL };
+  const move = onMove && (mayEditInOwner ? { onMove } : { refusal: VIEW_ONLY_MOVE_REFUSAL });
   return {
     ...(mayRenameBoard({ board, userId, mayEditInOwner }) ? { onRename: on.rename } : {}),
-    ...(onMove ? { move } : {}),
+    ...(move ? { move } : {}),
     ...(duplicate ? { onDuplicate: duplicate, duplicateLabel } : {}),
     ...(mayDeleteInOwner ? { remove } : {}),
   };

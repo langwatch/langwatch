@@ -1,6 +1,7 @@
 /**
  * The entries of a board's "Star on…" submenu (ADR-003, Revisions R8): the areas first, then
- * each project's LLM Ops sidebar, each ticked where the board is in the member's own sidebar.
+ * the projects that matter to the board, each ticked where the board is in the member's own
+ * sidebar.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 

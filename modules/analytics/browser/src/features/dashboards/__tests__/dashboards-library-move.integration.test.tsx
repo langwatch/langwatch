@@ -147,7 +147,7 @@ describe("the Dashboards library's move", () => {
   });
 
   describe("when the member cancels a move", () => {
-    /** @scenario "Move edge cases" */
+    /** @scenario "Move an Organization board to Gateway" */
     it("changes nothing on Cancel", async () => {
       const { calls, user } = renderLibrary();
 
@@ -157,6 +157,26 @@ describe("the Dashboards library's move", () => {
 
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       expect(inputsTo(calls, "boards.move")).toEqual([]);
+    });
+  });
+
+  describe("when the picked product is the board's current one", () => {
+    /** @scenario "Move edge cases" */
+    it("marks it Current and keeps Move disabled while it is picked", async () => {
+      const { user } = renderLibrary();
+
+      const dialog = await openMoveDialog({ user, name: "Shop board" });
+      const current = dialog.getByRole("radio", { name: /LLM Ops/ });
+      expect(current).toBeChecked();
+      expect(current).toHaveAccessibleName(/Current/);
+      expect(dialog.getByRole("radio", { name: /Gateway/ })).not.toHaveAccessibleName(/Current/);
+      expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
+
+      await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
+      expect(dialog.getByRole("button", { name: "Move" })).toBeEnabled();
+
+      await user.click(current);
+      expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
     });
   });
 
