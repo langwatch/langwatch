@@ -172,10 +172,47 @@ describe("given a builder graph on Reports with auto-refresh on", () => {
     });
   });
 
+  describe("when a paused chart still shows an earlier answer with its refresh-failed badge", () => {
+    /** @scenario "Saved query charts and builder graphs on Reports pause the same way" */
+    it("offers that badge's Retry, not a second", () => {
+      refreshThrough([ANSWER, { error: MEMORY }, { error: MEMORY }, { error: MEMORY }]);
+
+      expect(screen.getByText(PAUSED)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Retry loading chart data" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
+    });
+  });
+
   describe("when a paused graph is retried and answers", () => {
     /** @scenario "Saved query charts and builder graphs on Reports pause the same way" */
     it("polls again", () => {
       refreshThrough([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }, ANSWER]);
+
+      expect(lastRefetchInterval()).toBe(MINUTE);
+      expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the graph switches to another query whose cached read was refused", () => {
+    /** @scenario "Only memory refusals in a row pause a widget" */
+    it("counts that query's refusals from its own start, and keeps polling", () => {
+      const rerender = refreshThrough([{ error: MEMORY }, { error: MEMORY }]);
+      const otherQuery: CustomGraphInput = {
+        ...lineGraph,
+        series: [
+          {
+            name: "Users",
+            metric: "metadata.user_id",
+            aggregation: "cardinality",
+            colorSet: "colors",
+          },
+        ],
+      };
+
+      useQueryMock.mockReturnValue(
+        stateAfter([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }]),
+      );
+      rerender(graph(otherQuery));
 
       expect(lastRefetchInterval()).toBe(MINUTE);
       expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();

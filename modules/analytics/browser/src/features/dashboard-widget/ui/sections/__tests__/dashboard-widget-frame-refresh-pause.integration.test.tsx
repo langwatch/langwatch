@@ -131,6 +131,16 @@ async function frameRuns(queryName = "main", widgetId = "graph_1") {
   });
 }
 
+/** The frame starts `queryName` and drops that run for a newer one before it answers. */
+async function frameDropsRun(queryName = "main") {
+  const run = new AbortController();
+  await act(async () => {
+    const answer = lastFrameProps().executeQuery({ queryName, params: {}, signal: run.signal });
+    run.abort();
+    await answer.catch(() => undefined);
+  });
+}
+
 /** What each query answers, in turn. */
 function executorAnswers(answers: Record<string, (() => Promise<unknown>)[]>) {
   executorMock.mockReturnValue({
@@ -280,6 +290,19 @@ describe("given a board widget on auto-refresh", () => {
 });
 
 describe("given a board widget paused after three memory refusals", () => {
+  describe("when a run the frame dropped for a newer one answers late", () => {
+    /** @scenario "A widget refused for memory three times in a row stops following auto-refresh" */
+    it("stays paused", async () => {
+      executorAnswers({ main: [refused, refused, refused, answered] });
+      await refreshThrough({ ticks: 3 });
+
+      await frameDropsRun();
+
+      expect(screen.getByText(PAUSED)).toBeTruthy();
+      expect(lastFrameProps().dashboardContext.refreshedAt).toBe(3 * MINUTE);
+    });
+  });
+
   describe("when the member clicks Retry on the card", () => {
     /** @scenario "A paused widget runs again when the member asks" */
     it("runs over the current period and follows the refresh again", async () => {

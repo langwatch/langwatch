@@ -24,10 +24,6 @@ vi.mock("../../../../../behavior/analytics-api.ts", () => ({
   },
 }));
 
-vi.mock("../langwatch-ql-widget-chart.tsx", () => ({
-  default: () => <div data-testid="widget-chart" />,
-}));
-
 import { DashboardRefetchIntervalContext } from "../../../../../behavior/use-dashboard-auto-refresh.ts";
 import { AnalyticsTestHarness, StubAnalyticsHost } from "../../../../../testing.tsx";
 import { DashboardRefreshedAtContext } from "../../../../../ui/sections/use-dashboard-auto-refresh.ts";

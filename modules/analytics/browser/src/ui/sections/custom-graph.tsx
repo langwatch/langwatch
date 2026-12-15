@@ -64,7 +64,7 @@ import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
-import { useMemoryRefusalStreak } from "../../features/dashboard-widget/behavior/use-widget-refresh-pause.ts";
+import { useMemoryRefusalStreak } from "../../features/dashboard-widget/behavior/use-memory-refusal-streak.ts";
 import type { FilterField } from "../../model/analytics-filter-definition.ts";
 import { useAnalyticsHost } from "../../model/analytics-host.ts";
 import { getGroup, getMetric } from "../../model/analytics-registry.ts";
@@ -321,8 +321,10 @@ function useGraphTimeseries({
       trpc: { context: { background: refetchInterval !== false } },
     },
   );
-  charted.note(timeseries);
-  headline.note(monitorSummaryTimeseries);
+  // Which graph a streak belongs to, without the period, whose end moves with every render.
+  const graphKey = JSON.stringify({ queryInput, filters, timeScale });
+  charted.note({ queryKey: graphKey, outcome: timeseries });
+  headline.note({ queryKey: `${graphKey}:headline`, outcome: monitorSummaryTimeseries });
   return { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused };
 }
 
@@ -598,17 +600,17 @@ function StaleDataRetry({ timeseries }: { timeseries: ChartTimeseries }) {
 }
 
 /**
- * Whether the card shows the failure with its own Retry in place of the chart. A row of figures
- * draws its own compact error per figure (see SummaryGraph): it often sits in a tab header.
+ * Whether the card already offers its own Retry: the failure in place of the chart, or the
+ * badge over a chart kept from an earlier answer. A summary draws neither when it has no data.
  */
-function graphFailedOutright({
+function graphShowsOwnRetry({
   graphType,
   timeseries,
 }: {
   graphType: CustomGraphInput["graphType"];
   timeseries: ChartTimeseries;
 }): boolean {
-  return Boolean(timeseries.error) && !timeseries.data && graphType !== "summary";
+  return Boolean(timeseries.error) && (Boolean(timeseries.data) || graphType !== "summary");
 }
 
 /**
@@ -631,7 +633,9 @@ function GraphContainer({
   children: React.ReactNode;
 }) {
   const retryFailedAnalytics = useRetryFailedAnalytics();
-  const failedOutright = graphFailedOutright({ graphType, timeseries });
+  // A row of figures draws its own compact error per figure (see SummaryGraph): it often sits
+  // in a tab header or a small card.
+  const failedOutright = Boolean(timeseries.error) && !timeseries.data && graphType !== "summary";
   // A summary draws its own empty figures (see SummaryGraph); the placeholder overflows a tab.
   const showEmpty =
     isEmpty && graphType !== "monitor_graph" && (graphType !== "summary" || Boolean(emptyState));
@@ -1192,30 +1196,35 @@ const CustomGraph_ = React.memo(
         confirmed={freshness.confirmed}
         failed={Boolean(timeseries.error) && !timeseries.isFetching}
       >
-        <GraphContainer
-          graphType={input.graphType}
-          timeseries={timeseries}
-          isEmpty={graphIsEmpty({
-            graphType: input.graphType,
-            timeseries,
-            allValues: graphRows.allValues,
-            rows: graphRows.rows,
-          })}
-          height_={height_}
-          emptyState={emptyState}
-        >
-          {graph}
-        </GraphContainer>
-        {refreshPaused && (
-          <WidgetRefreshPausedNotice
-            message={REFRESH_PAUSED_STRIP}
-            onRetryNow={
-              graphFailedOutright({ graphType: input.graphType, timeseries })
-                ? undefined
-                : retryFailedAnalytics
-            }
-          />
-        )}
+        {/* The paused notice takes a row of the card's height, so a fixed-height card shows it. */}
+        <Flex direction="column" width="full" height="full">
+          <Box flex="1" minHeight={0} width="full" overflow={refreshPaused ? "hidden" : void 0}>
+            <GraphContainer
+              graphType={input.graphType}
+              timeseries={timeseries}
+              isEmpty={graphIsEmpty({
+                graphType: input.graphType,
+                timeseries,
+                allValues: graphRows.allValues,
+                rows: graphRows.rows,
+              })}
+              height_={height_}
+              emptyState={emptyState}
+            >
+              {graph}
+            </GraphContainer>
+          </Box>
+          {refreshPaused && (
+            <WidgetRefreshPausedNotice
+              message={REFRESH_PAUSED_STRIP}
+              onRetryNow={
+                graphShowsOwnRetry({ graphType: input.graphType, timeseries })
+                  ? undefined
+                  : retryFailedAnalytics
+              }
+            />
+          )}
+        </Flex>
       </CachedView>
     );
   },

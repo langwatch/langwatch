@@ -12,7 +12,14 @@ export function WidgetRefreshPausedNotice({
   onRetryNow?: (() => void) | undefined;
 }) {
   return (
-    <HStack as="output" gap={2} paddingX={3} paddingY={1.5} data-testid="widget-refresh-paused">
+    <HStack
+      as="output"
+      gap={2}
+      paddingX={3}
+      paddingY={1.5}
+      flexShrink={0}
+      data-testid="widget-refresh-paused"
+    >
       <Text textStyle="caption" color="fg.muted" flex={1} minWidth={0} lineClamp={2}>
         {message}
       </Text>

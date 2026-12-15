@@ -34,6 +34,8 @@ export function useWidgetQueryRecords({
     async (args) => {
       try {
         const result = await executeQuery(args);
+        // A run the frame dropped for a newer one answers too late to speak for the widget.
+        if (args.signal.aborted) return result;
         setRecords((previous) =>
           recordQueryResult({
             records: previous,
