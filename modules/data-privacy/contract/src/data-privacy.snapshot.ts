@@ -78,7 +78,8 @@ export type DataPrivacyAudienceOptions = z.infer<typeof dataPrivacyAudienceOptio
 /** Everything one render of the data-privacy settings page is built from. */
 const dataPrivacySnapshotSchemaDefinition = z
   .object({
-    projectId: z.string(),
+    /** The project the page was opened from; null for the organization read with no project. */
+    projectId: z.string().nullable(),
     /** The effective policy, every field populated by the cascade or the default. */
     effective: resolvedDataPrivacySchema,
     /**

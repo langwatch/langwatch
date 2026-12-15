@@ -73,6 +73,15 @@ export function fakeDataPrivacyApi(): Api {
       removeForScope: createApiFixture<Procedures["removeForScope"]>({
         useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
       }),
+      getOrganizationSnapshot: createApiFixture<Procedures["getOrganizationSnapshot"]>({
+        useQuery: (() => ({ data: undefined, isLoading: false })) as never,
+      }),
+      setForOrganizationScope: createApiFixture<Procedures["setForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
+      removeForOrganizationScope: createApiFixture<Procedures["removeForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
       acceptPiiRedactionModel: createApiFixture<Procedures["acceptPiiRedactionModel"]>({
         useMutation: (() => ({
           mutateAsync: api.acceptPiiRedactionModel,

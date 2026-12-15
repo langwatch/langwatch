@@ -1,0 +1,138 @@
+Feature: Captured content restricted by default for the whole organization
+  As an organization admin of a company that handles personal data
+  I want trace input and output restricted for the whole organization by default
+  So that only the teams or projects I grant back can read them, from the settings page or the API
+
+  # The organization rule is the default every project inherits. A team or
+  # project rule that restricts the same category to a wider audience grants it
+  # back for that team or project only; the nearest rule that sets a category
+  # wins. The organization rule needs no project: it can be written before the
+  # first project exists and applies to every project created after it.
+
+  Background:
+    Given an organization "acme" with a team "support" holding project "helpdesk" and a team "platform" holding project "web-app"
+
+  Rule: The organization default and narrower grants resolve per project
+
+    @unit
+    Scenario: An organization rule restricts input and output in every project
+      Given an organization rule that restricts trace input and output to admins
+      When the privacy policy is resolved for "helpdesk" and for "web-app"
+      Then trace input and output are visible only to admins in both projects
+
+    @unit
+    Scenario: A team rule grants restricted content back to its members
+      Given an organization rule that restricts trace input and output to admins
+      And a team rule on "support" that restricts trace input and output to all members
+      When the privacy policy is resolved for "helpdesk" and for "web-app"
+      Then trace input and output are visible to all members of "helpdesk"
+      And trace input and output stay visible only to admins in "web-app"
+      And a plain member reads the input of "helpdesk" but not of "web-app"
+
+    @unit
+    Scenario: A project rule narrows its team's grant again
+      Given an organization rule that restricts trace input to admins
+      And a team rule on "support" that restricts trace input to all members
+      And a project rule on "helpdesk" that restricts trace input to the "security" group
+      When the privacy policy is resolved for "helpdesk"
+      Then trace input is visible only to the "security" group in "helpdesk"
+
+    @unit
+    Scenario: A team rule that sets another control leaves the organization restriction in place
+      Given an organization rule that restricts trace input to admins
+      And a team rule on "support" that only sets strict PII redaction
+      When the privacy policy is resolved for "helpdesk"
+      Then trace input stays visible only to admins in "helpdesk"
+
+  Rule: The settings page works at the organization with or without a project
+
+    @unit
+    Scenario: An organization admin opens the settings for an organization with no project yet
+      Given the organization "acme" has no project
+      And "alice" manages the organization
+      When "alice" reads the organization's privacy settings
+      Then the organization is offered as a scope to write a rule at
+      And the effective policy shown is the organization baseline
+
+    @unit
+    Scenario: An organization admin writes the organization rule before any project exists
+      Given the organization "acme" has no project
+      And "alice" manages the organization
+      When "alice" saves an organization rule that restricts trace input to admins
+      Then the rule is stored at the organization scope
+      And a project created later in "acme" resolves trace input as visible only to admins
+
+    @unit
+    Scenario: An organization-anchored write aimed at another organization's scope is refused
+      Given a team "rival-team" in another organization
+      When "alice" saves a rule on "rival-team" from the settings of "acme"
+      Then the save is refused as a scope outside the organization
+      And no rule is stored
+
+    @unit
+    Scenario: An organization-anchored write aimed at a scope that does not exist is refused
+      When "alice" saves a rule on a team that does not exist from the settings of "acme"
+      Then the save is refused as a missing scope
+
+    @unit
+    Scenario: The organization-anchored procedures declare the permission of the tier they write
+      Then reading the organization's privacy settings asks organization:view
+      And writing or removing an organization or department rule asks organization:manage at the organization
+      And writing or removing a team rule asks team:manage at that team
+      And writing or removing a project rule asks project:manage at that project
+
+    @integration
+    Scenario: The settings page opened with no project in scope reads the organization settings
+      Given the reader is in organization "acme" with no project in scope
+      When the Data Privacy page opens
+      Then it lists the organization's rules
+      And "Add privacy rule" offers the organization as a scope
+
+  Rule: The REST API writes and reads the same rules as the page
+
+    The `/api/data-privacy` family is reached with an organization key. Each
+    write declares the permission of the tier it writes, so a key that holds
+    `organization:manage` writes every tier, and a key that holds only
+    `team:manage` on one team writes only that team's rule.
+
+    @integration
+    Scenario: An organization key sets the organization default and a team grant-back
+      Given an organization key holding organization:manage
+      When it puts an organization rule that restricts trace input and output to admins
+      And it puts a team rule on "support" that restricts trace input and output to all members
+      Then listing the rules returns both
+      And the effective policy of "helpdesk" shows input visible to all members
+      And the effective policy of "web-app" shows input visible only to admins
+
+    @integration
+    Scenario: An organization rule is put through the API before the organization has a project
+      Given an organization key holding organization:manage
+      And the organization "acme" has no project
+      When it puts an organization rule that restricts trace input to admins
+      Then the rule is stored at the organization scope
+
+    @integration
+    Scenario: A key without organization:manage cannot put the organization rule
+      Given an organization key that does not hold organization:manage
+      When it puts an organization rule
+      Then the request is refused as forbidden
+      And no rule is stored
+
+    @integration
+    Scenario: A rule aimed at another organization's team is refused through the API
+      Given an organization key holding organization:manage
+      When it puts a rule on a team of another organization
+      Then the request is refused as a scope outside the organization
+
+    @integration
+    Scenario: An invalid rule is refused through the API
+      Given an organization key holding organization:manage
+      When it puts an organization rule whose disposition is not one of capture, restrict or drop
+      Then the request is refused as a validation error
+
+    @integration
+    Scenario: An organization key removes the team grant-back
+      Given an organization key holding organization:manage
+      And a team rule on "support" that restricts trace input to all members
+      When it deletes the team rule on "support"
+      Then the effective policy of "helpdesk" falls back to the organization rule

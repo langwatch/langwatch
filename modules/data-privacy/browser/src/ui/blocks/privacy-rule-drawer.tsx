@@ -66,7 +66,8 @@ export function PrivacyRuleDrawer({
   audienceOptions: DataPrivacyAudienceOptions;
   effectiveTeam: ResolvedDataPrivacy | null;
   effectiveOrganization: ResolvedDataPrivacy | null;
-  projectId: string;
+  /** The project the page was opened from; null when it was opened at the organization. */
+  projectId: string | null;
   isSaving: boolean;
   /** Shows what the PII level runs and its example; null hides them. */
   piiRedactionModelOffer?: PiiRedactionModelOffer;
@@ -230,7 +231,7 @@ function initialScopes({
 }: {
   editingRule: DataPrivacyRule | null;
   available: DataPrivacyScopeAvailable;
-  projectId: string;
+  projectId: string | null;
 }): PrivacyScopeEntry[] {
   if (editingRule) {
     return [
@@ -241,7 +242,11 @@ function initialScopes({
       },
     ];
   }
-  return available.projects.some((project) => project.id === projectId)
-    ? [{ scopeType: "PROJECT", scopeId: projectId }]
+  if (projectId && available.projects.some((project) => project.id === projectId)) {
+    return [{ scopeType: "PROJECT", scopeId: projectId }];
+  }
+  // Opened at the organization: a new rule starts at the organization when it may.
+  return !projectId && available.organization
+    ? [{ scopeType: "ORGANIZATION", scopeId: available.organization.id }]
     : [];
 }

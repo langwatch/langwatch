@@ -72398,6 +72398,17 @@ For each control, the most specific rule that sets it wins, in this order: proje
 
 Two lists add up across scopes instead of overriding: the PII exceptions and the custom secret patterns. The **Effective for** table on the page shows the result of the cascade for the scope you are looking at.
 
+### Restrict by default for the whole organization
+
+To keep captured input and output away from most people by default, write the restriction at the organization and grant it back where it is needed:
+
+1. Add a rule at the organization that sets **Input** and **Output** to **Restricted**, with the audience **Admins**. Every project in the organization, including projects created later, now shows that content to admins only.
+2. Add a rule at a team or a project that sets the same categories to **Restricted** with a wider audience, for example **All members** or a custom group. That team or project uses its own audience; every other project keeps the organization's.
+
+The grant-back rule must set the category itself. A team rule that leaves **Input** on **Inherit** keeps the organization's restriction, even if it changes other controls.
+
+The organization rule needs no project. An organization admin can open **Settings > Data Privacy** before the first project exists and write it there, or set it through the API.
+
 ## Content
 
 Content has four categories: **Input**, **Output**, **System instructions** and **Tool calls**. Set each one to:
@@ -72482,6 +72493,33 @@ The built-in detection matches known vendor key prefixes, key-shaped strings (a 
 | Project | `project:manage` |
 
 Anyone with `project:view` can open the page for a project. A rule is listed only to people who hold the permission to write it at its scope, from the table above: organization and department rules to `organization:manage`, team rules to `team:manage`, project rules to `project:manage`. Everyone who can open the page sees the policy in force on the project.
+
+## Set the policy through the API
+
+The same rules can be read and written with an [organization API key](/platform/api-keys) under `/api/data-privacy`:
+
+| Request | What it does | Permission |
+|---------|--------------|------------|
+| `GET /api/data-privacy/rules` | Lists every rule in the organization | `organization:manage` |
+| `PUT /api/data-privacy/rules` | Writes the rule at one scope, replacing any rule there | The permission for that scope, from the table above |
+| `DELETE /api/data-privacy/rules` | Removes the rule at one scope | The permission for that scope |
+| `GET /api/data-privacy/projects/{projectId}/effective` | Returns the policy in force on a project | `project:view` |
+
+`PUT` and `DELETE` take the scope in the body. `personalOnly` defaults to `false`:
+
+```json
+{
+  "scope": { "scopeType": "ORGANIZATION", "scopeId": "<organization id>" },
+  "config": {
+    "categories": {
+      "input": { "disposition": "restrict", "audience": { "admins": true } },
+      "output": { "disposition": "restrict", "audience": { "admins": true } }
+    }
+  }
+}
+```
+
+A grant-back is the same request with `"scopeType": "TEAM"` and the team id, and the audience you want, for example `{ "allMembers": true }`. A scope in another organization is refused with `data_privacy_scope_outside_organization`, and one that does not exist with `data_privacy_scope_target_not_found`. A rule written through the API cannot add an API key to an audience; an organization admin does that on the page.
 
 ## Boundaries
 

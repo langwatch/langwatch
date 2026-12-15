@@ -52,6 +52,18 @@ export interface DataPrivacyScopeTargetInputSchema extends Named<
 export const dataPrivacyScopeTargetInputSchema: DataPrivacyScopeTargetInputSchema =
   dataPrivacyScopeTargetInputSchemaDefinition;
 
+/** A rule target anchored to the organization itself, for a page or a key with no project. */
+const dataPrivacyOrganizationScopeTargetInputSchemaDefinition = z.object({
+  ...dataPrivacyOrganizationInputSchema.shape,
+  scope: dataPrivacyScopeInputSchema,
+  personalOnly: z.boolean(),
+});
+export interface DataPrivacyOrganizationScopeTargetInputSchema extends Named<
+  typeof dataPrivacyOrganizationScopeTargetInputSchemaDefinition
+> {}
+export const dataPrivacyOrganizationScopeTargetInputSchema: DataPrivacyOrganizationScopeTargetInputSchema =
+  dataPrivacyOrganizationScopeTargetInputSchemaDefinition;
+
 export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
   /**
    * The privacy settings snapshot for one project: the effective policy,
@@ -81,6 +93,25 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
    * An organization admin accepts the PII Redaction Model's price for the organization, which
    * Strict needs on Cloud before it runs, and is billed, on the model (ADR-201 decision 15).
    */
+  /** The organization's settings with no project in scope: its baseline, rules and pickers. */
+  .query("getOrganizationSnapshot")
+  .withInput(dataPrivacyOrganizationInputSchema)
+  .withOutput(dataPrivacySnapshotSchema)
+
+  /** Writes the rule at one target of this organization, asked at the target's own tier. */
+  .mutation("setForOrganizationScope")
+  .withInput(
+    z.object({
+      ...dataPrivacyOrganizationScopeTargetInputSchema.shape,
+      config: dataPrivacyConfigSchema,
+    }),
+  )
+  .withOutput(dataPrivacyPolicySchema)
+
+  /** Removes the rule at one target of this organization; the next tier up then applies. */
+  .mutation("removeForOrganizationScope")
+  .withInput(dataPrivacyOrganizationScopeTargetInputSchema)
+
   .mutation("acceptPiiRedactionModel")
   .withInput(dataPrivacyOrganizationInputSchema)
   .build();

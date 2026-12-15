@@ -95,11 +95,27 @@ export class DataPrivacySnapshotService {
     });
   }
 
+  /** The organization's own settings: no project, so the effective policy is its baseline. */
+  async getOrganizationSnapshot(input: {
+    userId: string;
+    organizationId: string;
+  }): Promise<DataPrivacySnapshot> {
+    return this.organizationSnapshot({
+      userId: input.userId,
+      projectId: null,
+      effective: null,
+      project: null,
+      organizationId: input.organizationId,
+      organizationName: null,
+    });
+  }
+
   /** The snapshot for a project inside an organization: its cascade, its rules, its pickers. */
   private async organizationSnapshot(input: {
     userId: string;
-    projectId: string;
-    effective: DataPrivacySnapshot["effective"];
+    projectId: string | null;
+    /** Null for the organization read, which shows the organization baseline. */
+    effective: DataPrivacySnapshot["effective"] | null;
     project: { teamId: string | null } | null;
     organizationId: string;
     organizationName: string | null;
@@ -125,9 +141,10 @@ export class DataPrivacySnapshotService {
       }),
     ]);
 
+    const name = organizationName ?? directory.organizationName ?? null;
     const lens = this.scopeLens({
       directory,
-      organizationName,
+      organizationName: name,
       canManageOrganization,
       teamManage,
       projectManage,
@@ -135,7 +152,7 @@ export class DataPrivacySnapshotService {
     const available = this.availableScopes({
       directory,
       organizationId,
-      organizationName,
+      organizationName: name,
       canManageOrganization,
       teamManage,
       projectManage,
@@ -150,7 +167,7 @@ export class DataPrivacySnapshotService {
 
     return {
       projectId,
-      effective: input.effective,
+      effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
       effectiveOrganization: baselines.effectiveOrganization,
       rules,
@@ -274,8 +291,8 @@ export class DataPrivacySnapshotService {
     organizationId: string;
     teamId: string;
   }): {
-    effectiveTeam: DataPrivacySnapshot["effectiveTeam"];
-    effectiveOrganization: DataPrivacySnapshot["effectiveOrganization"];
+    effectiveTeam: DataPrivacySnapshot["effective"];
+    effectiveOrganization: DataPrivacySnapshot["effective"];
   } {
     const { rows, organizationId, teamId } = input;
 

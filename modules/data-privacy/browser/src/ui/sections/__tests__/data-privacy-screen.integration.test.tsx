@@ -86,6 +86,13 @@ vi.mock("../../../behavior/data-privacy-api.ts", () => ({
       setForScope: {
         useMutation: () => ({ mutateAsync: setForScope, isPending: false }),
       },
+      getOrganizationSnapshot: { useQuery: () => ({ data: undefined, isLoading: false }) },
+      setForOrganizationScope: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+      },
+      removeForOrganizationScope: {
+        useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+      },
       acceptPiiRedactionModel: {
         useMutation: () => ({ mutateAsync: vi.fn(async () => undefined), isPending: false }),
       },

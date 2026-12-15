@@ -8,6 +8,8 @@ import {
   dataPrivacyConfig,
   type DataPrivacyLogRecord,
   type DataPrivacyMetricAttributes,
+  type DataPrivacyOptionalCallerInput,
+  type DataPrivacyOrganizationScopeTarget,
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
@@ -83,6 +85,8 @@ export type DataPrivacyProjectLineage = Readonly<{
 
 /** One organization's scope targets, as the settings page lists them. */
 export type DataPrivacyOrganizationDirectory = Readonly<{
+  /** The organization's own name, for a page read with no project to carry it. */
+  organizationName?: string | null;
   /** Archived departments stay in the list so existing rules keep a name. */
   departments: readonly { id: string; name: string; archived: boolean }[];
   teams: readonly { id: string; name: string }[];
@@ -431,6 +435,45 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   async removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
     const organizationId = await this.#authorizeScopeWrite(input);
+
+    await this.#privacy.removeForScope({
+      organizationId,
+      scope: input.scope,
+      personalOnly: input.personalOnly,
+    });
+  }
+
+  getOrganizationSnapshot(
+    input: { organizationId: string } & DataPrivacyCallerInput,
+  ): Promise<DataPrivacySnapshot> {
+    return this.#snapshots.getOrganizationSnapshot({
+      userId: input.userId,
+      organizationId: input.organizationId,
+    });
+  }
+
+  async setOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget & {
+      config: DataPrivacyConfig;
+    } & DataPrivacyOptionalCallerInput,
+  ): Promise<DataPrivacyPolicy> {
+    const organizationId = await this.#scopeAuthorization.assertScopeBelongsToOrganization(input);
+    // ADR-208: an API key is bounded by its own grants, so it keeps the rule's keys and adds none.
+    const mayNameNewKeys =
+      input.userId !== null &&
+      (await this.#permissions.canManageOrganization({ userId: input.userId, organizationId }));
+
+    return this.#privacy.setForScope({
+      organizationId,
+      scope: input.scope,
+      personalOnly: input.personalOnly,
+      config: input.config,
+      mayNameNewKeys,
+    });
+  }
+
+  async removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void> {
+    const organizationId = await this.#scopeAuthorization.assertScopeBelongsToOrganization(input);
 
     await this.#privacy.removeForScope({
       organizationId,
