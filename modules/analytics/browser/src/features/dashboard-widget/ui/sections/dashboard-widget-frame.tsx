@@ -25,7 +25,6 @@ import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts
 import {
   useDashboardRefetchInterval,
   useOnRefreshNow,
-  useRefreshHold,
 } from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useFrameDiagnostic } from "../../../../behavior/use-frame-diagnostic.ts";
 import { useManagedPromptVersionFloor } from "../../../../behavior/use-managed-prompt-version-floor.ts";
@@ -84,6 +83,7 @@ import { useDashboardRefreshedAt } from "../../../../ui/sections/use-dashboard-a
 import { useDashboardWidgetChartNavigate } from "../../behavior/use-dashboard-widget-chart-navigate.ts";
 import { useDashboardWidgetExecutor } from "../../behavior/use-dashboard-widget-executor.ts";
 import { useSlowLoading } from "../../behavior/use-slow-loading.ts";
+import { useRefreshHold } from "../../behavior/use-widget-refresh-pause.ts";
 import { type ParsedDefinition, placedWidgetTelemetry } from "../../model/widget-run-telemetry.ts";
 import { FrameDiagnosticBadge } from "./frame-diagnostic-badge.tsx";
 import { SandboxedChartFrame } from "./sandboxed-chart-frame.tsx";

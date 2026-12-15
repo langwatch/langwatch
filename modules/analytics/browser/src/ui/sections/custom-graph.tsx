@@ -59,14 +59,12 @@ import type {
 
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
-import {
-  useDashboardRefetchInterval,
-  useMemoryRefusalStreak,
-} from "../../behavior/use-dashboard-auto-refresh.ts";
+import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
 import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
 import { useGetRotatingColorForCharts } from "../../behavior/use-rotating-chart-color.ts";
+import { useMemoryRefusalStreak } from "../../features/dashboard-widget/behavior/use-widget-refresh-pause.ts";
 import type { FilterField } from "../../model/analytics-filter-definition.ts";
 import { useAnalyticsHost } from "../../model/analytics-host.ts";
 import { getGroup, getMetric } from "../../model/analytics-registry.ts";
@@ -600,6 +598,20 @@ function StaleDataRetry({ timeseries }: { timeseries: ChartTimeseries }) {
 }
 
 /**
+ * Whether the card shows the failure with its own Retry in place of the chart. A row of figures
+ * draws its own compact error per figure (see SummaryGraph): it often sits in a tab header.
+ */
+function graphFailedOutright({
+  graphType,
+  timeseries,
+}: {
+  graphType: CustomGraphInput["graphType"];
+  timeseries: ChartTimeseries;
+}): boolean {
+  return Boolean(timeseries.error) && !timeseries.data && graphType !== "summary";
+}
+
+/**
  * Loading, refetching, failure and empty states around a chart. A summary draws its own
  * per-figure placeholders, so it gets no bar-chart skeleton behind them.
  */
@@ -619,9 +631,7 @@ function GraphContainer({
   children: React.ReactNode;
 }) {
   const retryFailedAnalytics = useRetryFailedAnalytics();
-  // A row of figures draws its own compact error per figure (see SummaryGraph): it often sits
-  // in a tab header or a small card.
-  const failedOutright = Boolean(timeseries.error) && !timeseries.data && graphType !== "summary";
+  const failedOutright = graphFailedOutright({ graphType, timeseries });
   // A summary draws its own empty figures (see SummaryGraph); the placeholder overflows a tab.
   const showEmpty =
     isEmpty && graphType !== "monitor_graph" && (graphType !== "summary" || Boolean(emptyState));
@@ -1047,6 +1057,7 @@ const CustomGraph_ = React.memo(
     // Unique prefix for SVG gradient ids to avoid collisions across charts
     const uniqueId = useId();
     const handleDataPointClick = useDataPointClick({ input, onDataPointClick });
+    const retryFailedAnalytics = useRetryFailedAnalytics();
     // Compensations the stored graph JSON does not carry, shared with the scheduled-report
     // renderer so a panel on screen is not blank in a report email (#6716).
     const timeScale = useMemo(
@@ -1195,7 +1206,16 @@ const CustomGraph_ = React.memo(
         >
           {graph}
         </GraphContainer>
-        {refreshPaused && <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} />}
+        {refreshPaused && (
+          <WidgetRefreshPausedNotice
+            message={REFRESH_PAUSED_STRIP}
+            onRetryNow={
+              graphFailedOutright({ graphType: input.graphType, timeseries })
+                ? undefined
+                : retryFailedAnalytics
+            }
+          />
+        )}
       </CachedView>
     );
   },

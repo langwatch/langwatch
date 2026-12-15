@@ -5,22 +5,12 @@
  * @see specs/analytics/dashboard-widget-resilience.feature
  */
 
-import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mutateMock, chartQueryMock } = vi.hoisted(() => ({
   mutateMock: vi.fn(),
   chartQueryMock: vi.fn(),
-}));
-
-vi.mock("../../../../../behavior/use-analytics-period.ts", () => ({
-  useAnalyticsPeriod: () => ({
-    period: {
-      startDate: new Date("2026-01-01T00:00:00Z"),
-      endDate: new Date("2026-01-02T00:00:00Z"),
-    },
-  }),
 }));
 
 vi.mock("../../../../../behavior/analytics-api.ts", () => ({
@@ -39,6 +29,7 @@ vi.mock("../langwatch-ql-widget-chart.tsx", () => ({
 }));
 
 import { DashboardRefetchIntervalContext } from "../../../../../behavior/use-dashboard-auto-refresh.ts";
+import { AnalyticsTestHarness, StubAnalyticsHost } from "../../../../../testing.tsx";
 import { DashboardRefreshedAtContext } from "../../../../../ui/sections/use-dashboard-auto-refresh.ts";
 import { LangWatchQLDashboardWidget } from "../langwatch-ql-dashboard-widget.tsx";
 
@@ -55,12 +46,22 @@ const timeout = {
   data: { error: { code: "query_timeout", httpStatus: 504, fault: "platform" } },
 };
 
+/** Reports over a fixed period, as the address names it. */
+const reports = new StubAnalyticsHost({
+  route: {
+    params: {},
+    query: { startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-01-02T00:00:00.000Z" },
+  },
+});
+
 const chartAt = (tick: number) => (
-  <DashboardRefetchIntervalContext.Provider value={MINUTE}>
-    <DashboardRefreshedAtContext.Provider value={tick * MINUTE}>
-      <LangWatchQLDashboardWidget chartId="chart_1" projectId="project_1" name="Top asks" />
-    </DashboardRefreshedAtContext.Provider>
-  </DashboardRefetchIntervalContext.Provider>
+  <AnalyticsTestHarness host={reports}>
+    <DashboardRefetchIntervalContext.Provider value={MINUTE}>
+      <DashboardRefreshedAtContext.Provider value={tick * MINUTE}>
+        <LangWatchQLDashboardWidget chartId="chart_1" projectId="project_1" name="Top asks" />
+      </DashboardRefreshedAtContext.Provider>
+    </DashboardRefetchIntervalContext.Provider>
+  </AnalyticsTestHarness>
 );
 
 /** Answers the latest run with `error`. */
@@ -72,7 +73,7 @@ function refuseLatestRun(error: unknown) {
 
 /** Mounts at tick 1 and refuses the run at each of `errors`, one refresh each. */
 async function refreshThrough(errors: unknown[]) {
-  const view = renderWithDesignSystem(chartAt(1));
+  const view = render(chartAt(1));
   for (const [index, error] of errors.entries()) {
     if (index > 0) view.rerender(chartAt(index + 1));
     await waitFor(() => expect(mutateMock).toHaveBeenCalledTimes(index + 1));

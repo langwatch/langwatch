@@ -4,12 +4,15 @@
  * says so; an answer or another failure in between starts the count over.
  * @see specs/analytics/dashboard-widget-resilience.feature
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-const { useQueryMock } = vi.hoisted(() => ({ useQueryMock: vi.fn() }));
+const { useQueryMock, refetchFailedMock } = vi.hoisted(() => ({
+  useQueryMock: vi.fn(),
+  refetchFailedMock: vi.fn(),
+}));
 
 vi.mock("../../../behavior/analytics-api.ts", () => ({
   analyticsApi: {
@@ -19,19 +22,12 @@ vi.mock("../../../behavior/analytics-api.ts", () => ({
     topics: { getTopicCounts: { useQuery: () => ({ data: undefined }) } },
     useUtils: () => ({
       analytics: {
-        getTimeseries: { refetch: vi.fn() },
+        getTimeseries: { refetch: refetchFailedMock },
         topUsedDocuments: { refetch: vi.fn() },
         feedbacks: { refetch: vi.fn() },
       },
     }),
   },
-}));
-
-vi.mock("../../../behavior/use-filter-params.ts", () => ({
-  useFilterParams: () => ({
-    filterParams: { projectId: "project-1", startDate: 0, endDate: 1, filters: {} },
-    queryOpts: { enabled: true },
-  }),
 }));
 
 import { DashboardRefetchIntervalContext } from "../../../behavior/use-dashboard-auto-refresh.ts";
@@ -94,21 +90,39 @@ function stateAfter(outcomes: Outcome[]) {
   };
 }
 
-const graph = () => (
-  <AnalyticsTestHarness host={new StubAnalyticsHost()}>
+const summaryGraph: CustomGraphInput = {
+  ...lineGraph,
+  graphId: "llmCallsSummary",
+  graphType: "summary",
+};
+
+/** Reports over a fixed period, as the address names it. */
+const reportsHost = () =>
+  new StubAnalyticsHost({
+    route: {
+      params: {},
+      query: { startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-01-02T00:00:00.000Z" },
+    },
+  });
+
+const graph = (input: CustomGraphInput = lineGraph) => (
+  <AnalyticsTestHarness host={reportsHost()}>
     <DashboardRefetchIntervalContext.Provider value={MINUTE}>
-      <CustomGraph input={lineGraph} />
+      <CustomGraph input={input} />
     </DashboardRefetchIntervalContext.Provider>
   </AnalyticsTestHarness>
 );
 
 /** Renders once per outcome, as React Query re-renders after each refresh settles. */
-function refreshThrough(outcomes: Outcome[]): (el: React.ReactElement) => void {
+function refreshThrough(
+  outcomes: Outcome[],
+  input: CustomGraphInput = lineGraph,
+): (el: React.ReactElement) => void {
   useQueryMock.mockReturnValue(stateAfter([]));
-  const view = render(graph());
+  const view = render(graph(input));
   for (let count = 1; count <= outcomes.length; count++) {
     useQueryMock.mockReturnValue(stateAfter(outcomes.slice(0, count)));
-    view.rerender(graph());
+    view.rerender(graph(input));
   }
   return view.rerender;
 }
@@ -121,6 +135,7 @@ function lastRefetchInterval(): unknown {
 
 beforeEach(() => {
   useQueryMock.mockReset();
+  refetchFailedMock.mockReset();
 });
 
 afterEach(cleanup);
@@ -133,6 +148,27 @@ describe("given a builder graph on Reports with auto-refresh on", () => {
 
       expect(lastRefetchInterval()).toBe(false);
       expect(screen.getByText(PAUSED)).toBeInTheDocument();
+    });
+  });
+
+  describe("when a paused summary, which has no Retry of its own, is retried", () => {
+    /** @scenario "Saved query charts and builder graphs on Reports pause the same way" */
+    it("runs its failed read again from Retry now", () => {
+      refreshThrough([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }], summaryGraph);
+
+      fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
+
+      expect(refetchFailedMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when a paused chart already shows its failure with a Retry", () => {
+    /** @scenario "Saved query charts and builder graphs on Reports pause the same way" */
+    it("offers that one Retry, not a second", () => {
+      refreshThrough([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }]);
+
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Retry now" })).not.toBeInTheDocument();
     });
   });
 

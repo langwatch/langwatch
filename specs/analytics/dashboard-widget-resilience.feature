@@ -152,4 +152,4 @@ Feature: Dashboard widgets recover from failures and stay current
     When a saved query chart or a builder graph is refused for memory three times in a row
     Then the next refresh does not run it again
     And the card says auto-refresh is paused after repeated memory errors
-    And a saved query chart offers Retry now, while a builder graph's own Retry runs it and it polls again once it answers
+    And Retry on the card runs it again, and a builder graph polls again once it answers
