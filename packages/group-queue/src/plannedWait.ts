@@ -7,6 +7,11 @@ export const PLANNED_WAIT_CONFIG = {
   surfaceAfterMs: 6 * 60 * 60_000,
 } as const;
 
+/** The envelope field that carries when a job started waiting, kept across every re-stage. */
+export function waitingSinceField(waitingSince: number | undefined): { __waitingSince?: number } {
+  return waitingSince === undefined ? {} : { __waitingSince: waitingSince };
+}
+
 /** A job's next wait: when it started waiting, when it re-runs, and whether to surface it. */
 export function plannedWaitOf({
   waitingSince,

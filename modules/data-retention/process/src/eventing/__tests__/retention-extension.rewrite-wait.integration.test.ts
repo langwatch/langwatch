@@ -148,12 +148,21 @@ describe.skipIf(!scratchClickHouseUrl || !redisUrl)(
     afterAll(async () => {
       meter.uninstall();
       await eventing?.close().catch(() => {});
-      await unsynced?.command({ query: "SYSTEM START MERGES stored_spans" }).catch(() => {});
-      await unsynced?.close();
-      await scratch?.drop();
-      const keys = (await redis?.keys(`{${queueName}}*`)) ?? [];
-      if (keys.length > 0) await redis.del(...keys);
-      await redis?.quit();
+      // Each cleanup settles on its own, so a ClickHouse failure still leaves Redis clean.
+      const settled = await Promise.allSettled([
+        (async () => {
+          await unsynced?.command({ query: "SYSTEM START MERGES stored_spans" }).catch(() => {});
+          await unsynced?.close();
+          await scratch?.drop();
+        })(),
+        (async () => {
+          const keys = (await redis?.keys(`{${queueName}}*`)) ?? [];
+          if (keys.length > 0) await redis.del(...keys);
+          await redis?.quit();
+        })(),
+      ]);
+      const failed = settled.find((result) => result.status === "rejected");
+      if (failed) throw failed.reason;
     });
 
     /** @scenario "A raise waits for a running rewrite while the project's other categories apply" */

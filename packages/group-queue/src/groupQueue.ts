@@ -118,7 +118,7 @@ function createBlockingConnection({
 }
 import { nowEpochMs, nowInstant, Temporal } from "@langwatch/time";
 
-import { plannedWaitOf } from "./plannedWait.ts";
+import { plannedWaitOf, waitingSinceField } from "./plannedWait.ts";
 import { fallbackReadyScore, isPlausibleReadyScore, resolveReadyScore } from "./readyScore.ts";
 import { ScriptCallBatcher } from "./scriptCallBatcher.ts";
 import {
@@ -210,12 +210,20 @@ export function attemptBudgetOf({
 }
 
 /**
- * Whether a failed batch splits to isolate its offender. Non-retryable fails the same way at every
- * size; a named delay (an overloaded server) or a planned wait applies to the whole batch, which
- * goes through the retry or wait path instead.
+ * Whether a failed cross-group batch splits to narrow the failure to whole groups. A named delay
+ * (an overloaded server) or a planned wait applies to every group alike, so the batch goes through
+ * the retry or wait path whole; anything else, a permanent refusal included, is narrowed.
  */
-function splitsBatch(decision: GroupQueueFailureDecision): boolean {
-  return decision.retryable && decision.retryAfterMs === undefined && decision.waiting !== true;
+export function splitsGroupBatch(decision: GroupQueueFailureDecision): boolean {
+  return decision.retryAfterMs === undefined && decision.waiting !== true;
+}
+
+/**
+ * Whether a failed coalesced batch is bisected to isolate its offender. Beyond what a cross-group
+ * batch keeps whole, a non-retryable failure fails the same way at every size.
+ */
+export function bisectsCoalescedBatch(decision: GroupQueueFailureDecision): boolean {
+  return decision.retryable && splitsGroupBatch(decision);
 }
 
 /** Carried in job data only once an overload retry was spent, so other jobs encode unchanged. */
@@ -1627,7 +1635,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           stopHeartbeat: stops.get(job) ?? (() => {}),
           offender: bisections.get(job)?.offender,
         }),
-      splitsOnFailure: (err) => splitsBatch(this.failureDecision(err)),
+      splitsOnFailure: (err) => splitsGroupBatch(this.failureDecision(err)),
       onSplit: ({ size, splitAt, error }) => {
         if (routingLabels) gqBatchBisectionsTotal.inc(routingLabels);
         span.addEvent("queue.group_batch_bisected", {
@@ -2336,6 +2344,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           __context: contextMetadata,
           __attempt: attempt + 1,
           ...(job.handedBackSince === undefined ? {} : { __handedBackSince: job.handedBackSince }),
+          // A failed attempt between two waits does not end the wait: it keeps its start.
+          ...waitingSinceField(job.waitingSince),
           ...overloadAttemptsField(
             job.overloadAttempts + (decision.retryAfterMs === undefined ? 0 : 1),
           ),
@@ -2469,6 +2479,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         __context: job.contextMetadata,
         __attempt: attempt,
         __handedBackSince: since,
+        ...waitingSinceField(job.waitingSince),
         ...overloadAttemptsField(job.overloadAttempts),
       },
       delayMs: HAND_BACK_CONFIG.delayMs,
@@ -2518,7 +2529,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         ...(job.payload as Record<string, unknown>),
         __context: job.contextMetadata,
         __attempt: job.jobAttempt,
-        __waitingSince: waitingSince,
+        ...waitingSinceField(waitingSince),
         ...(job.handedBackSince === undefined ? {} : { __handedBackSince: job.handedBackSince }),
         ...overloadAttemptsField(job.overloadAttempts),
       },
@@ -2999,7 +3010,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   }): Promise<void> {
     // A hand-back is no failure: splitting cannot route a job this worker has no handler for.
     if (err instanceof HandBackGroupQueueError) throw err;
-    if (!splitsBatch(this.failureDecision(err))) throw err;
+    if (!bisectsCoalescedBatch(this.failureDecision(err))) throw err;
 
     if (entries.length <= 1) {
       // Smallest attributable unit — report it, then let the existing retry

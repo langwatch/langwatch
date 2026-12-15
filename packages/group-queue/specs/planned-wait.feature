@@ -50,3 +50,17 @@ Feature: GroupQueue re-runs a job that waits on other work, without spending an 
     Then the other job runs at once on its first attempt, without sitting out the delay
     And the waiting job runs on its first attempt once it stops waiting
     And the group is never blocked and records no failure
+
+  @integration
+  Scenario: A wait's start survives a failed attempt in between
+    Given a job that waits, then fails once, then waits again
+    When the worker processes it
+    Then the second wait keeps the start of the first
+    And so the surfacing window counts from the first wait
+
+  @unit
+  Scenario: A batch whose handler waits is kept whole, while a refusal is still narrowed
+    Given a batch whose handler throws a wait
+    When the batch fails
+    Then it is not split, and every job in it waits
+    And a permanent refusal in a batch of several groups is still narrowed to its group
