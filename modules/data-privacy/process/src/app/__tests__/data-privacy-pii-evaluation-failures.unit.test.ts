@@ -31,24 +31,42 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(await org.priced()).toEqual([]);
     });
 
-    /** @scenario "A timeout opens the breaker, so the next check fails without a call" */
-    it("fails the next check without a call after the model timed out on its retry too", async () => {
-      const org = await dataPrivacyOverMemory({ failures: ["aborted", "aborted"] });
+    /** @scenario "Three timeouts in a row open the breaker, so the next check fails without a call" */
+    it("fails the next check without a call after three timeouts in a row and the probe's", async () => {
+      const org = await dataPrivacyOverMemory({
+        failures: Array.from({ length: 4 }, () => "aborted" as const),
+      });
 
-      const first = await org.app.evaluatePiiOnModel(CHECK);
+      // The first two are not retried; the third opens the breaker and its retry probes it.
+      const timedOut = [
+        await org.app.evaluatePiiOnModel(CHECK),
+        await org.app.evaluatePiiOnModel(CHECK),
+        await org.app.evaluatePiiOnModel(CHECK),
+      ];
       const next = await org.app.evaluatePiiOnModel(CHECK);
 
-      expect(first).toEqual({ kind: "failed", reason: "timeout" });
+      expect(timedOut).toEqual(timedOut.map(() => ({ kind: "failed", reason: "timeout" })));
       expect(next).toEqual({ kind: "failed", reason: "breaker_open" });
-      expect(org.modelCalls()).toHaveLength(2);
+      expect(org.modelCalls()).toHaveLength(4);
       expect(org.presidioCalls()).toEqual([]);
     });
 
     /** @scenario "A model call that fails is tried once more before the check fails" */
-    it.each(["refused", "aborted"] as const)(
-      "answers from the retry after one %s call, priced once and logged as retried",
-      async (failure) => {
-        const org = await dataPrivacyOverMemory({ failures: [failure] });
+    it.each([
+      { failure: "refused", earlier: 0 },
+      // Only the third timeout in a row is retried, as the probe of the cool-down it opened.
+      { failure: "aborted", earlier: 2 },
+    ] as const)(
+      "answers from the retry after a $failure call, priced once and logged as retried",
+      async ({ failure, earlier }) => {
+        const org = await dataPrivacyOverMemory({
+          failures: Array.from({ length: earlier + 1 }, () => failure),
+        });
+        for (let check = 0; check < earlier; check++) {
+          await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toMatchObject({
+            reason: "timeout",
+          });
+        }
 
         const answer = await org.app.evaluatePiiOnModel(CHECK);
         // Another text: the same one would be answered from the first one's answer (ADR-213 v3).
@@ -56,7 +74,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
         expect(answer.kind).toBe("answered");
         expect(next.kind).toBe("answered");
-        expect(org.modelCalls()).toHaveLength(3);
+        expect(org.modelCalls()).toHaveLength(earlier + 3);
         expect(await org.priced()).toHaveLength(2);
       },
     );
@@ -106,12 +124,15 @@ describe("given an evaluator text checked on the PII model", () => {
       const cancelled = new AbortController();
       let calls = 0;
       const org = await dataPrivacyOverMemory({
-        failures: ["aborted"],
+        failures: ["aborted", "aborted", "aborted"],
         onModelCall: () => {
           calls += 1;
-          if (calls === 2) cancelled.abort();
+          // The retry of the third timeout in a row, which opened the breaker.
+          if (calls === 4) cancelled.abort();
         },
       });
+      await org.app.evaluatePiiOnModel(CHECK);
+      await org.app.evaluatePiiOnModel(CHECK);
 
       const late = await org.app.evaluatePiiOnModel({ ...CHECK, signal: cancelled.signal });
       const pricedLate = await org.priced();
@@ -124,7 +145,7 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(late).toEqual({ kind: "failed", reason: "timeout" });
       expect(pricedLate).toEqual([]);
       expect(next.map(({ kind }) => kind)).toEqual(["answered", "answered"]);
-      expect(org.modelCalls()).toHaveLength(4);
+      expect(org.modelCalls()).toHaveLength(6);
     });
 
     /** @scenario "A check whose retry the caller's deadline ends fails as a timeout" */

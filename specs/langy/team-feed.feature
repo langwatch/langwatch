@@ -300,19 +300,19 @@ Feature: Langy schedules and the team feed
       Then the gate asked before filing reads the board as deleted
       And nothing is filed to the team feed
 
-  # Assumed in ADR-232, decision 17 (an engineering fail-safe with no product owner source).
+  # ADR-232 decision 17, decided 14 Dec 2026: team Langy's flag is a kill switch, on by default.
   Rule: Team insights are hidden, never deleted, while team Langy is switched off
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @integration @unimplemented @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @integration @unimplemented
     Scenario: Without the release flag, Daily insights is today's per-person schedule
       Given team Langy is not released for the organisation
       When a member turns on Daily insights for a dashboard at Project scope
       Then a schedule of their own is created, as today
       And its findings go to their own inbox and not to a team feed
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit @unimplemented
     Scenario: Switching team Langy off hides team insights and pauses project schedules
       Given a project schedule that filed team insights
       When team Langy is switched off for the organisation
@@ -320,8 +320,8 @@ Feature: Langy schedules and the team feed
       And each due run of the project schedule is recorded as skipped
       And the schedule is not turned off and no insight is deleted
 
-    # Assumed in ADR-232, decision 17: waits for the product owner's sign-off.
-    @unit @unimplemented @pending-signoff
+    # ADR-232 decision 17: the kill switch, decided 14 Dec 2026.
+    @unit @unimplemented
     Scenario: Switching team Langy back on shows team insights again
       Given team Langy was switched off after a project schedule filed team insights
       When team Langy is switched on again

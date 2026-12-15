@@ -16,7 +16,7 @@ description: Change the user's own program, on their machine or through GitHub. 
 | Instrument tracing, wire the SDK, add spans, capture metadata | yes | the change lives in their program |
 | Fix the agent behind a failing scenario or a bad trace | yes | the behaviour lives in their program |
 | Add or change a run parameter on a connected agent | yes | the parameter is declared in the connect call |
-| Run a scenario against an account, plan, environment or fixture the connected agent does not accept yet | yes | the agent must declare the run parameter first; the scenario uses it afterwards |
+| Run a scenario against an account, plan, environment or test data the connected agent does not accept yet | yes | the agent must declare the run parameter first; the scenario uses it afterwards |
 | Version a hardcoded prompt with the Prompts CLI | yes | the call site changes |
 | Create or edit a scenario, a suite, an evaluator, a monitor, a dataset, a dashboard | no | the platform holds it |
 | Create a prompt version from the prompt page, run an experiment, read traces or analytics | no | the platform holds it |
@@ -86,7 +86,7 @@ Decide routine things yourself: file names, branch names, formatting, which chec
 Two triggers make it a question instead, and both are the `question` tool, never options written out in prose:
 
 - **The user offered you the choice.** "Pick the account name yourself or ask me", "either is fine, your call" is an offer, and a question is the right answer to it. Picking silently is not wrong, but the offer is the strongest signal there is that the user wants a say.
-- **The choice picks what gets tested or what runs.** Which account, plan, environment or fixture a scenario runs against; which of two files owns the setup; whether to open the pull request now or keep the branch. These change the result, so they are the user's.
+- **The choice picks what gets tested or what runs.** Which account, plan, environment or test data a scenario runs against; which of two files owns the setup; whether to open the pull request now or keep the branch. These change the result, so they are the user's.
 
 One question at a time, with the options as the answers, and continue with the answer when it arrives.
 
