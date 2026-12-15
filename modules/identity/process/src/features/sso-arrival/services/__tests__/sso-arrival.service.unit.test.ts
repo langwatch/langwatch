@@ -1051,6 +1051,86 @@ describe("given a person signing in through a connection for the first time", ()
       ]);
     });
 
+    /** @scenario "An SSO sign-in whose address identity confirmed first still records the email verified fact" */
+    it("records exactly one email verified fact when identity's projection confirmed it first", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+      parts.verifyProvedAddress.mockImplementation(async ({ userId }) =>
+        users.signInMethods.confirmAddressAsIdentity({ userId }),
+      );
+
+      await parts.service.admit({
+        user: person,
+        assertedEmail: person.email,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect({
+        confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
+        facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
+      }).toEqual({ confirmed: true, facts: [`${person.id}:email_verified`] });
+    });
+
+    /** @scenario "An SSO arrival at an account the sign-in library already confirmed records the email verified fact" */
+    it("admits the arrival and records exactly one email verified fact for the row confirmed first", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      // Better Auth's link step confirmed the row when the provider asserted the address.
+      users.signInMethods.confirmAddressAsIdentity({ userId: person.id });
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: person,
+        assertedEmail: person.email,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect({
+        admitted: parts.createMembership.mock.calls.length,
+        facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
+      }).toEqual({ admitted: 1, facts: [`${person.id}:email_verified`] });
+    });
+
+    /** @scenario "An SSO arrival at a confirmed account is admitted when its email verified restate fails" */
+    it("admits the arrival and keeps the address confirmed when the fact cannot be appended", async () => {
+      const users = usersOverMemory();
+      const person = {
+        ...USER,
+        id: (await users.users.create({ name: USER.name, email: USER.email })).id,
+      };
+      signsInThroughConnection({ users, userId: person.id });
+      users.signInMethods.confirmAddressAsIdentity({ userId: person.id });
+      users.refuseFactAppends();
+      const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }), users });
+
+      await parts.service.admit({
+        user: person,
+        assertedEmail: person.email,
+        connectionId: CONNECTION_ID,
+        account: VOUCHING,
+        domain: "acme.com",
+      });
+
+      expect({
+        admitted: parts.createMembership.mock.calls.length,
+        confirmed: (await users.users.findById({ id: person.id }))?.emailVerified,
+        facts: await users.signInMethods.emailVerifiedFactKeys({ userId: person.id }),
+      }).toEqual({ admitted: 1, confirmed: true, facts: [] });
+    });
+
     /** @scenario "An SSO arrival whose adoption fails admits nobody" */
     it("admits nobody when the adoption itself fails, and says so", async () => {
       const parts = serviceOver({ row: connection({ arrivalPolicy: "admit" }) });

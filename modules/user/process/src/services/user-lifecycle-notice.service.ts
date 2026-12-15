@@ -25,13 +25,14 @@ export type UserLifecycleSenders = Readonly<{
     EventingCommandSender<RecordUserCreatedCommandData>,
     "send" | "sendBatch"
   >;
+  recordUserEmailVerified: Pick<EventingCommandSender<RecordUserLifecycleCommandData>, "send">;
   recordUserErased: Pick<EventingCommandSender<RecordUserLifecycleCommandData>, "send">;
 }>;
 
 /**
  * Where user's facts are sent on user_lifecycle; peers keep their own view from them (§9). A
- * deactivation or reactivation fails its request when unsent; a mint's, registration's and
- * erasure's facts arrive through the fact outbox (round 35). Senders arrive once it registers.
+ * deactivation or reactivation fails its request when unsent; mint, registration, confirmation
+ * and erasure facts arrive through the fact outbox (round 35). Senders arrive once it registers.
  */
 export class UserLifecycleNoticeService {
   static create(): UserLifecycleNoticeService {
@@ -121,6 +122,8 @@ export class UserLifecycleNoticeService {
         return senders.recordUserCreated.send(intent.data);
       case "recordRegistered":
         return senders.recordUserRegistered.send(intent.data);
+      case "recordEmailVerified":
+        return senders.recordUserEmailVerified.send(intent.data);
       case "recordErased":
         return senders.recordUserErased.send(intent.data);
     }

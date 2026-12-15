@@ -188,7 +188,7 @@ adoptUnconfirmedAccount(input: UserEmailInput): Promise<AdoptUnconfirmedAccountO
 
 #### `markEmailConfirmed`
 
-Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7).
+Confirms the account's address in place, only while it still holds `email`, keeping every sign-in method. Called by the owner of a flow that proved it (ADR-220 decisions 6 and 7). An address already confirmed restates the email verified fact, best-effort.
 
 ```typescript
 markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome>;
@@ -196,7 +196,7 @@ markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOut
 
 #### `adoptByPasswordReset`
 
-A completed password reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the password the reset set, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220, 6).
+A completed reset proves the address: an unconfirmed account drops every link, passkey and two-step enrolment but the reset's password in one transaction, staying unconfirmed for the caller to confirm last. A confirmed one keeps them all and restates its fact (ADR-220, 6).
 
 ```typescript
 adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
@@ -204,7 +204,7 @@ adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption>;
 
 #### `adoptByFederatedSignIn`
 
-A single sign-on that vouches for the address proves it: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy`, in one transaction, and stays unconfirmed for the caller to confirm last. A confirmed account keeps them all (ADR-220 decision 6).
+A vouching single sign-on proves the address: an unconfirmed account drops every way in and two-step enrolment but `vouchedBy` in one transaction, staying unconfirmed for the caller to confirm last. A confirmed one keeps them all and restates its fact (ADR-220 decision 6).
 
 ```typescript
 adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption>;
@@ -749,16 +749,17 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `user_lifecycle` (aggregate `user_account`)
 
-Declared at `src/eventing/user-lifecycle.pipeline.ts:57`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`.
+Declared at `src/eventing/user-lifecycle.pipeline.ts:60`. Events: `userDeactivatedEventSchema`, `userReactivatedEventSchema`, `userRegisteredEventSchema`, `userCreatedEventSchema`, `userErasedEventSchema`, `userEmailVerifiedEventSchema`.
 
-| Kind            | Name                    | Handles                                                                                                                                              | Declared at                                  |
-| --------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| command         | `recordUserDeactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:68` |
-| command         | `recordUserReactivated` | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:69` |
-| command         | `recordUserRegistered`  | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:70` |
-| command         | `recordUserCreated`     | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:71` |
-| command         | `recordUserErased`      | –                                                                                                                                                    | `src/eventing/user-lifecycle.pipeline.ts:72` |
-| process manager | `userLifecycleFacts`    | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| Kind            | Name                      | Handles                                                                                                                                                                     | Declared at                                  |
+| --------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| command         | `recordUserDeactivated`   | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:72` |
+| command         | `recordUserReactivated`   | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:73` |
+| command         | `recordUserRegistered`    | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:74` |
+| command         | `recordUserCreated`       | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:75` |
+| command         | `recordUserErased`        | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:76` |
+| command         | `recordUserEmailVerified` | –                                                                                                                                                                           | `src/eventing/user-lifecycle.pipeline.ts:77` |
+| process manager | `userLifecycleFacts`      | every 1 d (`USER_FACTS_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneFacts`, `recordErased`, `recordEmailVerified`, `recordRegistered`, `recordCreated` (outbox) | `src/eventing/user-lifecycle.pipeline.ts:78` |
 
 ## Configuration
 

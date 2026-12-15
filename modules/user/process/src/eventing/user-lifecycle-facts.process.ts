@@ -16,6 +16,7 @@ import {
   USER_FACTS_PROCESS_NAME,
   USER_FACTS_PRUNE_INTENT,
   type USER_FACTS_RECORD_CREATED_INTENT,
+  type USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
   type USER_FACTS_RECORD_ERASED_INTENT,
   type USER_FACTS_RECORD_REGISTERED_INTENT,
 } from "../rules/user-lifecycle-outbox.rules.ts";
@@ -34,6 +35,7 @@ export const USER_FACTS_INITIAL_STATE: UserFactsState = { lastPruneAt: null };
 type UserFactsIntents = {
   [USER_FACTS_RECORD_CREATED_INTENT]: IntentSpec<typeof userCreatedEventDataSchema>;
   [USER_FACTS_RECORD_REGISTERED_INTENT]: IntentSpec<typeof userRegisteredEventDataSchema>;
+  [USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT]: IntentSpec<typeof userLifecycleEventDataSchema>;
   [USER_FACTS_RECORD_ERASED_INTENT]: IntentSpec<typeof userLifecycleEventDataSchema>;
   [USER_FACTS_PRUNE_INTENT]: IntentSpec<typeof userFactsPruneSchema>;
 };

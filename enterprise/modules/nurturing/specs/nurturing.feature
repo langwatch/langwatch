@@ -291,6 +291,28 @@ Feature: Nurturing sends the signals its owners record
     Then PostHog and Customer.io each learn the person once, the address, name and first name read fresh from UserApi
     And no signed_up milestone is tracked
 
+  # Sent for a planned Customer.io filter (not in place yet) on unconfirmed addresses.
+  @unit
+  Scenario: A minted account tells Customer.io whether its address is confirmed
+    Given user records "lw.user.created" for an account whose address is confirmed, or is not
+    When the fact is delivered
+    Then Customer.io's identify carries email_verified true or false, read fresh from UserApi
+
+  # User may restate the fact after its retention; Customer.io is then told true again.
+  @unit
+  Scenario: A redelivered email verified fact tells Customer.io email_verified once
+    Given user records "lw.user.email_verified" when a person's address is held confirmed
+    When the fact is delivered, once or many times within the delivered window
+    Then Customer.io is told email_verified true for the person once
+    And nothing is sent to PostHog
+
+  @unit
+  Scenario: A refused email_verified call is retried
+    Given Customer.io refuses the email_verified identify
+    When the fact is delivered
+    Then the delivery fails and gives its claims back, so its job is retried
+    And the retry tells Customer.io email_verified true once
+
   @unit
   Scenario: A backfilled created fact is not sent to PostHog or Customer.io
     Given user's seed step records "lw.user.created" with backfilled set for an older account

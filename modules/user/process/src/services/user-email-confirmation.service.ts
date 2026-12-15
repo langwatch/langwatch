@@ -1,3 +1,4 @@
+import { createLogger } from "@langwatch/observability";
 import {
   adoptByFederatedSignInInputSchema,
   markEmailConfirmedInputSchema,
@@ -9,54 +10,63 @@ import {
 
 import type { UserRepository } from "../repositories/user.repository.ts";
 
+const logger = createLogger("langwatch:user:email-confirmation");
+
+type EmailConfirmationRepository = Pick<
+  UserRepository,
+  | "markEmailConfirmed"
+  | "appendEmailVerifiedFact"
+  | "adoptByPasswordReset"
+  | "adoptByFederatedSignIn"
+  | "countFederatedAdoptionDrops"
+>;
+
 /**
  * Confirming in place keeps every method; a reset's adoption keeps only the password it set, a
  * single sign-on's only the link that vouched. Both drop two-step enrolments made before the proof.
  */
 export class UserEmailConfirmationService {
   static create(options: {
-    repository: Pick<
-      UserRepository,
-      | "markEmailConfirmed"
-      | "adoptByPasswordReset"
-      | "adoptByFederatedSignIn"
-      | "countFederatedAdoptionDrops"
-    >;
+    repository: EmailConfirmationRepository;
   }): UserEmailConfirmationService {
     return new UserEmailConfirmationService(options.repository);
   }
 
-  private constructor(
-    private readonly repository: Pick<
-      UserRepository,
-      | "markEmailConfirmed"
-      | "adoptByPasswordReset"
-      | "adoptByFederatedSignIn"
-      | "countFederatedAdoptionDrops"
-    >,
-  ) {}
+  private constructor(private readonly repository: EmailConfirmationRepository) {}
 
-  markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
+  async markEmailConfirmed(input: MarkEmailConfirmedInput): Promise<EmailConfirmationOutcome> {
     const parsed = markEmailConfirmedInputSchema.parse(input);
+    const outcome = await this.repository.markEmailConfirmed({
+      id: parsed.userId,
+      email: parsed.email,
+    });
+    await this.restateWhenAlreadyConfirmed({ outcome, id: parsed.userId });
 
-    return this.repository.markEmailConfirmed({ id: parsed.userId, email: parsed.email });
+    return outcome;
   }
 
-  adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
+  async adoptByPasswordReset(input: MarkEmailConfirmedInput): Promise<ProofAdoption> {
     const parsed = markEmailConfirmedInputSchema.parse(input);
+    const adoption = await this.repository.adoptByPasswordReset({
+      id: parsed.userId,
+      email: parsed.email,
+    });
+    await this.restateWhenAlreadyConfirmed({ outcome: adoption.outcome, id: parsed.userId });
 
-    return this.repository.adoptByPasswordReset({ id: parsed.userId, email: parsed.email });
+    return adoption;
   }
 
-  adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
+  async adoptByFederatedSignIn(input: AdoptByFederatedSignInInput): Promise<ProofAdoption> {
     const parsed = adoptByFederatedSignInInputSchema.parse(input);
-
-    return this.repository.adoptByFederatedSignIn({
+    const adoption = await this.repository.adoptByFederatedSignIn({
       id: parsed.userId,
       email: parsed.email,
       vouchedBy: parsed.vouchedBy,
       vouchingLinkWritten: parsed.vouchingLinkWritten,
     });
+    await this.restateWhenAlreadyConfirmed({ outcome: adoption.outcome, id: parsed.userId });
+
+    return adoption;
   }
 
   countFederatedAdoptionDrops(input: AdoptByFederatedSignInInput): Promise<number> {
@@ -67,5 +77,25 @@ export class UserEmailConfirmationService {
       email: parsed.email,
       vouchedBy: parsed.vouchedBy,
     });
+  }
+
+  /**
+   * Better Auth or identity's projection may confirm the row before user is asked, so the proof
+   * restates the email verified fact. Best-effort: the address is confirmed either way, and a
+   * failed restate must not fail the reset or the sign-in that proved it.
+   */
+  private async restateWhenAlreadyConfirmed({
+    outcome,
+    id,
+  }: {
+    outcome: EmailConfirmationOutcome | ProofAdoption["outcome"];
+    id: string;
+  }): Promise<void> {
+    if (outcome !== "already_confirmed") return;
+    try {
+      await this.repository.appendEmailVerifiedFact({ id });
+    } catch (err) {
+      logger.warn({ err, userId: id }, "email verified restate not recorded");
+    }
   }
 }

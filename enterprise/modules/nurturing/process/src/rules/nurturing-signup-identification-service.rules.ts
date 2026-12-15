@@ -167,3 +167,8 @@ export function fireOrganizationCreated({
     },
   };
 }
+
+/** Marks the person's address as confirmed; only ever sets the trait true. */
+export function fireEmailVerified({ userId }: { userId: string }): CioBatchCall[] {
+  return [{ type: "identify", userId, traits: { email_verified: true } }];
+}

@@ -14,12 +14,15 @@ import {
 import { fromDate } from "@langwatch/time";
 import {
   USER_AGGREGATE_TYPE,
+  USER_CREATED_EVENT_TYPE,
   USER_DEACTIVATED_EVENT_TYPE,
+  USER_EMAIL_VERIFIED_EVENT_TYPE,
+  USER_ERASED_EVENT_TYPE,
   USER_LIFECYCLE_EVENT_VERSION,
   USER_REACTIVATED_EVENT_TYPE,
   UserNotFoundError,
 } from "@langwatch/user-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   RecordUserLifecycleCommandData,
@@ -33,7 +36,12 @@ import {
   memoryUserRepositoriesOver,
 } from "../../repositories/memory/memory.user.repositories.ts";
 import type { UserLifecycleSenders } from "../../services/user-lifecycle-notice.service.ts";
-import { createUserTestApp, createUserTestLifecycle, userFactsIn } from "./user.fixture.ts";
+import {
+  connectUserTestLifecycleEventing,
+  createUserTestApp,
+  createUserTestLifecycle,
+  userFactsIn,
+} from "./user.fixture.ts";
 
 const never = new AbortController().signal;
 const SYSTEM = { type: "system", id: null } as const;
@@ -121,7 +129,13 @@ function appOverStore({ busDown = false }: { busDown?: boolean } = {}) {
   const app = createUserTestApp({
     repositories: memoryUserRepositoriesOver({ database }),
     lifecycle: busDown
-      ? { ...senders, recordUserCreated: down, recordUserRegistered: down, recordUserErased: down }
+      ? {
+          ...senders,
+          recordUserCreated: down,
+          recordUserRegistered: down,
+          recordUserEmailVerified: down,
+          recordUserErased: down,
+        }
       : senders,
   });
   return { app, database, processStore };
@@ -299,18 +313,26 @@ describe("user's created fact", () => {
 
   describe("when the worker's outbox delivers a committed fact", () => {
     /** @scenario "The fact outbox records each committed fact on user's pipeline" */
-    it("sends it on user_lifecycle under the data the write committed", async () => {
-      const lifecycle = createUserTestLifecycle();
-      const app = createUserTestApp({ lifecycle: lifecycle.senders });
+    it("appends it on user_lifecycle under the data the write committed", async () => {
+      const app = createUserTestApp();
+      const lifecycle = connectUserTestLifecycleEventing(app);
       const data = { tenantId: "user-1", userId: "user-1", occurredAt: 5 };
 
-      await app.recordLifecycleFact({ type: "recordCreated", data });
-      await app.recordLifecycleFact({ type: "recordErased", data });
+      try {
+        await app.recordLifecycleFact({ type: "recordCreated", data });
+        await app.recordLifecycleFact({ type: "recordEmailVerified", data });
+        await app.recordLifecycleFact({ type: "recordErased", data });
 
-      expect(lifecycle.recorded).toEqual([
-        { type: "created", data },
-        { type: "erased", data },
-      ]);
+        await vi.waitFor(async () =>
+          expect(await lifecycle.eventsOf("user-1")).toEqual([
+            { type: USER_CREATED_EVENT_TYPE, data },
+            { type: USER_EMAIL_VERIFIED_EVENT_TYPE, data },
+            { type: USER_ERASED_EVENT_TYPE, data },
+          ]),
+        );
+      } finally {
+        await lifecycle.close();
+      }
     });
 
     /** @scenario "The fact outbox records each committed fact on user's pipeline" */

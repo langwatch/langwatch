@@ -15,6 +15,10 @@ import { UserModule } from "../../app/user.app.ts";
 import { MemoryUserBudgetRequestMailChannel } from "../../channels/memory/memory.user-budget-request-mail.channel.ts";
 import { MemoryUserDatabase } from "../../repositories/memory/memory.user.database.ts";
 import { memoryUserRepositoriesOver } from "../../repositories/memory/memory.user.repositories.ts";
+import {
+  USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT,
+  userFactsAppend,
+} from "../../rules/user-lifecycle-outbox.rules.ts";
 import type { UserLifecycleSenders } from "../../services/user-lifecycle-notice.service.ts";
 import type { UserPasswordHasher } from "../../services/user-password.service.ts";
 import {
@@ -37,6 +41,7 @@ const acceptingLifecycle: UserLifecycleSenders = {
   recordUserRegistered: accepted,
   recordUserCreated: accepted,
   recordUserErased: accepted,
+  recordUserEmailVerified: accepted,
 };
 
 /** What Better Auth writes beside user's own rows, seeded and read back as its tables hold it. */
@@ -55,16 +60,37 @@ export type SeededSignInMethods = {
   twoFactorCount: (input: { userId: string }) => number;
   /** An account Better Auth wrote itself (a social or SSO sign-up), unconfirmed, under its id. */
   signUpWrittenByBetterAuth: (input: { id: string; name: string; email: string }) => void;
+  /** The address confirmed on the row as identity's projection writes it: no fact recorded. */
+  confirmAddressAsIdentity: (input: { userId: string }) => void;
+  /** The message keys of the email verified intents user's fact outbox holds for the account. */
+  emailVerifiedFactKeys: (input: { userId: string }) => Promise<string[]>;
 };
 
-export type UsersOverMemory = { users: UserApi; signInMethods: SeededSignInMethods };
+export type UsersOverMemory = {
+  users: UserApi;
+  signInMethods: SeededSignInMethods;
+  /** From now on every append to user's fact outbox is refused, as a failed outbox write. */
+  refuseFactAppends: () => void;
+};
 
 /**
  * `UserApi` as the user module answers it, over empty memory repositories. Given auth's Better Auth
  * `tables`, its people and sign-in methods live there, so both modules read one store.
  */
 export function usersOverMemory({ tables }: { tables?: BetterAuthTables } = {}): UsersOverMemory {
-  const own = MemoryUserDatabase.create({ processStore: InMemoryProcessStore.createForTesting() });
+  const processStore = InMemoryProcessStore.createForTesting();
+  let refusing = false;
+  const appendIntents = processStore.appendIntents.bind(processStore);
+  const outbox = new Proxy(processStore, {
+    get: (target, property, receiver) =>
+      property === "appendIntents"
+        ? (input: Parameters<InMemoryProcessStore["appendIntents"]>[0]) =>
+            refusing
+              ? Promise.reject(new Error("the outbox refused the append"))
+              : appendIntents(input)
+        : Reflect.get(target, property, receiver),
+  });
+  const own = MemoryUserDatabase.create({ processStore: outbox });
   const database = tables ? userDatabaseOverTables({ database: own, tables }) : own;
   const users = UserModule.createForTesting({
     repositories: memoryUserRepositoriesOver({ database }),
@@ -78,11 +104,23 @@ export function usersOverMemory({ tables }: { tables?: BetterAuthTables } = {}):
     },
   });
   users.connectLifecycle(acceptingLifecycle);
-  return { users, signInMethods: signInMethodsOver({ database }) };
+  return {
+    users,
+    signInMethods: signInMethodsOver({ database, processStore }),
+    refuseFactAppends: () => {
+      refusing = true;
+    },
+  };
 }
 
 /** Better Auth's own writes beside user's rows, on the same memory database user reads. */
-function signInMethodsOver({ database }: { database: MemoryUserDatabase }): SeededSignInMethods {
+function signInMethodsOver({
+  database,
+  processStore,
+}: {
+  database: MemoryUserDatabase;
+  processStore: InMemoryProcessStore;
+}): SeededSignInMethods {
   let seeded = 0;
   const nextId = (prefix: string) => `${prefix}_seeded_${(seeded += 1)}`;
   return {
@@ -126,5 +164,16 @@ function signInMethodsOver({ database }: { database: MemoryUserDatabase }): Seed
         joinOfferDismissedDomains: [],
         notificationPreferences: {},
       }),
+    confirmAddressAsIdentity: ({ userId }) => {
+      const [row] = database.usersById([userId]);
+      if (row) database.writeUser({ ...row, emailVerified: true });
+    },
+    emailVerifiedFactKeys: async ({ userId }) => {
+      const { ref } = userFactsAppend({ userId, intents: [], now: 0 });
+      const messages = await processStore.findMessagesByRef({ ref });
+      return messages
+        .filter(({ intentType }) => intentType === USER_FACTS_RECORD_EMAIL_VERIFIED_INTENT)
+        .map(({ messageKey }) => messageKey);
+    },
   };
 }
