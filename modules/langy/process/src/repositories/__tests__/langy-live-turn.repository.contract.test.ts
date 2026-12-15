@@ -70,6 +70,57 @@ describe.each(backends)("given the $name langy repositories", ({ create }) => {
     });
   });
 
+  describe("when a card is raised and the turn's sender record is rewritten", () => {
+    const sender = (repositories: LangyRepositories) =>
+      repositories.turnAccess.findTurnSender({ projectId: "proj_1", ...turn });
+    const refresh = (repositories: LangyRepositories) =>
+      repositories.turnAccess.refreshTurnSender({ projectId: "proj_1", ...turn });
+
+    describe("given the turn's handoff is live in the same project", () => {
+      it("records the handoff's actor as the sender and leaves the actor as it was", async () => {
+        const repositories = create();
+        await repositories.turnAccess.grant(accessFor("user_1"));
+        await repositories.turnHandoff.stash(handoffFor("user_2"));
+
+        await refresh(repositories);
+
+        expect(await sender(repositories)).toBe("user_2");
+        expect(await repositories.turnAccess.isTurnActor(accessFor("user_1"))).toBe(true);
+      });
+    });
+
+    describe("given the turn has no live handoff", () => {
+      it("leaves the existing sender record as it was", async () => {
+        const repositories = create();
+        await repositories.turnAccess.grant(accessFor("user_1"));
+
+        await refresh(repositories);
+
+        expect(await sender(repositories)).toBe("user_1");
+      });
+
+      it("creates no sender record where none existed", async () => {
+        const repositories = create();
+
+        await refresh(repositories);
+
+        expect(await sender(repositories)).toBeNull();
+      });
+    });
+
+    describe("given the turn's handoff belongs to another project", () => {
+      it("ignores it and leaves the sender record as it was", async () => {
+        const repositories = create();
+        await repositories.turnAccess.grant(accessFor("user_1"));
+        await repositories.turnHandoff.stash({ ...handoffFor("user_2"), projectId: "proj_2" });
+
+        await refresh(repositories);
+
+        expect(await sender(repositories)).toBe("user_1");
+      });
+    });
+  });
+
   describe("when a handoff is parked for a worker", () => {
     it("reads back the handoff that was stashed", async () => {
       const repositories = create();
