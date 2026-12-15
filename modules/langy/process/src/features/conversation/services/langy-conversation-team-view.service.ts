@@ -19,7 +19,7 @@ import {
   type AskTeam,
   LANGY_TEAM_READ,
   type LangyTeamReadAnswer,
-  type LangyTeamReadGateService,
+  LangyTeamReadGateService,
 } from "../../../services/langy-team-read-gate.service.ts";
 
 const logger = createLogger("langwatch:langy:conversation-team-view");
@@ -52,8 +52,7 @@ export class LangyConversationTeamViewService {
     projectId: string;
     userId: string;
   }): Promise<LangyTeamReadAnswer> {
-    if (!this.deps.teamGate) return Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
-    return this.deps.teamGate.ask({ projectId, userId });
+    return LangyTeamReadGateService.answerOf({ gate: this.deps.teamGate, projectId, userId });
   }
 
   /**
@@ -77,8 +76,7 @@ export class LangyConversationTeamViewService {
 
   /** A memoised live team ask, so one read never asks twice. */
   teamOnce({ projectId, userId }: { projectId: string; userId: string }): AskTeam {
-    let asked: Promise<LangyTeamReadAnswer> | null = null;
-    return () => (asked ??= this.askTeam({ projectId, userId }));
+    return LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId });
   }
 
   /**

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import DISPOSABLE_SOURCE from "../disposable-email-domains.source.json" with { type: "json" };
 import { isDisposableEmailDomain, refusesDisposableEmails } from "../disposable-email.rules.ts";
 
 describe("refusesDisposableEmails", () => {
@@ -82,6 +83,30 @@ describe("isDisposableEmailDomain", () => {
   });
 
   describe("when the domain is a real provider the curated list dropped", () => {
+    /** @scenario "A real domain with paid mail that only the larger list carries is admitted" */
+    it("does not match a domain the refresh left open for its paid mail", () => {
+      expect(DISPOSABLE_SOURCE.leftOpen.length).toBeGreaterThan(1000);
+      for (const domain of DISPOSABLE_SOURCE.leftOpen) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(false);
+        expect(isDisposableEmailDomain({ domain: `${domain.toUpperCase()}.` }), domain).toBe(false);
+      }
+    });
+
+    /** @scenario "A throwaway service whose mail a paid provider receives stays refused" */
+    it("still matches a service whose name says throwaway, wherever its mail goes", () => {
+      for (const domain of [
+        "mytemp-mail.com",
+        "tempemail.cloud",
+        "spambox.pl",
+        "tempgbox.net",
+        "mailtempo.com",
+        "minutemail.co",
+        "temp.qwertz.me",
+      ]) {
+        expect(isDisposableEmailDomain({ domain }), domain).toBe(true);
+      }
+    });
+
     /** @scenario "A real mail provider the curated list dropped stays admitted" */
     it("does not match it, though the larger list still carries it", () => {
       for (const domain of ["sify.com", "hola.org", "99.com", "21cn.com"]) {
