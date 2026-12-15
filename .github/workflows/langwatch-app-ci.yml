@@ -671,6 +671,21 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
         run: node --disable-warning=ExperimentalWarning --experimental-transform-types packages/upgrade/scripts/image-code-steps.ts --check
 
+      - name: Test check-lwql-views.sh
+        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
+        run: bash .github/scripts/__tests__/check-lwql-views.test.sh
+
+      - name: Changed LWQL views have a blocking refresh step
+        if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          BASE: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            merge_base=$(bash .github/scripts/pull-request-diff-base.sh)
+            if [ -n "$merge_base" ]; then BASE=${merge_base#sha=}; fi
+          fi
+          bash .github/scripts/check-lwql-views.sh "$BASE"
+
       - name: Generated READMEs are current (blocking)
         if: ${{ !cancelled() && needs.changes.outputs.relevant == 'true' && steps.prepare.outcome == 'success' }}
         run: pnpm check:readmes

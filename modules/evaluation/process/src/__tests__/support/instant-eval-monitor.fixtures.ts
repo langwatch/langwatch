@@ -67,7 +67,11 @@ function traceOf({
 export function buildInstantEvalMonitor({
   judge,
   monitorJudgments = notKeptMonitorJudgments(),
-  judgeRouting = { isRouted: async () => false, isHostedOff: async () => false },
+  judgeRouting = {
+    isRouted: async () => false,
+    isInstantRouted: async () => false,
+    isHostedOff: async () => false,
+  },
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
   traceId = "trace-evaluation-test",
   level = "trace",
@@ -123,6 +127,7 @@ export function buildInstantEvalMonitor({
         calls.push(input);
         return judge(input);
       },
+      routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
     judgeRouting,

@@ -1193,6 +1193,21 @@ export interface LwqlPrismaRows {
     readonly workbenchState: "Json?";
     readonly workbenchVersion: "Int";
   };
+  readonly ExperimentResultFeedback: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly experimentId: "String";
+    readonly resultKey: "String";
+    readonly runId: "String";
+    readonly rowIndex: "Int";
+    readonly targetId: "String";
+    readonly traceId: "String?";
+    readonly userId: "String?";
+    readonly verdict: "String";
+    readonly comment: "String?";
+    readonly createdAt: "DateTime";
+    readonly updatedAt: "DateTime";
+  };
   readonly ExperimentVersion: {
     readonly id: "String";
     readonly experimentId: "String";
