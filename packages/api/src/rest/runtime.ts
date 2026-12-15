@@ -1650,7 +1650,7 @@ function handlerMiddleware<Api>({
       // ADR-220 then ADR-223, one call; a `sendsToUrl` mark whose input was never read gates.
       await assertAccountGates({
         actor: caller.actor,
-        scopes: [resolved, caller.scope],
+        scopes: [resolved, caller.scope, signedTenantOf({ route, caller, context })],
         marks: route,
         input,
         authorize,
@@ -1933,6 +1933,25 @@ async function refuseAggregateWrite({
     scope: await scopeWithOrganization({ scope, authorize }),
     refusedOnAggregate,
   });
+}
+
+/**
+ * The tenant a deployment secret's verified body names, for a route that reads one; null for every
+ * other caller, which is judged by itself. The door verified these bytes (ADR-220 decision 11).
+ */
+function signedTenantOf({
+  route,
+  caller,
+  context,
+}: {
+  route: RestTransportRoute<unknown>;
+  caller: RestCaller;
+  context: Context;
+}): AuthzDeclaredScopeId | null {
+  if (!route.signedTenant || caller.internal === undefined || caller.actor !== null) return null;
+  const raw: unknown = context.get(ROUTE_RAW_BODY);
+
+  return typeof raw === "string" ? route.signedTenant(raw) : null;
 }
 
 /**

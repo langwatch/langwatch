@@ -112,6 +112,44 @@ export class ExperimentTypeMismatchError extends HandledError {
   }
 }
 
+export class ExperimentResultFeedbackNotFoundError extends NotFoundError {
+  declare readonly code: "result_feedback_not_found";
+
+  constructor(id: string) {
+    super("result_feedback_not_found", { resource: "Feedback", id }, { meta: { feedbackId: id } });
+    this.name = "ExperimentResultFeedbackNotFoundError";
+  }
+}
+
+/** The run has not stored this output yet, or the result expired. Worth asking again shortly. */
+export class ExperimentResultNotStoredError extends HandledError {
+  declare readonly code: "experiment_result_not_stored";
+
+  constructor({ runId, rowIndex }: { runId: string; rowIndex: number }) {
+    super("experiment_result_not_stored", "This output is not stored yet", {
+      httpStatus: 409,
+      fault: "customer",
+      retryable: true,
+      meta: { runId, rowIndex },
+    });
+    this.name = "ExperimentResultNotStoredError";
+  }
+}
+
+/** The stored output is not the one the person was looking at. */
+export class ExperimentResultChangedError extends HandledError {
+  declare readonly code: "experiment_result_changed";
+
+  constructor({ runId, rowIndex }: { runId: string; rowIndex: number }) {
+    super("experiment_result_changed", "This output changed since you loaded it", {
+      httpStatus: 409,
+      fault: "customer",
+      meta: { runId, rowIndex },
+    });
+    this.name = "ExperimentResultChangedError";
+  }
+}
+
 export class StaleWorkbenchStateError extends HandledError {
   declare readonly code: "experiment_stale_workbench_state";
 
