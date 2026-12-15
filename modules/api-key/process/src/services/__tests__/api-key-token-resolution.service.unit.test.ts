@@ -315,7 +315,7 @@ describe("ApiKeyTokenResolutionService", () => {
     });
 
     describe("given a key whose only project is archived", () => {
-      /** @scenario A deleted project's key is refused as an invalid credential (#10332) */
+      /** @scenario A key whose project is archived is refused as an invalid credential */
       it("refuses it, with no project named", async () => {
         const { service } = serviceWith({ archived: true });
 
