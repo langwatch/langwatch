@@ -36,11 +36,12 @@ import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeRefusalOf as refused,
-  type InstantEvalJudgeRefusal,
+  type InstantEvalJudgeAdmission,
 } from "../rules/instant-eval-judge-refusal.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
+  type InstantEvalJudgeSpendTarget,
 } from "../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
 import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
@@ -481,30 +482,3 @@ export class InstantEvalJudgeService {
     }
   }
 }
-
-/**
- * A call that may go on, under the organization its project belongs to, or its refusal. A capped
- * organization's admission carries what it has spent, which its call holds against.
- */
-export type InstantEvalJudgeAdmission =
-  | Readonly<{
-      outcome: "admitted";
-      organizationId: string;
-      spentNanoUsd?: bigint;
-      /** The posted total read before the spend, which a capped call's holds count from. */
-      posted?: InstantEvalJudgePosted | undefined;
-    }>
-  | InstantEvalJudgeRefusal;
-
-/**
- * Who a judgement's spend is charged to, under which key and public model id, and for a capped
- * call the hold its spend row releases, set to the charge by `beforeRecord` before the fact goes.
- */
-type InstantEvalJudgeSpendTarget = Readonly<{
-  organizationId: string;
-  projectId: string;
-  requestKey?: string | undefined;
-  spendModel?: string | undefined;
-  holdId?: string | undefined;
-  beforeRecord?: ((priceUsd: number) => Promise<void>) | undefined;
-}>;

@@ -108,3 +108,16 @@ export function instantEvalJudgeSpendPricedOf({
     },
   };
 }
+
+/**
+ * Who a judgement's spend is charged to, under which key and public model id, and for a capped
+ * call the hold its spend row releases, set to the charge by `beforeRecord` before the fact goes.
+ */
+export type InstantEvalJudgeSpendTarget = Readonly<{
+  organizationId: string;
+  projectId: string;
+  requestKey?: string | undefined;
+  spendModel?: string | undefined;
+  holdId?: string | undefined;
+  beforeRecord?: ((priceUsd: number) => Promise<void>) | undefined;
+}>;
