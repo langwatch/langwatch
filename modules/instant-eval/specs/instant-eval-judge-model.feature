@@ -400,6 +400,7 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And a routed call holds each send's worst case before that send goes out
       And a send that cost less than its worst case gives the difference back at once
       And a verdict one send gave is kept when another send could not be held
+      And a send whose caller stopped while its hold was being taken is not sent and gives the hold back
       And once answered, the hold is set to the price the call was charged, before its priced fact is sent
 
     @unit
@@ -429,6 +430,7 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Given a free organization's judge call that was charged
       When the call ends
       Then its hold stands for the whole charge, even one billed past the room it had
+      And a charge past what the call held is logged at error, naming both
       And the spend row that counts the charge releases it, however late that row lands
       And nothing the call does after it ends puts the hold back
       And only a charge whose spend row never lands lets the hold lapse, after a day
@@ -472,6 +474,13 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a judge call arrives
       Then no model is called, nothing is charged, and the call fails as not answered
       And a store that does not answer is waited on for a few seconds at most, and a verdict an earlier send gave is kept
+
+    @integration
+    Scenario: A posted total the store lost refuses the calls admitted before the loss
+      Given a free organization's judge call admitted against the posted total, before or after any spend row landed
+      When the store loses that total, and later rows or readings start it again
+      Then the call's next send is not sent and the call fails as not answered, never as a spent budget
+      And a call admitted after the loss counts only what was posted since its own reading
 
     @integration
     Scenario: Judge calls and runs share one hold store on a real Redis

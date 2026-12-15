@@ -19,6 +19,7 @@ import type { Logger } from "@langwatch/observability";
 import type {
   InstantEvalJudgeHoldOutcome,
   InstantEvalJudgeHoldRepository,
+  InstantEvalJudgePosted,
 } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import { instantEvalJudgeBudgetOf } from "../rules/instant-eval-judge-budget.rules.ts";
@@ -45,10 +46,10 @@ type InstantEvalJudgeCallHoldDeps = Readonly<{
   /** The dollar less what the organization had spent when the call was admitted. */
   limitNanoUsd: number;
   /** The posted total read before that spend: every row landing after it counts in each reserve. */
-  postedSinceNanoUsd: number | undefined;
+  postedSince: InstantEvalJudgePosted | undefined;
   /** A worst-case cost of ours is held at the price it may be charged, at this markup. */
   pricing: InstantEvalPricing | undefined;
-  logger: Pick<Logger, "warn">;
+  logger: Pick<Logger, "warn" | "error">;
 }>;
 
 export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeiling {
@@ -66,17 +67,14 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
   /** One call's hold on what is left after `spentNanoUsd`, under a fresh hold id. */
   static create({
     spentNanoUsd,
-    postedNanoUsd,
+    posted,
     mintHoldId = randomUUID,
     pricing,
     ...deps
-  }: Omit<
-    InstantEvalJudgeCallHoldDeps,
-    "holdId" | "limitNanoUsd" | "pricing" | "postedSinceNanoUsd"
-  > & {
+  }: Omit<InstantEvalJudgeCallHoldDeps, "holdId" | "limitNanoUsd" | "pricing" | "postedSince"> & {
     spentNanoUsd: bigint;
     /** The posted total read before `spentNanoUsd`; absent counts no row landing later. */
-    postedNanoUsd?: number | undefined;
+    posted?: InstantEvalJudgePosted | undefined;
     /** Its own id source, so a hold never takes a spend request id. */
     mintHoldId?: () => string;
     pricing?: InstantEvalPricing;
@@ -85,7 +83,7 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
       ...deps,
       holdId: instantEvalJudgeHoldIdOf({ mintedId: mintHoldId() }),
       limitNanoUsd: instantEvalJudgeHoldLimitNanoUsd({ spentNanoUsd }),
-      postedSinceNanoUsd: postedNanoUsd,
+      postedSince: posted,
       pricing,
     });
   }
@@ -104,25 +102,25 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
   }): Promise<{
     budget: ReturnType<typeof instantEvalJudgeBudgetOf>;
     spentNanoUsd: bigint;
-    postedNanoUsd: number | undefined;
+    posted: InstantEvalJudgePosted | undefined;
   }> {
     const billing = await usageBilling.getUsageBilling({ organizationId });
     const usageBilled = billing.outcome === "folded" && billing.fact.usageBilled;
     // A usage-billed organization holds nothing, so it never waits on the hold store.
     if (usageBilled) {
       const uncapped = instantEvalJudgeBudgetOf({ usageBilled, spentNanoUsd: 0n });
-      return { budget: uncapped, spentNanoUsd: 0n, postedNanoUsd: undefined };
+      return { budget: uncapped, spentNanoUsd: 0n, posted: undefined };
     }
-    const posted = await withinStoreWait(holds.getPostedNanoUsd({ organizationId }))
-      .then((nanoUsd) => ({ isRead: true as const, nanoUsd }))
+    const reading = await withinStoreWait(holds.getPosted({ organizationId }))
+      .then((posted) => ({ isRead: true as const, posted }))
       .catch((error: unknown) => ({ isRead: false as const, error }));
     const total = await spend.getTotal({ organizationId });
     const budget = instantEvalJudgeBudgetOf({ usageBilled, spentNanoUsd: total.spendNanoUsd });
-    if (budget.outcome === "within" && !posted.isRead) {
-      throw new Error("Instant Evals could not hold the free budget", { cause: posted.error });
+    if (budget.outcome === "within" && !reading.isRead) {
+      throw new Error("Instant Evals could not hold the free budget", { cause: reading.error });
     }
-    const postedNanoUsd = posted.isRead ? posted.nanoUsd : undefined;
-    return { budget, spentNanoUsd: total.spendNanoUsd, postedNanoUsd };
+    const posted = reading.isRead ? reading.posted : undefined;
+    return { budget, spentNanoUsd: total.spendNanoUsd, posted };
   }
 
   /** A landed spend row posted and its hold dropped, or a rejection once the store is late. */
@@ -178,24 +176,17 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
 
   /**
    * Adds a send's worst case (our cost) beside every other live hold, atomically; false when it
-   * does not fit or the store cannot answer in time, so no send goes out unheld.
+   * does not fit or the store cannot answer in time, so no send goes out unheld. Rejects on the
+   * stop, giving back a hold the store granted while the caller stopped.
    */
-  hold(costNanoUsd: number): Promise<boolean> {
-    if (!Number.isFinite(costNanoUsd) || costNanoUsd < 0 || this.#isFinished) {
-      this.#isRefused = true;
-      return Promise.resolve(false);
+  async hold(costNanoUsd: number, signal?: AbortSignal): Promise<boolean> {
+    signal?.throwIfAborted();
+    const isHeld = await this.#holdQueued(costNanoUsd);
+    if (signal?.aborted) {
+      if (isHeld) this.settle({ heldNanoUsd: costNanoUsd, costNanoUsd: 0 });
+      signal.throwIfAborted();
     }
-    const nanoUsd = this.#priceOf(costNanoUsd);
-    // A store that did not answer once is not waited on again in the same call, queued sends too.
-    const turn = this.#queue
-      .then(() => (this.#isUnavailable || this.#isFinished ? false : this.#add(nanoUsd)))
-      .catch((error: unknown) => {
-        this.#isUnavailable = true;
-        this.#warn({ error, message: "Instant Evals could not hold a send; it is not sent" });
-        return false;
-      });
-    this.#queue = turn.catch(() => undefined);
-    return turn;
+    return isHeld;
   }
 
   /** Lowers the hold by what a send was held past its cost; a store that fails keeps it higher. */
@@ -228,9 +219,13 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return {
       hold: async (nanoUsd, signal) => {
         if (!(await ceiling.hold(nanoUsd, signal))) return false;
-        // This hold never rejects; the caller's ceiling gives its hold back when this one refuses.
-        const isHeld = await this.hold(nanoUsd);
-        if (!isHeld) ceiling.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
+        // The caller's ceiling gives its hold back when this one refuses or stops.
+        const giveBack = () => ceiling.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
+        const isHeld = await this.hold(nanoUsd, signal).catch((error: unknown) => {
+          giveBack();
+          throw error;
+        });
+        if (!isHeld) giveBack();
         return isHeld;
       },
       settle: (input) => {
@@ -255,13 +250,33 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
       await this.#within(this.#queue);
       clearInterval(this.#renewal);
       if (isCharged) {
-        await this.#reserve(instantEvalJudgeSettledNanoUsdOf({ priceUsd }), "settled");
+        const chargedNanoUsd = instantEvalJudgeSettledNanoUsdOf({ priceUsd });
+        this.#logOverage({ chargedNanoUsd });
+        await this.#reserve(chargedNanoUsd, "settled");
         return;
       }
       if (this.#isTouched) await this.#within(holds.release({ organizationId, holdId }));
     } catch (error) {
       this.#warn({ error, message: "Instant Evals could not settle a judge call's hold" });
     }
+  }
+
+  #holdQueued(costNanoUsd: number): Promise<boolean> {
+    if (!Number.isFinite(costNanoUsd) || costNanoUsd < 0 || this.#isFinished) {
+      this.#isRefused = true;
+      return Promise.resolve(false);
+    }
+    const nanoUsd = this.#priceOf(costNanoUsd);
+    // A store that did not answer once is not waited on again in the same call, queued sends too.
+    const turn = this.#queue
+      .then(() => (this.#isUnavailable || this.#isFinished ? false : this.#add(nanoUsd)))
+      .catch((error: unknown) => {
+        this.#isUnavailable = true;
+        this.#warn({ error, message: "Instant Evals could not hold a send; it is not sent" });
+        return false;
+      });
+    this.#queue = turn.catch(() => undefined);
+    return turn;
   }
 
   #priceOf(costNanoUsd: number): number {
@@ -323,13 +338,23 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
         limitNanoUsd: isChecked ? this.deps.limitNanoUsd : Number.MAX_SAFE_INTEGER,
         // A settle arriving after the spend row released the hold never brings it back.
         ...(phase === "settled" ? { isHeldOnly: true } : {}),
-        ...(isChecked ? { postedSinceNanoUsd: this.deps.postedSinceNanoUsd } : {}),
+        ...(isChecked ? { postedSince: this.deps.postedSince } : {}),
       }),
     );
   }
 
   #within<T>(answer: Promise<T>): Promise<T> {
     return withinStoreWait(answer);
+  }
+
+  /** A charge past what the call held still stands in full; the overshoot is logged (ADR-174 8). */
+  #logOverage({ chargedNanoUsd }: { chargedNanoUsd: number }): void {
+    if (chargedNanoUsd <= this.#heldNanoUsd) return;
+    const { organizationId, holdId } = this.deps;
+    this.deps.logger.error(
+      { organizationId, holdId, heldNanoUsd: this.#heldNanoUsd, chargedNanoUsd },
+      "Instant Evals call was charged past its hold; the charge stands in full",
+    );
   }
 
   #warn({ error, message }: { error: unknown; message: string }): void {

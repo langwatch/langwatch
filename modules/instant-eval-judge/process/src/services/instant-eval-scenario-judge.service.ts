@@ -85,10 +85,10 @@ export class InstantEvalScenarioJudgeService {
     const { projectId } = call;
     const admission = await this.deps.judge.admit({ projectId, isRouted: true });
     if (admission.outcome === "refused") return admission;
-    const { organizationId, spentNanoUsd, postedNanoUsd } = admission;
+    const { organizationId, spentNanoUsd, posted } = admission;
     if (spentNanoUsd === undefined)
       return this.phaseOf({ call, payer: { organizationId, projectId } });
-    const hold = this.deps.judge.callHoldOf({ organizationId, spentNanoUsd, postedNanoUsd });
+    const hold = this.deps.judge.callHoldOf({ organizationId, spentNanoUsd, posted });
     let priceUsd: number | undefined;
     try {
       const answer = await this.phaseOf({ call, payer: { organizationId, projectId, hold } });

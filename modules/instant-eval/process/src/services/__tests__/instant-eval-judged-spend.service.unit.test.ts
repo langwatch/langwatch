@@ -79,7 +79,11 @@ async function judgeQuery(spend: InstantEvalJudgedSpendService): Promise<void> {
     rows: InstantEvalJudgeRowsService.create({
       judge: DeterministicInstantEvalJudgeChannel.create(),
     }),
-    budget: { reserve: async () => undefined, release: async () => undefined },
+    budget: {
+      reserve: async () => undefined,
+      release: async () => undefined,
+      forgetSpent: async () => undefined,
+    },
     gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     spend,
     holdPricing: async () => INSTANT_EVAL_PRICING,

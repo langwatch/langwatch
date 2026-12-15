@@ -9,6 +9,10 @@ import { randomUUID } from "node:crypto";
 import IORedis, { type Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  type InstantEvalJudgePosted,
+  InstantEvalJudgePostedTotalLostError,
+} from "../../instant-eval-judge-hold.repository.ts";
 import { RedisInstantEvalJudgeHoldRepository } from "../redis.instant-eval-judge-hold.repository.ts";
 
 const redisUrl = process.env.LANGWATCH_TEST_REDIS_URL;
@@ -98,17 +102,17 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
     /** @scenario "Judge calls and runs share one hold store on a real Redis" */
     it("counts the landed charge in the call's next hold, though the row released its hold", async () => {
       const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
-      const take = (holdId: string, nanoUsd: number, postedSinceNanoUsd?: number) =>
+      const take = (holdId: string, nanoUsd: number, postedSince?: InstantEvalJudgePosted) =>
         repository.reserve({
           organizationId,
           holdId,
           nanoUsd,
           limitNanoUsd: 1_000,
           ttlMs: MINUTE,
-          postedSinceNanoUsd,
+          postedSince,
         });
       expect((await take("single:other", 500)).isReserved).toBe(true);
-      const since = await repository.getPostedNanoUsd({ organizationId });
+      const since = await repository.getPosted({ organizationId });
       expect((await take("single:out", 400, since)).isReserved).toBe(true);
 
       await repository.post({ organizationId, nanoUsd: 500, holdId: "single:other" });
@@ -116,8 +120,8 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
       expect((await take("single:out", 600, since)).isReserved).toBe(false);
       expect((await take("single:out", 500, since)).isReserved).toBe(true);
       // A call admitted after the row read it in its spend, so counts nothing posted before.
-      const later = await repository.getPostedNanoUsd({ organizationId });
-      expect(later - since).toBe(500);
+      const later = await repository.getPosted({ organizationId });
+      expect(later.nanoUsd - since.nanoUsd).toBe(500);
     });
 
     /** @scenario "Judge calls and runs share one hold store on a real Redis" */
@@ -128,7 +132,7 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
 
       expect(await redis.get(`${prefix}run_a`)).toBeNull();
       expect(await redis.sismember(index, "run_a")).toBe(0);
-      expect(await repository.getPostedNanoUsd({ organizationId })).toBe(240);
+      expect((await repository.getPosted({ organizationId })).nanoUsd).toBe(240);
     });
 
     /** @scenario "Judge calls and runs share one hold store on a real Redis" */
@@ -153,17 +157,83 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
     it("refuses a checked hold once the posted total was lost, never an unchecked one", async () => {
       const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
       await repository.post({ organizationId, nanoUsd: 100 });
-      const since = await repository.getPostedNanoUsd({ organizationId });
+      const since = await repository.getPosted({ organizationId });
       await redis.del(`langwatch:{instant-evals:free-budget:${organizationId}}:posted`);
       const base = { organizationId, holdId: "single:x", nanoUsd: 1, ttlMs: MINUTE };
 
-      expect(
-        (await repository.reserve({ ...base, limitNanoUsd: 1_000, postedSinceNanoUsd: since }))
-          .isReserved,
-      ).toBe(false);
+      await expect(
+        repository.reserve({ ...base, limitNanoUsd: 1_000, postedSince: since }),
+      ).rejects.toBeInstanceOf(InstantEvalJudgePostedTotalLostError);
       expect(
         (await repository.reserve({ ...base, limitNanoUsd: Number.MAX_SAFE_INTEGER })).isReserved,
       ).toBe(true);
+    });
+
+    /** @scenario "A posted total the store lost refuses the calls admitted before the loss" */
+    it("refuses a call admitted before anything was posted, once a landed row's total was lost", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      const since = await repository.getPosted({ organizationId });
+      await repository.reserve({
+        organizationId,
+        holdId: "single:other",
+        nanoUsd: 500,
+        limitNanoUsd: 1_000,
+        ttlMs: MINUTE,
+      });
+      await repository.post({ organizationId, nanoUsd: 500, holdId: "single:other" });
+      await redis.del(`langwatch:{instant-evals:free-budget:${organizationId}}:posted`);
+
+      const held = repository.reserve({
+        organizationId,
+        holdId: "single:out",
+        nanoUsd: 600,
+        limitNanoUsd: 1_000,
+        ttlMs: MINUTE,
+        postedSince: since,
+      });
+
+      await expect(held).rejects.toBeInstanceOf(InstantEvalJudgePostedTotalLostError);
+    });
+
+    /** @scenario "A posted total the store lost refuses the calls admitted before the loss" */
+    it("refuses a call admitted before the loss though a later row posted past its reading", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      await repository.post({ organizationId, nanoUsd: 100 });
+      const since = await repository.getPosted({ organizationId });
+      await redis.del(`langwatch:{instant-evals:free-budget:${organizationId}}:posted`);
+      await repository.post({ organizationId, nanoUsd: 150 });
+
+      const held = repository.reserve({
+        organizationId,
+        holdId: "single:out",
+        nanoUsd: 900,
+        limitNanoUsd: 1_000,
+        ttlMs: MINUTE,
+        postedSince: since,
+      });
+
+      await expect(held).rejects.toBeInstanceOf(InstantEvalJudgePostedTotalLostError);
+    });
+
+    /** @scenario "A posted total the store lost refuses the calls admitted before the loss" */
+    it("admits a call that read the total after the loss, counting what posted since", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      await repository.post({ organizationId, nanoUsd: 100 });
+      await redis.del(`langwatch:{instant-evals:free-budget:${organizationId}}:posted`);
+      const since = await repository.getPosted({ organizationId });
+      await repository.post({ organizationId, nanoUsd: 150 });
+      const take = (nanoUsd: number) =>
+        repository.reserve({
+          organizationId,
+          holdId: "single:after",
+          nanoUsd,
+          limitNanoUsd: 1_000,
+          ttlMs: MINUTE,
+          postedSince: since,
+        });
+
+      expect((await take(900)).isReserved).toBe(false);
+      expect((await take(850)).isReserved).toBe(true);
     });
   });
 

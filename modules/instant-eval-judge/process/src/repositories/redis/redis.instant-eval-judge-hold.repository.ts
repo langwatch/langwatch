@@ -4,15 +4,18 @@
  * posted total. Index lifetime only grows, so a short hold never cuts a run's day-long hold.
  */
 
-import type {
-  InstantEvalJudgeHoldOutcome,
-  InstantEvalJudgeHoldRepository,
+import { randomUUID } from "node:crypto";
+
+import {
+  type InstantEvalJudgeHoldOutcome,
+  type InstantEvalJudgeHoldRepository,
+  type InstantEvalJudgePosted,
+  InstantEvalJudgePostedTotalLostError,
 } from "../instant-eval-judge-hold.repository.ts";
 
 /** The Redis surface this repository uses, structurally. */
 export type InstantEvalJudgeHoldRedis = {
   eval(script: string, keyCount: number, ...args: string[]): Promise<unknown>;
-  get(key: string): Promise<unknown>;
 };
 
 /** The braces are a Redis Cluster hash tag: every key of one organization shares a slot. */
@@ -32,8 +35,8 @@ function postedKey(organizationId: string): string {
 
 /**
  * Sums the live holds under the index, dropping members whose key has lapsed, adds what was posted
- * since ARGV[6] when given (a lost posted total refuses), and holds the new amount when it fits.
- * Answers `{1, total}` when held and `{0, held}` when refused.
+ * since ARGV[6] under epoch ARGV[8] when given, and holds the new amount when it fits. Answers
+ * `{1, total}` held, `{0, held}` refused, `{-1, held}` when that posted total was lost.
  */
 export const INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT = `
 local index = KEYS[1]
@@ -59,9 +62,10 @@ for _, member in ipairs(redis.call('SMEMBERS', index)) do
   end
 end
 if since ~= '' then
-  local now = tonumber(redis.call('GET', posted) or '0')
-  if now < tonumber(since) then
-    return {0, tostring(held)}
+  local current = redis.call('HMGET', posted, 'epoch', 'total')
+  local now = tonumber(current[2] or '0')
+  if current[1] ~= ARGV[8] or now < tonumber(since) then
+    return {-1, tostring(held)}
   end
   held = held + now - tonumber(since)
 end
@@ -87,10 +91,10 @@ return 1
 
 /**
  * Adds a landed spend row to the posted total and drops the hold that stood for it, at once. The
- * total never expires: a lost one refuses the checked holds of every call admitted before.
+ * total never expires; one the store lost comes back with no epoch, so no earlier reading counts.
  */
 export const INSTANT_EVAL_JUDGE_HOLD_POST_SCRIPT = `
-redis.call('INCRBY', KEYS[2], ARGV[3])
+redis.call('HINCRBY', KEYS[2], 'total', ARGV[3])
 if ARGV[2] ~= '' then
   redis.call('DEL', ARGV[1] .. ARGV[2])
   redis.call('SREM', KEYS[1], ARGV[2])
@@ -98,15 +102,27 @@ end
 return 1
 `;
 
+/** The posted total under its epoch, minting ARGV[1] as the epoch when the store holds none. */
+export const INSTANT_EVAL_JUDGE_HOLD_POSTED_SCRIPT = `
+redis.call('HSETNX', KEYS[1], 'epoch', ARGV[1])
+local current = redis.call('HMGET', KEYS[1], 'epoch', 'total')
+return {current[1], current[2] or '0'}
+`;
+
 export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHoldRepository {
-  private constructor(private readonly redis: InstantEvalJudgeHoldRedis) {}
+  private constructor(
+    private readonly redis: InstantEvalJudgeHoldRedis,
+    private readonly mintEpoch: () => string,
+  ) {}
 
   static create({
     redis,
+    mintEpoch = randomUUID,
   }: {
     redis: InstantEvalJudgeHoldRedis;
+    mintEpoch?: () => string;
   }): RedisInstantEvalJudgeHoldRepository {
-    return new RedisInstantEvalJudgeHoldRepository(redis);
+    return new RedisInstantEvalJudgeHoldRepository(redis, mintEpoch);
   }
 
   async reserve({
@@ -115,7 +131,7 @@ export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHold
     nanoUsd,
     limitNanoUsd,
     ttlMs,
-    postedSinceNanoUsd,
+    postedSince,
     isHeldOnly = false,
   }: {
     organizationId: string;
@@ -123,7 +139,7 @@ export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHold
     nanoUsd: number;
     limitNanoUsd: number;
     ttlMs: number;
-    postedSinceNanoUsd?: number | undefined;
+    postedSince?: InstantEvalJudgePosted | undefined;
     isHeldOnly?: boolean | undefined;
   }): Promise<InstantEvalJudgeHoldOutcome> {
     const reply = await this.redis.eval(
@@ -136,11 +152,13 @@ export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHold
       String(Math.max(0, Math.round(nanoUsd))),
       String(Math.max(0, Math.round(limitNanoUsd))),
       String(Math.max(1, Math.ceil(ttlMs / 1000))),
-      postedSinceNanoUsd === undefined ? "" : String(Math.max(0, Math.round(postedSinceNanoUsd))),
+      postedSince === undefined ? "" : String(Math.max(0, Math.round(postedSince.nanoUsd))),
       isHeldOnly ? "1" : "0",
+      postedSince?.epoch ?? "",
     );
     // A reply that is not the script's two numbers holds nothing, so nothing is sent.
     if (!Array.isArray(reply) || reply.length < 2) return { isReserved: false, heldNanoUsd: 0 };
+    if (Number(reply[0]) === -1) throw new InstantEvalJudgePostedTotalLostError();
     const isReserved = Number(reply[0]) === 1;
     const total = Number(reply[1]);
     // Held, the script answers the total with this hold; refused, the others' holds alone.
@@ -163,9 +181,20 @@ export class RedisInstantEvalJudgeHoldRepository implements InstantEvalJudgeHold
     );
   }
 
-  async getPostedNanoUsd({ organizationId }: { organizationId: string }): Promise<number> {
-    const posted = Number(await this.redis.get(postedKey(organizationId)));
-    return Number.isFinite(posted) ? posted : 0;
+  async getPosted({ organizationId }: { organizationId: string }): Promise<InstantEvalJudgePosted> {
+    const reply = await this.redis.eval(
+      INSTANT_EVAL_JUDGE_HOLD_POSTED_SCRIPT,
+      1,
+      postedKey(organizationId),
+      this.mintEpoch(),
+    );
+    const [epoch, total] = Array.isArray(reply) ? reply : [];
+    const nanoUsd = Number(total);
+    // An epoch is what lets a later reserve tell a lost total; without one nothing is admitted.
+    if (typeof epoch !== "string" || epoch === "" || !Number.isFinite(nanoUsd)) {
+      throw new Error("the Instant Evals hold store answered no posted total");
+    }
+    return { nanoUsd, epoch };
   }
 
   async post({

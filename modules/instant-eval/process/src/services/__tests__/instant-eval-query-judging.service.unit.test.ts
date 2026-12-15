@@ -178,6 +178,10 @@ function harness({
         events.push(`release after ${priced.length} recorded`);
         await budget.release(input);
       },
+      forgetSpent: async (input) => {
+        events.push(`forget after ${priced.length} recorded`);
+        await budget.forgetSpent(input);
+      },
     },
     gatewayBudget: {
       assertWithinGatewayBudget: async (input) => {
@@ -632,8 +636,9 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       });
 
       const ceiling = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
-      // The judge's spend row releases the hold the record names, once it counts the spend.
-      expect(events).toEqual([`reserve ${ceiling} with 0 judged`]);
+      // The judge's spend row releases the hold the record names, once it counts the spend; the
+      // cached spend is forgotten at once, so the next estimate reads the ledger again.
+      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "forget after 1 recorded"]);
       expect(records[0]?.holdId).toMatch(/^query:/);
     });
 

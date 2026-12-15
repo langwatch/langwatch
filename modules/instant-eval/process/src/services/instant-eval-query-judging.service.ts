@@ -53,7 +53,7 @@ export class InstantEvalQueryJudgingService {
   private constructor(
     private readonly options: {
       rows: Pick<InstantEvalJudgeRowsService, "judgeRows">;
-      budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release">;
+      budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
       gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
       spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
       holdPricing: () => Promise<InstantEvalPricing>;
@@ -76,7 +76,7 @@ export class InstantEvalQueryJudgingService {
     now = nowInstant,
   }: {
     rows: Pick<InstantEvalJudgeRowsService, "judgeRows">;
-    budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release">;
+    budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
     gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
     spend: Pick<InstantEvalJudgedSpendService, "recordSpend">;
     /** The judge's hold rates: the dearest input rate a routed call could reach. */
@@ -223,7 +223,11 @@ export class InstantEvalQueryJudgingService {
     reservationId: string;
     isRecorded: boolean | "handed_over";
   }): Promise<void> {
-    if (isRecorded === "handed_over") return;
+    // The hold stands for the spend row; the cached spend goes now, as a run's finish does.
+    if (isRecorded === "handed_over") {
+      await this.options.budget.forgetSpent({ projectId });
+      return;
+    }
     if (isRecorded) {
       await this.options.budget.release({ projectId, reservationId });
 

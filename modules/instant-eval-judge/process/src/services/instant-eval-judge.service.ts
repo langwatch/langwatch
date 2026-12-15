@@ -32,6 +32,7 @@ import type {
   InstantEvalDecisionModelChannel,
 } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
+import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeRefusalOf as refused,
@@ -203,11 +204,11 @@ export class InstantEvalJudgeService {
     const admission = await this.admit({ projectId, isRouted: call.route !== undefined });
     if (admission.outcome === "refused") return admission;
 
-    const { organizationId, spentNanoUsd, postedNanoUsd } = admission;
+    const { organizationId, spentNanoUsd, posted } = admission;
     if (spentNanoUsd === undefined) {
       return this.judgeAdmitted({ spend: { organizationId, projectId, requestKey }, call });
     }
-    const hold = this.callHoldOf({ organizationId, spentNanoUsd, postedNanoUsd });
+    const hold = this.callHoldOf({ organizationId, spentNanoUsd, posted });
     // The hold is set to the charge before the priced fact goes, so its spend row releases it.
     const spend = {
       organizationId,
@@ -242,24 +243,21 @@ export class InstantEvalJudgeService {
     }
   }
 
-  /**
-   * A capped organization's hold for one call, on what is left after `spentNanoUsd` and counting
-   * every spend row posted after `postedNanoUsd` was read.
-   */
+  /** A capped organization's hold for one call: what is left, less every row posted since. */
   callHoldOf({
     organizationId,
     spentNanoUsd,
-    postedNanoUsd,
+    posted,
   }: {
     organizationId: string;
     spentNanoUsd: bigint;
-    postedNanoUsd: number | undefined;
+    posted: InstantEvalJudgePosted | undefined;
   }): InstantEvalJudgeCallHoldService {
     return InstantEvalJudgeCallHoldService.create({
       holds: this.deps.repositories.holds,
       organizationId,
       spentNanoUsd,
-      postedNanoUsd,
+      posted,
       ...(this.deps.mintHoldId ? { mintHoldId: this.deps.mintHoldId } : {}),
       ...this.pricing(),
       logger: this.logger,
@@ -311,7 +309,7 @@ export class InstantEvalJudgeService {
     }
 
     const { organizationId } = placement;
-    const { budget, spentNanoUsd, postedNanoUsd } = await InstantEvalJudgeCallHoldService.budgetOf({
+    const { budget, spentNanoUsd, posted } = await InstantEvalJudgeCallHoldService.budgetOf({
       repositories: this.deps.repositories,
       organizationId,
     });
@@ -319,7 +317,7 @@ export class InstantEvalJudgeService {
       return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd });
     }
     if (budget.outcome === "uncapped") return { outcome: "admitted", organizationId };
-    return { outcome: "admitted", organizationId, spentNanoUsd, postedNanoUsd };
+    return { outcome: "admitted", organizationId, spentNanoUsd, posted };
   }
 
   /**
@@ -482,7 +480,7 @@ export type InstantEvalJudgeAdmission =
       organizationId: string;
       spentNanoUsd?: bigint;
       /** The posted total read before the spend, which a capped call's holds count from. */
-      postedNanoUsd?: number | undefined;
+      posted?: InstantEvalJudgePosted | undefined;
     }>
   | InstantEvalJudgeRefusal;
 

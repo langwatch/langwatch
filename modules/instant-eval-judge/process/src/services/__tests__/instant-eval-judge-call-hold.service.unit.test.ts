@@ -8,7 +8,10 @@ import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
+import type {
+  InstantEvalJudgeHoldRepository,
+  InstantEvalJudgePosted,
+} from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import { RedisInstantEvalJudgeHoldRepository } from "../../repositories/redis/redis.instant-eval-judge-hold.repository.ts";
 import {
@@ -26,21 +29,49 @@ const PRICING = { usdPerMillionInputTokens: 1, markup: 1 };
 function callHold({
   holds,
   roomNanoUsd,
-  postedNanoUsd,
+  posted,
+  logger = createTestLogger().logger,
 }: {
   holds: InstantEvalJudgeHoldRepository;
   roomNanoUsd: bigint;
   /** The posted total read at admission; absent counts no row landing later. */
-  postedNanoUsd?: number;
+  posted?: InstantEvalJudgePosted;
+  logger?: ReturnType<typeof createTestLogger>["logger"];
 }) {
   return InstantEvalJudgeCallHoldService.create({
     holds,
     organizationId: ORGANIZATION_ID,
     spentNanoUsd: ONE_DOLLAR - roomNanoUsd,
-    postedNanoUsd,
+    posted,
     pricing: PRICING,
-    logger: createTestLogger().logger,
+    logger,
   });
+}
+
+/** The memory store, whose checked reserves wait until `answer` once they have reached it. */
+function storeAnsweringLate() {
+  const memory = MemoryInstantEvalJudgeHoldRepository.create();
+  let answer: () => void = () => undefined;
+  let reached: () => void = () => undefined;
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const isReached = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const holds: InstantEvalJudgeHoldRepository = {
+    reserve: async (input) => {
+      if (input.postedSince !== undefined) {
+        reached();
+        await late;
+      }
+      return memory.reserve(input);
+    },
+    release: (input) => memory.release(input),
+    getPosted: (input) => memory.getPosted(input),
+    post: (input) => memory.post(input),
+  };
+  return { memory, holds, answer: () => answer(), isReached };
 }
 
 describe("given a call with room for 100 units", () => {
@@ -110,6 +141,37 @@ describe("given a call with room for 100 units", () => {
 
       expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(200);
     });
+
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("logs the charge past its hold at error, naming both", async () => {
+      const { logger, lines } = createTestLogger();
+      const hold = callHold({
+        holds: MemoryInstantEvalJudgeHoldRepository.create(),
+        roomNanoUsd: 100n,
+        logger,
+      });
+      await hold.hold(50);
+
+      await hold.finish({ priceUsd: 200 / 1_000_000_000 });
+
+      const overage = lines.find((line) => line.level === 50);
+      expect(overage).toMatchObject({ heldNanoUsd: 50, chargedNanoUsd: 200 });
+    });
+
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("logs nothing at error for a charge within its hold", async () => {
+      const { logger, lines } = createTestLogger();
+      const hold = callHold({
+        holds: MemoryInstantEvalJudgeHoldRepository.create(),
+        roomNanoUsd: 100n,
+        logger,
+      });
+      await hold.hold(50);
+
+      await hold.finish({ priceUsd: 50 / 1_000_000_000 });
+
+      expect(lines.filter((line) => line.level >= 50)).toEqual([]);
+    });
   });
 
   describe("when another call's spend row lands while this call is out", () => {
@@ -118,8 +180,8 @@ describe("given a call with room for 100 units", () => {
       const holds = MemoryInstantEvalJudgeHoldRepository.create();
       const base = { organizationId: ORGANIZATION_ID, limitNanoUsd: 100, ttlMs: 60_000 };
       await holds.reserve({ ...base, holdId: "single:other", nanoUsd: 50 });
-      const postedNanoUsd = await holds.getPostedNanoUsd({ organizationId: ORGANIZATION_ID });
-      const hold = callHold({ holds, roomNanoUsd: 100n, postedNanoUsd });
+      const posted = await holds.getPosted({ organizationId: ORGANIZATION_ID });
+      const hold = callHold({ holds, roomNanoUsd: 100n, posted });
       expect(await hold.hold(40)).toBe(true);
 
       await holds.post({ organizationId: ORGANIZATION_ID, nanoUsd: 50, holdId: "single:other" });
@@ -129,35 +191,36 @@ describe("given a call with room for 100 units", () => {
     });
   });
 
+  describe("when the store lost the posted total the call was admitted against", () => {
+    /** @scenario "A posted total the store lost refuses the calls admitted before the loss" */
+    it("sends nothing and fails the call as not answered, never as a spent budget", async () => {
+      const holds = MemoryInstantEvalJudgeHoldRepository.create();
+      const posted = await holds.getPosted({ organizationId: ORGANIZATION_ID });
+      const hold = callHold({ holds, roomNanoUsd: 100n, posted });
+      await holds.post({ organizationId: ORGANIZATION_ID, nanoUsd: 50 });
+      holds.losePosted({ organizationId: ORGANIZATION_ID });
+
+      expect(await hold.hold(60)).toBe(false);
+
+      expect(hold.isUnavailable).toBe(true);
+      expect(() => hold.refusal({ spentNanoUsd: 0n })).toThrow(
+        "Instant Evals could not hold the free budget",
+      );
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+    });
+  });
+
   describe("when the call finishes while a send's hold is still waiting on the store", () => {
     /** @scenario "A charged call's hold stands until its spend row counts the charge" */
     it("does not send it, keeps no renewal going and leaves nothing held", async () => {
       vi.useFakeTimers();
       try {
-        const memory = MemoryInstantEvalJudgeHoldRepository.create();
-        let answer: () => void = () => undefined;
-        const late = new Promise<void>((resolve) => {
-          answer = resolve;
-        });
-        const holds: InstantEvalJudgeHoldRepository = {
-          reserve: async (input) => {
-            if (input.postedSinceNanoUsd !== undefined) await late;
-            return memory.reserve(input);
-          },
-          release: (input) => memory.release(input),
-          getPostedNanoUsd: (input) => memory.getPostedNanoUsd(input),
-          post: (input) => memory.post(input),
-        };
-        const hold = InstantEvalJudgeCallHoldService.create({
-          holds,
-          organizationId: ORGANIZATION_ID,
-          spentNanoUsd: ONE_DOLLAR - 100n,
-          postedNanoUsd: 0,
-          pricing: PRICING,
-          logger: createTestLogger().logger,
-        });
+        const { memory, holds, answer, isReached } = storeAnsweringLate();
+        const posted = await memory.getPosted({ organizationId: ORGANIZATION_ID });
+        const hold = callHold({ holds, roomNanoUsd: 100n, posted });
 
         const held = hold.hold(40);
+        await isReached;
         const finished = hold.finish({ priceUsd: 0 });
         answer();
         await finished;
@@ -168,6 +231,64 @@ describe("given a call with room for 100 units", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("when the caller stops while the store answers a send's hold", () => {
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("rejects with the stop and gives the hold back", async () => {
+      const { memory, holds, answer, isReached } = storeAnsweringLate();
+      const posted = await memory.getPosted({ organizationId: ORGANIZATION_ID });
+      const hold = callHold({ holds, roomNanoUsd: 100n, posted });
+      const stop = new AbortController();
+
+      const held = hold.hold(40, stop.signal);
+      await isReached;
+      stop.abort(new Error("the caller left"));
+      answer();
+
+      await expect(held).rejects.toBe(stop.signal.reason);
+      // Queued behind the give-back, so the store has seen it by then.
+      expect(await hold.hold(100)).toBe(true);
+      expect(await memory.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(100);
+    });
+
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("gives a caller's own ceiling its hold back too", async () => {
+      const { memory, holds, answer, isReached } = storeAnsweringLate();
+      const posted = await memory.getPosted({ organizationId: ORGANIZATION_ID });
+      const hold = callHold({ holds, roomNanoUsd: 100n, posted });
+      let callerHeld = 0;
+      const ceiling = hold.besides({
+        hold: async (nanoUsd) => {
+          callerHeld += nanoUsd;
+          return true;
+        },
+        settle: ({ heldNanoUsd, costNanoUsd }) => {
+          callerHeld -= heldNanoUsd - costNanoUsd;
+        },
+      });
+      const stop = new AbortController();
+
+      const held = ceiling.hold(40, stop.signal);
+      await isReached;
+      stop.abort(new Error("the caller left"));
+      answer();
+
+      await expect(held).rejects.toBe(stop.signal.reason);
+      expect(callerHeld).toBe(0);
+    });
+
+    /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
+    it("rejects a send already stopped without asking the store", async () => {
+      const holds = MemoryInstantEvalJudgeHoldRepository.create();
+      const reserve = vi.spyOn(holds, "reserve");
+      const hold = callHold({ holds, roomNanoUsd: 100n });
+      const stop = new AbortController();
+      stop.abort(new Error("the caller left"));
+
+      await expect(hold.hold(40, stop.signal)).rejects.toBe(stop.signal.reason);
+      expect(reserve).not.toHaveBeenCalled();
     });
   });
 
@@ -212,7 +333,7 @@ describe("given a hold store that does not answer", () => {
   it("sends nothing once the wait is over, and finishing never waits forever", async () => {
     vi.useFakeTimers();
     const silent = RedisInstantEvalJudgeHoldRepository.create({
-      redis: { eval: () => new Promise(() => undefined), get: async () => null },
+      redis: { eval: () => new Promise(() => undefined) },
     });
     const hold = callHold({ holds: silent, roomNanoUsd: 100n });
 
@@ -238,7 +359,6 @@ describe("given a hold store that does not answer", () => {
           asked += 1;
           return new Promise(() => undefined);
         },
-        get: async () => null,
       },
     });
     const hold = callHold({ holds: silent, roomNanoUsd: 100n });

@@ -37,7 +37,10 @@ import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
-import { RedisInstantEvalJudgeHoldRepository } from "../../repositories/redis/redis.instant-eval-judge-hold.repository.ts";
+import {
+  INSTANT_EVAL_JUDGE_HOLD_POSTED_SCRIPT,
+  RedisInstantEvalJudgeHoldRepository,
+} from "../../repositories/redis/redis.instant-eval-judge-hold.repository.ts";
 import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
@@ -626,12 +629,13 @@ describe("given a judge call on LangWatch cloud", () => {
       let asked = 0;
       const failsAfterFirst = RedisInstantEvalJudgeHoldRepository.create({
         redis: {
-          eval: (_script, _keys, ...args) => {
+          eval: (script, _keys, ...args) => {
+            if (script === INSTANT_EVAL_JUDGE_HOLD_POSTED_SCRIPT)
+              return Promise.resolve(["e", "0"]);
             asked += 1;
             if (asked > 1) return Promise.reject(new Error("the store is away"));
             return Promise.resolve([1, Number(args[4])]);
           },
-          get: async () => null,
         },
       });
       const escalation = vi.fn(() => ({
@@ -666,7 +670,7 @@ describe("given a judge call on LangWatch cloud", () => {
       const { service, holds, seed } = harness({ usageBilled: true });
       await seed();
       const reserve = vi.spyOn(holds, "reserve");
-      const posted = vi.spyOn(holds, "getPostedNanoUsd");
+      const posted = vi.spyOn(holds, "getPosted");
 
       await service.judge(call);
 
@@ -685,7 +689,6 @@ describe("given a judge call on LangWatch cloud", () => {
       const unreachable = RedisInstantEvalJudgeHoldRepository.create({
         redis: {
           eval: () => Promise.reject(new Error("the store is away")),
-          get: () => Promise.reject(new Error("the store is away")),
         },
       });
       const { service, classifier, hostedDecisions, recorded, seed } = harness({
