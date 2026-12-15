@@ -1,10 +1,9 @@
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 
 /**
- * The organization the Models pages read, or none while the scope has not settled. An address with
- * `?org=` is not settled: the shell still has to select that organization and drop the parameter
- * (specs/ai-gateway/governance/org-query-param-switch.feature), and until then the scope names the
- * one left behind, whose money must not be shown.
+ * The organization the Models pages read, or none while the scope has not settled. With `?org=` in
+ * the address the shell has yet to select that one, and the scope still names the one left behind,
+ * whose money must not be shown (specs/ai-gateway/governance/org-query-param-switch.feature).
  */
 export function useModelsOrganizationId(): string | undefined {
   const host = useGatewayHost();

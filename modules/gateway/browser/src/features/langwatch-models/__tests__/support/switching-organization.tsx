@@ -1,4 +1,4 @@
-/** A Models screen opened on `?org=<slug>`, and the shell's switch, which the test lands by hand. */
+/** A Models screen opened on `?org=<slug>`, and the switch, which the test lands by hand. */
 import type { ReactElement } from "react";
 
 import { useGatewayHost } from "../../../../model/gateway-host.ts";
