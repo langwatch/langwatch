@@ -499,7 +499,7 @@ describe("API-key service", () => {
       type: "legacyProjectKey",
       project: { id: "project-1" },
     });
-    expect(findIdentity).toHaveBeenCalledWith(resolvedProject.id);
+    expect(findIdentity).toHaveBeenCalledWith(resolvedProject.id, { activeOnly: true });
   });
 
   it("keeps a deprecated project credential bound to its resolved project", async () => {
@@ -535,7 +535,7 @@ describe("API-key service", () => {
     await expect(
       service.findResolvedToken({ token: created.token, projectId: targetProject.id }),
     ).resolves.toMatchObject({ type: "apiKey", project: { id: targetProject.id } });
-    expect(findIdentity).toHaveBeenCalledWith(targetProject.id);
+    expect(findIdentity).toHaveBeenCalledWith(targetProject.id, { activeOnly: true });
   });
 
   /**
