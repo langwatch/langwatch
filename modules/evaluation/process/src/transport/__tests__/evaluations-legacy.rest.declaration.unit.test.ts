@@ -72,6 +72,19 @@ describe("the public evaluation REST family", () => {
       }
     });
 
+    it("documents the retryable 499 an aborted run answers on every evaluate door (#10190)", () => {
+      for (const route of declaration.routes.filter((one) =>
+        CREDENTIALED.includes(one.operation),
+      )) {
+        const responses = (route.docs?.responses ?? {}) as Record<string, unknown>;
+
+        expect([route.operation, Object.keys(responses)]).toEqual([
+          route.operation,
+          expect.arrayContaining(["499"]),
+        ]);
+      }
+    });
+
     it("caps every evaluate door at 30MB", () => {
       const caps = Object.fromEntries(
         declaration.routes.map((route) => [route.operation, route.bodyLimit?.maxBytes]),

@@ -176,6 +176,22 @@ const evaluateErrorSchemaDefinition = z.object({
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;
 
+/**
+ * The answer when the request was aborted (a deploy cut or a caller that left)
+ * before the evaluator finished. No verdict was recorded, so the call can be sent again;
+ * a cost row written before the abort stays, so a retry can be billed again.
+ */
+const evaluateStoppedSchemaDefinition = z.object({
+  error: z.string().describe("The failure, as a sentence"),
+  retryable: z
+    .boolean()
+    .describe(
+      "True: no verdict was recorded, so the call can be sent again. A cost already recorded stays, and a retry can incur another",
+    ),
+});
+export interface EvaluateStoppedSchema extends Named<typeof evaluateStoppedSchemaDefinition> {}
+export const evaluateStoppedSchema: EvaluateStoppedSchema = evaluateStoppedSchemaDefinition;
+
 const evaluatorSettingsSchema = z.object({
   name: z.string().describe("Display name of the evaluator"),
   description: z.string(),
