@@ -1,4 +1,13 @@
-import { context, SpanStatusCode, trace } from "@opentelemetry/api";
+import {
+  context,
+  SpanStatusCode,
+  trace,
+  type AttributeValue,
+  type Attributes,
+  type Span,
+  type Tracer,
+  type TracerProvider as OtelTracerProvider,
+} from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
   AlwaysOffSampler,
@@ -183,6 +192,20 @@ describe("withActiveSpan() automatic input and output capture", () => {
       const span = await finishedSpan("Explicit");
       expect(inputOf(span)).toEqual({ type: "text", value: "redacted" });
       expect(outputOf(span)).toEqual({ type: "json", value: { intent: "book_flight" } });
+    });
+
+    it("keeps an explicit output on a span that does not expose its attributes", () => {
+      const provider = new OpaqueSpanTracerProvider();
+      const opaqueTracer = getLangWatchTracerFromProvider(provider, "opaque");
+
+      opaqueTracer.withActiveSpan("Opaque", (span) => {
+        span.setOutput("text", "redacted");
+        return "full result";
+      });
+
+      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
+        JSON.stringify({ type: "text", value: "redacted" }),
+      );
     });
 
     it("keeps an output written straight to the OpenTelemetry span", async () => {
@@ -377,4 +400,61 @@ function parsed(attribute: unknown): unknown {
 
 function failure({ code, message }: { code: string; message: string }): Error & { code: string } {
   return Object.assign(new Error(message), { code });
+}
+
+/** A span that records, but, like some vendor SDKs' spans, exposes no `attributes`. */
+class OpaqueSpan implements Span {
+  constructor(private readonly written: Map<string, AttributeValue>) {}
+  spanContext() {
+    return { traceId: "1".repeat(32), spanId: "1".repeat(16), traceFlags: 1 };
+  }
+  setAttribute(key: string, value: AttributeValue): this {
+    this.written.set(key, value);
+    return this;
+  }
+  setAttributes(attributes: Attributes): this {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (value !== undefined) this.written.set(key, value);
+    }
+    return this;
+  }
+  addEvent(): this {
+    return this;
+  }
+  addLink(): this {
+    return this;
+  }
+  addLinks(): this {
+    return this;
+  }
+  setStatus(): this {
+    return this;
+  }
+  updateName(): this {
+    return this;
+  }
+  end(): void {
+    /* nothing to flush */
+  }
+  isRecording(): boolean {
+    return true;
+  }
+  recordException(): void {
+    /* not under test */
+  }
+}
+
+class OpaqueSpanTracerProvider implements OtelTracerProvider {
+  readonly written = new Map<string, AttributeValue>();
+
+  getTracer(): Tracer {
+    const span = new OpaqueSpan(this.written);
+    return {
+      startSpan: () => span,
+      startActiveSpan: (...args: unknown[]) => {
+        const fn = args.at(-1) as (span: Span) => unknown;
+        return fn(span);
+      },
+    } as Tracer;
+  }
 }

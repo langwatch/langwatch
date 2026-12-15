@@ -24,14 +24,24 @@ import {
   type SpanType,
 } from "./types";
 
+/** Spans whose output was set through a LangWatch span, readable on any span implementation. */
+const spansWithLangWatchOutput = new WeakSet<Span>();
+
+/** Whether this span's output was set through a LangWatch span, e.g. `setOutput()`. */
+export function hasLangWatchOutput(span: Span): boolean {
+  return spansWithLangWatchOutput.has(span);
+}
+
 class LangWatchSpanInternal implements LangWatchSpan {
   constructor(private span: Span) {}
   setAttributes(attributes: SemConvAttributes): this {
+    if (intSemconv.ATTR_LANGWATCH_OUTPUT in attributes) spansWithLangWatchOutput.add(this.span);
     this.span.setAttributes(attributes);
     return this;
   }
 
   setAttribute(key: SemConvAttributeKey, value: AttributeValue): this {
+    if (key === intSemconv.ATTR_LANGWATCH_OUTPUT) spansWithLangWatchOutput.add(this.span);
     this.span.setAttribute(key, value);
     return this;
   }

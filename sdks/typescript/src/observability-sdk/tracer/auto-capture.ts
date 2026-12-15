@@ -4,7 +4,7 @@ import { getDataCaptureMode } from "../config";
 import { type DataCaptureMode } from "../features/data-capture/types";
 import { validateDataCaptureMode } from "../features/data-capture/utils";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../semconv/attributes";
-import { processSpanInputOutput, serialiseSpanInputOutput } from "../span";
+import { hasLangWatchOutput, processSpanInputOutput, serialiseSpanInputOutput } from "../span";
 
 /** What `withActiveSpan` records on its own for one span. */
 export interface AutoCapture {
@@ -51,9 +51,13 @@ export function recordAutoInput({ span, args }: { span: Span; args: readonly unk
   span.setAttribute(ATTR_LANGWATCH_INPUT, input);
 }
 
-/** Records the callback's result, unless it is empty or the span already has an output. */
+/**
+ * Records the callback's result, unless it is empty or the span already has an output: set
+ * through a LangWatch span (any span implementation), or seen on an SDK span's attributes.
+ */
 export function recordAutoOutput({ span, result }: { span: Span; result: unknown }): void {
   if (result === undefined || result === null || !span.isRecording()) return;
+  if (hasLangWatchOutput(span)) return;
   if (recordedAttributes(span)?.[ATTR_LANGWATCH_OUTPUT] !== undefined) return;
   span.setAttribute(ATTR_LANGWATCH_OUTPUT, serialiseSpanInputOutput(result));
 }
