@@ -22,6 +22,11 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { browserTimeZone } from "../../../../behavior/browser-time-zone.ts";
 import { useChartGridStacked } from "../../../../behavior/chart-grid-stacked.ts";
 import { useAnalyticsPeriod } from "../../../../behavior/use-analytics-period.ts";
+import {
+  useDashboardRefetchInterval,
+  useOnRefreshNow,
+  useRefreshHold,
+} from "../../../../behavior/use-dashboard-auto-refresh.ts";
 import { useFrameDiagnostic } from "../../../../behavior/use-frame-diagnostic.ts";
 import { useManagedPromptVersionFloor } from "../../../../behavior/use-managed-prompt-version-floor.ts";
 import { useSpanDataFloor } from "../../../../behavior/use-span-data-floor.ts";
@@ -43,6 +48,7 @@ import {
 import { withheldWords } from "../../../../model/dashboard-widget/widget-access.ts";
 import {
   awaitsFirstAnswer,
+  memoryRefusalStreaks,
   type WidgetFace,
   widgetFace,
 } from "../../../../model/dashboard-widget/widget-completeness.ts";
@@ -61,6 +67,12 @@ import {
   widgetFailedMessage,
   widgetLimitWords,
 } from "../../../../model/dashboard-widget/widget-limit-failure.ts";
+import {
+  REFRESH_PAUSED_NOTE,
+  REFRESH_PAUSED_STRIP,
+  widgetRefreshPaused,
+} from "../../../../model/dashboard-widget/widget-refresh-pause.ts";
+import { WidgetRefreshPausedNotice } from "../../../../ui/elements/widget-refresh-paused-notice.tsx";
 import {
   WidgetFailedFace,
   WidgetLoadingFace,
@@ -236,8 +248,8 @@ function WidgetFrameOverWindow({
   dashboardId,
   widgetName,
   telemetry: given,
-  timeWindow,
-  granularitySeconds,
+  timeWindow: givenWindow,
+  granularitySeconds: givenStep,
   onAskLangyToSetUp,
   onAskLangyAbout,
   onSignal,
@@ -251,8 +263,13 @@ function WidgetFrameOverWindow({
   parsed,
 }: DashboardWidgetFrameOverWindowProps & { readonly parsed: ParsedDefinition }) {
   const { colorMode } = useColorMode();
-  const refreshedAt = useDashboardRefreshedAt();
+  const refreshing = useDashboardRefetchInterval() !== false;
   const onNavigate = useDashboardWidgetChartNavigate(projectSlug);
+  const liveRefreshedAt = useDashboardRefreshedAt();
+  const hold = useRefreshHold({
+    live: { timeWindow: givenWindow, granularitySeconds: givenStep, refreshedAt: liveRefreshedAt },
+  });
+  const { timeWindow, granularitySeconds, refreshedAt } = hold.followed;
 
   // A row this build never wrote — an old shape, a hand-edited one — fails
   // safeParse and degrades to an empty file with no queries rather than
@@ -271,10 +288,13 @@ function WidgetFrameOverWindow({
     ...(granularitySeconds === void 0 ? {} : { granularitySeconds }),
     ...(telemetry ? { telemetry } : {}),
   });
-  const { executeQuery, records, results, reset } = useWidgetQueryRecords({
+  const { executeQuery, records, results, reset, forgetRefusals } = useWidgetQueryRecords({
     executeQuery: runQuery,
     timeWindow,
   });
+  const paused = widgetRefreshPaused({ streaks: memoryRefusalStreaks(records), refreshing });
+  hold.sync({ paused });
+  useOnRefreshNow({ onRefreshNow: forgetRefusals });
   const face = useMemo(() => widgetFace(records), [records]);
   usePublishWidgetCompleteness(face.kind === "chart" ? face.completeness : null);
   useEffect(() => onFaceChange?.(face.kind), [onFaceChange, face.kind]);
@@ -374,6 +394,7 @@ function WidgetFrameOverWindow({
 
   const cover = faceInPlaceOfChart({
     face,
+    pausedNote: paused ? REFRESH_PAUSED_NOTE : undefined,
     onRetry: retry,
     onAskLangyToSetUp,
     limitAudience,
@@ -410,6 +431,9 @@ function WidgetFrameOverWindow({
         <Box position="absolute" inset={0} containerType="size" data-testid="widget-state-face">
           {cover}
         </Box>
+      )}
+      {paused && face.kind !== "failed" && (
+        <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} onRetryNow={retry} />
       )}
       {floorShown && (
         <SpanDataFloorNotice
@@ -465,12 +489,15 @@ function SpanDataFloorNotice({
 /** The face drawn over the frame, or null when the widget's own code draws the card. */
 function faceInPlaceOfChart({
   face,
+  pausedNote,
   onRetry,
   onAskLangyToSetUp,
   limitAudience,
   onSetUp,
 }: {
   face: WidgetFace;
+  /** Said under a failure when auto-refresh stopped for this widget. */
+  pausedNote?: string | undefined;
   onRetry: () => void;
   onAskLangyToSetUp?: (missing: { field: string; label: string }) => void;
   limitAudience?: WidgetLimitAudience;
@@ -489,6 +516,7 @@ function faceInPlaceOfChart({
         return (
           <WidgetFailedFace
             message={widgetFailedMessage({ error: face.error, audience: limitAudience })}
+            pausedNote={pausedNote}
             onRetry={onRetry}
           />
         );
@@ -501,6 +529,7 @@ function faceInPlaceOfChart({
           shortMessage={limit.shortMessage}
           shortNote={limit.shortNote}
           editsDisabled={editable?.editsDisabled}
+          pausedNote={pausedNote}
           onRetry={onRetry}
           onEditWithLangy={editable?.onEditWithLangy}
           onEditCode={editable?.onEditCode}

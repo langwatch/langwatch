@@ -7,6 +7,7 @@
 import { useCallback, useState } from "react";
 
 import {
+  forgetMemoryRefusals,
   recordQueryFailure,
   recordQueryResult,
   type WidgetQueryRecords,
@@ -72,5 +73,8 @@ export function useWidgetQueryRecords({
     setResults({});
   }, []);
 
-  return { executeQuery: watchedExecuteQuery, records, results, reset };
+  /** Starts every memory-refusal streak over, for a member's refresh of a paused widget. */
+  const forgetRefusals = () => setRecords(forgetMemoryRefusals);
+
+  return { executeQuery: watchedExecuteQuery, records, results, reset, forgetRefusals };
 }

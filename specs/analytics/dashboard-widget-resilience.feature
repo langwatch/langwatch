@@ -114,3 +114,41 @@ Feature: Dashboard widgets recover from failures and stay current
     When they all ask in the same instant
     Then at most four run at once and the rest start as earlier ones finish
     And a query whose frame is torn down while it waits never starts
+
+  # ---------------------------------------------------------------------------
+  # A query the database refuses for memory is refused again on the same
+  # period: the limit is per query. A dashboard on auto-refresh re-sent every
+  # such widget's queries at every refresh, forever. After three memory
+  # refusals in a row a widget now stops following the refresh, says so, and
+  # runs again only when the member asks.
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A widget refused for memory three times in a row stops following auto-refresh
+    Given auto-refresh is set to every minute
+    And a widget's query is refused for memory on three refreshes in a row
+    When the next refresh comes
+    Then the widget does not run its queries again
+    And the card says auto-refresh is paused for this widget
+    And the other widgets on the dashboard keep refreshing
+
+  @integration
+  Scenario: Only memory refusals in a row pause a widget
+    Given auto-refresh is set to every minute
+    When a widget's query is refused for memory twice, then answers or fails for another reason, then is refused for memory once more
+    Then the widget keeps following auto-refresh
+    And a widget whose other query answers still pauses once one query is refused for memory three times in a row
+
+  @integration
+  Scenario: A paused widget runs again when the member asks
+    Given a widget paused after three memory refusals in a row
+    When the member clicks Retry on the card, clicks Refresh now, or picks another range or step
+    Then the widget runs its queries with the current period
+    And it follows auto-refresh again
+
+  @integration
+  Scenario: Saved query charts and builder graphs on Reports pause the same way
+    Given auto-refresh is set to every minute on Reports
+    When a saved query chart or a builder graph is refused for memory three times in a row
+    Then the next refresh does not run it again
+    And the card says auto-refresh is paused after repeated memory errors, with a Retry now button that runs it

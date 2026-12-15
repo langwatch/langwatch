@@ -6,9 +6,12 @@
  */
 
 import { defineSlice } from "@langwatch/browser-host/global-store";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { nowInstant } from "@langwatch/time";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
+
+import { nextMemoryRefusals } from "../model/dashboard-widget/widget-refresh-pause.ts";
 
 export const DASHBOARD_AUTO_REFRESH_OPTIONS = ["off", "1m", "5m"] as const;
 export type DashboardAutoRefreshOption = (typeof DASHBOARD_AUTO_REFRESH_OPTIONS)[number];
@@ -51,6 +54,19 @@ export const DashboardRefetchIntervalContext = createContext<number | false>(fal
 
 export const useDashboardRefetchInterval = () => useContext(DashboardRefetchIntervalContext);
 
+/** How many times the member clicked Refresh now; a paused widget runs again on each. */
+export const DashboardRefreshNowsContext = createContext(0);
+
+/** Calls `onRefreshNow` in the render that sees a new Refresh now click. */
+export function useOnRefreshNow({ onRefreshNow }: { onRefreshNow: () => void }) {
+  const refreshNows = useContext(DashboardRefreshNowsContext);
+  const [seen, setSeen] = useState(refreshNows);
+  if (refreshNows !== seen) {
+    setSeen(refreshNows);
+    onRefreshNow();
+  }
+}
+
 const DASHBOARD_REFRESH_CLOCK_KEY = ["analytics", "dashboard-refresh-clock"];
 
 function optionInForce({
@@ -92,9 +108,12 @@ export function useDashboardAutoRefresh({
     gcTime: 0,
   });
   const refreshedAt = clock.data ? clock.data : undefined;
+  // Counts the member's own refreshes: a widget paused after memory refusals runs again on one.
+  const [refreshNows, setRefreshNows] = useState(0);
 
   /** Moves `refreshedAt` now, so every widget re-runs, whatever the interval is. */
   const refreshNow = () => {
+    setRefreshNows((count) => count + 1);
     // With polling off the clock never ran, so seed it: the refetch then answers a time.
     if (queryClient.getQueryData(DASHBOARD_REFRESH_CLOCK_KEY) === undefined) {
       queryClient.setQueryData(DASHBOARD_REFRESH_CLOCK_KEY, 0);
@@ -102,5 +121,52 @@ export function useDashboardAutoRefresh({
     void clock.refetch();
   };
 
-  return { option, setOption, refetchInterval, refreshedAt, refreshNow };
+  return { option, setOption, refetchInterval, refreshedAt, refreshNow, refreshNows };
+}
+
+/**
+ * The inputs a widget runs with: the live ones, or, while it is paused after memory refusals, the
+ * ones it last ran with, so nothing tells it of a later refresh (`widget-refresh-pause.ts`).
+ */
+export function useRefreshHold<T>({ live }: { live: T }) {
+  const [held, setHeld] = useState<T | null>(null);
+
+  /** Holds the live inputs when the widget pauses and lets go when it resumes. */
+  const sync = ({ paused }: { paused: boolean }) => {
+    if (paused && held === null) setHeld(live);
+    if (!paused && held !== null) setHeld(null);
+  };
+
+  return { followed: held ?? live, sync };
+}
+
+interface ReadOutcome {
+  readonly error: unknown;
+  readonly errorUpdatedAt?: number | undefined;
+  readonly dataUpdatedAt?: number | undefined;
+}
+
+/**
+ * One polled read's memory refusals in a row, from React Query's update stamps: a newer memory
+ * refusal adds one; a newer answer, another failure or a new query (stamps going back) starts over.
+ */
+export function useMemoryRefusalStreak() {
+  const [streak, setStreak] = useState({ settledAt: 0, refusals: 0 });
+
+  /** Counts the read's latest outcome, once; call it each render with the query's state. */
+  const note = ({ error, errorUpdatedAt = 0, dataUpdatedAt = 0 }: ReadOutcome) => {
+    const settledAt = Math.max(errorUpdatedAt, dataUpdatedAt);
+    if (settledAt === streak.settledAt) return;
+    const failed = errorUpdatedAt > dataUpdatedAt;
+    const refusals =
+      settledAt < streak.settledAt
+        ? 0
+        : nextMemoryRefusals({
+            refusals: streak.refusals,
+            code: failed ? (readHandledError(error)?.code ?? "unknown") : null,
+          });
+    setStreak({ settledAt, refusals });
+  };
+
+  return { refusals: streak.refusals, note };
 }

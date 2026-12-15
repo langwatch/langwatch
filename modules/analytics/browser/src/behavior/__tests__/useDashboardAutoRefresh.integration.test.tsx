@@ -153,6 +153,19 @@ describe("given the member changes the interval", () => {
     });
   });
 
+  describe("when the member clicks Refresh now", () => {
+    /** @scenario "A paused widget runs again when the member asks" */
+    it("counts each click, so a paused widget can tell it from a scheduled refresh", () => {
+      const { result } = renderAutoRefresh();
+      expect(result.current.refreshNows).toBe(0);
+
+      act(() => result.current.refreshNow());
+      act(() => result.current.refreshNow());
+
+      expect(result.current.refreshNows).toBe(2);
+    });
+  });
+
   describe("when the member signs out", () => {
     it("forgets the choice and falls back to off", () => {
       const first = renderAutoRefresh();

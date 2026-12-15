@@ -59,7 +59,10 @@ import type {
 
 import { analyticsApi } from "../../behavior/analytics-api.ts";
 import { useAnalyticsPeriod } from "../../behavior/use-analytics-period.ts";
-import { useDashboardRefetchInterval } from "../../behavior/use-dashboard-auto-refresh.ts";
+import {
+  useDashboardRefetchInterval,
+  useMemoryRefusalStreak,
+} from "../../behavior/use-dashboard-auto-refresh.ts";
 import { useTopicNames } from "../../behavior/use-filter-options.ts";
 import { useFilterParams } from "../../behavior/use-filter-params.ts";
 import { useRetryFailedAnalytics } from "../../behavior/use-retry-failed-analytics.ts";
@@ -77,6 +80,10 @@ import {
   isBarGraph,
   seriesColorIndex,
 } from "../../model/custom-graph-drill-down.ts";
+import {
+  REFRESH_PAUSED_STRIP,
+  widgetRefreshPaused,
+} from "../../model/dashboard-widget/widget-refresh-pause.ts";
 import { describeError } from "../../model/describe-error.ts";
 import { monitorPeriodLabel, summarizeMonitor } from "../../model/monitor-summary.ts";
 import { formatSeriesName } from "../../model/series-group-name.ts";
@@ -84,6 +91,7 @@ import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
 import { SummaryMetric } from "../elements/summary-metric.tsx";
+import { WidgetRefreshPausedNotice } from "../elements/widget-refresh-paused-notice.tsx";
 
 export type { CustomGraphInput };
 
@@ -275,7 +283,14 @@ function useGraphTimeseries({
   load: boolean;
 }) {
   const { filterParams, queryOpts } = useFilterParams();
-  const refetchInterval = useDashboardRefetchInterval();
+  const dashboardInterval = useDashboardRefetchInterval();
+  const charted = useMemoryRefusalStreak();
+  const headline = useMemoryRefusalStreak();
+  const refreshPaused = widgetRefreshPaused({
+    streaks: [charted.refusals, headline.refusals],
+    refreshing: dashboardInterval !== false,
+  });
+  const refetchInterval = refreshPaused ? false : dashboardInterval;
   const query = {
     ...filterParams,
     filters: { ...filterParams.filters, ...filters },
@@ -308,7 +323,9 @@ function useGraphTimeseries({
       trpc: { context: { background: refetchInterval !== false } },
     },
   );
-  return { timeseries, monitorSummaryTimeseries, filterParams, freshness };
+  charted.note(timeseries);
+  headline.note(monitorSummaryTimeseries);
+  return { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused };
 }
 
 function isPassRateMonitor(input: CustomGraphInput): boolean {
@@ -1042,13 +1059,14 @@ const CustomGraph_ = React.memo(
       [input.graphType, input.timeScale, daysDifference],
     );
     const queryInput = useMemo(() => withGroupedPipeline(input), [input]);
-    const { timeseries, monitorSummaryTimeseries, filterParams, freshness } = useGraphTimeseries({
-      input,
-      queryInput,
-      timeScale,
-      filters,
-      load,
-    });
+    const { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused } =
+      useGraphTimeseries({
+        input,
+        queryInput,
+        timeScale,
+        filters,
+        load,
+      });
     // The query that was sent, not the input, so the keys match its answer.
     const graphRows = graphRowsOf({ input, queryInput, timeseries });
     const { seriesByKey, nameForSeries } = useSeriesNaming({ input, queryInput, hideGroupLabel });
@@ -1177,6 +1195,7 @@ const CustomGraph_ = React.memo(
         >
           {graph}
         </GraphContainer>
+        {refreshPaused && <WidgetRefreshPausedNotice message={REFRESH_PAUSED_STRIP} />}
       </CachedView>
     );
   },
