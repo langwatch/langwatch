@@ -150,6 +150,7 @@ describe("the composed deferredOriginResolution subscriber", () => {
       expect(resolveOrigin).not.toHaveBeenCalled();
       expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
         expect.objectContaining({
+          level: 40,
           consumer: "trace_processing.deferredOriginResolution",
           tenantId: "tenant-1",
           traceIdLength: traceId.length,

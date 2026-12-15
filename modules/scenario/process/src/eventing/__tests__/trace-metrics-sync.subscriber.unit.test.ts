@@ -78,6 +78,7 @@ describe("traceSpanMetricsSync handler", () => {
       expect(computeRunMetrics).not.toHaveBeenCalled();
       expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
         expect.objectContaining({
+          level: 40,
           consumer: "simulation_processing.traceSpanMetricsSync",
           traceIdLength: traceId.length,
         }),

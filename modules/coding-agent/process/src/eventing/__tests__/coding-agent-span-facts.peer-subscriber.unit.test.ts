@@ -205,7 +205,7 @@ describe("coding-agent's peer subscriber on trace's span-received fact", () => {
 
       expect(contributed).toEqual([]);
       expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
-        expect.objectContaining({ consumer: SPAN_LANE, traceIdLength: traceId.length }),
+        expect.objectContaining({ level: 40, consumer: SPAN_LANE, traceIdLength: traceId.length }),
       ]);
     });
   });

@@ -463,7 +463,7 @@ describe("AutomationEvaluationSubscriberService", () => {
         expect(findSummary).not.toHaveBeenCalled();
         expect(sent).toEqual([]);
         expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
-          expect.objectContaining({ consumer: consumer, traceIdLength: traceId.length }),
+          expect.objectContaining({ level: 40, consumer, traceIdLength: traceId.length }),
         ]);
       },
     );

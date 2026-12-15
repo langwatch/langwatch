@@ -190,6 +190,7 @@ describe("createTraceFailedHandler() on a trace whose id addresses no trace", ()
     expect(recorded).toEqual([]);
     expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
       expect.objectContaining({
+        level: 40,
         consumer: "trace_processing.traceFailed",
         traceIdLength: traceId.length,
       }),
