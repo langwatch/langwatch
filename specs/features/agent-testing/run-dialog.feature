@@ -244,6 +244,18 @@ Feature: The run dialog
     And a name written on that line is sent as the run parameter of that name
 
   @integration
+  Scenario: The parameters chip fills in the defaults the agent to be tested declares
+    Given an HTTP agent that declares "world" with the default "calm" and the options "calm" and "stormy"
+    And a scenario that declares "locale" with the default "de"
+    And the run dialog of that scenario opens with that agent as the agent to be tested
+    When "Add parameters" is chosen before the agents of the project have been read
+    And the agents are then read
+    Then the parameter line reads "locale=de, world=calm"
+    And the suggestions of the line offer "world" marked with the agent's name
+    And an agent chosen after the chip has its own defaults filled in the same way
+    But a line the person has typed on is never rewritten
+
+  @integration
   Scenario: The compare chip turns the run into a comparison
     Given the run dialog with one agent chosen
     When "Compare agents" is chosen
