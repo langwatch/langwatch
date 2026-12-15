@@ -245,6 +245,8 @@ export const APP_ERROR_CODES = [
   "credential_class_mismatch",
   "credit_amount_above_maximum",
   "credit_amount_below_minimum",
+  "credits_exhausted",
+  "credits_required",
   "credits_unavailable",
   "cross_origin_refused",
   "custom_chart_playground_not_enabled",
