@@ -73,10 +73,28 @@ Feature: LangWatch Models usage
       Then only that project is in the read and the coverage is the visible projects
 
     @unit
+    Scenario: A disabled administrator reads only the projects they hold a grant on
+      Given an administrator whose membership is disabled and who may view usage of one of two projects
+      When they read the usage
+      Then only that project is in the read, and with no grant the read is refused
+
+    @unit
     Scenario: A member with no readable project is refused
       Given an organization with projects and a member who may view none of them
       When the member reads the usage
       Then the read is refused with the permission error and is not an empty page
+
+    @unit
+    Scenario: A person outside the organization is refused whatever its projects
+      Given an organization with no projects and a person who is no member of it
+      When the person reads the usage
+      Then the read is refused with the permission error
+
+    @unit
+    Scenario: With the release flag off the read answers not found
+      Given the organization has no release of the Models product
+      When an administrator or a member with access reads the usage
+      Then the read answers not found, and a person with no access still gets the permission refusal
 
     @unit
     Scenario: An organization without projects reads empty
@@ -209,8 +227,3 @@ Feature: LangWatch Models usage
     Scenario: A member is told they see their own projects
       Given the read covers only the projects the member may view
       Then the footnote says they see the projects they have access to
-
-    @unit
-    Scenario: No credit balance is shown on the usage page
-      Given the organization has usage in the period
-      Then no credit balance is shown

@@ -838,6 +838,8 @@ type GatewayControlPlanePeers = Readonly<{
   monitors: MonitorApi;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
+  /** The release flags a read is gated on, asked per organization. */
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** The per-virtual-key spend the usage surfaces read. */
   traces: Pick<
     TraceApi,
@@ -949,6 +951,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
       projects,
       authz: peers.authz,
       organizations,
+      featureFlags: peers.featureFlags,
     }),
     projects,
     usage,
@@ -1296,6 +1299,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
         platformProviders: setup.dependencies.modelProviders,
+        featureFlags: setup.dependencies.featureFlags,
         traces: setup.dependencies.traces,
       },
       virtualKeyPepper: secrets.virtualKeyPepper,

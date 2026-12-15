@@ -4,6 +4,7 @@
  */
 import { PermissionDeniedError } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -48,10 +49,14 @@ async function service({
   role,
   readable = [],
   projectIds = [ids.projectA, ids.projectB],
+  isDisabled = false,
+  isReleased = true,
 }: {
   role: "ADMIN" | "MEMBER" | "NONE";
   readable?: string[];
   projectIds?: string[];
+  isDisabled?: boolean;
+  isReleased?: boolean;
 }) {
   const spendEvents = MemoryGatewaySpendEventsRepository.create();
   await seedModelsSpend({
@@ -65,8 +70,10 @@ async function service({
     projects: new Map(readable.map((id) => [id, true])),
     organizationRole: null,
   }));
+  const isEnabled = vi.fn(async () => isReleased);
   return {
     canBatchByIds,
+    isEnabled,
     service: GatewayLangWatchModelsSpendService.create({
       repository: MemoryGatewayLangWatchModelsSpendRepository.create(spendEvents),
       projects: createApiFixture<ProjectApi>({
@@ -74,6 +81,7 @@ async function service({
         listNamesByIds: async () => identities.filter(({ id }) => projectIds.includes(id)),
       }),
       authz: createApiFixture<AuthzApi>({ canBatchByIds }),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       organizations: createApiFixture<OrganizationApi>({
         getMember: async () => {
           if (role === "NONE") {
@@ -83,7 +91,7 @@ async function service({
             userId: "user-1",
             organizationId: ORG,
             role,
-            disabledAt: null,
+            disabledAt: isDisabled ? nowInstant() : null,
             createdAt: nowInstant(),
             updatedAt: nowInstant(),
             user: { id: "user-1", name: null, email: null },
@@ -125,6 +133,34 @@ describe("GatewayLangWatchModelsSpendService", () => {
     });
   });
 
+  describe("given an organization administrator whose membership is disabled", () => {
+    /** @scenario A disabled administrator reads only the projects they hold a grant on */
+    it("reads the projects they hold a grant on, not every project", async () => {
+      const { service: subject, canBatchByIds } = await service({
+        role: "ADMIN",
+        isDisabled: true,
+        readable: [ids.projectA],
+      });
+
+      const usage = await read(subject);
+
+      expect(canBatchByIds).toHaveBeenCalled();
+      expect(usage).toMatchObject({ coverage: "visible_projects" });
+      expect(usage.byProject.map((row) => row.projectId)).toEqual([ids.projectA]);
+    });
+
+    /** @scenario A disabled administrator reads only the projects they hold a grant on */
+    it("is refused when they hold no grant", async () => {
+      const { service: subject } = await service({
+        role: "ADMIN",
+        isDisabled: true,
+        readable: [],
+      });
+
+      await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+  });
+
   describe("given a member who may view none of the projects", () => {
     /** @scenario A member with no readable project is refused */
     it("refuses with the permission error rather than an empty page", async () => {
@@ -138,6 +174,44 @@ describe("GatewayLangWatchModelsSpendService", () => {
       const { service: subject } = await service({ role: "NONE", readable: [] });
 
       await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+  });
+
+  describe("given a person who is no member of an organization without projects", () => {
+    /** @scenario A person outside the organization is refused whatever its projects */
+    it("is refused rather than answered with an empty read", async () => {
+      const { service: subject } = await service({ role: "NONE", projectIds: [] });
+
+      await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+    });
+  });
+
+  describe("given the Models release flag is off for the organization", () => {
+    /** @scenario With the release flag off the read answers not found */
+    it.each([
+      ["an administrator", { role: "ADMIN" }],
+      ["a member who may view a project", { role: "MEMBER", readable: [ids.projectA] }],
+    ] as const)("answers not found to %s", async (_, who) => {
+      const { service: subject, isEnabled } = await service({ ...who, isReleased: false });
+
+      await expect(read(subject)).rejects.toMatchObject({ code: "not_found" });
+      expect(isEnabled).toHaveBeenCalledWith("release_ui_models_enabled", {
+        kind: "organization",
+        organizationId: ORG,
+      });
+    });
+
+    /** @scenario With the release flag off the read answers not found */
+    it("tells a person with no access nothing: the permission refusal, flag on or off", async () => {
+      for (const isReleased of [true, false]) {
+        const { service: subject } = await service({
+          role: "MEMBER",
+          readable: [],
+          isReleased,
+        });
+
+        await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+      }
     });
   });
 
