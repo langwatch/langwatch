@@ -24,13 +24,15 @@ const db = vi.hoisted(() => ({
   holdOffset: undefined as { offset: number; until: Promise<void> } | undefined,
   /** Offsets whose next read fails once. */
   failOnce: new Set<number>(),
+  /** The project the page is open on. */
+  project: { id: "project_1", slug: "proj" },
 }));
 
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: {}, pathname: "", isReady: true, push: vi.fn() }),
 }));
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
+  useOrganizationTeamProject: () => ({ project: db.project }),
 }));
 
 async function readPage(input: ListInput) {
@@ -160,6 +162,7 @@ beforeEach(() => {
   db.widest = 0;
   db.holdOffset = undefined;
   db.failOnce.clear();
+  db.project = { id: "project_1", slug: "proj" };
   db.rows = [];
   publishWorkflowHost();
 });
@@ -171,11 +174,34 @@ afterEach(() => {
 const fill = (count: number, name = "Tickets"): Row[] =>
   Array.from({ length: count }, (_, index) => ({ id: `e${index}`, name: `${name} ${index}` }));
 
+const named = (rows: Row[], id: string, name: string) =>
+  rows.map((row) => (row.id === id ? { ...row, name } : row));
+
 const holdAt = (offset: number) => {
   let release!: () => void;
   db.holdOffset = { offset, until: new Promise<void>((resolve) => (release = resolve)) };
   return () => release();
 };
+
+async function openForSwitch() {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 300_000 } } });
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const view = renderWithDesignSystem(
+    <QueryClientProvider client={client}>
+      <ExperimentsPage />
+    </QueryClientProvider>,
+  );
+  await user.type(await screen.findByRole("searchbox", { name: "Search experiments" }), "zulu");
+  return {
+    client,
+    rerender: (next: QueryClient) =>
+      view.rerender(
+        <QueryClientProvider client={next}>
+          <ExperimentsPage />
+        </QueryClientProvider>,
+      ),
+  };
+}
 
 async function open({ term }: { term: string }) {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 300_000 } } });
@@ -262,17 +288,47 @@ describe("given a search over more experiments than one page", () => {
   });
 
   /** @scenario A page that fails keeps what was read and can be tried again */
-  it("keeps the rows already read and offers Try again when a later page fails", async () => {
-    db.rows = fill(500);
+  it("keeps the rows of the pages read before a failing one, and Try again carries on", async () => {
+    db.rows = named(fill(500), "e150", "Zulu one");
     db.failOnce.add(200);
-    const { user } = await open({ term: "tickets" });
+    const { user } = await open({ term: "zulu" });
     await screen.findByText("Couldn't read every experiment");
-    expect(screen.getByText("Tickets 1")).toBeTruthy();
+    expect(screen.getByText("Zulu one")).toBeTruthy();
     expect(screen.queryByText(/Reading more experiments/)).toBeNull();
     await user.click(screen.getAllByRole("button", { name: "Try again" })[0]!);
     await waitFor(() => expect(screen.queryByText("Couldn't read every experiment")).toBeNull());
+    expect(screen.getByText("Zulu one")).toBeTruthy();
     expect(db.offsets.filter((offset) => offset === 400).length).toBe(1);
     expect(db.widest).toBe(1);
+  });
+
+  /** @scenario A search says it is still reading until every page is in */
+  it("counts groups so far while a page is held, and drops it once every page is in", async () => {
+    db.rows = fill(500);
+    const release = holdAt(100);
+    const { user } = await open({ term: "tickets" });
+    await user.click(await screen.findByRole("radio", { name: "How it ran" }));
+    await screen.findByText(/^\d+ experiments so far$/);
+    release();
+    await waitFor(() => expect(screen.queryByText(/experiments so far/)).toBeNull());
+    expect(screen.getAllByText(/^\d+ experiments$/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("given a project switch while a search holds later pages", () => {
+  /** @scenario A search says it is still reading until every page is in */
+  it("shows no row of the earlier project", async () => {
+    db.rows = named(fill(500), "e450", "Zulu one");
+    const { client, rerender } = await openForSwitch();
+    await screen.findByText("Zulu one");
+    db.project = { id: "project_2", slug: "other" };
+    db.rows = named(named(fill(500, "Yankee"), "e450", "Yankee one"), "e5", "Zulu two");
+    const release = holdAt(100);
+    rerender(client);
+    await screen.findByText("Zulu two");
+    await waitFor(() => expect(db.offsets.slice(-1)).toEqual([100]));
+    expect(screen.queryByText("Zulu one")).toBeNull();
+    release();
   });
 });
 
@@ -287,38 +343,77 @@ describe("given an experiment deleted while a search holds later pages", () => {
   });
 });
 
+/** The host's real hint path; only the server's stream is replaced by this handle. */
+function followHints(client: QueryClient) {
+  let hint!: (value: unknown) => void;
+  const stop = startUiQueryHints({
+    queryClient: client,
+    stream: ({ onHint }) => {
+      hint = onHint;
+      return () => void 0;
+    },
+    channel: undefined,
+  });
+  const send = () => hint({ path: "experiments.getAllForEvaluationsList" });
+  return { send, stop };
+}
+
+const firstPageReads = () => db.offsets.filter((offset) => offset === 0).length;
+
+async function settled() {
+  await waitFor(() => expect(db.inFlight).toBe(0));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
 describe("given run hints while a search is open", () => {
   /** @scenario A read hint refetches the first page of a search, not every page together */
-  it("reads the first page once for two hints within 15 seconds, then the rest one by one", async () => {
+  it("reads the first page once for hints inside the 15 second gap, then the rest in turn", async () => {
     db.rows = fill(400);
     const { client } = await open({ term: "tickets" });
-    await screen.findByText(/Tickets 399|experiments/);
-    await waitFor(() => expect(db.inFlight).toBe(0));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await screen.findByText(/experiments/);
+    await settled();
     db.offsets = [];
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    let hint!: (value: unknown) => void;
-    // The host's real hint path; only the server's stream is replaced by this handle.
-    const stop = startUiQueryHints({
-      queryClient: client,
-      stream: ({ onHint }) => {
-        hint = onHint;
-        return () => void 0;
-      },
-      channel: undefined,
-    });
-    const path = "experiments.getAllForEvaluationsList";
+    const { send, stop } = followHints(client);
     await act(async () => {
-      hint({ path });
-      hint({ path });
+      send();
       await vi.advanceTimersByTimeAsync(1_000);
     });
-    expect(db.offsets.filter((offset) => offset === 0)).toHaveLength(1);
+    expect(firstPageReads()).toBe(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(200);
     });
     expect(db.offsets.filter((offset) => offset > 0)).toEqual([100, 200, 300]);
+    db.offsets = [];
+    await act(async () => {
+      send();
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(firstPageReads()).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+    });
+    expect(firstPageReads()).toBe(1);
     expect(db.widest).toBe(1);
+    stop();
+  });
+
+  /** @scenario A page that fails keeps what was read and can be tried again */
+  it("keeps rows shown from a later page when a hint's re-read fails part way", async () => {
+    db.rows = named(fill(500), "e450", "Zulu one");
+    const { client } = await open({ term: "zulu" });
+    await screen.findByText("Zulu one");
+    await settled();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { send, stop } = followHints(client);
+    db.failOnce.add(200);
+    await act(async () => {
+      send();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    vi.useRealTimers();
+    await screen.findByText("Couldn't read every experiment");
+    expect(screen.getByText("Zulu one")).toBeTruthy();
     stop();
   });
 });

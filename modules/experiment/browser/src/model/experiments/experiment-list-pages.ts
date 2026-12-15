@@ -4,9 +4,12 @@ export const NARROWED_PAGE_SIZE = 100;
 /** A search or filter looks through at most this many experiments. */
 export const NARROWED_MAX_EXPERIMENTS = 1_000;
 
+/** What a read of the later pages got: every page before a failing one is kept. */
+export type RemainingPages<Row> = { rows: Row[]; failed: boolean };
+
 /**
  * The pages after the first of a narrowed list, read one after the other and never together, up to
- * the limit. A cancelled read asks for no further page.
+ * the limit. A failing page ends the read with the rows before it. A cancelled read throws.
  */
 export async function loadRemainingPages<Row>({
   total,
@@ -16,16 +19,22 @@ export async function loadRemainingPages<Row>({
   total: number;
   fetchPage: (offset: number) => Promise<Row[]>;
   signal?: AbortSignal;
-}): Promise<Row[]> {
+}): Promise<RemainingPages<Row>> {
   const rows: Row[] = [];
   const end = Math.min(total, NARROWED_MAX_EXPERIMENTS);
   for (let offset = NARROWED_PAGE_SIZE; offset < end; offset += NARROWED_PAGE_SIZE) {
     signal?.throwIfAborted();
-    const page = await fetchPage(offset);
+    let page: Row[];
+    try {
+      page = await fetchPage(offset);
+    } catch {
+      signal?.throwIfAborted();
+      return { rows, failed: true };
+    }
     rows.push(...page);
     // A short page is the last one: the list ended (or shrank) since the first read.
     if (page.length < NARROWED_PAGE_SIZE) break;
   }
   signal?.throwIfAborted();
-  return rows;
+  return { rows, failed: false };
 }

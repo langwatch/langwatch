@@ -447,6 +447,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a search over more experiments than one page
     When a later page fails
     Then the rows read before it stay, with an error banner and Try again
+    And a re-read that fails part way keeps the rows an earlier read had shown
     And Try again reads the pages after the first once more, one at a time
 
   @integration
@@ -454,6 +455,7 @@ Feature: The experiments list shows each experiment's result and opens it inline
     Given a search is open
     When two read hints arrive within 15 seconds
     Then the first page is read once, and the later pages are read again one at a time
+    And a further hint inside the 15 seconds reads nothing until the gap has passed
 
   @integration
   Scenario: Paging a search happens here and starts over with each new search

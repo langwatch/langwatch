@@ -55,106 +55,109 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
 }));
-vi.mock("../../../../behavior/experiments/use-copy-experiment.ts", () => ({
-  useCopyExperiment: () => ({ copyExperimentTo: vi.fn(), isCopying: false }),
-}));
-vi.mock("../../../../behavior/experiments/use-create-experiment.ts", () => ({
-  useCreateExperiment: () => ({ createNewExperiment: vi.fn(), isCreating: false }),
-}));
-vi.mock("../../../../behavior/experiment-api.ts", () => ({
-  experimentApi: {
-    useUtils: () => ({
-      experiments: {
-        getAllForEvaluationsList: {
-          invalidate: listInvalidate,
-          setQueriesData: vi.fn(),
-          // The later pages of a search come from the same list the first page does.
-          fetch: (input: { pageOffset: number; pageSize: number }) => {
-            const list = server.list.data as { experiments: unknown[]; totalHits: number };
-            return Promise.resolve({
-              experiments: list.experiments.slice(
-                input.pageOffset,
-                input.pageOffset + input.pageSize,
-              ),
-              totalHits: list.totalHits,
-            });
-          },
-        },
-        getExperimentBatchEvaluationRuns: {
-          invalidate: runsInvalidate,
-          fetch: () => Promise.resolve(),
-        },
-      },
-    }),
-    experiments: {
-      getAllForEvaluationsList: {
-        useQuery: (
-          input: { pageOffset?: number; pageSize?: number },
-          options?: { refetchInterval?: number | false },
-        ) => {
-          server.listInputs.push(input);
-          server.listIntervals.push(options?.refetchInterval);
-          return { ...server.list, refetch };
-        },
-      },
-      getExperimentBatchEvaluationRuns: {
-        useQuery: ({ experimentId }: { experimentId: string }, options: { enabled: boolean }) => {
-          server.runsCalls.push({ experimentId, enabled: options.enabled });
-          server.enabledNow.set(experimentId, options.enabled);
-          if (options.enabled) server.runsCached.add(experimentId);
-          const started = server.runsCached.has(experimentId);
-          const pending = started && server.held.has(experimentId);
-          const failed = server.runsError || server.failing.has(experimentId);
-          const done = started && !pending;
-          return {
-            isLoading: pending,
-            isFetching: pending,
-            fetchStatus: pending ? "fetching" : "idle",
-            isSuccess: done && !failed,
-            isError: done && failed,
-            error: done && failed ? new Error("boom") : null,
-            refetch: runsRefetch,
-            data:
-              done && (!failed || server.keepDataOnError)
-                ? { runs: server.runs[experimentId] ?? [] }
-                : undefined,
-          };
-        },
-      },
-      getExperimentBatchEvaluationRun: {
-        useQuery: (_input: unknown, options: { enabled: boolean }) => {
-          server.itemCalls.push({ enabled: options.enabled });
-          const failed = options.enabled && server.runFails;
-          return {
-            isLoading: false,
-            isError: failed,
-            error: failed ? new Error("items boom") : null,
-            refetch: itemsRefetch,
-            data:
-              options.enabled && !failed && server.run
-                ? { completeness: { complete: true }, ...(server.run as object) }
-                : undefined,
-          };
-        },
-      },
-      getEvaluationsV3BySlug: {
-        useQuery: (_input: unknown, options: { enabled: boolean }) => {
-          server.setupCalls.push({ enabled: options.enabled });
-          return { data: options.enabled ? { workbenchState: server.setup } : undefined };
-        },
-      },
-      deleteExperiment: {
-        useMutation: (options?: { onSuccess?: (data: unknown, input: unknown) => void }) => ({
-          mutate: (input: unknown, call?: { onSettled?: () => void }) => {
-            options?.onSuccess?.(undefined, input);
-            call?.onSettled?.();
-          },
-          isPending: false,
+/** The API is doubled at its boundary: a procedure the page was not meant to call throws. */
+vi.mock("../../../../behavior/experiment-api.ts", async () => {
+  const { createApiFixture } = await import("@langwatch/test-harness/api-fixture");
+  const fixture = <Shape extends object>(shape: Shape) => createApiFixture(shape, "experiment API");
+  const mutation = () => ({ mutate: () => void 0, mutateAsync: () => void 0, isPending: false });
+  return {
+    experimentApi: fixture({
+      useUtils: () =>
+        fixture({
+          experiments: fixture({
+            getAllForEvaluationsList: fixture({
+              invalidate: listInvalidate,
+              setQueriesData: () => void 0,
+              // The later pages of a search come from the same list the first page does.
+              fetch: (input: { pageOffset: number; pageSize: number }) => {
+                const list = server.list.data as { experiments: unknown[]; totalHits: number };
+                return Promise.resolve({
+                  experiments: list.experiments.slice(
+                    input.pageOffset,
+                    input.pageOffset + input.pageSize,
+                  ),
+                  totalHits: list.totalHits,
+                });
+              },
+            }),
+            getExperimentBatchEvaluationRuns: fixture({
+              invalidate: runsInvalidate,
+              fetch: () => Promise.resolve(),
+            }),
+          }),
         }),
-      },
-    },
-  },
-}));
+      experiments: fixture({
+        getAllForEvaluationsList: fixture({
+          useQuery: (
+            input: { pageOffset?: number; pageSize?: number },
+            options?: { refetchInterval?: number | false },
+          ) => {
+            server.listInputs.push(input);
+            server.listIntervals.push(options?.refetchInterval);
+            return { ...server.list, refetch };
+          },
+        }),
+        getExperimentBatchEvaluationRuns: fixture({
+          useQuery: ({ experimentId }: { experimentId: string }, options: { enabled: boolean }) => {
+            server.runsCalls.push({ experimentId, enabled: options.enabled });
+            server.enabledNow.set(experimentId, options.enabled);
+            if (options.enabled) server.runsCached.add(experimentId);
+            const started = server.runsCached.has(experimentId);
+            const pending = started && server.held.has(experimentId);
+            const failed = server.runsError || server.failing.has(experimentId);
+            const done = started && !pending;
+            return {
+              isLoading: pending,
+              isFetching: pending,
+              fetchStatus: pending ? "fetching" : "idle",
+              isSuccess: done && !failed,
+              isError: done && failed,
+              error: done && failed ? new Error("boom") : null,
+              refetch: runsRefetch,
+              data:
+                done && (!failed || server.keepDataOnError)
+                  ? { runs: server.runs[experimentId] ?? [] }
+                  : undefined,
+            };
+          },
+        }),
+        getExperimentBatchEvaluationRun: fixture({
+          useQuery: (_input: unknown, options: { enabled: boolean }) => {
+            server.itemCalls.push({ enabled: options.enabled });
+            const failed = options.enabled && server.runFails;
+            return {
+              isLoading: false,
+              isError: failed,
+              error: failed ? new Error("items boom") : null,
+              refetch: itemsRefetch,
+              data:
+                options.enabled && !failed && server.run
+                  ? { completeness: { complete: true }, ...(server.run as object) }
+                  : undefined,
+            };
+          },
+        }),
+        getEvaluationsV3BySlug: fixture({
+          useQuery: (_input: unknown, options: { enabled: boolean }) => {
+            server.setupCalls.push({ enabled: options.enabled });
+            return { data: options.enabled ? { workbenchState: server.setup } : undefined };
+          },
+        }),
+        deleteExperiment: fixture({
+          useMutation: (options?: { onSuccess?: (data: unknown, input: unknown) => void }) => ({
+            mutate: (input: unknown, call?: { onSettled?: () => void }) => {
+              options?.onSuccess?.(undefined, input);
+              call?.onSettled?.();
+            },
+            isPending: false,
+          }),
+        }),
+        copy: fixture({ useMutation: mutation }),
+        saveEvaluationsV3: fixture({ useMutation: mutation }),
+      }),
+    }),
+  };
+});
 
 import ExperimentsPage from "../experiments.screen.tsx";
 

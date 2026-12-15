@@ -181,7 +181,7 @@ export function ExperimentsPage() {
               onGrouping={controls.setGrouping}
             />
           )}
-          {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
+          {/* Later pages failed: the rows read before the failure stay, with a way to retry. */}
           {narrowedRead.failed && (
             <Banner
               status="error"
@@ -192,6 +192,7 @@ export function ExperimentsPage() {
               The matches found so far are shown. Try again to read the rest.
             </Banner>
           )}
+          {/* Also while rows are held from an earlier read: they stay, with a way to retry. */}
           {experiments.isError && (
             <Banner
               status="error"

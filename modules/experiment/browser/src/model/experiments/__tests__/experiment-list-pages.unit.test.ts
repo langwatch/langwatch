@@ -14,7 +14,7 @@ describe("given a narrowed list read after its first page of 100", () => {
     let inFlight = 0;
     let widest = 0;
     const offsets: number[] = [];
-    const rows = await loadRemainingPages({
+    const { rows } = await loadRemainingPages({
       total: 350,
       fetchPage: async (offset) => {
         offsets.push(offset);
@@ -62,7 +62,7 @@ describe("given a narrowed list read after its first page of 100", () => {
 
   /** @scenario A search reads the list in bounded pages, one after the other */
   it("asks for nothing when the first page held them all", async () => {
-    const rows = await loadRemainingPages({
+    const { rows } = await loadRemainingPages({
       total: 80,
       fetchPage: () => Promise.reject(new Error("no page was due")),
     });
@@ -72,7 +72,7 @@ describe("given a narrowed list read after its first page of 100", () => {
   /** @scenario A search reads the list in bounded pages, one after the other */
   it("stops at a short page, as the list ended since the first read", async () => {
     const asked: number[] = [];
-    const rows = await loadRemainingPages({
+    const { rows } = await loadRemainingPages({
       total: 900,
       fetchPage: async (offset: number) => {
         asked.push(offset);
@@ -81,5 +81,20 @@ describe("given a narrowed list read after its first page of 100", () => {
     });
     expect(asked).toEqual([100, 200]);
     expect(rows).toHaveLength(103);
+  });
+
+  /** @scenario A page that fails keeps what was read and can be tried again */
+  it("keeps the pages read before a failing one", async () => {
+    const result = await loadRemainingPages({
+      total: 500,
+      fetchPage: async (offset: number) => {
+        if (offset === 300) throw new Error("down");
+        return pageOf(offset, 100, 500);
+      },
+    });
+    expect(result.failed).toBe(true);
+    expect(result.rows.map((row) => row.id)).toEqual(
+      Array.from({ length: 200 }, (_, index) => `e${100 + index}`),
+    );
   });
 });

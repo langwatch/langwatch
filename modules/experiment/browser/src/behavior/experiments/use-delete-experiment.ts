@@ -3,6 +3,7 @@ import { toaster } from "@langwatch/browser-host/toaster";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { experimentApi } from "../experiment-api.ts";
+import { narrowedRestKey } from "./read-further-experiment-pages.ts";
 
 /** A cached page without the deleted row, whatever else it holds, so Reset cannot bring it back. */
 export function withoutExperiment<
@@ -27,9 +28,9 @@ export function useDeleteExperiment({ projectId }: { projectId: string }) {
         page ? withoutExperiment({ page, experimentId }) : page,
       );
       // The later pages of a search are held apart from the list's own cache.
-      queryClient.setQueriesData<{ id: string }[]>(
-        { queryKey: ["experiments", "narrowed-rest", projectId] },
-        (rows) => rows?.filter((row) => row.id !== experimentId),
+      queryClient.setQueriesData<{ rows: { id: string }[] }>(
+        { queryKey: narrowedRestKey(projectId) },
+        (held) => held && { ...held, rows: held.rows.filter((row) => row.id !== experimentId) },
       );
       void utils.experiments.getAllForEvaluationsList.invalidate();
       toaster.create({

@@ -1,12 +1,14 @@
-import { readableDate } from "@langwatch/time";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import {
-  loadRemainingPages,
+  type RemainingPages,
   NARROWED_PAGE_SIZE,
 } from "../../model/experiments/experiment-list-pages.ts";
 import type { ExperimentListRow } from "../../model/experiments/experiment-list-row.ts";
 import { experimentApi } from "../experiment-api.ts";
+import { narrowedRestKey, readFurtherExperimentPages } from "./read-further-experiment-pages.ts";
+import { useNarrowedRestLifecycle } from "./use-narrowed-rest-lifecycle.ts";
 
 /** Pages read at different times may name an experiment twice. */
 const withoutRepeats = (rows: ExperimentListRow[]) => [
@@ -44,42 +46,36 @@ export function useNarrowedExperiments({
   };
 }): NarrowedExperiments {
   const utils = experimentApi.useUtils();
-  const query = useQuery<ExperimentListRow[]>({
-    queryKey: ["experiments", "narrowed-rest", projectId, narrowed, first.readAt],
-    enabled: narrowed && !first.placeholder && !!first.rows && first.total > NARROWED_PAGE_SIZE,
-    // Rows held while the next read is on its way are the same project's, never another's.
-    placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === projectId ? previous : undefined,
+  const queryClient = useQueryClient();
+  const key = narrowedRestKey(projectId);
+  const more = first.total > NARROWED_PAGE_SIZE;
+  const canRead = narrowed && !first.placeholder && !!first.rows && more;
+  const query = useQuery<RemainingPages<ExperimentListRow>>({
+    queryKey: key,
+    enabled: canRead,
     staleTime: Infinity,
     gcTime: 0,
     retry: false,
     queryFn: ({ signal }) =>
-      loadRemainingPages<ExperimentListRow>({
+      readFurtherExperimentPages({
+        utils,
+        projectId,
         total: first.total,
         signal,
-        fetchPage: async (pageOffset) => {
-          const page = await utils.experiments.getAllForEvaluationsList.fetch(
-            { projectId, pageOffset, pageSize: NARROWED_PAGE_SIZE },
-            { staleTime: 0 },
-          );
-          // The wire types carry dates as text; the list's rows hold dates.
-          return page.experiments.map((row) => ({
-            ...row,
-            createdAt: readableDate(row.createdAt),
-            archivedAt: row.archivedAt === null ? null : readableDate(row.archivedAt),
-          }));
-        },
+        kept: queryClient.getQueryData<RemainingPages<ExperimentListRow>>(key)?.rows ?? [],
       }),
   });
+  const { refetch } = query;
+  const reread = useCallback(() => void refetch(), [refetch]);
+  useNarrowedRestLifecycle({ projectId, narrowed, readAt: first.readAt, canRead, reread });
   if (!narrowed || !first.rows) {
     return { rows: first.rows, loadingMore: false, failed: false, retry: () => undefined };
   }
-  const more = first.total > NARROWED_PAGE_SIZE;
   return {
-    rows: withoutRepeats([...first.rows, ...(query.data ?? [])]),
+    rows: withoutRepeats([...first.rows, ...(query.data?.rows ?? [])]),
     // The first page is itself held from an earlier read, or the rest is not in yet.
-    loadingMore: first.placeholder || (more && !query.isError && query.isFetching),
-    failed: more && query.isError && !first.placeholder,
-    retry: () => void query.refetch(),
+    loadingMore: first.placeholder || (more && query.isFetching),
+    failed: more && !query.isFetching && query.data?.failed === true,
+    retry: reread,
   };
 }
