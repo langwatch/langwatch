@@ -90,6 +90,31 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
     });
   });
 
+  /** @scenario "A refund or dispute that comes before the purchase is recorded still stops it" */
+  it("writes a standing Stripe reported first in the same row", async () => {
+    const recordedAt = at("2026-06-01T00:00:00Z");
+    const { purchase, recorded } = await purchases.recordPaid({
+      organizationId,
+      amountUsdCents: 1000,
+      chargedAmountMinor: 1000,
+      chargedCurrency: "USD",
+      stripeCheckoutSessionId: `cs_${suffix}_refunded_first`,
+      stripePaymentIntentId: `pi_${suffix}_refunded_first`,
+      stripeInvoiceId: null,
+      purchasedByUserId: null,
+      purchasedAt: recordedAt,
+      expiresAt: at("2027-06-01T00:00:00Z"),
+      standing: { state: "refunded_by_stripe", disputedAt: null, refundedAt: recordedAt },
+    });
+
+    expect(recorded).toBe(true);
+    expect(purchase).toMatchObject({
+      state: "refunded_by_stripe",
+      disputedAt: null,
+      refundedAt: recordedAt,
+    });
+  });
+
   /** @scenario "A dispute won before its opening event is seen keeps the credit paying" */
   it("stamps a win seen before its dispute as a dispute of no length", async () => {
     const intent = `pi_${suffix}_won_first`;
@@ -123,5 +148,36 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
     expect(await purchases.findByPaymentIntent({ stripePaymentIntentId: intent })).toMatchObject([
       { state: "kept" },
     ]);
+  });
+
+  /** @scenario "A dispute won while its opening event is still being stamped keeps the credit paying" */
+  it("keeps a win that races its dispute's opening", async () => {
+    const intents = Array.from({ length: 30 }, (_, index) => `pi_${suffix}_race_${index}`);
+    for (const intent of intents) {
+      await purchases.recordPaid({
+        organizationId,
+        amountUsdCents: 1000,
+        chargedAmountMinor: 1000,
+        chargedCurrency: "USD",
+        stripeCheckoutSessionId: `cs_${intent}`,
+        stripePaymentIntentId: intent,
+        stripeInvoiceId: null,
+        purchasedByUserId: null,
+        purchasedAt: at("2026-05-01T00:00:00Z"),
+        expiresAt: at("2027-05-01T00:00:00Z"),
+      });
+    }
+
+    await Promise.all(
+      intents.flatMap((intent) => [
+        purchases.markKept({ stripePaymentIntentId: intent, at: at("2026-05-03T00:00:00Z") }),
+        purchases.markDisputed({ stripePaymentIntentId: intent, at: at("2026-05-02T00:00:00Z") }),
+      ]),
+    );
+
+    const rows = await Promise.all(
+      intents.map((intent) => purchases.findByPaymentIntent({ stripePaymentIntentId: intent })),
+    );
+    expect(rows.flat().filter((row) => row.keptAt === null)).toEqual([]);
   });
 });

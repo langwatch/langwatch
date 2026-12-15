@@ -247,6 +247,31 @@ describe("given the Stripe callback with credits composed", () => {
     });
 
     /** @scenario "A refund or dispute that comes before the purchase is recorded still stops it" */
+    it("stores the purchase refunded in the same write, before ops hear of it", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: true, disputeStatuses: ["needs_response"] },
+      });
+      const statesWhenTold: string[] = [];
+      host.sendSlackCreditsPayment = async (alert) => {
+        host.creditsAlerts.push(alert);
+        statesWhenTold.push(store.creditPurchases[0]?.state ?? "none");
+      };
+
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(statesWhenTold[0]).toBe("refunded_by_stripe");
+      expect(store.creditPurchases[0]).toMatchObject({ state: "refunded_by_stripe" });
+      expect(store.creditPurchases[0]?.disputedAt?.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "dispute_opened",
+        "refunded",
+      ]);
+    });
+
+    /** @scenario "A refund or dispute that comes before the purchase is recorded still stops it" */
     it.each([
       { statuses: ["needs_response"], state: "disputed" },
       { statuses: ["lost"], state: "disputed" },

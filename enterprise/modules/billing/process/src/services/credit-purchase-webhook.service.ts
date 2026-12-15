@@ -17,7 +17,7 @@ import {
   creditCheckoutOf,
   creditExpiryOf,
 } from "../rules/credit-checkout.rules.ts";
-import { disputeStopsCredit } from "../rules/credit-dispute.rules.ts";
+import { creditStandingOf, disputeStopsCredit } from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
 
@@ -173,12 +173,15 @@ export class CreditPurchaseWebhookService {
   }): Promise<CreditWebhookRouting> {
     const { payment_intent: intent, invoice } = session;
     const paymentIntentId = typeof intent === "string" ? intent : (intent?.id ?? null);
-    // Read before recording: credit never becomes spendable while a refund may be unseen.
+    // Read before recording: credit is never spendable while a refund or chargeback may be unseen.
     const standing = paymentIntentId
       ? await this.options.payments.getPaymentStanding({ paymentIntentId })
       : null;
     const purchasedAt = this.now();
+    // Written with the row, so a refunded or charged-back payment is never spendable for a moment.
+    const initial = standing ? { standing: creditStandingOf({ standing, at: purchasedAt }) } : {};
     const { purchase, recorded } = await this.options.purchases.recordPaid({
+      ...initial,
       organizationId: checkout.organizationId,
       amountUsdCents: checkout.amountUsdCents,
       chargedAmountMinor: checkout.chargedAmountMinor,
@@ -201,6 +204,7 @@ export class CreditPurchaseWebhookService {
         amount: creditAlertAmountOf(purchase),
         stripeId: purchase.stripePaymentIntentId ?? session.id,
       });
+      await this.alertStanding({ eventId, purchase });
     }
     if (standing && purchase.stripePaymentIntentId) {
       await this.stampStanding({
@@ -295,10 +299,30 @@ export class CreditPurchaseWebhookService {
     return HANDLED;
   }
 
+  /** A purchase recorded already refunded or charged back: ops hear of each, as a stamp would say. */
+  private async alertStanding({
+    eventId,
+    purchase,
+  }: {
+    eventId: string;
+    purchase: CreditPurchaseRecord;
+  }): Promise<void> {
+    const events = [
+      ...(purchase.disputedAt ? ["dispute_opened" as const] : []),
+      ...(purchase.refundedAt ? ["refunded" as const] : []),
+    ];
+    for (const event of events) {
+      logger.warn(
+        { eventId, organizationId: purchase.organizationId },
+        `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
+      );
+      await this.alertEach({ purchases: [purchase], event });
+    }
+  }
+
   /**
-   * A refund or chargeback Stripe sent before this purchase was recorded matched nothing then:
-   * the payment, read before recording, is stamped at our clock. Run on every delivery, so a
-   * failed read answers an error and Stripe's retry stamps it; each stamp is set once.
+   * A refund or chargeback Stripe reported after a first delivery recorded the purchase: stamped
+   * at our clock on a replay. Each stamp is set once, so a fresh record's own stamps change nothing.
    */
   private async stampStanding({
     eventId,

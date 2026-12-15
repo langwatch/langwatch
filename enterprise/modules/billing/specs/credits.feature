@@ -398,3 +398,9 @@ Feature: Prepaid credits are bought once and spent first
       Given a Postgres database
       When a purchase is recorded twice for one session and its dispute is stamped
       Then one row is kept with the stamped dispute, listed for its organisation oldest first
+
+    @integration
+    Scenario: A dispute won while its opening event is still being stamped keeps the credit paying
+      Given a Postgres database and a recorded purchase
+      When charge.dispute.closed as won and charge.dispute.created are stamped at the same time
+      Then the purchase ends kept, whichever statement ran first

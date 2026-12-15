@@ -21,9 +21,10 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     return new MemoryCreditPurchaseRepository(store);
   }
 
-  async recordPaid(
-    input: CreditPurchasePaid,
-  ): Promise<{ purchase: CreditPurchaseRecord; recorded: boolean }> {
+  async recordPaid({
+    standing,
+    ...input
+  }: CreditPurchasePaid): Promise<{ purchase: CreditPurchaseRecord; recorded: boolean }> {
     const existing = this.store.creditPurchases.find(
       (row) => row.stripeCheckoutSessionId === input.stripeCheckoutSessionId,
     );
@@ -31,10 +32,10 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     const purchase: CreditPurchaseRecord = {
       id: generate("credit").toString(),
       ...input,
-      state: "paid",
-      disputedAt: null,
+      state: standing?.state ?? "paid",
+      disputedAt: standing?.disputedAt ?? null,
       keptAt: null,
-      refundedAt: null,
+      refundedAt: standing?.refundedAt ?? null,
       depletionNoticeSentAt: null,
     };
     this.store.creditPurchases.push(purchase);
@@ -85,12 +86,6 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
     stripePaymentIntentId: string;
     at: Instant;
   }): Promise<CreditPurchaseRecord[]> {
-    const kept = this.stamp({
-      ...input,
-      stamp: "keptAt",
-      state: "kept",
-      when: (row) => row.disputedAt !== null && row.keptAt === null && row.refundedAt === null,
-    });
     // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
     const unseen = this.stamp({
       ...input,
@@ -98,6 +93,12 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
       state: "kept",
       when: (row) => row.disputedAt === null && row.keptAt === null && row.refundedAt === null,
       alsoDisputed: true,
+    });
+    const kept = this.stamp({
+      ...input,
+      stamp: "keptAt",
+      state: "kept",
+      when: (row) => row.disputedAt !== null && row.keptAt === null && row.refundedAt === null,
     });
     return [...kept, ...unseen];
   }

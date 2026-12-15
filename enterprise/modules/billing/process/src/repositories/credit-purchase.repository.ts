@@ -28,8 +28,16 @@ export type CreditPurchaseRecord = Readonly<{
   depletionNoticeSentAt: Instant | null;
 }>;
 
-/** A paid checkout as the webhook records it. */
+/** Where Stripe said the payment stood when it was recorded: a refund or chargeback came first. */
+export type CreditPurchaseStanding = Readonly<{
+  state: CreditPurchaseState;
+  disputedAt: Instant | null;
+  refundedAt: Instant | null;
+}>;
+
+/** A paid checkout as the webhook records it, with its standing written in the same row. */
 export type CreditPurchasePaid = Readonly<{
+  standing?: CreditPurchaseStanding;
   organizationId: string;
   amountUsdCents: number;
   chargedAmountMinor: number;

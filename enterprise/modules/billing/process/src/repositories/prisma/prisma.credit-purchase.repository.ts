@@ -10,10 +10,11 @@ import {
   type CreditPurchaseRecord,
 } from "../credit-purchase.repository.ts";
 
-type CreditPurchaseDatabase = Pick<PrismaClient, "creditPurchase">;
+type CreditPurchaseTable = Pick<PrismaClient, "creditPurchase">;
+type CreditPurchaseDatabase = CreditPurchaseTable & Pick<PrismaClient, "$transaction">;
 
 type CreditPurchaseRow = Awaited<
-  ReturnType<CreditPurchaseDatabase["creditPurchase"]["findFirstOrThrow"]>
+  ReturnType<CreditPurchaseTable["creditPurchase"]["findFirstOrThrow"]>
 >;
 
 const instantOf = (date: Date): Instant => Temporal.Instant.fromEpochMilliseconds(date.getTime());
@@ -49,9 +50,10 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     return new PrismaCreditPurchaseRepository(prisma);
   }
 
-  async recordPaid(
-    input: CreditPurchasePaid,
-  ): Promise<{ purchase: CreditPurchaseRecord; recorded: boolean }> {
+  async recordPaid({
+    standing,
+    ...input
+  }: CreditPurchasePaid): Promise<{ purchase: CreditPurchaseRecord; recorded: boolean }> {
     // ON CONFLICT DO NOTHING: two deliveries racing on one session keep one row.
     const { count } = await this.prisma.creditPurchase.createMany({
       data: [
@@ -59,6 +61,13 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
           ...input,
           purchasedAt: toDate(input.purchasedAt),
           expiresAt: toDate(input.expiresAt),
+          ...(standing
+            ? {
+                state: standing.state,
+                disputedAt: standing.disputedAt ? toDate(standing.disputedAt) : null,
+                refundedAt: standing.refundedAt ? toDate(standing.refundedAt) : null,
+              }
+            : {}),
         },
       ],
       skipDuplicates: true,
@@ -114,18 +123,23 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
     stripePaymentIntentId: string;
     at: Instant;
   }): Promise<CreditPurchaseRecord[]> {
-    const kept = await this.stamp({
-      stripePaymentIntentId,
-      where: { disputedAt: { not: null }, keptAt: null, refundedAt: null },
-      data: { keptAt: toDate(at), state: "kept" },
+    // Undisputed rows first: an opening that commits between the two is seen by the second.
+    return this.prisma.$transaction(async (tx) => {
+      // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
+      const unseen = await this.stamp({
+        db: tx,
+        stripePaymentIntentId,
+        where: { disputedAt: null, keptAt: null, refundedAt: null },
+        data: { disputedAt: toDate(at), keptAt: toDate(at), state: "kept" },
+      });
+      const kept = await this.stamp({
+        db: tx,
+        stripePaymentIntentId,
+        where: { disputedAt: { not: null }, keptAt: null, refundedAt: null },
+        data: { keptAt: toDate(at), state: "kept" },
+      });
+      return [...kept, ...unseen];
     });
-    // A win seen before its dispute opened: a dispute of no length, so the later opening is inert.
-    const unseen = await this.stamp({
-      stripePaymentIntentId,
-      where: { disputedAt: null, keptAt: null, refundedAt: null },
-      data: { disputedAt: toDate(at), keptAt: toDate(at), state: "kept" },
-    });
-    return [...kept, ...unseen];
   }
 
   async markRefunded({
@@ -160,15 +174,17 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
 
   /** One statement: only rows still unstamped change, and only those come back. */
   private async stamp({
+    db = this.prisma,
     stripePaymentIntentId,
     where,
     data,
   }: {
+    db?: CreditPurchaseTable;
     stripePaymentIntentId: string;
     where: { disputedAt?: null | { not: null }; keptAt?: null; refundedAt?: null };
     data: { state: string; disputedAt?: Date; keptAt?: Date; refundedAt?: Date };
   }): Promise<CreditPurchaseRecord[]> {
-    const rows = await this.prisma.creditPurchase.updateManyAndReturn({
+    const rows = await db.creditPurchase.updateManyAndReturn({
       where: { stripePaymentIntentId, ...where },
       data,
     });
