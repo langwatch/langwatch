@@ -204,3 +204,29 @@ export function creditPurchaseStatusAt({
   if (atMs >= purchase.expiresAtMs) return "expired";
   return "active";
 }
+
+/**
+ * Every time allocation can change (a purchase starting, expiring, disputed, kept or refunded) and
+ * the window's own edges: between two of them the usable purchases stay the same, so one sum
+ * pays out exactly as its rows would one by one, and a window's share is whole stretches.
+ */
+export function creditAllocationEdgesMs({
+  purchases,
+  fromMs,
+  toMs,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  fromMs: number;
+  toMs: number;
+}): number[] {
+  const edges = purchases.flatMap((purchase) => [
+    purchase.purchasedAtMs,
+    purchase.expiresAtMs,
+    purchase.disputedAtMs,
+    purchase.keptAtMs,
+    purchase.refundedAtMs,
+  ]);
+  return [...new Set([...edges, fromMs, toMs])]
+    .filter((edge): edge is number => edge !== null && Number.isFinite(edge))
+    .toSorted((a, b) => a - b);
+}

@@ -9,12 +9,9 @@ import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii
 import {
   CREDIT_RUNNING_LOW_USD,
   type CreditPayerRead,
-  type CreditPlanLabel,
-  type CreditPurchaseView,
   type CreditsSummary,
   type Currency,
   type CurrencyRequest,
-  NANO_USD_PER_CENT,
   parseGrowthSeatPlanType,
 } from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
@@ -31,6 +28,7 @@ import {
   allocateCredits,
   type CreditAllocation,
   type CreditAllocationPurchase,
+  creditAllocationEdgesMs,
   creditAllocationPurchaseOf,
   creditBalanceNanoUsdAt,
   creditPurchaseStatusAt,
@@ -40,6 +38,11 @@ import {
   isCreditUsableAt,
 } from "../rules/credit-allocation.rules.ts";
 import { creditPayerOf } from "../rules/credit-payer.rules.ts";
+import {
+  creditPlanLabelOf,
+  creditPurchaseViewOf,
+  creditUsdOf,
+} from "../rules/credit-summary.rules.ts";
 import { billingMonthWindowMs } from "../rules/instant-eval-meter.rules.ts";
 import { isLinePayableAt, type PriceLine } from "../rules/price-line.rules.ts";
 import { usageBilledOf } from "../rules/usage-billed.rules.ts";
@@ -80,10 +83,6 @@ export type CreditSpendInWindow =
 /** One allocation over the rows a window needs, with the purchases it ran over. */
 type CreditLedger = CreditAllocation &
   Readonly<{ purchases: readonly CreditAllocationPurchase[]; rows: readonly CreditSpendRow[] }>;
-
-/** Dollars to two decimals, rounded down: what is left or spent is never overstated. */
-const usdOf = (nanoUsd: number): number =>
-  Math.floor(Math.max(nanoUsd, 0) / NANO_USD_PER_CENT) / 100;
 
 export class CreditBalanceService {
   private readonly now: () => Instant;
@@ -167,11 +166,15 @@ export class CreditBalanceService {
     const nowMs = now.epochMilliseconds;
     const month = billingMonthWindowMs(billingMonthOf({ now }));
     const records = await this.peers.findPurchases({ organizationId });
+    // What an expired purchase left unused needs its rows from its start, before this month too.
+    const expiredStartsMs = records
+      .filter(({ expiresAt }) => expiresAt.epochMilliseconds <= nowMs)
+      .map(({ purchasedAt }) => purchasedAt.epochMilliseconds);
     const [ledger, plan, { usageBilled, monthlyBillPays }] = await Promise.all([
       this.#ledger({
         organizationId,
         records,
-        fromMs: Math.min(month.fromMs, nowMs),
+        fromMs: Math.min(month.fromMs, nowMs, ...expiredStartsMs),
         toMs: Infinity,
       }),
       this.peers.getActivePlan(organizationId),
@@ -185,20 +188,20 @@ export class CreditBalanceService {
         ? (allocated.remainingNanoUsdByPurchase.get(purchase.id) ?? 0)
         : 0;
     const balanceNanoUsd = creditBalanceNanoUsdAt({ ...allocated, atMs: nowMs });
-    const balanceUsd = usdOf(balanceNanoUsd);
+    const balanceUsd = creditUsdOf(balanceNanoUsd);
 
     return {
       available,
       balanceUsd,
       runningLow: balanceNanoUsd > 0 && balanceUsd <= CREDIT_RUNNING_LOW_USD,
       payer: creditPayerOf({ balanceNanoUsd, usageBilled: monthlyBillPays }),
-      planLabel: planLabelOf({ usageBilled, free: plan.free }),
+      planLabel: creditPlanLabelOf({ usageBilled, free: plan.free }),
       currency: parseGrowthSeatPlanType(plan.type)?.currency ?? this.peers.detectCurrency(request),
-      spentFromCreditsThisMonthUsd: usdOf(
+      spentFromCreditsThisMonthUsd: creditUsdOf(
         creditSpendInWindow({ ...allocated, fromMs: month.fromMs, toMs: Infinity })
           .creditPaidNanoUsd,
       ),
-      expiringIn30DaysUsd: usdOf(
+      expiringIn30DaysUsd: creditUsdOf(
         allocated.purchases
           .filter(({ expiresAtMs }) => expiresAtMs <= nowMs + EXPIRING_SOON_MS)
           .reduce((sum, purchase) => sum + leftOf(purchase), 0),
@@ -208,7 +211,7 @@ export class CreditBalanceService {
         const remainingNanoUsd = allocated.remainingNanoUsdByPurchase.get(purchase.id) ?? 0;
         const status = creditPurchaseStatusAt({ purchase, remainingNanoUsd, atMs: nowMs });
         // An expired purchase names what it left unused; every other row what it can still pay.
-        return purchaseViewOf({
+        return creditPurchaseViewOf({
           record,
           remainingNanoUsd: status === "expired" ? remainingNanoUsd : leftOf(purchase),
           status,
@@ -278,7 +281,7 @@ export class CreditBalanceService {
       organizationId,
       fromMs: Math.min(start.fromMs, fromMs),
       toMs,
-      edgesMs: allocationEdgesMs({ purchases, fromMs, toMs }),
+      edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs }),
     });
     return { ...allocateCredits({ purchases, rows }), purchases, rows };
   }
@@ -321,64 +324,6 @@ export class CreditBalanceService {
   }
 }
 
-/**
- * Every time allocation can change (a purchase starting, expiring, disputed, kept or refunded) and
- * the window's own edges: between two of them the usable purchases stay the same, so one sum
- * pays out exactly as its rows would one by one, and a window's share is whole stretches.
- */
-function allocationEdgesMs({
-  purchases,
-  fromMs,
-  toMs,
-}: {
-  purchases: readonly CreditAllocationPurchase[];
-  fromMs: number;
-  toMs: number;
-}): number[] {
-  const edges = purchases.flatMap((purchase) => [
-    purchase.purchasedAtMs,
-    purchase.expiresAtMs,
-    purchase.disputedAtMs,
-    purchase.keptAtMs,
-    purchase.refundedAtMs,
-  ]);
-  return [...new Set([...edges, fromMs, toMs])]
-    .filter((edge): edge is number => edge !== null && Number.isFinite(edge))
-    .toSorted((a, b) => a - b);
-}
-
 function unallocated(purchases: readonly CreditAllocationPurchase[]): CreditLedger {
   return { ...allocateCredits({ purchases, rows: [] }), purchases, rows: [] };
-}
-
-function planLabelOf({
-  usageBilled,
-  free,
-}: {
-  usageBilled: boolean;
-  free: boolean;
-}): CreditPlanLabel {
-  if (usageBilled) return "pay_as_you_go";
-  return free ? "free" : "other";
-}
-
-function purchaseViewOf({
-  record,
-  remainingNanoUsd,
-  status,
-}: {
-  record: CreditPurchaseRecord;
-  remainingNanoUsd: number;
-  status: CreditPurchaseView["status"];
-}): CreditPurchaseView {
-  return {
-    id: record.id,
-    amountUsd: record.amountUsdCents / 100,
-    chargedAmountMinor: record.chargedAmountMinor,
-    chargedCurrency: record.chargedCurrency,
-    purchasedAt: record.purchasedAt.epochMilliseconds,
-    expiresAt: record.expiresAt.epochMilliseconds,
-    remainingUsd: usdOf(remainingNanoUsd),
-    status,
-  };
 }

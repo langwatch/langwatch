@@ -376,6 +376,22 @@ describe("CreditBalanceService", () => {
       });
     });
 
+    describe("given a purchase that expired before this month with part of it spent", () => {
+      /** @scenario "Each purchase shows whether it is active, used, expired, disputed or refunded" */
+      it("shows what it left unused, not what it was bought for", async () => {
+        const world = creditsWorld({ nowMs: Date.UTC(2026, 1, 15) });
+        await world.buy({ usd: 10, atMs: Date.UTC(2025, 0, 10) });
+        world.spend({ requestId: "r1", atMs: Date.UTC(2025, 11, 1), usd: 4 });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary.purchases.map(({ status, remainingUsd }) => [status, remainingUsd])).toEqual(
+          [["expired", 6]],
+        );
+        expect(summary.balanceUsd).toBe(0);
+      });
+    });
+
     describe("given a Growth organisation whose plan reads Free while its subscription bills", () => {
       it("reads Pay as you go and the monthly bill once credits are spent", async () => {
         const world = creditsWorld({
