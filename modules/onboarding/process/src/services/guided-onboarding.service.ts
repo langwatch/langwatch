@@ -346,13 +346,13 @@ export class GuidedOnboardingService {
     const previous = await this.record(organizationId);
     // The stored picks are kept whole: turning the offer off for a while must not erase one.
     const next = mutate(previous.state);
+    const isModelsHidden =
+      (hasModelsPath(next) || hasModelsPath(previous.state)) &&
+      !(await this.isModelsPathOffered({ organizationId, userId }));
     await this.organizations.writeGuidedOnboardingState({
       organizationId,
       record: { state: next, variant: previous.variant },
     });
-    const isModelsHidden =
-      (hasModelsPath(next) || hasModelsPath(previous.state)) &&
-      !(await this.isModelsPathOffered({ organizationId, userId }));
     const shown = isModelsHidden ? withoutModelsPath : (full: GuidedOnboardingState) => full;
     const state = shown(next);
     await this.publish({

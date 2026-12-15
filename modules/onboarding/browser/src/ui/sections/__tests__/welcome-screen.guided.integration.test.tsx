@@ -84,6 +84,7 @@ type MutateOptions = {
 const initializeOrganization =
   vi.fn<(input: Record<string, unknown>, options: MutateOptions) => void>();
 const invalidateOrganizations = vi.fn();
+const fetchScopeGraph = vi.fn<() => Promise<{ id: string; slug: string }[]>>();
 /** Organization's lent way back to the team, when the test lends one. */
 let lentJoinInstead: ComponentType<{ origin?: "web" | "cli" }> | null = null;
 vi.mock("../../../behavior/onboarding-api.ts", () => {
@@ -96,7 +97,7 @@ vi.mock("../../../behavior/onboarding-api.ts", () => {
     useUtils: () => ({
       organization: {
         getAll: { invalidate: invalidateOrganizations },
-        getScopeGraph: { invalidate: vi.fn() },
+        getScopeGraph: { invalidate: vi.fn(), fetch: fetchScopeGraph },
       },
     }),
   };
@@ -111,8 +112,17 @@ vi.mock("../../../features/guided-onboarding/ui/takeover/guided-takeover.tsx", (
     initialPhase: string;
     initialPaths?: string[];
     returnTo: string | null;
+    onLand: (input: { landing: string; organizationId: string; returnTo: string | null }) => void;
   }) => (
-    <div
+    <button
+      type="button"
+      onClick={() =>
+        props.onLand({
+          landing: "/gateway/models",
+          organizationId: props.organizationId,
+          returnTo: props.returnTo,
+        })
+      }
       data-testid="guided-takeover"
       data-org={props.organizationId}
       data-project={props.projectId ?? ""}
@@ -307,6 +317,11 @@ describe("WelcomeScreen in the guided variant", () => {
     push.mockReset();
     initializeOrganization.mockReset();
     invalidateOrganizations.mockReset();
+    fetchScopeGraph.mockReset().mockResolvedValue([
+      { id: "org_old", slug: "old-co" },
+      { id: "org_new", slug: "new-co" },
+    ]);
+    hardRedirects.length = 0;
     registerExperiment.mockReset();
   });
 
@@ -398,6 +413,53 @@ describe("WelcomeScreen in the guided variant", () => {
           expect.objectContaining({ new_organization: "org_new" }),
         ),
       );
+    });
+
+    /** Creates org_new as an administrator of org_old, up to the takeover. */
+    async function createSecondOrganization() {
+      routerState.query = { ...routerState.query, new_organization: "1" };
+      organizations = [
+        {
+          ...guidedOrganization({ paths: ["llmops"], donePaths: [], providerSkippedAt: "x" }),
+          id: "org_old",
+          slug: "old-co",
+        },
+      ];
+      initializeOrganization.mockImplementation((_input, options) =>
+        options.onSuccess?.({ organizationId: "org_new", projectSlug: "new-proj" }),
+      );
+      await reachTailorStep();
+      await userEvent.click(screen.getByText("Company"));
+      await userEvent.click(await screen.findByRole("radio", { name: "11-50" }));
+      await userEvent.click(await screen.findByRole("radio", { name: "Cloud" }));
+      fireEvent.click(next());
+      return screen.findByTestId("guided-takeover");
+    }
+
+    /** @scenario "Every landing opens in the organization just set up" */
+    it("lands an admin with an older organization on the new one's Models page", async () => {
+      fireEvent.click(await createSecondOrganization());
+
+      await waitFor(() => expect(hardRedirects).toEqual(["/gateway/models?org=new-co"]));
+    });
+
+    /** @scenario "Every landing opens in the organization just set up" */
+    it("follows a pending continuation as it was asked for", async () => {
+      routerState.query = { return_to: "/cli/auth?user_code=ABCD" };
+      fireEvent.click(await createSecondOrganization());
+
+      await waitFor(() => expect(hardRedirects).toEqual(["/cli/auth?user_code=ABCD"]));
+      expect(fetchScopeGraph).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Every landing opens in the organization just set up" */
+    it("asks for nothing when the new organization is the only one", async () => {
+      organizations = [guidedOrganization({ paths: ["models"], donePaths: [] })];
+      renderWelcome();
+      fireEvent.click(await screen.findByTestId("guided-takeover"));
+
+      expect(hardRedirects).toEqual(["/gateway/models"]);
+      expect(fetchScopeGraph).not.toHaveBeenCalled();
     });
 
     /** @scenario "Both welcome variants report whether the created organization is the first" */
@@ -504,6 +566,28 @@ describe("WelcomeScreen in the guided variant", () => {
       ];
       renderWelcome();
       await waitFor(() => expect(push).toHaveBeenCalledWith("/gateway/models"));
+    });
+
+    /** @scenario "Every landing opens in the organization just set up" */
+    it("selects the resumed organization when the person has another", async () => {
+      flags.release_ui_models_enabled = true;
+      const resumed = guidedOrganization({
+        paths: ["models"],
+        currentPath: "models",
+        donePaths: [],
+        provider: "openai",
+        providerModel: "gpt-5.2",
+      });
+      organizations = [
+        {
+          ...guidedOrganization({ paths: [], donePaths: [], providerSkippedAt: "x" }),
+          id: "org_old",
+          slug: "old-co",
+        },
+        { ...resumed, slug: "acme" },
+      ];
+      renderWelcome();
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/gateway/models?org=acme"));
     });
 
     /** @scenario "A resumed landing on models waits for the flag, and no other path waits" */

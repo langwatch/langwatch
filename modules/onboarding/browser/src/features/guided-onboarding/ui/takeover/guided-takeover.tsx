@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { AnalyticsBoundary } from "react-contextual-analytics";
 
 import { onboardingApi } from "../../../../behavior/onboarding-api.ts";
+import type { LandAfterCreate } from "../../../../behavior/use-new-organization-request.ts";
 import { useOnboardingHost } from "../../../../model/onboarding-host.ts";
 import type { LangwatchModelsOffer } from "../../behavior/use-langwatch-models-offer.ts";
 import { setupTarget } from "../../model/copy.ts";
@@ -31,6 +32,8 @@ type GuidedTakeoverProps = {
   initialPhase: TakeoverPhase;
   initialPaths?: GuidedPath[];
   returnTo: string | null;
+  /** Leaves the takeover, in the organization it set up. */
+  onLand: LandAfterCreate;
 };
 
 export function GuidedTakeover(props: GuidedTakeoverProps) {
@@ -51,6 +54,7 @@ function TakeoverFlow({
   initialPhase,
   initialPaths = [],
   returnTo,
+  onLand,
   modelsOffer,
 }: GuidedTakeoverProps & { modelsOffer: LangwatchModelsOffer }) {
   const host = useOnboardingHost();
@@ -76,14 +80,12 @@ function TakeoverFlow({
   // the project it now has.
   const land = () => {
     const first = paths[0] ?? "llmops";
-    host.hardRedirect(
-      returnTo ??
-        guidedLandingAddress({
-          path: first,
-          projectSlug,
-          modelsAvailable: modelsOffer.areaAvailable,
-        }),
-    );
+    const landing = guidedLandingAddress({
+      path: first,
+      projectSlug,
+      modelsAvailable: modelsOffer.areaAvailable,
+    });
+    onLand({ landing, organizationId, returnTo });
   };
 
   const firstName = firstNameOf(userName);

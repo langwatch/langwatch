@@ -484,10 +484,11 @@ Feature: Guided welcome flow and takeover screens
     Then I read "Langy still needs a chat model."
     And no credential form is shown
 
-  @unit
+  @integration
   Scenario: The free amount is shown only when the organization has one
-    When the allowance is whole, partly used, spent, null or unreadable
-    Then the line shows what is free, what is left, or nothing
+    When the allowance is whole or partly used
+    Then the line reads "Free for Instant, Evals and Judge: 0.999 of 1.00 USD left", worded as the Models page words it
+    And when it is spent, null or unreadable there is no line
 
   @integration
   Scenario: Continuing with LangWatch records the provider as skipped and nothing else
@@ -508,6 +509,14 @@ Feature: Guided welcome flow and takeover screens
   Scenario: Models lands on the Models Overview, or on the traces when the area is not available
     When the first pick is Models
     Then I land on "/gateway/models" if the area is available, else on the project's traces
+
+  @integration
+  Scenario: Every landing opens in the organization just set up
+    Given I am an administrator of an older organization and create a second one
+    When the guide ends on any landing, also after a reload
+    Then the landing selects the new organization first, so the Models page shows its money and not the older one's
+    And a pending continuation is followed as it was asked for
+    And with only one organization the landing asks for nothing
 
   @integration
   Scenario: A resumed landing on models waits for the flag, and no other path waits

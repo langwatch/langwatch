@@ -37,10 +37,14 @@ vi.mock("../../../../../behavior/onboarding-api.ts", () => ({
         useMutation: () => ({ mutateAsync: recordProviderSkipped, isPending: false }),
       },
     },
+  },
+}));
+
+vi.mock("@langwatch/instant-eval-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@langwatch/instant-eval-client")>()),
+  instantEvalClient: {
     instantEval: {
-      freeAllowance: {
-        useQuery: () => ({ data: { allowance: allowance.value } }),
-      },
+      freeAllowance: { useQuery: () => ({ data: { allowance: allowance.value } }) },
     },
   },
 }));
@@ -130,19 +134,34 @@ describe("ProviderScreen with LangWatch", () => {
   }, 10000);
 
   /** @scenario "The free amount is shown only when the organization has one" */
-  it("shows the live allowance line only when the organization has something left", async () => {
-    allowance.value = { budgetUsd: 1, remainingUsd: 0.4 };
-    renderScreen({ modelsOffered: true });
-    fireEvent.click((await marks()).getByRole("button", { name: "LangWatch" }));
-    expect(screen.getByTestId("langwatch-allowance")).toHaveTextContent(
-      "0.40 USD left for evals inside LangWatch.",
-    );
-    cleanup();
-    allowance.value = null;
-    renderScreen({ modelsOffered: true });
-    fireEvent.click((await marks()).getByRole("button", { name: "LangWatch" }));
-    expect(screen.queryByTestId("langwatch-allowance")).not.toBeInTheDocument();
-  }, 10000);
+  it.each([
+    [1, "Free for Instant, Evals and Judge: 1.00 of 1.00 USD left"],
+    [0.999993, "Free for Instant, Evals and Judge: 0.999 of 1.00 USD left"],
+  ])(
+    "words the live allowance as the Models page does, with %s left",
+    async (left, line) => {
+      allowance.value = { budgetUsd: 1, remainingUsd: left };
+      renderScreen({ modelsOffered: true });
+      fireEvent.click((await marks()).getByRole("button", { name: "LangWatch" }));
+      expect(screen.getByTestId("langwatch-allowance")).toHaveTextContent(line);
+    },
+    10000,
+  );
+
+  /** @scenario "The free amount is shown only when the organization has one" */
+  it.each([
+    ["nothing is left", { budgetUsd: 1, remainingUsd: 0 }],
+    ["no allowance bounds the organization", null],
+  ])(
+    "shows no allowance line when %s",
+    async (_, value) => {
+      allowance.value = value;
+      renderScreen({ modelsOffered: true });
+      fireEvent.click((await marks()).getByRole("button", { name: "LangWatch" }));
+      expect(screen.queryByTestId("langwatch-allowance")).not.toBeInTheDocument();
+    },
+    10000,
+  );
 
   /** @scenario "Continuing with LangWatch records the provider as skipped and nothing else" */
   it("records the skip and nothing else, then lands", async () => {

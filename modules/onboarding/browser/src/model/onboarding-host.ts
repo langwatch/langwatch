@@ -32,6 +32,8 @@ export type OnboardingTeam = {
 export type OnboardingOrganization = {
   readonly id: string;
   readonly name: string;
+  /** Its address name, which `?org=` selects it by. */
+  readonly slug?: string | undefined;
   readonly primaryIntent: string | null;
   readonly teams: readonly OnboardingTeam[];
   /** The stored sign-up answers, where a guided variant and its state live. */

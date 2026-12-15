@@ -87,6 +87,7 @@ import type { TakeoverPhase } from "../../../model/resume.ts";
 import { GuidedTakeover } from "../guided-takeover.tsx";
 
 const landedAt: string[] = [];
+const landedIn: string[] = [];
 const failures: OnboardingFailureNotice[] = [];
 
 class ModelsTestHost extends OnboardingHostApi {
@@ -163,6 +164,10 @@ function renderTakeover({
           initialPhase={initialPhase}
           {...(initialPaths ? { initialPaths } : {})}
           returnTo={returnTo}
+          onLand={({ landing, organizationId, returnTo: continuation }) => {
+            landedAt.push(continuation ?? landing);
+            landedIn.push(organizationId);
+          }}
         />
       </OnboardingHostProvider>
     </DesignSystemProvider>,
@@ -174,6 +179,7 @@ describe("GuidedTakeover with LangWatch Models", () => {
     vi.useFakeTimers();
     recordPaths.mockReset();
     landedAt.length = 0;
+    landedIn.length = 0;
     failures.length = 0;
     for (const key of Object.keys(flags)) delete flags[key];
   });
@@ -208,6 +214,7 @@ describe("GuidedTakeover with LangWatch Models", () => {
     renderTakeover({ initialPhase: "provider", initialPaths: ["models"] });
     fireEvent.click(screen.getByText("provider-skip"));
     expect(landedAt).toEqual(["/gateway/models"]);
+    expect(landedIn).toEqual(["org_1"]);
   });
 
   /** @scenario "Models lands on the Models Overview, or on the traces when the area is not available" */

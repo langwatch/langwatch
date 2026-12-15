@@ -7,6 +7,11 @@ import { useEffect } from "react";
 
 import type { GuidedOrganization } from "../features/guided-onboarding/behavior/use-guided-organization-create.ts";
 import { useOnboardingHost } from "../model/onboarding-host.ts";
+import {
+  hasOtherOrganization,
+  isLandingOnNamedProject,
+  landingInOrganization,
+} from "../model/organization-landing.ts";
 import { NEW_ORGANIZATION_PARAM, readNewOrganizationRequest } from "../model/welcome-redirect.ts";
 import { api } from "./onboarding-api.ts";
 
@@ -14,8 +19,8 @@ import { api } from "./onboarding-api.ts";
 const SCOPE_GRAPH_ATTEMPTS = 3;
 
 /**
- * "/" resolves the organization from the remembered selection, which still names the one the
- * member came from; `?org=<slug>` selects the new one first (org-query-param-switch.feature).
+ * A landing resolves the organization from the remembered selection, which still names the one
+ * the member came from; `?org=<slug>` selects the new one first (org-query-param-switch.feature).
  */
 export async function selectingNewOrganization({
   landing,
@@ -26,15 +31,22 @@ export async function selectingNewOrganization({
   organizationId: string;
   fetchScopeGraph: () => Promise<readonly { id: string; slug: string }[]>;
 }): Promise<string> {
-  if (landing !== "/") return landing;
+  if (isLandingOnNamedProject(landing)) return landing;
   for (let attempt = 0; attempt < SCOPE_GRAPH_ATTEMPTS; attempt++) {
     const organizations = await fetchScopeGraph().catch(() => []);
     const slug = organizations.find((org) => org.id === organizationId)?.slug;
-    if (slug) return `/?org=${encodeURIComponent(slug)}`;
+    if (slug) return landingInOrganization({ landing, slug });
   }
-  // The organization exists either way; home in the remembered one beats a page with no way out.
+  // The organization exists either way; the remembered one beats a page with no way out.
   return landing;
 }
+
+/** Leaves for `returnTo` as it was asked for, else for `landing` in the organization set up. */
+export type LandAfterCreate = (input: {
+  landing: string;
+  organizationId: string;
+  returnTo: string | null;
+}) => void;
 
 export function useNewOrganizationRequest({ created }: { created: GuidedOrganization | null }): {
   wantsNewOrganization: boolean;
@@ -42,7 +54,7 @@ export function useNewOrganizationRequest({ created }: { created: GuidedOrganiza
   asksForNewOrganizationForm: boolean;
   /** The organization this page created for the request, also after a reload. */
   createdOrganizationId: string | undefined;
-  landAfterCreate: (input: { landing: string; organizationId: string }) => void;
+  landAfterCreate: LandAfterCreate;
 } {
   const host = useOnboardingHost();
   const router = useRouter();
@@ -60,15 +72,16 @@ export function useNewOrganizationRequest({ created }: { created: GuidedOrganiza
     );
   }, [request.wanted, created, recordedId, host]);
 
-  const landAfterCreate = ({
-    landing,
-    organizationId,
-  }: {
-    landing: string;
-    organizationId: string;
-  }) => {
-    if (!request.wanted) {
-      host.hardRedirect(landing);
+  const landAfterCreate: LandAfterCreate = ({ landing, organizationId, returnTo }) => {
+    const { organizations } = host.scope();
+    // A first organization is the only one the page can open in, so nothing is asked for it.
+    if (returnTo || !(request.wanted || hasOtherOrganization({ organizations, organizationId }))) {
+      host.hardRedirect(returnTo ?? landing);
+      return;
+    }
+    const slug = organizations?.find(({ id }) => id === organizationId)?.slug;
+    if (slug) {
+      host.hardRedirect(landingInOrganization({ landing, slug }));
       return;
     }
     void selectingNewOrganization({

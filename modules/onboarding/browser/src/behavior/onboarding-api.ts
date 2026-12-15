@@ -4,7 +4,6 @@
  */
 
 import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
-import type { instantEvalTrpc } from "@langwatch/instant-eval-contract";
 import type { modelProviderTrpc } from "@langwatch/model-provider-contract";
 import type {
   GuidedOnboardingState as GuidedState,
@@ -28,8 +27,7 @@ type SignUpData = Readonly<Record<string, unknown>>;
  * own role at the connected model.
  */
 export type OnboardingApiMap = ContractApiMap<typeof inviteTrpc> &
-  ContractApiMap<typeof modelProviderTrpc> &
-  ContractApiMap<typeof instantEvalTrpc> & {
+  ContractApiMap<typeof modelProviderTrpc> & {
     onboarding: {
       /**
        * Mints the reader's first organization, its team and — on the LLM Ops
@@ -205,6 +203,7 @@ export type OnboardingApiMap = ContractApiMap<typeof inviteTrpc> &
           output: {
             id: string;
             name: string;
+            slug?: string;
             primaryIntent: string | null;
             teams: {
               id: string;

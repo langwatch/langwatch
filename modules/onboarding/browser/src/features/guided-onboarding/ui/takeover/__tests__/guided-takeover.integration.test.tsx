@@ -172,6 +172,7 @@ function renderTakeover({
           initialPhase={initialPhase}
           {...(initialPaths ? { initialPaths } : {})}
           returnTo={returnTo}
+          onLand={({ landing, returnTo: continuation }) => landedAt.push(continuation ?? landing)}
         />
       </OnboardingHostProvider>
     </DesignSystemProvider>,

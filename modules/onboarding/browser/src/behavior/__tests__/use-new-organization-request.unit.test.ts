@@ -19,6 +19,23 @@ describe("selectingNewOrganization", () => {
     ).resolves.toBe("/?org=new-co");
   });
 
+  /** @scenario "Every landing opens in the organization just set up" */
+  it.each([
+    ["/gateway/models", "/gateway/models?org=new-co"],
+    ["/gateway", "/gateway?org=new-co"],
+    ["/governance", "/governance?org=new-co"],
+    ["/coding-agents", "/coding-agents?org=new-co"],
+    ["/acme-proj/traces", "/acme-proj/traces?org=new-co"],
+  ])("selects the new organization on %s", async (landing, expected) => {
+    await expect(
+      selectingNewOrganization({
+        landing,
+        organizationId: "organization_new",
+        fetchScopeGraph: () => Promise.resolve(graph),
+      }),
+    ).resolves.toBe(expected);
+  });
+
   it("keeps a landing that already names the project", async () => {
     await expect(
       selectingNewOrganization({

@@ -6,9 +6,9 @@
  */
 import { Card } from "@langwatch/design-system/card";
 import { Box, Button, Flex, Text } from "@langwatch/design-system/primitives";
+import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
 
-import { useFreeEvalsAllowance } from "../../behavior/use-free-evals-allowance.ts";
-import { allowanceLine } from "../../model/langwatch-allowance-text.ts";
+import { useFreeAllowance } from "../../behavior/use-free-allowance.ts";
 import { LangWatchLogoTile } from "./langwatch-logo-tile.tsx";
 
 export function LangwatchModelsPanel({
@@ -21,7 +21,8 @@ export function LangwatchModelsPanel({
   onContinue: () => void;
 }) {
   // Read only here, so nothing asks for it unless the person opens the LangWatch entry.
-  const line = allowanceLine(useFreeEvalsAllowance({ organizationId, enabled: true }));
+  const allowance = useFreeAllowance({ organizationId });
+  const hasFreeLeft = allowance !== null && allowance.remainingUsd > 0;
   return (
     <Card variant="emphasized" padding="lg" data-testid="langwatch-models-panel">
       <Flex align="center" gap={3}>
@@ -35,12 +36,12 @@ export function LangwatchModelsPanel({
           </Text>
         </Box>
       </Flex>
-      {line && (
+      {hasFreeLeft && (
         <Text mt={4} textStyle="bodySm" color="fg" data-testid="langwatch-allowance">
-          {line}
+          {FREE_ALLOWANCE_LABEL}: {freeAllowanceText(allowance)}
         </Text>
       )}
-      <Text mt={line ? 2 : 4} textStyle="bodySm" color="fg.muted">
+      <Text mt={hasFreeLeft ? 2 : 4} textStyle="bodySm" color="fg.muted">
         <Text as="strong" color="fg" fontWeight="semibold">
           Langy still needs a chat model.
         </Text>{" "}

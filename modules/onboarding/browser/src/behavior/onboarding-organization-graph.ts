@@ -26,6 +26,7 @@ type GraphTeam = {
 type GraphOrganization = {
   id: string;
   name: string;
+  slug?: string;
   primaryIntent: string | null;
   signupData?: unknown;
   teams: GraphTeam[];
@@ -54,6 +55,7 @@ function toHostOrganization(entry: GraphOrganization): OnboardingOrganization {
   return {
     id: entry.id,
     name: entry.name,
+    slug: entry.slug,
     primaryIntent: entry.primaryIntent,
     signupData: entry.signupData,
     teams: toHostTeams(entry),
