@@ -9,7 +9,7 @@ Feature: A scenario reproduced from a trace invents its identifiers and seeds th
     invented too rather than asked for. The invented value is named in the
     situation, because a situation that leaves a role unnamed lets the
     simulated user make a different address up on every run. An identifier the
-    agent looks up needs a record in the agent's fixtures or test data, added
+    agent looks up needs a record in the agent's test data, added
     in the same change when it is missing: a lookup that always misses proves
     the miss rather than the behaviour under test. The rule lives in the
     agent-improve and scenarios skills, which Langy reads from the compiled
@@ -21,7 +21,7 @@ Feature: A scenario reproduced from a trace invents its identifiers and seeds th
     When their bodies are inspected
     Then both tell the agent to invent a stand-in rather than ask for a redacted value
     And both tell it that an unnamed role costs the run its reproducibility
-    And both tell it to seed the looked-up record in the agent's fixtures or test data
+    And both tell it to seed the looked-up record in the agent's test data
 
   @integration
   Scenario: Langy names the looked-up identifier in the situation it writes
