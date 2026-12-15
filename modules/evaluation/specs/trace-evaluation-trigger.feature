@@ -119,6 +119,13 @@ Feature: Triggering online evaluations from an ingested trace
     Then no command is sent
 
   @unit
+  Scenario: A project with no monitors does not read or wait for the trace summary
+    Given a project with no enabled on-message monitors
+    When the evaluation trigger runs for a trace, whether or not its summary has folded
+    Then the trace summary is never read
+    And the job completes without a retry, so a bulk import costs no summary reads
+
+  @unit
   Scenario: The trigger's lanes are evaluation's own
     Given the worker hosts trace and evaluation
     When evaluation's pipeline registers its reactions to trace's span facts
