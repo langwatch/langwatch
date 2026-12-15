@@ -194,7 +194,7 @@ export const LANGWATCH_HOSTED_MODELS: readonly LangWatchHostedModel[] = [
     aliases: [LANGWATCH_WRITTEN_MODEL_ID],
     job: "instant",
     offeredOnGateway: true,
-    listedPrice: { unit: "tokens", inputUsdPer1M: 0.055, outputUsdPer1M: 0, isAverage: false },
+    listedPrice: { unit: "tokens", inputUsdPer1M: 0.0546, outputUsdPer1M: 0, isAverage: false },
   },
   {
     id: LANGWATCH_EVALS_MODEL_ID,

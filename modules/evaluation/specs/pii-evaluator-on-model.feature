@@ -123,12 +123,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A model call that fails is tried once more before the check fails
       Given a Cloud organization on a paid plan
-      And the model fails one call with a timeout or an error
+      And the model fails one call with an error or a timeout, a single call's timeout being the third in a row
       When the PII evaluator checks a text
       Then the model is called once more, with a fresh time cap, while the caller's deadline holds
       And of a long check only the piece that failed is sent again
       And the check is answered from that retry and billed once
       And a check stopped by the caller's deadline or met by an open breaker is not retried
+      And a single-call check whose timeout is the first or second in a row fails as timeout without a retry, while a piece of a long check is still sent again
 
     @unit
     Scenario: A throttled check waits for room and is sent again until the model answers
@@ -161,9 +162,9 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And a throttled call that was the one try after a cool-down lets the next call try
 
     @unit
-    Scenario: A timeout opens the breaker, so the next check fails without a call
+    Scenario: Three timeouts in a row open the breaker, so the next check fails without a call
       Given a Cloud organization on a paid plan
-      And the model timed out on the last check and on its retry
+      And the model timed out on the last three checks, the third of which opened the breaker, and on that check's retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed with the breaker open
 
