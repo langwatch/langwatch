@@ -283,3 +283,17 @@ describe("coding-agent's peer subscribers on log and metric", () => {
     });
   });
 });
+
+describe("the span facts lane on a spent job", () => {
+  describe("when the pipeline registers it", () => {
+    /** @scenario "Each order-free trace subscriber declares that a spent job is dead-lettered" */
+    it("dead-letters a spent job instead of blocking the trace", () => {
+      const spanFacts = lane({
+        lanes: peerLanes(),
+        name: "coding_agent_processing.codingAgentSpanFactsDispatch",
+      });
+
+      expect(spanFacts.options?.onExhausted).toBe("dead-letter");
+    });
+  });
+});
