@@ -297,6 +297,7 @@ type Session struct {
 
 	buyerCountry  string
 	setupUsage    string
+	submitText    string
 	updateAddress bool
 	lines         []sessionLine
 	subMeta       map[string]string

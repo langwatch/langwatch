@@ -235,6 +235,7 @@ func (s *Server) paymentSession(sess *Session, specs []params, p params) (*Sessi
 	sess.AmountSubtotal = sess.AmountTotal
 	sess.TotalDetails = &TotalDetails{}
 	sess.setupUsage = p.sub("payment_intent_data").str("setup_future_usage")
+	sess.submitText = p.sub("custom_text").sub("submit").str("message")
 	sess.updateAddress = p.sub("customer_update").str("address") == "auto"
 	sess.AutomaticTax = &AutomaticTax{Enabled: p.sub("automatic_tax").boolean("enabled")}
 	sess.InvoiceCreation = &InvoiceCreation{Enabled: p.sub("invoice_creation").boolean("enabled")}

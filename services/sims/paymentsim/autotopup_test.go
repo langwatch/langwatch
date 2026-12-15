@@ -514,3 +514,17 @@ func TestOffSessionPayReplays(t *testing.T) {
 		t.Fatalf("replay: %d %v", status, again)
 	}
 }
+
+// @scenario "The hosted checkout page shows the merchant's text above Pay"
+func TestCheckoutPageShowsSubmitText(t *testing.T) {
+	g := newRig(t)
+	_, sess := g.payCheckout(cardForm(url.Values{
+		"custom_text[submit][message]": {"We charge this card again below the threshold."},
+	}))
+	page := g.get(strings.Replace(sess["url"].(string), g.s.cfg.PublicURL, g.url, 1))
+	text := strings.Index(page, "We charge this card again below the threshold.")
+	pay := strings.Index(page, "<button>Pay</button>")
+	if text < 0 || pay < 0 || text > pay {
+		t.Fatalf("submit text above Pay: %s", page)
+	}
+}

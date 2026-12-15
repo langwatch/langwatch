@@ -347,6 +347,12 @@ Feature: paymentsim, a local stand-in for Stripe
       Then the page shows a Tax line and the total, and paying buys from NL
 
     @unit
+    Scenario: The hosted checkout page shows the merchant's text above Pay
+      Given a payment-mode checkout with custom_text[submit][message]
+      When the buyer opens the page
+      Then the page shows that text just above the Pay button
+
+    @unit
     Scenario: A checkout can save the card for off-session payments
       Given a payment-mode checkout with setup_future_usage off_session and a customer
       When it completes

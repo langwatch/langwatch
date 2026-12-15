@@ -337,12 +337,13 @@ var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html><met
 <body style="font-family:system-ui;max-width:32rem;margin:4rem auto">
 <h1>paymentsim {{.Title}}</h1>{{if .Error}}<p style="color:#b00">{{.Error}}</p>{{end}}
 <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
+{{if .Note}}<p data-testid="submit-text">{{.Note}}</p>{{end}}
 {{if .Action}}<form method="post" action="{{.Action}}"><button>Pay</button></form>{{end}}
 {{if .Back}}<p><a href="{{.Back}}">Back</a></p>{{end}}</body>`))
 
 type pageData struct {
-	Title, Error, Action, Back string
-	Lines                      []string
+	Title, Error, Action, Back, Note string
+	Lines                            []string
 }
 
 func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
@@ -353,7 +354,7 @@ func (s *Server) handleCheckoutPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	data := pageData{Title: "checkout", Action: "/checkout/" + sess.ID, Back: sess.CancelURL}
+	data := pageData{Title: "checkout", Action: "/checkout/" + sess.ID, Back: sess.CancelURL, Note: sess.submitText}
 	for _, l := range sess.lines {
 		data.Lines = append(data.Lines, lineLabel(l))
 	}
