@@ -725,7 +725,7 @@ describe('"Star on…"', () => {
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("lists ticked a project I starred it on that no store or library list names", async () => {
-    const { user } = render({
+    const { user, calls } = render({
       placements: [
         {
           sidebar: { area: "llm-ops", projectId: BILLING.id },
@@ -744,6 +744,18 @@ describe('"Star on…"', () => {
         ["Coding agents", true],
         ["Billing", true],
         ["Shop", false],
+      ]),
+    );
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+
+    await waitFor(() =>
+      expect(inputsTo(calls, "boards.removeFromSidebar")).toEqual([
+        {
+          organizationId: ACME,
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          dashboardId: TEAM_SPEND.id,
+        },
       ]),
     );
   });
