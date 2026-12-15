@@ -4,7 +4,7 @@
  * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
 import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
-import { PII_LINE_ANSWER_TTL_MS } from "../rules/pii-line-answers.rules.ts";
+import { isKeptLine, PII_LINE_ANSWER_TTL_MS } from "../rules/pii-line-answers.rules.ts";
 import type { Segment, TextLayout } from "../rules/pii-line-layout.rules.ts";
 import { findHeldLines, type HeldLine } from "../rules/pii-line-plan.rules.ts";
 import type { PieceAnswerScope } from "../rules/pii-piece-answers.rules.ts";
@@ -36,7 +36,7 @@ export class PiiLineAnswersService {
     scope: PieceAnswerScope;
     texts: readonly string[];
     layouts: readonly TextLayout[];
-    /** Per text, its listed field: every line of a field's value is asked, under that field. */
+    /** Per text, its listed field: a one-line value is asked under that field (`isKeptLine`). */
     fields?: readonly (string | undefined)[] | undefined;
   }): Promise<Readonly<{ held: (HeldLine | undefined)[][]; keeping: boolean }>> {
     const held = layouts.map((layout) =>
@@ -44,7 +44,7 @@ export class PiiLineAnswersService {
     );
     const asked = layouts.flatMap((layout, text) =>
       layout.segments.flatMap((segment, at) =>
-        isAsked({ kind: segment.kind, field: fields?.[text] })
+        isKeptLine({ layout, segment, field: fields?.[text] })
           ? [{ text, at, segment, field: fields?.[text] }]
           : [],
       ),
@@ -84,10 +84,6 @@ export class PiiLineAnswersService {
   }
 }
 
-/**
- * A line long enough to reuse alone, or any line of a listed field's value: the field's key
- * gives a short value the context a line lacks (ADR-207 decision 17).
- */
 /** Each asked line's earlier answer, placed in its text's row of held lines. */
 function placeHeld({
   held,
@@ -118,8 +114,4 @@ function byField<T extends { field?: string | undefined }>(
     else groups.set(item.field, [item]);
   }
   return groups;
-}
-
-function isAsked({ kind, field }: { kind: Segment["kind"]; field: string | undefined }): boolean {
-  return kind === "cacheable" || (kind === "short" && field !== undefined);
 }

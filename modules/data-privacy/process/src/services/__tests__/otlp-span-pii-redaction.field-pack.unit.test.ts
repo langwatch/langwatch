@@ -209,6 +209,19 @@ describe("OtlpSpanPiiRedactionService packing a span's listed values", () => {
     });
   });
 
+  describe("when a short line of a multi-line value was answered clean before", () => {
+    /** @scenario "A short line of a multi-line listed value is never reused" */
+    it("sends that line again with the rest of the value", async () => {
+      const { process, redact } = spanRedaction({ fields: ["note"] });
+
+      await redact({ note: "Trip to:\nJordan" }, "span-1");
+      await settled();
+      await redact({ note: "Contact:\nJordan" }, "span-2");
+
+      expect(process.single.calls[1]).toEqual(["note: Contact:\nJordan"]);
+    });
+  });
+
   describe("given 200 spans shaped like the field rule's traffic", () => {
     /** @scenario "A span's listed values reach the model as one text in one call" */
     it("reads one model text per span instead of one per value, and holds repeated spans", async () => {

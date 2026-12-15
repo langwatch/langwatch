@@ -346,6 +346,12 @@ Feature: Sending only chosen fields to the PII redaction model
     Then "Jordan" is sent to the model
 
   @unit
+  Scenario: A short line of a multi-line listed value is never reused
+    Given the note "Trip to:\nJordan" answered clean under the field "note"
+    When a span carries the note "Contact:\nJordan"
+    Then the whole note, "Jordan" included, is sent to the model
+
+  @unit
   Scenario: A value nested under a listed key is labelled by that key
     Given the fields "first_name" and "country"
     When a span carries {"first_name":{"value":"Jordan"}} and {"country":{"value":"Jordan"}}

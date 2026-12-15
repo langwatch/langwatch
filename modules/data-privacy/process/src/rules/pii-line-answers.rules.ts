@@ -16,6 +16,7 @@ import {
   layoutOf,
   type Range,
   readsAsEscapedJson,
+  type Segment,
   type TextLayout,
   trimmedRange,
 } from "./pii-line-layout.rules.ts";
@@ -45,6 +46,25 @@ export type LineAnswer = Readonly<{
   findings: readonly PresidioFinding[];
   field?: string | undefined;
 }>;
+
+/**
+ * Whether a line is asked for and kept: one long enough to reuse alone, or a listed field's whole
+ * value on one line, which follows its key in the packed text. A short line of a multi-line value
+ * reaches the model bare, so it is always sent (ADR-207 decisions 16 and 17).
+ */
+export function isKeptLine({
+  layout,
+  segment,
+  field,
+}: {
+  layout: TextLayout;
+  segment: Segment;
+  field: string | undefined;
+}): boolean {
+  if (segment.kind === "cacheable") return true;
+  if (segment.kind !== "short" || field === undefined) return false;
+  return layout.segments.filter(({ kind }) => kind !== "inert").length === 1;
+}
 
 /** A cleared batch, how many ranges it masked, and the line answers worth keeping. */
 export type ClearedBatch = Readonly<{
@@ -269,7 +289,7 @@ function heldWrapped({
 }
 
 /**
- * The answers of a text's sent cacheable lines, and of a listed field's short lines: each one
+ * The answers of a text's sent lines worth keeping (`isKeptLine`): each one
  * wholly inside the sent pieces, with the model's findings that fall in it, cut to it and in its
  * own code points.
  */
@@ -293,8 +313,7 @@ function lineAnswersOf({
   const found = sent.flatMap((piece) => piece.findings);
   const isHeld = new Set(held.map(({ start }) => start));
   return layout.segments.flatMap((segment) => {
-    const kept = segment.kind === "cacheable" || (segment.kind === "short" && field !== undefined);
-    if (!kept || isHeld.has(segment.start)) return [];
+    if (!isKeptLine({ layout, segment, field }) || isHeld.has(segment.start)) return [];
     if (!covered.some((range) => range.start <= segment.start && segment.end <= range.end)) {
       return [];
     }
