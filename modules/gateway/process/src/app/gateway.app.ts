@@ -166,7 +166,10 @@ import {
   assertHostedEgressFence,
 } from "@langwatch/gateway-contract";
 import { ValidationError } from "@langwatch/handled-error";
-import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVALS_ROUTED_FLAG,
+  InstantEvalJudgeApi,
+} from "@langwatch/instant-eval-judge-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -1427,6 +1430,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         featureFlags: setup.dependencies.featureFlags,
         billing: setup.dependencies.billing,
       }),
+      isInstantRouted: ({ organizationId, projectId }) =>
+        setup.dependencies.featureFlags.isEnabled(INSTANT_EVALS_ROUTED_FLAG, {
+          kind: "project",
+          projectId,
+          organizationId,
+        }),
     });
 
     return new GatewayModule({

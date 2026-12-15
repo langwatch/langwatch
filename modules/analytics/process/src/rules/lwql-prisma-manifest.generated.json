@@ -12626,6 +12626,133 @@
       ]
     },
     {
+      "name": "ExperimentResultFeedback",
+      "tableName": "ExperimentResultFeedback",
+      "documentation": "One person's verdict on one stored output of an experiment. Plain ids, no relations.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "projectId",
+          "columnName": "projectId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "experimentId",
+          "columnName": "experimentId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "resultKey",
+          "columnName": "resultKey",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"v1:\" + sha256 of the output judged; see experiment-result-feedback-key.rules.ts"
+        },
+        {
+          "name": "runId",
+          "columnName": "runId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The run it was last given in; information only, not part of the identity."
+        },
+        {
+          "name": "rowIndex",
+          "columnName": "rowIndex",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The run's row, not the board's."
+        },
+        {
+          "name": "targetId",
+          "columnName": "targetId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "traceId",
+          "columnName": "traceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "userId",
+          "columnName": "userId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Null once the author is erased."
+        },
+        {
+          "name": "verdict",
+          "columnName": "verdict",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"up\" or \"down\", checked by Zod at the boundary."
+        },
+        {
+          "name": "comment",
+          "columnName": "comment",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "ExperimentVersion",
       "tableName": "ExperimentVersion",
       "documentation": "",

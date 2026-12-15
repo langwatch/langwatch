@@ -76,6 +76,7 @@ function doorOver({
       billing: createApiFixture<BillingApi>({ getModelCallPayer }),
       now: () => nowMs,
     }),
+    isInstantRouted: async () => false,
   });
   const call = (operation: LangwatchModelsOperation, payload: unknown) =>
     door.answer({

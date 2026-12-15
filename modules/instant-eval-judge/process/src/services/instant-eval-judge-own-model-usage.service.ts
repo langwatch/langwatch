@@ -1,3 +1,8 @@
+/**
+ * An own decision model's provider tokens, written to the spend ledger under a request type of
+ * their own so they never count against the Instant Evals free budget (ADR-193).
+ */
+
 import type { Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
@@ -5,22 +10,24 @@ import type { InstantEvalDecisionModelAnswer } from "../channels/instant-eval-de
 import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
 import { instantEvalJudgeSpendRequestId } from "../rules/instant-eval-judge-spend.rules.ts";
 
-/** Its own request type, so the tokens never count against the Instant Evals free budget. */
 const OWN_DECISION_MODEL_REQUEST_TYPE = "instant_eval_decision_model";
 
-type InstantEvalJudgeOwnModelUsageDeps = Readonly<{
-  /** Where an own model's provider tokens are written; absent writes nothing (ADR-193). */
-  spend?: InstantEvalProviderSpend | undefined;
-  mintRequestId: () => string;
-  now: () => Instant;
-  logger: Pick<Logger, "error">;
-}>;
-
-/** Writes an own decision model's provider tokens to the ledger (ADR-182 decision 7, ADR-193). */
 export class InstantEvalJudgeOwnModelUsageService {
-  private constructor(private readonly deps: InstantEvalJudgeOwnModelUsageDeps) {}
+  private constructor(
+    private readonly deps: {
+      spend: InstantEvalProviderSpend | undefined;
+      logger: Pick<Logger, "error">;
+      now: () => Instant;
+      mintRequestId: () => string;
+    },
+  ) {}
 
-  static create(deps: InstantEvalJudgeOwnModelUsageDeps): InstantEvalJudgeOwnModelUsageService {
+  static create(deps: {
+    spend: InstantEvalProviderSpend | undefined;
+    logger: Pick<Logger, "error">;
+    now: () => Instant;
+    mintRequestId: () => string;
+  }): InstantEvalJudgeOwnModelUsageService {
     return new InstantEvalJudgeOwnModelUsageService(deps);
   }
 
@@ -38,7 +45,7 @@ export class InstantEvalJudgeOwnModelUsageService {
     startedAt: number;
     requestKey: string | undefined;
   }): Promise<void> {
-    const { spend, now, mintRequestId, logger } = this.deps;
+    const { spend, logger, now, mintRequestId } = this.deps;
     if (!providerUsage || !spend) return;
     const occurredAt = now().epochMilliseconds;
     const callId = instantEvalJudgeSpendRequestId({ requestKey, mint: mintRequestId });

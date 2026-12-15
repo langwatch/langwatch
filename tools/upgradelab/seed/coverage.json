@@ -17,6 +17,11 @@
       "cells": ["C1", "C2", "C3", "C4"],
       "note": "projects; not in plan 3.4, confirm the input"
     },
+    "analytics:reprovision-lwql-session-interval-views": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "The step only triggers the upgrade. The LangWatchQL reconciler replaces the existing views."
+    },
     "annotation:record-trace-annotations": {
       "status": "pending",
       "seed": "unplanned",

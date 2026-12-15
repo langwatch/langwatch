@@ -92,6 +92,7 @@ function harness({
   mint,
   decisionAnswer,
   spend,
+  searchCeilingNanoUsd,
   holdStore,
   decisionsInputTokens = 1_000_000,
   decisionsProbability = 0.05,
@@ -123,6 +124,8 @@ function harness({
   llmUsdPerMillion?: number;
   llmAnswer?: Parameters<typeof ScriptedInstantEvalLlmJudgeChannel.create>[0]["answer"];
   spend?: InstantEvalProviderSpend;
+  /** What the leaf says a routed search call can cost; absent means it does not route. */
+  searchCeilingNanoUsd?: number;
 } = {}) {
   const clock = { now: NOW };
   const holds = MemoryInstantEvalJudgeHoldRepository.create({
@@ -209,6 +212,7 @@ function harness({
     routePricing,
     limiter,
     isCloud,
+    routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd,
     // The fact goes through the event schema first, as the real command's send does, so a fact
     // production would refuse fails here too; the spend row lands as the subscriber writes it.
     recordSpendPriced: async (fact) => {
@@ -1447,5 +1451,65 @@ describe("given the unmetered classify the Api and the judge call share", () => 
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
     });
+  });
+});
+
+describe("given a routed search call", () => {
+  const routed = { ...call, route: { job: "search" } } as const;
+  const HALF_DOLLAR = ONE_DOLLAR / 2n;
+
+  /** @scenario "A routed call answered unrouted is not kept as a routed answer" */
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it.each([
+    ["just under", 384_615_384, true],
+    ["just over", 384_615_385, false],
+  ])(
+    "sends the call routed %s the line by its worst case at the markup, else unrouted",
+    async (_, ceiling, isRouted) => {
+      const { service, seed, classifier } = harness({
+        spentNanoUsd: HALF_DOLLAR,
+        searchCeilingNanoUsd: ceiling,
+      });
+      await seed();
+
+      const answer = await service.judge(routed);
+
+      expect(answer.outcome).toBe("judged");
+      expect(vi.mocked(classifier.classify).mock.calls.length > 0).toBe(!isRouted);
+      // A dropped route is reported, so no caller keeps the classifier's answer as a routed one.
+      expect("isRouteDropped" in answer).toBe(!isRouted);
+    },
+  );
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("still refuses a free organization that has spent its dollar", async () => {
+    const { service, seed } = harness({ spentNanoUsd: ONE_DOLLAR, searchCeilingNanoUsd: 1 });
+    await seed();
+
+    expect(await service.judge(routed)).toMatchObject({
+      outcome: "refused",
+      code: "instant_eval_free_budget_exhausted",
+    });
+  });
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("admits a usage-billed organization whatever the worst case", async () => {
+    const { service, seed } = harness({
+      usageBilled: true,
+      spentNanoUsd: HALF_DOLLAR,
+      searchCeilingNanoUsd: 50_000_000_000,
+    });
+    await seed();
+
+    expect((await service.judge(routed)).outcome).toBe("judged");
+  });
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("leaves an unrouted call, and a call on another route, admitted as before", async () => {
+    const { service, seed } = harness({ spentNanoUsd: HALF_DOLLAR, searchCeilingNanoUsd: 9e9 });
+    await seed();
+
+    expect((await service.judge(call)).outcome).toBe("judged");
+    expect((await service.judge({ ...call, route: { job: "llm_judge" } })).outcome).toBe("judged");
   });
 });

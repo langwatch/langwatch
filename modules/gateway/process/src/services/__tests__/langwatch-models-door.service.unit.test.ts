@@ -124,6 +124,7 @@ function doorOver({
     judge: judge.api,
     pii: pii.api,
     payer: modelCreditsNotReleased(),
+    isInstantRouted: async () => false,
   });
   const call = (operation: LangwatchModelsOperation, raw: string) =>
     door.answer({ operation, raw });

@@ -1,5 +1,6 @@
 import type { ExperimentDspyRepository } from "./experiment-dspy.repository.ts";
 import type { ExperimentPeopleRepository } from "./experiment-people.repository.ts";
+import type { ExperimentResultFeedbackRepository } from "./experiment-result-feedback.repository.ts";
 import type { ExperimentRunSizeRepository } from "./experiment-run-size.repository.ts";
 import type { ExperimentRunProcessingStores } from "./experiment-run.repositories.ts";
 import type { ExperimentRunRepository } from "./experiment-run.repository.ts";
@@ -14,5 +15,7 @@ export interface ExperimentRepositories {
   readonly runSizes: ExperimentRunSizeRepository;
   readonly dspySteps: ExperimentDspyRepository;
   readonly people: ExperimentPeopleRepository;
+  /** People's thumbs and comments on stored outputs. */
+  readonly resultFeedback: ExperimentResultFeedbackRepository;
   readonly runProcessing: ExperimentRunProcessingStores;
 }
