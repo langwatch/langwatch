@@ -101,7 +101,7 @@ class Code:
         }
 ```
 
-Setup's changes are capped at 50 lines, 500 characters each and 16 KiB in all; over a limit, setup still succeeds and the run keeps none of them.
+Setup's changes are capped at 50 changes, 500 characters each and 16 KiB in all. Over a limit, setup still succeeds, the changes are marked too large, and the judge sees neither the changes nor the state.
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
 

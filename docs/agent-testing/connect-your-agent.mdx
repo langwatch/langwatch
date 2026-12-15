@@ -259,18 +259,19 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 
 @support_agent.scenario.teardown
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
-    if not state:  # None when setup failed
+    if not state:  # None when setup failed, unless only its changes had the wrong shape
         return None
-    await delete_test_data(state)  # deletes only the records whose ids are in the state
-    ids = [(key, (state.get(key) or {}).get("id")) for key in ("order", "customer")]
-    return {"changes": [f"Deleted {key} {record_id}" for key, record_id in ids if record_id]}
+    # delete_test_data reads ids with .get, deletes only the records it finds,
+    # and returns {"deleted": ["Deleted order ord_1", "Deleted customer cus_1"]}
+    result = await delete_test_data(state)
+    return {"changes": result["deleted"]}
 ```
 
 - The judge and the simulated user read setup's `changes` on every turn, never the state. In a red team run, only the judge gets them: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
-- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup.
-- Keep secrets out of `changes`: they go into the judge's prompt and reach the model provider.
+- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
+- Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
 
 The TypeScript form is `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
 

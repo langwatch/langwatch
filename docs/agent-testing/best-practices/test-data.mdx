@@ -49,7 +49,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In pytest setup code, generate one.
 
-**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown. A state over 64 KiB fails the hook.
+**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown.
+
+A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A setup that returns no `changes` still sends its whole state to the judge, and so to your model provider. A state over 64 KiB fails the hook.
 
 ## Setup and teardown report what changed
 
@@ -86,15 +88,12 @@ The changes have limits:
 - At most 500 characters each.
 - At most 16 KiB in all.
 
-**Over a limit, the hook still succeeds.** The run keeps none of its changes and marks them as too large, and the judge and the simulated user see neither the changes nor the state. Only a wrong shape fails:
+**Over a limit, the hook still succeeds.** The run keeps none of its changes and marks them as too large, and the judge and the simulated user see neither the changes nor the state. Only a wrong shape fails, and the rules differ between [hooks](/agent-testing/setup-and-teardown-hooks#return-what-changed) and the [Scenario Connector](/agent-testing/scenario-connector#how-do-the-blocks-report-what-changed).
 
-- **In a hook**, a change that is not a string fails the hook, setup or teardown. An answer with a key other than `changes` and `state`, or a `changes` that is not a list, is read as the state itself.
-- **In a Scenario Connector**, setup fails when `changes` is not a list of strings.
-
-Teardown's changes show on the run, under **Changed by teardown**, so anyone can see whether something needs cleaning up by hand. The score never reads them. A hook's teardown returns either `{ changes }` or some other object, which shows under **Returned by teardown**. A Scenario Connector teardown may return other keys beside `changes`, and those show under **Returned by teardown**. pytest and vitest do not report teardown's changes.
+Teardown's changes show on the run, under **Changed by teardown**, so anyone can see whether something needs cleaning up by hand. The score never reads them. pytest and vitest do not report teardown's changes.
 
 <Note>
-  A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release. An empty list means setup changed nothing: the judge then sees neither changes nor state.
+  A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release. An empty list means setup made no changes: the judge then sees neither changes nor state.
 </Note>
 
 ## Where to create the test data

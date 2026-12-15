@@ -1201,7 +1201,7 @@ Through MCP the same surface is `platform_create_test_suite` and `platform_updat
 
 When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
 
-1. **The scenario holds the test data** as JSON run parameters, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
 2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
 3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
 4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
