@@ -825,15 +825,15 @@ Feature: Organization-wide Dashboards area
     And that Organization board shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
     # Evidence: a screenshot of the dialog with Current picked, and of the hover
 
-  # "Moving a board changes its home only" and "The server refuses a move without edit rights
-  # in the owning project" hold the other edge cases: Organization back into LLM Ops, and
-  # another member's move of my Only me board.
+  # "Moving a board changes its home only" holds the other edge case: an Organization board
+  # moved back into LLM Ops.
   @integration @unimplemented
   Scenario: Move edge cases
     Given boards I may edit
     Then moving an Only me board into LLM Ops keeps it Only me, not Project
     And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
     And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
+    And a move of my personal board sent by another member is answered as "not found"
     # Evidence: a screenshot per case, and the quoted board after each move
 
   @integration
