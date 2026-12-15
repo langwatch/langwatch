@@ -13,7 +13,7 @@ import {
 
 /**
  * The estimate a confirmed run is created with, at the smaller ceiling. One with no ceiling to
- * lower is refused, never run past what was confirmed.
+ * lower, or confirmed at less than any call costs, is refused, never run past what was confirmed.
  */
 export function instantEvalHeldToConfirmedMaximum<
   Estimate extends { costUsd: number; priceUsd: number; routedCeilingNanoUsd?: number },
@@ -34,9 +34,18 @@ export function instantEvalHeldToConfirmedMaximum<
   const confirmedNanoUsd = Math.floor(
     (confirmedMaxPriceUsd * NANO_USD_PER_USD) / INSTANT_EVAL_PRICING.markup,
   );
+  if (confirmedNanoUsd < 1) {
+    throw new InstantEvalQueryInvalidError({
+      reason: "The maximum you confirmed is too small to pay for any call.",
+      fields: ["confirmedMaxPriceUsd"],
+    });
+  }
   if (estimate.routedCeilingNanoUsd <= confirmedNanoUsd) return estimate;
-  // A ceiling is at least a nano-USD, which no send fits under.
-  const routedCeilingNanoUsd = Math.max(1, confirmedNanoUsd);
-  const costUsd = routedCeilingNanoUsd / NANO_USD_PER_USD;
-  return { ...estimate, routedCeilingNanoUsd, costUsd, priceUsd: instantEvalPriceUsd({ costUsd }) };
+  const costUsd = confirmedNanoUsd / NANO_USD_PER_USD;
+  return {
+    ...estimate,
+    routedCeilingNanoUsd: confirmedNanoUsd,
+    costUsd,
+    priceUsd: instantEvalPriceUsd({ costUsd }),
+  };
 }

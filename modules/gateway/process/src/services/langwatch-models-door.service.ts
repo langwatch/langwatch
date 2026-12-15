@@ -44,8 +44,8 @@ type LangwatchModelsDoorCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on (ADR-190 decision 14). */
   judge: Pick<InstantEvalJudgeApi, "judge" | "routedSearchCall">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
-  /** The routed Instant flag for the project within its organization; absent reads as off. */
-  isInstantRouted?: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  /** The routed Instant flag for the project within its organization. */
+  isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
 }>;
 
 /** Evals sends each question to the router on its own, so one call asks at most this many. */

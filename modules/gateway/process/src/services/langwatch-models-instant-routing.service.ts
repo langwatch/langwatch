@@ -17,8 +17,8 @@ export const INSTANT_ROUTING_READ_WAIT_MS = 2_000;
 type LangwatchModelsInstantRoutingCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on. */
   judge: Pick<InstantEvalJudgeApi, "routedSearchCall">;
-  /** The routed Instant flag for the project within its organization; absent reads as off. */
-  isInstantRouted?: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+  /** The routed Instant flag for the project within its organization. */
+  isInstantRouted: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
 }>;
 
 type InstantCall = Readonly<{
@@ -67,7 +67,7 @@ export class LangwatchModelsInstantRoutingService {
     questions,
   }: InstantCall): Promise<boolean> {
     const { isInstantRouted, judge } = this.collaborators;
-    if (!(await isInstantRouted?.({ organizationId, projectId }))) return false;
+    if (!(await isInstantRouted({ organizationId, projectId }))) return false;
     const routed = await judge.routedSearchCall({ text, questions });
     return routed.outcome === "routed";
   }

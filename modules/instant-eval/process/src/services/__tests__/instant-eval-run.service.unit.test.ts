@@ -971,6 +971,18 @@ describe("creating a run at a maximum its caller confirmed", () => {
   });
 
   /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("refuses a confirmed maximum too small to pay for anything", async () => {
+    const { service, creates, budget } = grown(FREE);
+
+    await expect(createAt(service, 1e-12)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
+    expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
   it("refuses a confirmed free run whose ceiling no longer fits, never running it unrouted", async () => {
     const { service, creates } = harness({
       standing: FREE,
