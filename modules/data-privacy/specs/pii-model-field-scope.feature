@@ -345,6 +345,24 @@ Feature: Sending only chosen fields to the PII redaction model
     When a span carries "Jordan" under the field "first_name"
     Then "Jordan" is sent to the model
 
+  @unit
+  Scenario: A value nested under a listed key is labelled by that key
+    Given the fields "first_name" and "country"
+    When a span carries {"first_name":{"value":"Jordan"}} and {"country":{"value":"Jordan"}}
+    Then the two values are labelled "first_name.value" and "country.value"
+
+  @unit
+  Scenario: An attribute named for a listed field is labelled with that field
+    Given the field "user_name"
+    When a span carries the attribute "metadata.user_name"
+    Then its whole value is labelled "user_name"
+
+  @unit
+  Scenario: A clean answer never replaces a kept name under the same field
+    Given a listed value answered with a name under its field
+    When the same value is answered clean under the same field
+    Then the name is still held for that value under that field
+
   @integration
   Scenario: A listed value's answer is shared across processes through Redis
     Given one process redacted a span with six listed values over Redis

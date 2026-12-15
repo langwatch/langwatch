@@ -337,7 +337,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - **Kept per field.** A field value's every line, short ones included, is kept for a day under
       the scope plus the field's key (`{ field }` added to the HMAC settings). A value is reused only
       under the same key: "Jordan" answered clean under `country` is sent again under
-      `first_name`. Other texts keep decision 16 unchanged.
+      `first_name`. A value nested under a listed key is labelled by the path from that key
+      (`first_name.value`), and an attribute named for a listed field by that field's name.
+      Other texts keep decision 16 unchanged.
     - Billing is unchanged: the span is priced on its values' characters, never the keys.
     - Measured with the fake model on 1,000 spans of six listed keys (about 235-character user
       turns): 1,000 calls and 6,000 model texts before; 1,000 calls and 1,000 texts after; with the

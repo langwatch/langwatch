@@ -197,10 +197,11 @@ export class PiiRedactionModelService {
       return null;
     }
     const characters = batchCharactersOf(input.texts);
-    const routing = await this.#modelRoutingOf({ input, projectId, characters });
-    if (!routing) return null;
+    const texts = input.texts.length;
+    const routing = await this.usage.modelRoutingOf({ projectId, texts, characters });
+    if (routing.kind !== "model") return null;
     const { organizationId, priced } = routing;
-    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
+    const call = usageCallOf({ organizationId, projectId, texts, characters });
     // The whole batch passes the size gates first; held lines only shrink what is sent.
     const splitting =
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
@@ -321,27 +322,6 @@ export class PiiRedactionModelService {
   /** Whether the project's organization can run the PII evaluator, as `evaluate` would route it. */
   evaluationAccessOf(input: { projectId: string }): Promise<PiiEvaluationAccess> {
     return this.evaluation.evaluationAccessOf(input);
-  }
-
-  /** The model routing of a batch, or null when it stays on Presidio, counted when it fell back. */
-  async #modelRoutingOf({
-    input,
-    projectId,
-    characters,
-  }: {
-    input: ModelClearInput;
-    projectId: string;
-    characters: number;
-  }): Promise<Readonly<{ organizationId: string; priced: boolean }> | null> {
-    const routing = await this.routing.routingOf({ projectId });
-    if (routing.kind === "model") return routing;
-    if (routing.kind === "presidio") return null;
-    const { organizationId } = routing;
-    const call = usageCallOf({ organizationId, projectId, texts: input.texts.length, characters });
-    // Refused routings log their line once a minute; a failed read logged its own warning.
-    const line = routing.kind !== "routing_error" && routing.firstInAMinute;
-    this.usage.routingFellBack({ call, outcome: routing.kind, line });
-    return null;
   }
 
   /** A batch of 8,000 characters or less: one call and its further tries (ADR-207 decision 15). */

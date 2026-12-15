@@ -165,6 +165,30 @@ describe("scopedTextOf()", () => {
       expect(scoped.pieces).toEqual(["Maria Jansen"]);
       expect(scoped.whole).toBe(true);
     });
+
+    /** @scenario "An attribute named for a listed field is labelled with that field" */
+    it("labels the whole value with that field", () => {
+      const scoped = scopedTextOf({
+        key: "metadata.user_name",
+        value: "Maria Jansen",
+        scope: fields,
+      });
+      expect(scoped.fields).toEqual(["user_name"]);
+    });
+  });
+
+  describe("when the same value sits under objects of two listed keys", () => {
+    /** @scenario "A value nested under a listed key is labelled by that key" */
+    it("labels each by its listed key and the key below it", () => {
+      const scope = scopeOf({ fields: ["first_name", "country"] });
+      const value = JSON.stringify({
+        first_name: { value: "Jordan" },
+        country: { value: "Jordan", aliases: ["JO"] },
+      });
+      const scoped = scopedTextOf({ key: "input.value", value, scope });
+      expect(scoped.pieces).toEqual(["Jordan", "Jordan", "JO"]);
+      expect(scoped.fields).toEqual(["first_name.value", "country.value", "country.aliases"]);
+    });
   });
 
   describe("when the value holds none of the listed keys", () => {
