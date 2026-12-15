@@ -4,20 +4,23 @@
  * its frame is told of no later tick, so its queries are not sent again, until the member asks.
  * @see specs/analytics/dashboard-widget-resilience.feature
  */
-import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { executorMock, frameProps } = vi.hoisted(() => ({
-  executorMock: vi.fn(),
+const { lwqlQuery, frameProps } = vi.hoisted(() => ({
+  lwqlQuery: vi.fn(),
   frameProps: vi.fn<(props: SandboxedChartFrameProps) => void>(),
 }));
 
-vi.mock("../../../behavior/use-dashboard-widget-executor.ts", () => ({
-  useDashboardWidgetExecutor: (...args: unknown[]) => executorMock(...args),
+// The network edge: every query a widget runs is one analytics.lwql.query call.
+vi.mock("../../../../../behavior/analytics-api.ts", () => ({
+  analyticsApi: {
+    useUtils: () => ({ client: { analytics: { lwql: { query: { mutate: lwqlQuery } } } } }),
+  },
 }));
 
+// jsdom cannot host the sandboxed iframe; the stand-in exposes what the host hands it.
 vi.mock("../sandboxed-chart-frame.tsx", () => ({
   SandboxedChartFrame: (props: SandboxedChartFrameProps) => {
     frameProps(props);
@@ -39,17 +42,18 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 const PAUSED = "Auto-refresh is paused for this widget.";
 
-const OUT_OF_MEMORY: ChartQueryError = {
-  code: "query_memory_exceeded",
-  title: "Couldn't load",
-  message: "Narrow the search so it reads less, then try again.",
-};
-const TIMED_OUT: ChartQueryError = { ...OUT_OF_MEMORY, code: "query_timeout" };
+/** A refusal as the tRPC client throws it: the handled error rides in `data`. */
+const handledError = (code: string, httpStatus: number) => ({
+  message: code,
+  data: { httpStatus, error: { code, httpStatus, fault: "customer" } },
+});
+const OUT_OF_MEMORY = handledError("query_memory_exceeded", 422);
+const TIMED_OUT = handledError("query_timeout", 504);
 
 const ANSWER = {
   columns: [],
   rows: [],
-  statistics: {},
+  statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: 0 },
   diagnostics: [],
   followsTimeWindow: true,
   followsGranularity: false,
@@ -114,12 +118,9 @@ function lastFrameProps(widgetId = "graph_1"): SandboxedChartFrameProps {
   return props;
 }
 
-/** The window the widget last asked its executor to run over. */
+/** The window the widget's queries run over now, as the host hands it to the frame. */
 function lastExecutorWindow(): { start: number; end: number } {
-  const options = executorMock.mock.calls.at(-1)?.[2] as {
-    timeWindow: { start: number; end: number };
-  };
-  return options.timeWindow;
+  return lastFrameProps().dashboardContext.timeWindow;
 }
 
 /** The frame runs `queryName` once, as it does on a context change; the executor answers. */
@@ -141,15 +142,18 @@ async function frameDropsRun(queryName = "main") {
   });
 }
 
-/** What each query answers, in turn. */
+/** The query each statement belongs to, as the widgets below declare them. */
+const QUERY_OF_SQL: Record<string, string> = {
+  "SELECT 1": "main",
+  "SELECT 2": "side",
+  "SELECT 3": "other",
+};
+
+/** What each query answers over the network, in turn. */
 function executorAnswers(answers: Record<string, (() => Promise<unknown>)[]>) {
-  executorMock.mockReturnValue({
-    executeQuery: vi.fn(({ queryName }: { queryName: string }) => {
-      const next = answers[queryName]?.shift();
-      return next ? next() : Promise.reject(OUT_OF_MEMORY);
-    }),
-    params: { timeWindow: { start: 0, end: 0 }, granularitySeconds: 3600 },
-    limits: [],
+  lwqlQuery.mockImplementation(({ sql }: { sql: string }) => {
+    const next = answers[QUERY_OF_SQL[sql] ?? ""]?.shift();
+    return next ? next() : Promise.reject(OUT_OF_MEMORY);
   });
 }
 
