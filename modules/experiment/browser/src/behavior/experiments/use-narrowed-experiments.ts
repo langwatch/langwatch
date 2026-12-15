@@ -7,13 +7,12 @@ import {
 } from "../../model/experiments/experiment-list-pages.ts";
 import type { ExperimentListRow } from "../../model/experiments/experiment-list-row.ts";
 import { experimentApi } from "../experiment-api.ts";
-import { narrowedRestKey, readFurtherExperimentPages } from "./read-further-experiment-pages.ts";
+import {
+  narrowedRestKey,
+  readFurtherExperimentPages,
+  withoutRepeats,
+} from "./read-further-experiment-pages.ts";
 import { useNarrowedRestLifecycle } from "./use-narrowed-rest-lifecycle.ts";
-
-/** Pages read at different times may name an experiment twice. */
-const withoutRepeats = (rows: ExperimentListRow[]) => [
-  ...new Map(rows.map((row) => [row.id, row])).values(),
-];
 
 export type NarrowedExperiments = {
   rows: ExperimentListRow[] | undefined;
@@ -62,7 +61,7 @@ export function useNarrowedExperiments({
         projectId,
         total: first.total,
         signal,
-        kept: queryClient.getQueryData<RemainingPages<ExperimentListRow>>(key)?.rows ?? [],
+        kept: () => queryClient.getQueryData<RemainingPages<ExperimentListRow>>(key)?.rows ?? [],
       }),
   });
   const { refetch } = query;
@@ -72,7 +71,7 @@ export function useNarrowedExperiments({
     return { rows: first.rows, loadingMore: false, failed: false, retry: () => undefined };
   }
   return {
-    rows: withoutRepeats([...first.rows, ...(query.data?.rows ?? [])]),
+    rows: withoutRepeats([...first.rows, ...((more && query.data?.rows) || [])]),
     // The first page is itself held from an earlier read, or the rest is not in yet.
     loadingMore: first.placeholder || (more && query.isFetching),
     failed: more && !query.isFetching && query.data?.failed === true,

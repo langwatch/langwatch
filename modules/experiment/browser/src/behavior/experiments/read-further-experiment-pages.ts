@@ -12,11 +12,17 @@ import type { experimentApi } from "../experiment-api.ts";
 export const narrowedRestKey = (projectId: string) =>
   ["experiments", "narrowed-rest", projectId] as const;
 
+/** Pages read at different times may name an experiment twice: the first copy, the newer, stays. */
+export const withoutRepeats = (rows: ExperimentListRow[]): ExperimentListRow[] => {
+  const seen = new Set<string>();
+  return rows.filter(({ id }) => !seen.has(id) && seen.add(id));
+};
+
 type Utils = ReturnType<typeof experimentApi.useUtils>;
 
 /**
  * The pages after the first, one after the other. A read that fails part way keeps the rows an
- * earlier read had shown beyond it (`kept`).
+ * earlier read had shown beyond it (`kept`, asked for then: a row may be deleted meanwhile).
  */
 export async function readFurtherExperimentPages({
   utils,
@@ -28,7 +34,7 @@ export async function readFurtherExperimentPages({
   utils: Utils;
   projectId: string;
   total: number;
-  kept: ExperimentListRow[];
+  kept: () => ExperimentListRow[];
   signal: AbortSignal;
 }): Promise<RemainingPages<ExperimentListRow>> {
   const read = await loadRemainingPages<ExperimentListRow>({
@@ -47,5 +53,5 @@ export async function readFurtherExperimentPages({
       }));
     },
   });
-  return read.failed ? { rows: [...read.rows, ...kept], failed: true } : read;
+  return read.failed ? { rows: withoutRepeats([...read.rows, ...kept()]), failed: true } : read;
 }

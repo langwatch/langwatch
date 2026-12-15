@@ -416,4 +416,59 @@ describe("given run hints while a search is open", () => {
     expect(screen.getByText("Zulu one")).toBeTruthy();
     stop();
   });
+
+  /** One hint, with the page at `failing` failing its read. */
+  async function hintWithFailure({ client, failing }: { client: QueryClient; failing?: number }) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { send, stop } = followHints(client);
+    if (failing !== undefined) db.failOnce.add(failing);
+    await act(async () => {
+      send();
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    vi.useRealTimers();
+    return stop;
+  }
+
+  /** @scenario A page that fails keeps what was read and can be tried again */
+  it("shows the newer of two copies of a row when a re-read fails part way", async () => {
+    db.rows = named(fill(500), "e150", "Zulu old");
+    const { client } = await open({ term: "zulu" });
+    await screen.findByText("Zulu old");
+    await settled();
+    db.rows = named(db.rows, "e150", "Zulu new");
+    const stop = await hintWithFailure({ client, failing: 200 });
+    await screen.findByText("Couldn't read every experiment");
+    expect(screen.getByText("Zulu new")).toBeTruthy();
+    expect(screen.queryByText("Zulu old")).toBeNull();
+    stop();
+  });
+
+  /** @scenario A read hint refetches the first page of a search, not every page together */
+  it("drops the later pages once the list fits one page", async () => {
+    db.rows = named(fill(500), "e450", "Zulu one");
+    const { client } = await open({ term: "zulu" });
+    await screen.findByText("Zulu one");
+    await settled();
+    db.rows = named(fill(80), "e5", "Zulu two");
+    const stop = await hintWithFailure({ client });
+    await screen.findByText("Zulu two");
+    expect(screen.queryByText("Zulu one")).toBeNull();
+    stop();
+  });
+
+  /** @scenario A page that fails keeps what was read and can be tried again */
+  it("does not bring back a row deleted while a failing re-read was on its way", async () => {
+    db.rows = named(fill(500), "e450", "Zulu one");
+    const { client } = await open({ term: "zulu" });
+    await screen.findByText("Zulu one");
+    await settled();
+    const release = holdAt(200);
+    const stop = await hintWithFailure({ client, failing: 200 });
+    act(() => doubles.deleted?.onSuccess(undefined, { experimentId: "e450" }));
+    release();
+    await screen.findByText("Couldn't read every experiment");
+    expect(screen.queryByText("Zulu one")).toBeNull();
+    stop();
+  });
 });
