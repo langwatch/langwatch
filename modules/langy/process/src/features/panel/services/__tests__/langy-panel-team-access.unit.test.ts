@@ -20,11 +20,11 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
+import { lapsingTurnAccess } from "../../../../__tests__/support/langy-lapsing-turn-access.ts";
 import { memoryWithConversations } from "../../../../__tests__/support/langy-stored-conversations.ts";
 import { conversationDetail } from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyConversationCommands } from "../../../../eventing/langy-conversation.commands.ts";
 import { LangyDeleteConfirmationMemoryRepository } from "../../../../repositories/memory/memory.langy-delete-confirmation.repository.ts";
-import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import { LangyTeamAccessService } from "../../../../services/langy-team-access.service.ts";
 import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
 import type { LangyService } from "../../../../services/langy.service.ts";
@@ -40,6 +40,8 @@ const PROJECT_ID = "project_1";
 const ORGANIZATION_ID = "org_1";
 const MEMBER = { userId: "member_1", name: "Ada", email: null };
 const TEAMMATE = "member_2";
+/** Who started the team conversation the card clicks happen in. */
+const STARTER = "starter_1";
 const LITE = { userId: "lite_1", name: "Lin", email: null };
 const VIEWER = { userId: "viewer_1", name: "Vic", email: null };
 
@@ -325,11 +327,12 @@ describe("LangyPanelConversationService.createConversationTurn", () => {
 });
 
 /**
- * A confirmation card Langy raised in a team conversation on a turn the teammate started, and a
- * click on its Yes arriving as someone's next message.
+ * A confirmation card Langy raised in a team conversation on a turn `turnStartedBy` sent, a click
+ * on its Yes arriving as someone's next message, and a clock the card and turn access share.
  */
-async function teamCardClick() {
-  const clock = () => 1_760_000_000_000;
+async function teamCardClick({ turnStartedBy = TEAMMATE }: { turnStartedBy?: string } = {}) {
+  let at = 1_760_000_000_000;
+  const clock = () => at;
   const card = deleteConfirmationFixture({
     store: memorySessionState({ now: clock }),
     confirmations: LangyDeleteConfirmationMemoryRepository.create({ now: clock }),
@@ -339,17 +342,21 @@ async function teamCardClick() {
   await card.bindKey("turn1", "turn_1");
   await card.deleteEvaluator("ev_toxicity");
   const { waitId } = await card.cardFor("ev_toxicity");
-  const { turnAccess } = MemoryLangyRepositories.create();
+  const turnAccess = lapsingTurnAccess({ now: clock });
   await turnAccess.grant({
     projectId: PROJECT_ID,
     conversationId: card.conversationId,
     turnId: "turn_1",
-    userId: TEAMMATE,
+    userId: turnStartedBy,
   });
   const service = panel({
     langy: createApiFixture<LangyPanelConversationMembers["langy"]>({
-      findByIdVisible: async () =>
-        conversationDetail({ id: card.conversationId, isOwn: false, visibility: "team" }),
+      findByIdVisible: async ({ userId }) =>
+        conversationDetail({
+          id: card.conversationId,
+          isOwn: userId === STARTER,
+          visibility: "team",
+        }),
       startConversationTurn: async () => ({
         conversationId: card.conversationId,
         turnId: "turn_2",
@@ -378,7 +385,10 @@ async function teamCardClick() {
         },
       ],
     });
-  return { card, clickYesAs };
+  const waitMinutes = (minutes: number) => {
+    at += minutes * 60_000;
+  };
+  return { card, clickYesAs, waitMinutes };
 }
 
 describe("LangyPanelConversationService.continueConversationTurn", () => {
@@ -394,6 +404,33 @@ describe("LangyPanelConversationService.continueConversationTurn", () => {
       });
     });
 
+    describe("when that teammate's click arrives fourteen minutes after they sent the turn", () => {
+      /** @scenario "A team member's click on a card of a turn they started still counts after fourteen minutes" */
+      it("still counts the click, so Langy's delete runs", async () => {
+        const { card, clickYesAs, waitMinutes } = await teamCardClick();
+
+        // Past the stream's five minutes, before the card's record lapses at fifteen.
+        waitMinutes(14);
+        await clickYesAs(TEAMMATE);
+
+        expect((await card.deleteEvaluator("ev_toxicity")).status).toBe(200);
+      });
+    });
+
+    describe("when the conversation's starter clicks", () => {
+      /** @scenario "The starter's click on a card of a teammate's turn counts nothing" */
+      it("counts nothing, so the delete is still refused", async () => {
+        const { card, clickYesAs } = await teamCardClick();
+
+        await clickYesAs(STARTER);
+
+        expect(await card.deleteEvaluator("ev_toxicity")).toMatchObject({
+          status: 409,
+          body: { code: "langy_confirmation_required" },
+        });
+      });
+    });
+
     describe("when a team member who did not start that turn clicks", () => {
       /** @scenario "A team member's click on a card of a turn they started counts" */
       it("counts nothing, so the delete is still refused", async () => {
@@ -405,6 +442,19 @@ describe("LangyPanelConversationService.continueConversationTurn", () => {
           status: 409,
           body: { code: "langy_confirmation_required" },
         });
+      });
+    });
+  });
+
+  describe("given a card on a turn the starter sent in their team conversation", () => {
+    describe("when the starter's click arrives as their next message", () => {
+      /** @scenario "The starter's click on a card of a teammate's turn counts nothing" */
+      it("counts the click, so Langy's delete runs", async () => {
+        const { card, clickYesAs } = await teamCardClick({ turnStartedBy: STARTER });
+
+        await clickYesAs(STARTER);
+
+        expect((await card.deleteEvaluator("ev_toxicity")).status).toBe(200);
       });
     });
   });

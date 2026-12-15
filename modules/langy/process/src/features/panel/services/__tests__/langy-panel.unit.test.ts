@@ -6,6 +6,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { lapsingTurnAccess } from "../../../../__tests__/support/langy-lapsing-turn-access.ts";
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import type { LangyService } from "../../../../services/langy.service.ts";
 import { LangyUiActionPageService } from "../../../ui-action/services/langy-ui-action-page.service.ts";
@@ -275,5 +276,36 @@ describe("LangyPanelTurnStreamService", () => {
     await expect(service.watchTurnStream(turn).next()).rejects.toThrow("buffer opened");
     expect(openBuffer).toHaveBeenCalledOnce();
     expect(findByIdVisible).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A former team member cannot keep watching their own turn" */
+  it("answers its actor with not found once they are off the team six minutes on", async () => {
+    let at = 1_760_000_000_000;
+    const turnAccess = lapsingTurnAccess({ now: () => at });
+    await turnAccess.grant({
+      projectId,
+      conversationId: turn.conversationId,
+      turnId: turn.turnId,
+      userId: caller.userId,
+    });
+    const openBuffer = vi.fn<LangyPanelTurnStreamMembers["openBuffer"]>(() => {
+      throw new Error("buffer opened");
+    });
+    const service = LangyPanelTurnStreamService.create({
+      access: access(),
+      // Off the team: their team conversation no longer reads as visible to them.
+      langy: createApiFixture<LangyPanelTurnStreamMembers["langy"]>({
+        findByIdVisible: async () => null,
+      }),
+      turnAccess,
+      openBuffer,
+    });
+
+    at += 6 * 60_000;
+
+    await expect(service.watchTurnStream(turn).next()).rejects.toMatchObject({
+      code: "langy_conversation_not_found",
+    });
+    expect(openBuffer).not.toHaveBeenCalled();
   });
 });

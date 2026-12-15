@@ -360,20 +360,39 @@ Feature: Team and private Langy conversations
       When they type @
       Then no person is suggested
 
-    @unit
+    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: A teammate's turn notifies the teammate who sent it, not the starter
       Given a team member who did not start a team conversation sent a message in it
       When Langy finishes a long answer to it, or a card of that turn waits on them
       Then the push goes to the team member who sent the message
       And the starter of the conversation gets none for it
 
-    @unit
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: A team member's click on a card of a turn they started counts
       Given a team member who did not start a team conversation sent a message in it
       And Langy showed a confirmation card in that turn
       When their click on the card arrives as their next message
       Then the click counts
       And the same click from a team member who did not send that turn counts nothing
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: The starter's click on a card of a teammate's turn counts nothing
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When the starter of the conversation clicks the card
+      Then the click counts nothing
+      And the starter's click on a card of a turn they sent counts
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's click on a card of a turn they started still counts after fourteen minutes
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When their click on the card arrives as their next message fourteen minutes after they sent it
+      Then the click counts
 
   Rule: A team member holds every permission the team key holds, asked live
 
@@ -471,7 +490,16 @@ Feature: Team and private Langy conversations
       And the starter stops the answer
       Then the answer is stopped
 
-    @unit
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn six minutes in when their membership check fails
+      Given Langy has been answering the starter of a team conversation for six minutes
+      When asking their membership fails
+      And the starter stops the answer
+      Then the answer is stopped
+
+    # Assumed in ADR-232, decision 9 (3-second Stop cap): waits for the product owner's sign-off.
+    @unit @pending-signoff
     Scenario: A membership check that does not answer in time counts as one that failed
       Given Langy is answering in a team conversation
       When asking membership does not answer within a few seconds while someone stops the answer
@@ -595,6 +623,12 @@ Feature: Team and private Langy conversations
       When they list or open their conversations
       Then the team conversation shows when it was started, not when the team was last active
       And it does not say whether a turn is running in it
+
+    @unit
+    Scenario: A former team member cannot keep watching their own turn
+      Given a team member sent a message in a team conversation
+      When they lose team access and attach to that turn's answer six minutes later
+      Then they are answered as for a missing conversation
 
   Rule: Team turns run on the project's key, private turns on the person's
 
