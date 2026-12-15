@@ -145,12 +145,12 @@ describe("verdictOf", () => {
   });
 
   /** @scenario The noise test runs over the scored items */
-  it("reads 90% against 70% on 20 scored items of 200 as noise", () => {
+  it("reads 90% against 68% on 20 scored items of 200 as noise", () => {
     const sparse = (id: string, rate: number) =>
       columnOf({
         id,
         run: runOf({ evaluators: { c: { name: "correct", passed: rate, decided: 20 } } }),
       });
-    expect(verdict([sparse("a", 0.9), sparse("b", 0.7)])).toEqual({ status: "tie" });
+    expect(verdict([sparse("a", 0.9), sparse("b", 0.68)])).toEqual({ status: "tie" });
   });
 });

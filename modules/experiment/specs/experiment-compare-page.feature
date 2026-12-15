@@ -171,7 +171,7 @@ Feature: The experiments list compares several experiments side by side
 
   @unit
   Scenario: The noise test runs over the scored items
-    Given two experiments that ran 200 items each, of which 20 were scored, at 90% and 70%
+    Given two experiments that ran 200 items each, of which 20 were scored, at 90% and 68%
     When the verdict is read
     Then it reads no clear winner
 

@@ -35,12 +35,11 @@ const GRID_CSS = {
     verticalAlign: "top",
     borderColor: "var(--chakra-colors-border-muted)",
   },
+  "& th": { textTransform: "none", letterSpacing: "normal" },
   "& thead th": {
     fontSize: "xs",
     fontWeight: "medium",
     color: "var(--chakra-colors-fg-muted)",
-    textTransform: "none",
-    letterSpacing: "normal",
     verticalAlign: "bottom",
   },
   "& tbody th": {
