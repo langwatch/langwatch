@@ -12,24 +12,23 @@ import {
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { HttpInstantEvalLlmJudgeChannel } from "../../channels/http/http.instant-eval-llm-judge.channel.ts";
 import { checkAnswerText } from "./answer-check.ts";
+import { checkAnswerInput } from "./answer-input-check.ts";
 import {
   type DecisionBadCase,
   FAKE_UPSTREAMS,
   installReply,
   type LlmBadCase,
-  type LlmFake,
+  MODEL,
 } from "./fake-upstreams.ts";
 import { objectSchema } from "./fixture-types.ts";
-import { INSTRUCTIONS, QUESTION_ID } from "./run-constants.ts";
-import {
-  isSameVerdict,
-  runDecisionKind,
-  runLlmKind,
-  type RunOutcome,
-  writeAndCheck,
-} from "./run-fixture.ts";
+import { llmJudgeOnFake } from "./llm-judge-on-fake.ts";
+import { INSTRUCTIONS, QUESTION_ID, TOOL } from "./run-constants.ts";
+import { runDecisionKind } from "./run-decision-kind.ts";
+import { runLlmKind } from "./run-llm-kind.ts";
+import type { RunOutcome } from "./run-outcome.ts";
+import { isSameVerdict } from "./same-verdict.ts";
+import { writeAndCheck } from "./write-and-check.ts";
 
 const SCHEMA = objectSchema({
   properties: {
@@ -42,10 +41,13 @@ const SCHEMA = objectSchema({
 });
 const GOOD = { reasoning: "It answers the question.", score: 0.9, passed: true };
 
-const BOOLEAN_SCHEMA = objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] });
+const BOOLEAN_SCHEMA = objectSchema({
+  properties: { ok: { type: "boolean", description: "True when the reply is polite." } },
+  required: ["ok"],
+});
 const ENUM_SCHEMA = objectSchema({
-  properties: { tone: { enum: ["warm", "cold"] } },
-  required: ["tone"],
+  properties: { label: { enum: ["warm", "cold"] } },
+  required: ["label"],
 });
 
 const KINDS = Object.keys(FAKE_UPSTREAMS) as InstantEvalJudgeBackendKind[];
@@ -69,6 +71,17 @@ async function fresh(): Promise<MockAgent> {
   agent.disableNetConnect();
   return agent;
 }
+
+/** One call of the OpenAI channel with `schema` as the forced tool. */
+const callOf = (schema: Record<string, unknown>) => ({
+  wire: "openai_responses" as const,
+  model: MODEL,
+  system: "s",
+  user: "u",
+  tools: [{ name: TOOL, description: "d", parameters: schema }],
+  forcedTool: TOOL,
+  timeoutMs: 5_000,
+});
 
 const failed = (failure: string): RunOutcome => ({ outcome: "failed", failure }) as RunOutcome;
 
@@ -120,6 +133,48 @@ describe("a bad answer from an LLM kind", () => {
   });
 });
 
+describe("a number too large for JSON in an LLM's answer", () => {
+  const nullable = objectSchema({
+    properties: { verdict: { type: "string" }, reasoning: { type: ["string", "null"] } },
+    required: ["verdict", "reasoning"],
+  });
+
+  /** @scenario "A bad answer is caught and never passed on as valid" */
+  it("is never turned into the null the schema allows", async () => {
+    const { channel, fake } = llmJudgeOnFake({ kind: "openai_responses", agent });
+    const call = {
+      type: "function_call",
+      name: TOOL,
+      arguments: '{"verdict":"faithful","reasoning":1e400}',
+    };
+    installReply({ agent, fake, reply: { status: 200, body: { output: [call] } } });
+    const answer = await channel.call(callOf(nullable));
+    if (answer.outcome !== "answered") throw new Error("not answered");
+    expect(checkAnswerInput({ schema: nullable, input: answer.input })).toEqual({
+      outcome: "failed",
+      failure: "not_json",
+    });
+  });
+
+  it.each([
+    ["at the top", { verdict: "faithful", reasoning: Number.POSITIVE_INFINITY }],
+    ["deep down", { verdict: "faithful", reasoning: null, more: [{ n: Number.NaN }] }],
+  ])("fails %s", (_name, input) => {
+    expect(checkAnswerInput({ schema: nullable, input })).toEqual({
+      outcome: "failed",
+      failure: "not_json",
+    });
+  });
+
+  it("leaves a real null valid", () => {
+    const input = { verdict: "faithful", reasoning: null };
+    expect(checkAnswerInput({ schema: nullable, input })).toEqual({
+      outcome: "valid",
+      json: input,
+    });
+  });
+});
+
 describe("a bad answer from a decision kind", () => {
   const cases: DecisionBadCase[] = [
     "broken_json",
@@ -143,7 +198,7 @@ describe("a bad answer from a decision kind", () => {
         expect(["no_answer", "channel_failed"]).toContain(
           run.outcome.outcome === "failed" ? run.outcome.failure : "",
         );
-        expect(run.log.bodies.length).toBeGreaterThan(0);
+        expect(run.log?.bodies.length).toBeGreaterThan(0);
       }
     }
   });
@@ -185,7 +240,7 @@ describe("the controls", () => {
     expect(isSameVerdict({ json: { ok: false }, verdictField: "ok", decision })).toBe(false);
     const labelled = { label: "warm" };
     expect(
-      isSameVerdict({ json: { tone: "cold" }, verdictField: "tone", decision: labelled }),
+      isSameVerdict({ json: { label: "cold" }, verdictField: "label", decision: labelled }),
     ).toBe(false);
   });
 
@@ -248,32 +303,20 @@ describe("what the tool-call reader does today with a cut-off answer", () => {
   );
 
   it("reads an incomplete OpenAI call with empty arguments as an empty object", async () => {
-    const fake = FAKE_UPSTREAMS.openai_responses as LlmFake;
+    const { channel, fake } = llmJudgeOnFake({ kind: "openai_responses", agent });
     installReply({
-      agent: await fresh(),
+      agent,
       fake,
       reply: {
         status: 200,
         body: {
           status: "incomplete",
           incomplete_details: { reason: "max_output_tokens" },
-          output: [{ type: "function_call", name: "answer", arguments: "" }],
+          output: [{ type: "function_call", name: TOOL, arguments: "" }],
         },
       },
     });
-    const answer = await HttpInstantEvalLlmJudgeChannel.create({
-      keys: { openai_responses: "fake-key" },
-      dispatcher: agent,
-      logger: { warn: () => undefined },
-    }).call({
-      wire: "openai_responses",
-      model: "fake-model",
-      system: "s",
-      user: "u",
-      tools: [{ name: "answer", description: "d", parameters: LOOSE }],
-      forcedTool: "answer",
-      timeoutMs: 5_000,
-    });
+    const answer = await channel.call(callOf(LOOSE));
     expect(answer).toMatchObject({ outcome: "answered", input: {} });
   });
 });

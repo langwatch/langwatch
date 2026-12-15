@@ -11,10 +11,15 @@ import { OPENAI_FIXTURES } from "./openai.fixtures.ts";
 import { PROMPTFOO_FIXTURES } from "./promptfoo.fixtures.ts";
 import { RAGAS_FIXTURES } from "./ragas.fixtures.ts";
 import { SCENARIO_FIXTURES } from "./scenario.fixtures.ts";
+import { INVALID_REFUSED, WRONG_FILL_REFUSED } from "./wrong-fill-refused.fixtures.ts";
+import { WRONG_FILL_RIGHT } from "./wrong-fill-right.fixtures.ts";
 
 export const HAND_MADE_FIXTURES: readonly SchemaFixture[] = [
   ...HAND_MADE_FITS,
   ...HAND_MADE_REFUSED,
+  ...WRONG_FILL_RIGHT,
+  ...WRONG_FILL_REFUSED,
+  ...INVALID_REFUSED,
 ];
 
 export const REAL_FIXTURES: readonly SchemaFixture[] = [

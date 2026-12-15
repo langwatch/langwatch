@@ -3,39 +3,19 @@
  * Every refusal must send zero requests, and a run stops before a call that could pass its cap.
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
-import { instantEvalJudgeRoutePricingSchema } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syntheticRouteTable } from "../support/instant-eval-judge-route.test-fakes.ts";
 import { FAKE_UPSTREAMS, installReply, type UpstreamLog } from "./fake-upstreams.ts";
 import { HAND_MADE_FITS } from "./hand-made-fits.fixtures.ts";
-import {
-  LIVE_CEILING_USD,
-  type LiveCall,
-  type LiveSendResult,
-  planLiveCalls,
-  readLiveSwitches,
-  runLiveCalls,
-  startLiveRun,
-} from "./live-run.ts";
-import { TOOL } from "./run-constants.ts";
+import { LIVE_PRICING } from "./live-pricing.fixtures.ts";
+import { startLiveRun } from "./live-run.ts";
+import { LIVE_CEILING_USD, TOOL } from "./run-constants.ts";
 
 const TABLE = JSON.parse(JSON.stringify(syntheticRouteTable())) as ReturnType<
   typeof syntheticRouteTable
 >;
-
-const PRICING = {
-  version: "test",
-  backends: {
-    "decision-a": { usdPerMillionInputTokens: 0.1 },
-    "decision-b": { usdPerMillionInputTokens: 0.042 },
-    "llm-a": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0.5 },
-    "llm-b": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0.5 },
-  },
-};
-
-const PARSED_PRICING = instantEvalJudgeRoutePricingSchema.parse(PRICING);
 
 const KEYS = {
   JEV_API_KEY: "fake-jev-key-0001",
@@ -46,7 +26,7 @@ const KEYS = {
 
 const FULL_ENV = {
   INSTANT_EVAL_JUDGE_ROUTES: JSON.stringify(TABLE),
-  INSTANT_EVAL_JUDGE_PRICING: JSON.stringify(PRICING),
+  INSTANT_EVAL_JUDGE_PRICING: JSON.stringify(LIVE_PRICING),
   ...KEYS,
 };
 
@@ -102,7 +82,7 @@ describe("the live run refuses before it sends", () => {
     ...FULL_ENV,
     INSTANT_EVAL_JUDGE_PRICING: JSON.stringify({
       version: "t",
-      backends: { "llm-a": PRICING.backends["llm-a"] },
+      backends: { "llm-a": LIVE_PRICING.backends["llm-a"] },
     }),
   };
 
@@ -143,17 +123,6 @@ describe("the live run refuses before it sends", () => {
     expect(printed).toEqual(["live run refused: CI is set: the live run never runs in CI"]);
     expect(requests()).toBe(0);
   });
-
-  it("reads a good switch and a cap equal to the ceiling", () => {
-    expect(readLiveSwitches({ argv: ["--live", "--max-usd=5"], env: {} })).toEqual({
-      outcome: "ok",
-      maxUsd: 5,
-    });
-    expect(readLiveSwitches({ argv: ["--live", "--max-usd", "0.25"], env: {} })).toEqual({
-      outcome: "ok",
-      maxUsd: 0.25,
-    });
-  });
 });
 
 describe("the cost of a run", () => {
@@ -167,22 +136,6 @@ describe("the cost of a run", () => {
     );
     expect(printed[1]).toBe("live run refused: the worst case of the whole run is over the cap");
     expect(requests()).toBe(0);
-  });
-
-  it("plans a call per decision backend and two per LLM backend for a fitting schema", () => {
-    const calls = planLiveCalls({ table: TABLE, pricing: PARSED_PRICING, corpus: ONE_FIXTURE });
-    expect(calls.map((call) => `${call.backend}:${call.role}`)).toEqual([
-      "decision-a:direct",
-      "decision-b:direct",
-      "llm-a:schema",
-      "llm-a:direct",
-      "llm-b:schema",
-      "llm-b:direct",
-    ]);
-    expect(calls.every((call) => call.worstNanoUsd >= call.expectedNanoUsd)).toBe(true);
-    const jev = calls.find((call) => call.backend === "decision-b");
-    const decisions = calls.find((call) => call.backend === "decision-a");
-    expect(jev && decisions && jev.worstNanoUsd / jev.expectedNanoUsd).toBeGreaterThan(1);
   });
 
   it("completes a run on fakes, within the cap, and prints no answer text", async () => {
@@ -271,50 +224,23 @@ describe("calls that go wrong", () => {
     expect(table.slice(1).every((line) => line.includes("| false |"))).toBe(true);
     expect(printed.at(-1)).toMatch(/^spent: [\d.]+ USD$/);
   });
-});
 
-describe("the loop", () => {
-  const call = (worstNanoUsd: number, id: string): LiveCall => ({
-    fixtureId: id,
-    backend: "llm-a",
-    kind: "anthropic_messages",
-    role: "schema",
-    expectedNanoUsd: 1,
-    worstNanoUsd,
-  });
-  const noUsage: LiveSendResult = { conforms: true };
-
-  /** @scenario "The live run stops before a call that could pass the cap" */
-  it("stops before a call whose worst case would pass the cap, charging an unread call in full", async () => {
-    const sent: string[] = [];
-    const report = await runLiveCalls({
-      calls: [call(600_000_000, "a"), call(600_000_000, "b"), call(1, "c")],
-      capUsd: 1,
-      pricing: PARSED_PRICING,
-      send: async (one) => {
-        sent.push(one.fixtureId);
-        return noUsage;
-      },
-    });
-    expect(sent).toEqual(["a"]);
-    expect(report.outcome).toBe("stopped");
-    expect(report.outcome === "stopped" && report.before.fixtureId).toBe("b");
-    expect(report.spentUsd).toBeCloseTo(0.6, 9);
-  });
-
-  it("keeps going while what was read leaves room, and charges what was reported", async () => {
-    const sent: string[] = [];
-    const report = await runLiveCalls({
-      calls: [call(600_000_000, "a"), call(600_000_000, "b")],
-      capUsd: 1,
-      pricing: PARSED_PRICING,
-      send: async (one) => {
-        sent.push(one.fixtureId);
-        return { conforms: true, usage: { inputTokens: 1_000, outputTokens: 100 } };
-      },
-    });
-    expect(sent).toEqual(["a", "b"]);
-    expect(report.outcome).toBe("completed");
-    expect(report.spentUsd).toBeLessThan(0.001);
+  /** @scenario "The live run charges the worst case when a priced count was not read" */
+  it("charges a call that reported input tokens alone more than one that reported both", async () => {
+    const spentWith = async (usage: object) => {
+      await agent.close();
+      agent = new MockAgent();
+      agent.disableNetConnect();
+      printed = [];
+      for (const fake of Object.values(FAKE_UPSTREAMS)) {
+        const body = fake.family === "llm" ? { output: [], content: [], usage } : {};
+        installReply({ agent, fake, reply: { status: 200, body } });
+      }
+      await start();
+      return Number(printed.at(-1)?.match(/spent: ([\d.]+) USD/)?.[1]);
+    };
+    const worst = Number((await spentWith({}), printed[0]?.match(/worst case: ([\d.]+) USD/)?.[1]));
+    expect(await spentWith({ input_tokens: 100 })).toBeCloseTo(worst, 3);
+    expect(await spentWith({ input_tokens: 100, output_tokens: 10 })).toBeLessThan(worst / 2);
   });
 });

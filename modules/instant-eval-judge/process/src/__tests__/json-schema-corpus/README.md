@@ -11,7 +11,7 @@ It proves our mapping and our checking. For each fixture and each of the five ba
 real HTTP channel talks to a fake upstream (undici `MockAgent`, network disabled), the answer is
 written out as JSON, parsed, checked against the caller's own schema with ajv, compared with the
 JSON written by hand beside the fixture, and its verdict compared with the one the backend gave.
-Bad answers (broken JSON, wrong type, missing field, prose, refusal, cut-off) end in a named failure,
+Bad answers (broken JSON, wrong type, missing field, prose, refusal, cut-off, a number too large for JSON) end in a named failure,
 never a valid result, and two controls (a flipped verdict, a fill with a wrong field) show the
 checks can fail.
 
@@ -21,17 +21,21 @@ Streaming is not covered: no judge backend streams. `format` is an annotation he
 
 ## Files
 
-| File                                                                  | What it holds                                                                                                            |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `fixture-types.ts`                                                    | The fixture type: schema, source, expected decision, hand-written examples                                               |
-| `hand-made-*.fixtures.ts`                                             | 79 hand-made schemas: 20 that fit, 59 that are refused, 12 no tool call can take                                         |
-| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | 23 real schemas, pinned                                                                                                  |
-| `corpus.ts`                                                           | The joined list. Tests pin its size and the ids of each source                                                           |
-| `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one   |
-| `answer-check.ts`                                                     | Text, parsed JSON, ajv, then a named failure: `no_answer`, `not_json`, `schema_not_checkable` or `does_not_match_schema` |
-| `run-fixture.ts`                                                      | Runs a fixture on a kind through the real channel                                                                        |
-| `live-run.ts`, `run-live.ts`                                          | The opt-in live mode                                                                                                     |
-| `THIRD-PARTY-NOTICES.md`                                              | Licences of the real sources                                                                                             |
+| File                                                                  | What it holds                                                                                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fixture-types.ts`                                                    | The fixture type: schema, instructions, source, expected decision, hand-written examples                                                   |
+| `hand-made-*.fixtures.ts`                                             | Hand-made schemas that fit and that are refused                                                                                            |
+| `wrong-fill-*.fixtures.ts`                                            | Pairs of instructions and schema where a wrong fill is conceivable: refused, or right                                                      |
+| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | The real schemas                                                                                                                           |
+| `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one                     |
+| `answer-check.ts`, `answer-input-check.ts`                            | Text or a tool's input, parsed JSON, ajv, then a named failure: `no_answer`, `not_json`, `schema_not_checkable` or `does_not_match_schema` |
+| `run-decision-kind.ts`, `run-llm-kind.ts`, `ask-llm-directly.ts`      | Run a fixture on a kind through the real channel                                                                                           |
+| `live-*.ts`, `run-live.ts`                                            | The opt-in live mode                                                                                                                       |
+| `THIRD-PARTY-NOTICES.md`                                              | Licences of the real sources                                                                                                               |
+
+The rule on the corpus and the live run's cost are unit tests. The suites that go through the HTTP
+channels are integration tests: `pnpm --filter @langwatch/instant-eval-judge-process test:integration src/__tests__/json-schema-corpus`
+runs them alone, and they need no datastore.
 
 ## Real schemas
 
@@ -42,10 +46,11 @@ outside the checkout, `python -I`), and `derivedBy` on each fixture says how. De
 that import only `typing` and `pydantic` were run whole; for Ragas and the Cookbook only the
 class definitions were run, taken with `ast`, with Pydantic and `typing` as their whole namespace.
 
-**3 of the 23 real schemas fit (13%)**, all from DeepEval: a 4-way choice, a yes or no, and a
-two-way verdict with an optional reason. The other 20 ask for reasoning text, a nested value, a
-bare integer or a reference, which a decision cannot write. That is the rule working: a refusal
-costs one LLM call, a wrong guess is valid JSON with a wrong value that nobody catches.
+**1 of the 23 real schemas fits**: DeepEval's two-way `faithful` or `unfaithful` verdict with an
+optional reason. Two more are only a verdict and are refused because nothing says what it means: a
+bare `on_topic` boolean, and an `answer` of `A` to `D`. The other 20 ask for reasoning text, a nested
+value, a bare number or a reference, which a decision cannot write. That is the rule working: a
+refusal costs one LLM call, a wrong guess is valid JSON with a wrong value that nobody catches.
 
 | Source                               | In the corpus | Licence    |
 | ------------------------------------ | ------------- | ---------- |
@@ -77,7 +82,7 @@ costs one LLM call, a wrong guess is valid JSON with a wrong value that nobody c
 
 The tool-call reader ignores Anthropic's `stop_reason` and Gemini's `finishReason`, and reads an
 OpenAI call with empty arguments as `{}`. A cut-off answer that still satisfies a loose schema (all
-fields optional) therefore passes our check. `json-schema-bad-answers.unit.test.ts` pins this as
+fields optional) therefore passes our check. `json-schema-bad-answers.integration.test.ts` pins this as
 today's behaviour, one test per wire. The endpoint's author needs to know before trusting a
 tool-call answer, and should check it against the caller's original schema (the Gemini wire drops
 `$schema` and `additionalProperties`).
@@ -102,7 +107,8 @@ Worst case per call: a token per UTF-8 byte of the request body, at the dearer o
 long-context input rates, plus the whole output cap (the backend's own, at most 4,000), and five
 sends for the hosted classifier, which may retry. Calls run one at a time; before each, the run
 stops if the spend plus that call's worst case would pass the cap; after each, it adds what the
-call reported, or its whole worst case when usage was not read. The result is a table by fixture,
+call reported, or its whole worst case when the input tokens, or output tokens that have a price, were
+not read. The result is a table by fixture,
 backend and role (conforms, same verdict, cost) with no answer text. "Same verdict" compares the
 schema call with the direct question on an LLM backend, and is reported, not failed: a model may
 answer differently twice.
@@ -125,7 +131,7 @@ the run refuses to start, which is the guard working.
 ## CI
 
 No workflow changed. `langwatch-app-ci.yml` runs on `modules/**`, and `package-suites` runs each
-package's `test` script, so the three suites here run whenever the contract, the judge module or
+package's `test` and `test:integration` scripts, so the suites here run whenever the contract, the judge module or
 the corpus changes. `nx show projects --affected --files=<file>` lists
 `@langwatch/instant-eval-judge-process` for a contract file (the rule), for `corpus.ts` and for a
 process rule, and `nx.json` gives `test` the input `^runtimeReads`, so a contract change also
@@ -133,5 +139,6 @@ invalidates the cached process suite. `corpus:live` is not a script name `packag
 One caveat: a **draft** pull request skips `package-suites`, so the corpus runs once the pull
 request is ready for review.
 
-Note: that a refused schema sends zero requests holds by design (a refused schema has no question
-to send). The tests confirm the design, they do not observe an accident.
+The rule gives a refused schema no question, so there is nothing to send to a decision backend. No
+test here claims more: that the endpoint sends none is for the endpoint's own test. An LLM backend
+does get refused schemas, which is where they belong.

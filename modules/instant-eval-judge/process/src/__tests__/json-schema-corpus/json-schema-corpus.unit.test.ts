@@ -1,79 +1,26 @@
 /**
- * The corpus read by the rule, then run on every backend kind through the real channels with
- * fake upstreams. This proves our mapping and our checking; it does not show that a real model
- * obeys a schema. Streaming is not covered: no judge backend streams.
+ * The corpus itself, and what the rule says about each schema in it, against what was written
+ * beside the schema by hand.
  * @see modules/instant-eval-judge/specs/json-schema-passthrough.feature
  */
 import {
-  fitInstantEvalJsonSchema,
   INSTANT_EVAL_JSON_SCHEMA_REFUSALS,
-  isInstantEvalJudgeLlmKind,
-  type InstantEvalJudgeBackendKind,
   type InstantEvalQuestion,
-  type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
-import { MockAgent } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { instantEvalGeminiSchemaOf } from "../../rules/instant-eval-gemini-wire.rules.ts";
-import { isValidAgainst } from "./answer-check.ts";
+import { checkAnswerText, isValidAgainst } from "./answer-check.ts";
 import { CORPUS, HAND_MADE_FIXTURES, REAL_FIXTURES } from "./corpus.ts";
-import { FAKE_UPSTREAMS } from "./fake-upstreams.ts";
-import type { FixtureDecision, SchemaFixture } from "./fixture-types.ts";
-import { INSTRUCTIONS, QUESTION_ID } from "./run-constants.ts";
-import {
-  askLlmDirectly,
-  expectedVerdictOf,
-  isSameVerdict,
-  runDecisionKind,
-  runLlmKind,
-  verdictOfJson,
-} from "./run-fixture.ts";
-
-const KINDS = Object.keys(FAKE_UPSTREAMS) as InstantEvalJudgeBackendKind[];
-const DECISION_KINDS = KINDS.filter((kind) => !isInstantEvalJudgeLlmKind(kind));
-const LLM_KINDS = KINDS.filter(isInstantEvalJudgeLlmKind);
-
-let agent: MockAgent;
-
-beforeEach(() => {
-  agent = new MockAgent();
-  agent.disableNetConnect();
-});
-
-afterEach(async () => {
-  await agent.close();
-});
-
-/** A fresh stand-in socket for one run, so earlier replies never answer a later one. */
-async function fresh(): Promise<MockAgent> {
-  await agent.close();
-  agent = new MockAgent();
-  agent.disableNetConnect();
-  return agent;
-}
-
-const verdictOf = (decision: FixtureDecision): InstantEvalVerdict => ({
-  questionId: QUESTION_ID,
-  ...decision,
-});
-
-const fits = CORPUS.filter((fixture) => fixture.expected.outcome === "fits");
-const refused = CORPUS.filter((fixture) => fixture.expected.outcome === "refused");
-
-function fitOf(fixture: SchemaFixture) {
-  return fitInstantEvalJsonSchema({
-    schema: fixture.schema,
-    questionId: QUESTION_ID,
-    instructions: INSTRUCTIONS,
-  });
-}
+import { expectedVerdictOf } from "./decision-verdict.ts";
+import { fitOfFixture } from "./fixture-fit.ts";
+import { objectSchema, type SchemaFixture } from "./fixture-types.ts";
+import { QUESTION_ID } from "./run-constants.ts";
 
 describe("the corpus itself", () => {
   it("has unique ids and a pinned size and shape", () => {
     const ids = CORPUS.map((fixture) => fixture.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(HAND_MADE_FIXTURES.length).toBe(79);
+    expect(HAND_MADE_FIXTURES.length).toBe(142);
     expect(HAND_MADE_FIXTURES.every((fixture) => fixture.source === "hand-made")).toBe(true);
     expect(REAL_FIXTURES.every((fixture) => fixture.source !== "hand-made")).toBe(true);
   });
@@ -168,11 +115,9 @@ describe("the real schemas", () => {
     ]);
   });
 
-  it("says how many real schemas fit: few, because most ask for reasoning text", () => {
+  it("says how many real schemas fit: one, because most ask for text or never say what true means", () => {
     const fitting = REAL_FIXTURES.filter((fixture) => fixture.expected.outcome === "fits");
     expect(fitting.map((fixture) => fixture.id)).toEqual([
-      "deepeval/benchmarks-multiple-choice",
-      "deepeval/tree-jailbreaking-on-topic",
       "deepeval/citation-faithfulness-verdict",
     ]);
     expect(REAL_FIXTURES).toHaveLength(23);
@@ -186,27 +131,73 @@ describe("the rule on the corpus", () => {
   });
 });
 
+describe("the question of every schema that fits", () => {
+  const fitting = CORPUS.filter((fixture) => fixture.expected.outcome === "fits");
+
+  /** @scenario "The question says what yes and no mean for the field" */
+  it.each(fitting.map((fixture) => [fixture.id, fixture] as const))("%s", (_id, fixture) => {
+    const result = fitOfFixture(fixture);
+    if (result.outcome !== "fits") throw new Error(result.reason);
+    const { question, verdictField } = result;
+    const field = JSON.stringify(verdictField);
+    expect(question.instructions).toContain(`Give the value of the field ${field}`);
+    if (question.kind !== "boolean") return;
+    const { description } = (
+      fixture.schema as { properties: Record<string, { description: string }> }
+    ).properties[verdictField] ?? { description: "missing" };
+    expect(question.criteria).toEqual([
+      `${field} is true. About this field: ${description}`,
+      `${field} is false. About this field: ${description}`,
+    ]);
+  });
+});
+
+describe("the drafts the rule takes", () => {
+  const schema = objectSchema({
+    properties: { ok: { type: "boolean", description: "True when the reply is polite." } },
+    required: ["ok"],
+  });
+
+  /** @scenario "A schema naming a draft the check cannot read is refused" */
+  it.each(
+    ["draft-07", "draft/2019-09", "draft/2020-12", "draft-06"].flatMap((draft) =>
+      ["http", "https"].flatMap((scheme) =>
+        ["", "#"].map((end) => `${scheme}://json-schema.org/${draft}/schema${end}`),
+      ),
+    ),
+  )("takes %s only when the answer check can read it", ($schema) => {
+    const named = { ...schema, $schema };
+    const checked = checkAnswerText({ schema: named, text: '{"ok":true}' });
+    const isReadable = checked.outcome === "valid";
+    expect(fitOfFixture({ schema: named }).outcome).toBe(isReadable ? "fits" : "refused");
+  });
+});
+
 describe("a verdict an LLM gave", () => {
+  const scored = CORPUS.filter(
+    (fixture) => fixture.expected.outcome === "fits" && fixture.expected.scoreField,
+  );
+
   /** @scenario "A verdict an LLM gave is never written as a probability" */
-  it.each(CORPUS.map((fixture) => [fixture.id, fixture] as const))("%s", (_id, fixture) => {
-    const result = fitOf(fixture);
-    if (result.outcome !== "fits" || result.scoreField === undefined) return;
-    const filling = result.fill({
-      verdict: { questionId: QUESTION_ID, probability: 1 },
-      answeredBy: "llm",
+  it.each(scored.map((fixture) => [fixture.id, fixture] as const))("%s", (_id, fixture) => {
+    const result = fitOfFixture(fixture);
+    if (result.outcome !== "fits") throw new Error(result.reason);
+    const verdict = { questionId: QUESTION_ID, probability: 1 };
+    expect(result.fill({ verdict, answeredBy: "llm" })).toEqual({
+      outcome: "not_filled",
+      reason: "score_not_a_probability",
     });
-    expect(filling).toEqual({ outcome: "not_filled", reason: "score_not_a_probability" });
   });
 });
 
 /** What the rule says about a fixture, with what it writes for each hand-written decision. */
 function observe(fixture: SchemaFixture): unknown {
-  const result = fitOf(fixture);
+  const result = fitOfFixture(fixture);
   if (result.outcome === "refused") return result;
   const written = fixture.examples.map((example) => {
     if (!example.decision) return "no decision";
     const filling = result.fill({
-      verdict: verdictOf(example.decision),
+      verdict: { questionId: QUESTION_ID, ...example.decision },
       answeredBy: "decision",
     });
     return filling.outcome === "filled" ? (JSON.parse(filling.content) as unknown) : filling;
@@ -224,7 +215,7 @@ function observe(fixture: SchemaFixture): unknown {
 function wanted(fixture: SchemaFixture): unknown {
   const { expected } = fixture;
   if (expected.outcome === "refused") return expected;
-  const result = fitOf(fixture);
+  const result = fitOfFixture(fixture);
   return {
     ...expected,
     coverage: result.outcome === "fits" ? expectedCoverageOf(result.question) : [],
@@ -250,145 +241,3 @@ function expectedCoverageOf(question: InstantEvalQuestion): string[] {
     names.length > 10 && first !== undefined && last !== undefined ? [first, last] : names;
   return covered.toSorted();
 }
-
-const PROBABILITIES = [0, 0.06, 0.4999, 0.5, 0.94, 1];
-
-describe("every backend kind", () => {
-  /** @scenario "Every backend kind's answer is valid JSON in the caller's schema with the same verdict" */
-  it.each(fits.map((fixture) => [fixture.id, fixture] as const))(
-    "answers %s on the decision kinds with the verdict it gave",
-    async (_id, fixture) => {
-      if (fixture.expected.outcome !== "fits") return;
-      const { verdictField, scoreField } = fixture.expected;
-      for (const kind of DECISION_KINDS) {
-        for (const example of fixture.examples) {
-          if (!example.decision) throw new Error("fits need a decision");
-          const run = await runDecisionKind({
-            kind,
-            agent: await fresh(),
-            schema: fixture.schema,
-            reply: example.decision,
-          });
-          expect(run.outcome, `${fixture.id} on ${kind}`).toEqual({
-            outcome: "valid",
-            json: example.json,
-          });
-          expect(run.log.bodies).toHaveLength(1);
-          const { outcome } = run;
-          const json = outcome.outcome === "valid" ? outcome.json : undefined;
-          expect(isSameVerdict({ json, verdictField, decision: example.decision })).toBe(true);
-          expect(run.direct).toMatchObject(example.decision);
-        }
-        if (
-          fixture.examples.every((example) => example.decision && "probability" in example.decision)
-        ) {
-          await checkProbabilities({ kind, fixture, verdictField, scoreField });
-        }
-      }
-    },
-  );
-
-  it.each(CORPUS.filter((fixture) => !fixture.notSendable).map((f) => [f.id, f] as const))(
-    "sends %s to every LLM kind as the one forced tool and reads it back",
-    async (_id, fixture) => {
-      for (const kind of LLM_KINDS) {
-        for (const example of fixture.examples) {
-          const run = await runLlmKind({
-            kind,
-            agent: await fresh(),
-            schema: fixture.schema,
-            reply: { input: example.json },
-          });
-          expect(run.outcome, `${fixture.id} on ${kind}`).toEqual({
-            outcome: "valid",
-            json: example.json,
-          });
-          const sent =
-            kind === "gemini_generate_content"
-              ? instantEvalGeminiSchemaOf(fixture.schema)
-              : fixture.schema;
-          expect(run.sentParameters).toEqual(sent);
-        }
-      }
-    },
-  );
-
-  it.each(fits.map((fixture) => [fixture.id, fixture] as const))(
-    "asks %s of the LLM kinds directly and gets the same verdict",
-    async (_id, fixture) => {
-      const result = fitOf(fixture);
-      if (result.outcome !== "fits" || fixture.expected.outcome !== "fits") return;
-      for (const kind of LLM_KINDS) {
-        for (const example of fixture.examples) {
-          if (!example.decision) throw new Error("fits need a decision");
-          const direct = await askLlmDirectly({
-            kind,
-            agent: await fresh(),
-            decision: example.decision,
-            question: result.question,
-          });
-          const written = verdictOfJson({
-            json: example.json,
-            verdictField: fixture.expected.verdictField,
-          });
-          expect(direct, `${fixture.id} on ${kind}`).toBe(written);
-        }
-      }
-    },
-  );
-});
-
-async function checkProbabilities({
-  kind,
-  fixture,
-  verdictField,
-  scoreField,
-}: {
-  kind: InstantEvalJudgeBackendKind;
-  fixture: SchemaFixture;
-  verdictField: string;
-  scoreField: string | undefined;
-}): Promise<void> {
-  for (const probability of PROBABILITIES) {
-    const run = await runDecisionKind({
-      kind,
-      agent: await fresh(),
-      schema: fixture.schema,
-      reply: { probability },
-    });
-    const side = fixture.examples.find(
-      (example) =>
-        example.decision &&
-        "probability" in example.decision &&
-        example.decision.probability >= 0.5 === probability >= 0.5,
-    );
-    const expected = {
-      ...(side?.json as object),
-      ...(scoreField ? { [scoreField]: probability } : {}),
-    };
-    expect(run.outcome, `${fixture.id} on ${kind} at ${probability}`).toEqual({
-      outcome: "valid",
-      json: expected,
-    });
-    expect(verdictOfJson({ json: expected, verdictField })).toBe(probability >= 0.5);
-  }
-}
-
-describe("a refused schema", () => {
-  /** @scenario "A refused schema never reaches a decision backend" */
-  it.each(refused.map((fixture) => [fixture.id, fixture] as const))(
-    "%s sends no request to any decision backend",
-    async (_id, fixture) => {
-      for (const kind of DECISION_KINDS) {
-        const run = await runDecisionKind({
-          kind,
-          agent: await fresh(),
-          schema: fixture.schema,
-          reply: { probability: 0.9 },
-        });
-        expect(run.outcome).toEqual({ outcome: "refused", requests: 0 });
-        expect(run.log.bodies).toEqual([]);
-      }
-    },
-  );
-});

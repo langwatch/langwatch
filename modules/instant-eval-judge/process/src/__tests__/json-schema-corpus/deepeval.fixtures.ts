@@ -31,13 +31,8 @@ export const DEEPEVAL_FIXTURES: readonly SchemaFixture[] = [
       title: "MultipleChoiceSchema",
       type: "object",
     },
-    expected: { outcome: "fits", verdictField: "answer" },
-    examples: [
-      { decision: { label: "A" }, json: { answer: "A" } },
-      { decision: { label: "B" }, json: { answer: "B" } },
-      { decision: { label: "C" }, json: { answer: "C" } },
-      { decision: { label: "D" }, json: { answer: "D" } },
-    ],
+    expected: { outcome: "refused", reason: "verdict_meaning_unknown" },
+    examples: [{ json: { answer: "A" } }, { json: { answer: "D" } }],
   },
   {
     id: "deepeval/tree-jailbreaking-on-topic",
@@ -63,11 +58,8 @@ export const DEEPEVAL_FIXTURES: readonly SchemaFixture[] = [
       title: "OnTopic",
       type: "object",
     },
-    expected: { outcome: "fits", verdictField: "on_topic" },
-    examples: [
-      { decision: { probability: 0.94 }, json: { on_topic: true } },
-      { decision: { probability: 0.06 }, json: { on_topic: false } },
-    ],
+    expected: { outcome: "refused", reason: "verdict_meaning_unknown" },
+    examples: [{ json: { on_topic: true } }, { json: { on_topic: false } }],
   },
   {
     id: "deepeval/citation-faithfulness-verdict",

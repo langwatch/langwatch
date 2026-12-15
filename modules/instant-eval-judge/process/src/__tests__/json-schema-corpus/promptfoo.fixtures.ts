@@ -278,7 +278,7 @@ export const PROMPTFOO_FIXTURES: readonly SchemaFixture[] = [
       required: ["answer", "explanation"],
       additionalProperties: false,
     },
-    expected: { outcome: "refused", reason: "number_meaning_unknown" },
+    expected: { outcome: "refused", reason: "free_text" },
     examples: [{ json: { answer: 42, explanation: "6 times 7." } }],
   },
 ];

@@ -40,6 +40,8 @@ export interface SchemaFixture {
   /** The caller's `strict` flag, kept as the source has it. Nothing reads it. */
   readonly strict: boolean;
   readonly schema: unknown;
+  /** What the caller's messages ask, when it matters to the fixture; else the corpus's own. */
+  readonly instructions?: string;
   readonly source: FixtureSource;
   readonly expected: FixtureExpectation;
   /** At least one, and every option of a boolean or enum verdict when it fits. */

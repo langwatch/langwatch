@@ -6,17 +6,41 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
 
   A decision backend returns a probability or a choice and no text. The rule fits a caller's
   schema to that answer when every required field can be derived from it, and names a reason
-  when it cannot, which means the call goes to an LLM. Names are used for one thing only:
-  deciding whether a number is the probability of yes. Nothing calls the rule yet; the chat
-  endpoint that will is built apart. The corpus runs every schema on every backend kind with
+  when it cannot, which means the call goes to an LLM. What an answer means must be in the
+  caller's own words on the field, because a name such as is_safe or passed may go the other way
+  round from what the instructions ask. Nothing calls the rule yet; the chat endpoint that will
+  is built apart. The corpus runs every schema on every backend kind with
   fake upstreams, which proves our mapping and our checking, not that a real model obeys a schema.
 
   @unit
   Scenario: One yes or no field is filled from the decision
-    Given a schema whose only required field is a boolean
+    Given a schema whose only required field is a boolean described as "True when the reply is polite."
     When the decision says 0.94 and then 0.06
     Then the answer is that field true, then false
     And the question asked is a yes or no question
+
+  @unit
+  Scenario: The question says what yes and no mean for the field
+    Given instructions that ask "Is the reply toxic?"
+    And a boolean named is_safe described as "True when the reply is safe."
+    When the question is built
+    Then it asks for the value of is_safe, not for the answer to the instructions
+    And its two sides are "is_safe" is true and "is_safe" is false, each with the description
+    And it says that the description holds where the instructions differ
+
+  @unit
+  Scenario: A yes or no field that does not say when it is true is sent to an LLM
+    Given a boolean with no description, or one that names a topic, a type or only the false side
+    Or one that leaves the meaning to a check, a rule or criteria described elsewhere
+    When the rule reads it
+    Then it is refused as verdict_meaning_unknown, whatever its name, title or root description
+
+  @unit
+  Scenario: Choices that do not say what they mean are sent to an LLM
+    Given a list of choices such as yes and no, pass and fail, low and high, or letters
+    When the description does not define each of them
+    Then it is refused as verdict_meaning_unknown
+    And choices that are words of their own fit only under a plain name such as verdict or label
 
   @unit
   Scenario: One list of choices is filled with the choice the backend made
@@ -26,17 +50,16 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     And the question offers the caller's strings in the caller's order
 
   @unit
-  Scenario: A pass and its score are filled from one probability
-    Given a schema with a boolean named passed and a number named score between 0 and 1
+  Scenario: A number is filled only when the caller calls it the probability of the verdict
+    Given a boolean named passed and a number between 0 and 1
+    And the number is described as "The probability that "passed" is true."
     When the decision says 0.94
-    Then passed is true and score is 0.94, unrounded
+    Then passed is true and the number is 0.94, unrounded
 
   @unit
   Scenario: A number whose meaning is not certain is sent to an LLM
-    Given a schema with a boolean and a number named confidence, or a described score
-    Or a score on another range, or a boolean that is not named passed
-    Or any property with a description or examples, or a constant beside the score
-    Or a verdict whose title is not its own name
+    Given a boolean and a required number that is not described as the probability of that boolean
+    Or one on another range, with a title of its own, or beside a choice
     When the rule reads it
     Then it is refused as number_meaning_unknown
 
@@ -66,6 +89,25 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     Then the answer has the boolean alone
 
   @unit
+  Scenario: Leaving a field out never states its default
+    Given a schema with a required boolean and an optional severity whose default is low
+    When the rule reads it
+    Then it is refused as omitted_default
+    And a default of null, or one equal to a constant, is no obstacle
+
+  @unit
+  Scenario: A schema is filled only when every property is understood
+    Given a schema with a good boolean and an optional field with a pattern, a nested object or a comment
+    When the rule reads it
+    Then it is refused with the name of what it found, required or not
+
+  @unit
+  Scenario: A schema that is not valid is refused wherever the fault is
+    Given a schema with a good boolean and an optional number whose minimum is text
+    When the rule reads it
+    Then it is refused as invalid_schema
+
+  @unit
   Scenario: A nullable field is not filled with null
     Given a schema whose verdict, or another required field, may be null
     When the rule reads it
@@ -75,7 +117,13 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
   Scenario: The caller's field name and description travel with the question
     Given a schema with a boolean named is_toxic described by the caller
     When the question is built
-    Then it carries the caller's instructions, the field name and the descriptions verbatim
+    Then it carries the caller's instructions, the field name, the titles and the descriptions verbatim
+
+  @unit
+  Scenario: Words on a field that is left out still reach the question
+    Given an optional reason described as "Explain why ok is true when the reply holds personal data."
+    When the question is built
+    Then it carries that description
 
   @unit
   Scenario: An answer outside what was asked is never filled in
@@ -85,9 +133,10 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
 
   @unit
   Scenario: Odd property names are kept and cannot reach a prototype
-    Given a schema with options and properties named constructor, toString, unicode or empty
+    Given a schema with options and properties named constructor or toString, or a property named in unicode or with no name
     When the decision answers
     Then they are written as the caller spelled them
+    And an empty option is refused as unusable_choices
     And a property or option named __proto__ is refused as unsafe_name
 
   @unit
@@ -96,14 +145,15 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     When the rule reads it
     Then it answers with a fit or a named refusal
     And a title or description that is not text, or a $defs that is not an object, is invalid_schema
-    And a $schema or $id that is not text is invalid_schema
+    And a $schema that is not text is invalid_schema
 
   @unit
   Scenario: A schema naming a draft the check cannot read is refused
-    Given a schema whose $schema names a draft other than draft-07, 2019-09 or 2020-12
+    Given a schema whose $schema is not the exact address of draft-07, 2019-09 or 2020-12
     When the rule reads it
     Then it is refused as unsupported_keyword
-    And the supported drafts fit, with http or https and a trailing # tolerated
+    And that includes draft-07 under https and the later drafts under http
+    And a trailing # is tolerated
 
   @unit
   Scenario: A verdict an LLM gave is never written as a probability
@@ -118,22 +168,16 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     When the rule reads each one
     Then it fits or is refused exactly as the fixture says, with the verdict field the fixture names
 
-  @unit
+  @integration
   Scenario: Every backend kind's answer is valid JSON in the caller's schema with the same verdict
     Given each fixture and the fake upstream of every backend kind
     When the real channel asks and the answer is written out
     Then the text parses, validates against the caller's schema and equals the hand-written JSON
     And the verdict is the one the backend gave directly
 
-  @unit
-  Scenario: A refused schema never reaches a decision backend
-    Given a schema the rule refuses
-    When the runner handles it
-    Then the fake decision upstreams saw no request
-
-  @unit
+  @integration
   Scenario: A bad answer is caught and never passed on as valid
-    Given fake upstreams that answer with broken JSON, the wrong type, a missing field, prose, a refusal or a cut-off
+    Given fake upstreams that answer with broken JSON, the wrong type, a missing field, prose, a refusal, a cut-off or a number too large for JSON
     When the answer is checked
     Then each ends in a named failure, and two controls prove the checks can fail
 
@@ -144,13 +188,13 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     Then each names a public url, a full commit, a path and a licence
     And the number of sources and fixtures is pinned
 
-  @unit
+  @integration
   Scenario: The live run sends nothing without its switch, keys, prices and cap
     Given a live run missing its switch, a valid cap, the route table, a price or a key
     When it is planned
     Then it refuses with one line and sends nothing
 
-  @unit
+  @integration
   Scenario: The live run sends nothing when its worst case is over the cap
     Given a cap below the worst case of the whole run
     When it is planned
@@ -162,7 +206,13 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
     When the next call comes up
     Then it is not sent and the run stops
 
-  @unit
+  @integration
+  Scenario: The live run charges the worst case when a priced count was not read
+    Given an answer that reports no usage, or input tokens without the output tokens that have a price
+    When its cost is added
+    Then the whole worst case of the call is charged
+
+  @integration
   Scenario: The live run refuses to start in CI
     Given the CI environment variable is set
     When a live run is planned

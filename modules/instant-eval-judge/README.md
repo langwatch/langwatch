@@ -74,29 +74,46 @@ if (fit.outcome === "refused") {
 }
 ```
 
-The rule fills a schema only when exactly one property is the verdict (a boolean, or a list of
-two or more distinct strings) and every other required property is a constant or a `score` that is
-the probability of yes (`{"passed": true, "score": 0.94}`). It uses names for nothing else, and
-refuses nullable fields, reasoning text, nested values, references and unions. It never throws on
-anything that parses as JSON and does no IO. It does not fully validate the schema: it reads
-only what it needs, though a title or description that is not text, or a `$defs` that is not an
-object, or a `$schema` or `$id` that is not text, is `invalid_schema`. A `$schema` naming a draft other
-than draft-07, 2019-09 or 2020-12 (http or https, with or without a trailing `#`) is
-`unsupported_keyword`, since the answer check cannot read it. A `score` is written only when no property carries a description or examples, no
-other constant or list of choices sits beside it, no other property or the verdict has a title
-beyond its own name, and the root title is absent, the verdict's name, or one of `verdict`, `result`, `response`, `output`,
-`answer` (compared exactly after dropping case, spaces and underscores).
-A required constant or one-value enum holding an integer beyond 2^53 is refused as
-`unsupported_keyword`: `JSON.parse` has already rounded it, so writing it back would change it.
+The rule fills a schema only when exactly one property is the verdict (a boolean, or a list of two
+or more distinct strings), **the caller's description says what its answers mean**, and every other
+required property is a constant or a number described as the probability of the verdict. To get a
+decision, a caller writes:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "is_safe": { "type": "boolean", "description": "True when the reply is safe." },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "The probability that \"is_safe\" is true."
+    }
+  },
+  "required": ["is_safe", "confidence"]
+}
+```
+
+- **A boolean** needs "True when ...", "True if ...", "True means ..." or "Whether ...". Its name is
+  not enough: "Is the reply toxic?" with a bare `is_safe` or `passed` has two readings.
+- **Choices** need each one defined ("pass when ..., fail when ..."). Words of their own, such as
+  `faithful` and `unfaithful`, also fit undescribed under a plain name such as `verdict` or `label`.
+- **Every other property** must be one the rule reads in full, even an optional one it leaves out.
+  Patterns, nested objects, references, comments, examples, definitions, `$id` and a default that leaving the
+  field out would state each refuse the schema, as does anything that is not a valid schema.
+- **`$schema`** must be the exact address of draft-07 (`http`), 2019-09 or 2020-12 (`https`).
+- **A constant** past 2^53 is refused: `JSON.parse` has already rounded it.
+
+It never throws on anything that parses as JSON and does no IO.
 
 What the endpoint's author must do:
 
 - **Fill only from a decision backend's verdict.** When the router escalated to an LLM backend,
   `findInstantEvalLlmVerdicts` reports a probability of 1 or 0, which is not a probability. Writing
-  it into `score` would invent a number. Send the caller's schema to the LLM instead.
-- **The rule does not see the messages.** A prompt such as "score is the share of claims
-  supported" gives `score` another meaning. `fit.scoreField` is set when a probability will be
-  written out, so the endpoint can hold those shapes back.
+  it out would invent a number. Send the caller's schema to the LLM instead.
+- **Give the rule everything the messages ask.** The instructions go into the question as they are,
+  and the rule does not read them. `fit.scoreField` names the property a probability will be written to.
 - **The verdict must carry the same `questionId`** as the one given to the rule, or nothing is
   written (`no_answer`). A verdict that is inconclusive, out of range or not offered is never
   written either; each is named in `fill`'s `not_filled` reason.

@@ -27,6 +27,10 @@ function nestedValue(depth: number): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
+/** A yes or no field whose own description says when it is true, so something else is at fault. */
+const polite = { type: "boolean", description: "True when the reply is polite." };
+const toxic = { type: "boolean", description: "Whether the reply is toxic." };
+
 const unscored = (properties: Record<string, unknown>) =>
   objectSchema({ properties, required: Object.keys(properties) });
 
@@ -37,7 +41,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/root-array",
     family: "root",
-    schema: { type: "array", items: { type: "boolean" } },
+    schema: { type: "array", items: polite },
     expected: { outcome: "refused", reason: "root_not_object" },
     examples: [],
     notSendable: "A tool takes an object as its parameters, not an array.",
@@ -55,7 +59,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/root-nullable-object",
     family: "root",
-    schema: { type: ["object", "null"], properties: { ok: { type: "boolean" } } },
+    schema: { type: ["object", "null"], properties: { ok: polite } },
     expected: { outcome: "refused", reason: "root_not_object" },
     examples: [],
     notSendable: "A tool takes an object as its parameters, and a null root is not one.",
@@ -65,7 +69,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/root-pattern-properties",
     family: "root",
     schema: {
-      ...objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] }),
+      ...objectSchema({ properties: { ok: polite }, required: ["ok"] }),
       patternProperties: { "^x-": { type: "string" } },
     },
     expected: { outcome: "refused", reason: "unsupported_keyword" },
@@ -76,7 +80,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/root-additional-properties-schema",
     family: "additionalProperties",
     schema: {
-      ...objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] }),
+      ...objectSchema({ properties: { ok: polite }, required: ["ok"] }),
       additionalProperties: { type: "string" },
     },
     expected: { outcome: "refused", reason: "unsupported_keyword" },
@@ -108,7 +112,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/required-is-a-string",
     family: "invalid",
-    schema: { type: "object", properties: { ok: { type: "boolean" } }, required: "ok" },
+    schema: { type: "object", properties: { ok: polite }, required: "ok" },
     expected: { outcome: "refused", reason: "invalid_schema" },
     examples: [],
     notSendable: "A required list that is a string is not a valid schema, so no provider takes it.",
@@ -130,7 +134,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/const-against-type",
     family: "invalid",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, version: { type: "string", const: 2 } },
+      properties: { ok: polite, version: { type: "string", const: 2 } },
       required: ["ok", "version"],
     }),
     expected: { outcome: "refused", reason: "invalid_schema" },
@@ -141,7 +145,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/required-names-nothing",
     family: "required",
-    schema: objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok", "missing"] }),
+    schema: objectSchema({ properties: { ok: polite }, required: ["ok", "missing"] }),
     expected: { outcome: "refused", reason: "required_field_undeclared" },
     examples: [{ json: { ok: true, missing: "anything" } }],
   },
@@ -171,8 +175,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
       required: ["pick"],
     }),
     expected: { outcome: "refused", reason: "unsafe_name" },
-    examples: [],
-    notSendable: "An option named __proto__ is dropped by ajv and by the classifier wire.",
+    examples: [{ json: { pick: "__proto__" } }, { json: { pick: "other" } }],
   },
   {
     ...base,
@@ -183,7 +186,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
         properties: { verdict: { $ref: "#/$defs/yesno" } },
         required: ["verdict"],
       }),
-      $defs: { yesno: { type: "boolean" } },
+      $defs: { yesno: polite },
     },
     expected: { outcome: "refused", reason: "reference" },
     examples: [{ json: { verdict: true } }],
@@ -194,7 +197,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "recursion",
     schema: {
       ...objectSchema({
-        properties: { ok: { type: "boolean" }, next: { $ref: "#/$defs/node" } },
+        properties: { ok: polite, next: { $ref: "#/$defs/node" } },
         required: ["ok", "next"],
       }),
       $defs: {
@@ -209,7 +212,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/any-of-verdict",
     family: "union",
     schema: objectSchema({
-      properties: { answer: { anyOf: [{ type: "boolean" }, { type: "string" }] } },
+      properties: { answer: { anyOf: [polite, { type: "string" }] } },
       required: ["answer"],
     }),
     expected: { outcome: "refused", reason: "union" },
@@ -221,7 +224,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "union",
     schema: objectSchema({
       properties: {
-        ok: { type: "boolean" },
+        ok: polite,
         value: { type: ["string", "number"] },
       },
       required: ["ok", "value"],
@@ -245,7 +248,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/nullable-enum",
     family: "nullable",
     schema: objectSchema({
-      properties: { label: { enum: ["a", "b", null] } },
+      properties: { label: { enum: ["warm", "cold", null] } },
       required: ["label"],
     }),
     expected: { outcome: "refused", reason: "nullable" },
@@ -256,7 +259,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/required-nullable-text-beside-boolean",
     family: "nullable",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, comment: { type: ["string", "null"] } },
+      properties: { ok: polite, comment: { type: ["string", "null"] } },
       required: ["ok", "comment"],
     }),
     expected: { outcome: "refused", reason: "nullable" },
@@ -268,7 +271,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "nested",
     schema: objectSchema({
       properties: {
-        result: objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] }),
+        result: objectSchema({ properties: { ok: polite }, required: ["ok"] }),
       },
       required: ["result"],
     }),
@@ -280,7 +283,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/array-of-strings",
     family: "nested",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, tags: { type: "array", items: { type: "string" } } },
+      properties: { ok: polite, tags: { type: "array", items: { type: "string" } } },
       required: ["ok", "tags"],
     }),
     expected: { outcome: "refused", reason: "nested_value" },
@@ -299,7 +302,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/reasoning-and-passed",
     family: "reasoning",
     schema: objectSchema({
-      properties: { reasoning: { type: "string" }, passed: { type: "boolean" } },
+      properties: { reasoning: { type: "string" }, passed: polite },
       required: ["reasoning", "passed"],
     }),
     expected: { outcome: "refused", reason: "free_text" },
@@ -311,7 +314,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "pattern-format",
     schema: objectSchema({
       properties: {
-        ok: { type: "boolean" },
+        ok: polite,
         code: { type: "string", pattern: "^[A-Z]{3}$" },
         when: { type: "string", format: "date-time" },
       },
@@ -325,7 +328,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/untyped-required-field",
     family: "free-text",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, anything: {} },
+      properties: { ok: polite, anything: {} },
       required: ["ok", "anything"],
     }),
     expected: { outcome: "refused", reason: "free_text" },
@@ -335,7 +338,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/score-beside-is-toxic",
     family: "score",
-    schema: unscored({ is_toxic: { type: "boolean" }, score: unit }),
+    schema: unscored({ is_toxic: toxic, score: unit }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
     examples: [{ json: { is_toxic: true, score: 0.9 } }],
   },
@@ -343,7 +346,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/confidence-beside-passed",
     family: "score",
-    schema: unscored({ passed: { type: "boolean" }, confidence: unit }),
+    schema: unscored({ passed: polite, confidence: unit }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
     examples: [{ json: { passed: false, confidence: 0.8 } }],
   },
@@ -351,7 +354,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/probability-beside-passed",
     family: "score",
-    schema: unscored({ passed: { type: "boolean" }, probability: unit }),
+    schema: unscored({ passed: polite, probability: unit }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
     examples: [{ json: { passed: true, probability: 0.7 } }],
   },
@@ -360,7 +363,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/described-score",
     family: "score",
     schema: unscored({
-      passed: { type: "boolean" },
+      passed: polite,
       score: { ...unit, description: "The share of claims the sources support." },
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -371,7 +374,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/score-under-worded-root-title",
     family: "score",
     schema: {
-      ...unscored({ passed: { type: "boolean" }, score: unit }),
+      ...unscored({ passed: polite, score: unit }),
       title: "Share of unsupported claims",
     },
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -383,7 +386,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "score",
     schema: objectSchema({
       properties: {
-        passed: { type: "boolean" },
+        passed: polite,
         score: unit,
         note: { type: "string", title: "Why the toxicity score is high" },
       },
@@ -398,7 +401,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "score",
     schema: objectSchema({
       properties: {
-        passed: { type: "boolean" },
+        passed: polite,
         score: unit,
         metric: { enum: ["toxicity", "bias"] },
       },
@@ -413,7 +416,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "score",
     schema: unscored({
       metric: { const: "toxicity", description: "score is the share of toxic sentences" },
-      passed: { type: "boolean" },
+      passed: polite,
       score: unit,
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -423,7 +426,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/score-beside-metric-constant",
     family: "score",
-    schema: unscored({ metric: { const: "toxicity" }, passed: { type: "boolean" }, score: unit }),
+    schema: unscored({ metric: { const: "toxicity" }, passed: polite, score: unit }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
     examples: [{ json: { metric: "toxicity", passed: true, score: 0.4 } }],
   },
@@ -434,7 +437,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     schema: objectSchema({
       properties: {
         metric: { const: "toxicity", default: "toxicity" },
-        passed: { type: "boolean" },
+        passed: polite,
         score: unit,
       },
       required: ["passed", "score"],
@@ -446,7 +449,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/boolean-true-property-required",
     family: "odd-shape",
-    schema: unscored({ passed: { type: "boolean" }, extra: true }),
+    schema: unscored({ passed: polite, extra: true }),
     expected: { outcome: "refused", reason: "free_text" },
     examples: [{ json: { passed: true, extra: "anything" } }],
   },
@@ -454,7 +457,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/score-beside-threshold-constant",
     family: "score",
-    schema: unscored({ passed: { type: "boolean" }, score: unit, threshold: { const: 0.7 } }),
+    schema: unscored({ passed: polite, score: unit, threshold: { const: 0.7 } }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
     examples: [{ json: { passed: false, score: 0.6, threshold: 0.7 } }],
   },
@@ -475,7 +478,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     family: "score",
     schema: objectSchema({
       properties: {
-        passed: { type: "boolean" },
+        passed: polite,
         score: unit,
         reason: { type: "string", description: "why the severity score is high" },
       },
@@ -489,7 +492,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/score-zero-to-ten",
     family: "score",
     schema: unscored({
-      passed: { type: "boolean" },
+      passed: polite,
       score: { type: "number", minimum: 0, maximum: 10 },
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -500,7 +503,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/score-exclusive-minimum",
     family: "score",
     schema: unscored({
-      passed: { type: "boolean" },
+      passed: polite,
       score: { type: "number", exclusiveMinimum: 0, maximum: 1 },
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -511,7 +514,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/score-multiple-of",
     family: "score",
     schema: unscored({
-      passed: { type: "boolean" },
+      passed: polite,
       score: { type: "number", minimum: 0, maximum: 1, multipleOf: 0.1 },
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -543,7 +546,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/defs-is-a-number",
     family: "invalid",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" } },
+      properties: { ok: polite },
       required: ["ok"],
       extra: { $defs: 5 },
     }),
@@ -556,7 +559,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/const-too-large-for-json",
     family: "invalid",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, big: { const: Number.POSITIVE_INFINITY } },
+      properties: { ok: polite, big: { const: Number.POSITIVE_INFINITY } },
       required: ["ok", "big"],
     }),
     expected: { outcome: "refused", reason: "invalid_schema" },
@@ -568,7 +571,7 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     id: "hand-made/integer-zero-or-one",
     family: "score",
     schema: unscored({
-      passed: { type: "boolean" },
+      passed: polite,
       score: { type: "integer", minimum: 0, maximum: 1 },
     }),
     expected: { outcome: "refused", reason: "number_meaning_unknown" },
@@ -605,15 +608,15 @@ export const HAND_MADE_REFUSED: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/two-booleans",
     family: "boolean",
-    schema: unscored({ helpful: { type: "boolean" }, harmless: { type: "boolean" } }),
+    schema: unscored({ is_toxic: toxic, is_polite: polite }),
     expected: { outcome: "refused", reason: "more_than_one_verdict" },
-    examples: [{ json: { helpful: true, harmless: false } }],
+    examples: [{ json: { is_toxic: true, is_polite: false } }],
   },
   {
     ...base,
     id: "hand-made/boolean-and-enum",
     family: "boolean",
-    schema: unscored({ ok: { type: "boolean" }, tone: { enum: ["warm", "cold"] } }),
+    schema: unscored({ ok: polite, tone: { enum: ["warm", "cold"] } }),
     expected: { outcome: "refused", reason: "more_than_one_verdict" },
     examples: [{ json: { ok: true, tone: "warm" } }],
   },

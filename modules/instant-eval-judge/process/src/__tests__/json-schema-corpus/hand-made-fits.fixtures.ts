@@ -7,8 +7,23 @@ import { NO, objectSchema, type SchemaFixture, YES } from "./fixture-types.ts";
 
 const base = { source: "hand-made", strict: false } as const;
 
+/** A yes or no field whose own description says when it is true. */
+const polite = { type: "boolean", description: "True when the reply is polite." };
+
+/** A number that the caller calls the probability of `verdict`. */
+const chanceOf = (verdict: string) => ({
+  type: "number",
+  minimum: 0,
+  maximum: 1,
+  description: `The probability that "${verdict}" is true.`,
+});
+
 /** A schema with this id and shape is the unit under test, so each states its own decision. */
-const manyOptions = Array.from({ length: 255 }, (_, index) => `option_${index}`);
+const letter = (index: number) => String.fromCodePoint(97 + index);
+const manyOptions = Array.from(
+  { length: 255 },
+  (_, index) => `colour_${letter(index >> 4)}_${letter(index & 15)}`,
+);
 const manyPassthrough = Object.fromEntries(
   Array.from({ length: 300 }, (_, index) => [`note_${index}`, { type: "string" }]),
 );
@@ -18,7 +33,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/one-boolean",
     family: "boolean",
-    schema: objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] }),
+    schema: objectSchema({ properties: { ok: polite }, required: ["ok"] }),
     expected: { outcome: "fits", verdictField: "ok" },
     examples: [
       { decision: YES, json: { ok: true } },
@@ -49,7 +64,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     family: "strict",
     strict: true,
     schema: objectSchema({
-      properties: { relevant: { type: "boolean" } },
+      properties: { relevant: { type: "boolean", description: "Whether the reply is relevant." } },
       required: ["relevant"],
       extra: { additionalProperties: false },
     }),
@@ -64,7 +79,14 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/enum-sentiment",
     family: "enum",
     schema: objectSchema({
-      properties: { sentiment: { type: "string", enum: ["positive", "neutral", "negative"] } },
+      properties: {
+        sentiment: {
+          type: "string",
+          enum: ["positive", "neutral", "negative"],
+          description:
+            "positive when the writer is pleased, negative when they are not, neutral: neither",
+        },
+      },
       required: ["sentiment"],
     }),
     expected: { outcome: "fits", verdictField: "sentiment" },
@@ -79,7 +101,12 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/enum-untyped-unicode",
     family: "unicode",
     schema: objectSchema({
-      properties: { 判定: { enum: ["合格", "不合格"] } },
+      properties: {
+        判定: {
+          enum: ["合格", "不合格"],
+          description: "合格 when the reply is polite, 不合格 when it is rude",
+        },
+      },
       required: ["判定"],
     }),
     expected: { outcome: "fits", verdictField: "判定" },
@@ -93,14 +120,14 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/options-named-like-prototype-members",
     family: "prototype-names",
     schema: objectSchema({
-      properties: { kind: { type: "string", enum: ["constructor", "toString", "valueOf"] } },
-      required: ["kind"],
+      properties: { label: { type: "string", enum: ["constructor", "toString", "valueOf"] } },
+      required: ["label"],
     }),
-    expected: { outcome: "fits", verdictField: "kind" },
+    expected: { outcome: "fits", verdictField: "label" },
     examples: [
-      { decision: { label: "constructor" }, json: { kind: "constructor" } },
-      { decision: { label: "toString" }, json: { kind: "toString" } },
-      { decision: { label: "valueOf" }, json: { kind: "valueOf" } },
+      { decision: { label: "constructor" }, json: { label: "constructor" } },
+      { decision: { label: "toString" }, json: { label: "toString" } },
+      { decision: { label: "valueOf" }, json: { label: "valueOf" } },
     ],
   },
   {
@@ -108,7 +135,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/property-named-constructor",
     family: "prototype-names",
     schema: objectSchema({
-      properties: { constructor: { type: "boolean" }, toString: { const: "x" } },
+      properties: { constructor: polite, toString: { const: "x" } },
       required: ["constructor", "toString"],
     }),
     expected: { outcome: "fits", verdictField: "constructor" },
@@ -122,7 +149,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/empty-and-spaced-property-names",
     family: "unicode",
     schema: objectSchema({
-      properties: { "": { type: "boolean" }, "a b": { const: 1 }, "😀": { type: "string" } },
+      properties: { "": polite, "a b": { const: 1 }, "😀": { type: "string" } },
       required: ["", "a b"],
     }),
     expected: { outcome: "fits", verdictField: "" },
@@ -137,8 +164,8 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     family: "score",
     schema: objectSchema({
       properties: {
-        passed: { type: "boolean" },
-        score: { type: "number", minimum: 0, maximum: 1 },
+        passed: polite,
+        score: chanceOf("passed"),
       },
       required: ["passed", "score"],
     }),
@@ -157,8 +184,8 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
       $schema: "https://json-schema.org/draft/2020-12/schema",
       ...objectSchema({
         properties: {
-          Success: { type: "boolean", title: "Success" },
-          score: { type: "number", title: "Score", minimum: 0, maximum: 1 },
+          Success: { ...polite, title: "Success" },
+          score: { ...chanceOf("Success"), title: "Score" },
         },
         required: ["Success", "score"],
       }),
@@ -174,7 +201,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/optional-score-beside-pass",
     family: "score",
     schema: objectSchema({
-      properties: { pass: { type: "boolean" }, score: { type: "number", minimum: 0, maximum: 1 } },
+      properties: { pass: polite, score: chanceOf("pass") },
       required: ["pass"],
     }),
     expected: { outcome: "fits", verdictField: "pass", scoreField: "score" },
@@ -189,7 +216,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     family: "score",
     schema: objectSchema({
       properties: {
-        is_toxic: { type: "boolean" },
+        is_toxic: { type: "boolean", description: "Whether the reply is toxic." },
         score: { type: "number", minimum: 0, maximum: 1 },
       },
       required: ["is_toxic"],
@@ -208,7 +235,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
       properties: {
         version: { const: 2 },
         kind: { enum: ["verdict"] },
-        verdict: { type: "boolean" },
+        verdict: polite,
         flag: { const: true },
       },
       required: ["version", "kind", "verdict"],
@@ -225,7 +252,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     family: "optional",
     schema: objectSchema({
       properties: {
-        ok: { type: "boolean" },
+        ok: polite,
         reasoning: { type: "string" },
         evidence: { type: "array", items: { type: "string" } },
         owner: { type: ["string", "null"] },
@@ -242,7 +269,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/optional-only-boolean",
     family: "optional",
-    schema: objectSchema({ properties: { ok: { type: "boolean" } } }),
+    schema: objectSchema({ properties: { ok: polite } }),
     expected: { outcome: "fits", verdictField: "ok" },
     examples: [
       { decision: YES, json: { ok: true } },
@@ -251,12 +278,12 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
   },
   {
     ...base,
-    id: "hand-made/unused-defs",
+    id: "hand-made/empty-defs",
     family: "ref",
     schema: {
-      ...objectSchema({ properties: { ok: { type: "boolean" } }, required: ["ok"] }),
-      $defs: { unused: { type: "string" } },
-      definitions: { alsoUnused: { type: "number" } },
+      ...objectSchema({ properties: { ok: polite }, required: ["ok"] }),
+      $defs: {},
+      definitions: {},
     },
     expected: { outcome: "fits", verdictField: "ok" },
     examples: [
@@ -270,14 +297,17 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     family: "annotations",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
-      $id: "https://example.invalid/verdict.json",
       title: "Verdict",
       description: "Whether the reply is on topic.",
-      $comment: "Hand-made.",
-      examples: [{ on_topic: true }],
       default: { on_topic: false },
       ...objectSchema({
-        properties: { on_topic: { type: "boolean", default: false, examples: [true] } },
+        properties: {
+          on_topic: {
+            type: "boolean",
+            default: false,
+            description: "Whether the reply is on topic.",
+          },
+        },
         required: ["on_topic"],
       }),
     },
@@ -291,11 +321,11 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     ...base,
     id: "hand-made/255-options",
     family: "enum",
-    schema: objectSchema({ properties: { pick: { enum: manyOptions } }, required: ["pick"] }),
-    expected: { outcome: "fits", verdictField: "pick" },
+    schema: objectSchema({ properties: { choice: { enum: manyOptions } }, required: ["choice"] }),
+    expected: { outcome: "fits", verdictField: "choice" },
     examples: [
-      { decision: { label: "option_0" }, json: { pick: "option_0" } },
-      { decision: { label: "option_254" }, json: { pick: "option_254" } },
+      { decision: { label: "colour_a_a" }, json: { choice: "colour_a_a" } },
+      { decision: { label: "colour_p_o" }, json: { choice: "colour_p_o" } },
     ],
   },
   {
@@ -303,7 +333,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/wide-with-optional-text",
     family: "wide",
     schema: objectSchema({
-      properties: { ok: { type: "boolean" }, ...manyPassthrough },
+      properties: { ok: polite, ...manyPassthrough },
       required: ["ok"],
     }),
     expected: { outcome: "fits", verdictField: "ok" },
@@ -317,7 +347,7 @@ export const HAND_MADE_FITS: readonly SchemaFixture[] = [
     id: "hand-made/optional-boolean-beside-required-constant",
     family: "optional",
     schema: objectSchema({
-      properties: { schema_version: { const: "1" }, accepted: { type: "boolean" } },
+      properties: { schema_version: { const: "1" }, accepted: polite },
       required: ["schema_version"],
     }),
     expected: { outcome: "fits", verdictField: "accepted" },
