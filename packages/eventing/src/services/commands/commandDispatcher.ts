@@ -28,9 +28,11 @@ import { QueuedCommandPayloadInvalidError, ValidationError } from "../errorHandl
 
 const dispatchLogger = createLogger("langwatch:event-sourcing:command-dispatcher");
 
-/** A planned wait (group-queue specs/planned-wait.feature) is no failure: it counts as waiting. */
+/** A planned wait the queue re-runs (group-queue specs/planned-wait.feature) counts as waiting. */
 function failedOutcomeOf(error: unknown): CommandOutcome {
-  return error instanceof GroupQueueError && error.waiting ? "waiting" : "failed";
+  return error instanceof GroupQueueError && error.waiting && error.retryable
+    ? "waiting"
+    : "failed";
 }
 
 /**

@@ -1,5 +1,6 @@
 import { GroupQueueError } from "@langwatch/group-queue";
 import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CommandHandler } from "../../../commands/command.ts";
@@ -24,12 +25,13 @@ import {
 } from "../commandDispatcher.ts";
 
 /** A handler waiting on work still running elsewhere: the queue re-runs it without an attempt. */
-const plannedWait = () =>
+const plannedWait = ({ retryable = true }: { retryable?: boolean } = {}) =>
   new GroupQueueError({
     queueName: "test-pipeline",
     operation: "process",
     message: "the work this command waits on is still running",
     waiting: true,
+    retryable,
     retryAfterMs: 30_000,
   });
 
@@ -175,19 +177,33 @@ describe("processCommand", () => {
   });
 
   describe("when the handler throws a queue error marked as a wait", () => {
-    /** @scenario "A command whose handler waits counts as waiting, not as failed" */
-    it("counts the command as waiting, not failed, and rethrows the wait to the queue", async ({
-      onTestFinished,
-    }) => {
-      const meter = createRecordingMeterProvider();
+    let meter = createRecordingMeterProvider();
+    beforeEach(() => {
+      meter = createRecordingMeterProvider();
       meter.install();
-      onTestFinished(() => meter.uninstall());
-      const wait = plannedWait();
-      const params = createDefaultParams({ handler: { handle: vi.fn().mockRejectedValue(wait) } });
+    });
+    afterEach(() => meter.uninstall());
 
-      await expect(processCommand(params)).rejects.toBe(wait);
+    /** The command handled by a handler that throws `error`, counted on es_command_total. */
+    async function processRefused(error: GroupQueueError) {
+      const handler = createApiFixture<CommandHandler<any, Event>>(
+        { handle: vi.fn().mockRejectedValue(error) },
+        "handler",
+      );
+      await expect(processCommand(createDefaultParams({ handler }))).rejects.toBe(error);
+      return commandTotals({ meter, commandType });
+    }
 
-      expect(commandTotals({ meter, commandType })).toEqual({ waiting: 1, failed: 0 });
+    /** @scenario "A command whose handler waits counts as waiting, not as failed" */
+    it("counts the command as waiting, not failed, and rethrows the wait to the queue", async () => {
+      expect(await processRefused(plannedWait())).toEqual({ waiting: 1, failed: 0 });
+    });
+
+    it("counts a wait the queue will not re-run (marked non-retryable) as failed", async () => {
+      expect(await processRefused(plannedWait({ retryable: false }))).toEqual({
+        waiting: 0,
+        failed: 1,
+      });
     });
   });
 
@@ -461,12 +477,15 @@ describe("processCommandBatch", () => {
         meter.install();
         onTestFinished(() => meter.uninstall());
         const wait = plannedWait();
-        const handler = {
-          handle: vi.fn(async (command: any) => {
-            if (command.aggregateId === "agg-1") throw wait;
-            return [eventWithKey(`k-${command.aggregateId}`)];
-          }),
-        };
+        const handler = createApiFixture<CommandHandler<any, Event>>(
+          {
+            handle: vi.fn(async (command: any) => {
+              if (command.aggregateId === "agg-1") throw wait;
+              return [eventWithKey(`k-${command.aggregateId}`)];
+            }),
+          },
+          "handler",
+        );
         const params = createDefaultBatchParams({
           payloads: [payloadFor(0), payloadFor(1)],
           handler,

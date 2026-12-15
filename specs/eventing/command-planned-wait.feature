@@ -10,3 +10,4 @@ Feature: A command that waits on other work counts as waiting, not as failed
     When the command is processed, alone or in a coalesced batch
     Then es_command_total counts it under the status "waiting" and not "failed"
     And the wait still reaches the queue, so the queue re-runs the command
+    And a wait marked non-retryable, which the queue does not re-run, counts as failed
