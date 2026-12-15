@@ -1,7 +1,7 @@
 import { Grid, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
+import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
 
-import { freeAllowanceText } from "../../model/free-allowance-text.ts";
 import type { ModelsCreditBalance } from "../../model/models-credit.ts";
 import { usdText } from "../../model/usage-figures.ts";
 import { ModelsCreditSlot } from "../elements/models-credit-slot.tsx";
@@ -47,9 +47,9 @@ export function ModelsSummaryStrip({
             <StatTileFigure>{usdText({ usd: Number(spent.value.totalUsd) })}</StatTileFigure>
           </StatTile>
         )}
-        {allowance.state === "loading" && <FigureSkeleton label="Free for evals" />}
+        {allowance.state === "loading" && <FigureSkeleton label={FREE_ALLOWANCE_LABEL} />}
         {allowance.state === "read" && (
-          <StatTile variant="showcase" label="Free for evals">
+          <StatTile variant="showcase" label={FREE_ALLOWANCE_LABEL}>
             <StatTileFigure>{freeAllowanceText(allowance.value)}</StatTileFigure>
           </StatTile>
         )}

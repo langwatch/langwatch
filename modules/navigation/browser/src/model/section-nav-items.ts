@@ -1,5 +1,9 @@
 import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import {
+  LANGWATCH_MODELS_API_KEYS_PATH,
+  LANGWATCH_MODELS_DOCS_URL,
+} from "@langwatch/gateway-contract";
+import {
   BookOpen,
   Bot,
   Brain,
@@ -21,11 +25,7 @@ import {
   Zap,
 } from "lucide-react";
 
-import {
-  LANGWATCH_MODELS_API_KEYS_PATH,
-  LANGWATCH_MODELS_DOCS_URL,
-  LANGWATCH_MODELS_PATH,
-} from "./products.ts";
+import { LANGWATCH_MODELS_PATH } from "./products.ts";
 
 /**
  * The Gateway and Governance section navigations as data: both the legacy

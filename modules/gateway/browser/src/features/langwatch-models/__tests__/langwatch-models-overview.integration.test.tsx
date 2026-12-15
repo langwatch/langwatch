@@ -75,7 +75,7 @@ describe("given an administrator opens the Models overview", () => {
     LANGWATCH_HOSTED_MODELS.forEach((model, place) => {
       const card = within(cards[place]!);
       expect(card.getByText(model.label)).toBeVisible();
-      expect(card.getByText(model.id)).toBeVisible();
+      expect(cards[place]).toHaveTextContent(model.id);
       expect(card.getByText(model.description)).toBeVisible();
     });
   });
@@ -115,6 +115,20 @@ describe("given an administrator opens the Models overview", () => {
     open();
     expect(judge().queryByText(note)).toBeNull();
     expect(judge().getByText("from 8,000 input tokens")).toBeVisible();
+  });
+
+  /** @scenario "A model id wraps only after its slash" */
+  it("keeps each part of a model id on one line", () => {
+    open();
+
+    for (const { id, job } of LANGWATCH_HOSTED_MODELS) {
+      const code = screen.getByTestId(`hosted-model-${job}`).querySelector("code")!;
+      const parts = [...code.querySelectorAll("span")];
+      expect(code.textContent).toBe(id);
+      expect(parts.map((part) => part.textContent).join("")).toBe(id);
+      expect(parts.map((part) => part.textContent)).toEqual(id.split(/(?<=\/)/));
+      for (const part of parts) expect(part).toHaveStyle({ whiteSpace: "nowrap" });
+    }
   });
 
   /** @scenario "Judge has no API affordance" */
@@ -217,12 +231,12 @@ describe("given the quickstart", () => {
 
 describe("given the summary strip", () => {
   /** @scenario "The free allowance is shown when the organization has one" */
-  it("says Free for evals with what is left of what", async () => {
+  it("says what it is free for, with what is left of what", async () => {
     open();
 
     const tile = await screen.findByText("0.62 of 1.00 USD left");
     expect(tile).toBeVisible();
-    expect(screen.getByText("Free for evals")).toBeVisible();
+    expect(screen.getByText("Free for Instant, Evals and Judge")).toBeVisible();
   });
 
   /** @scenario "No allowance shows nothing" */
@@ -230,7 +244,7 @@ describe("given the summary strip", () => {
     open({ answer: answers({ allowance: null }) });
 
     await screen.findByText("Spent this month");
-    await waitFor(() => expect(screen.queryByText("Free for evals")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Free for Instant, Evals and Judge")).toBeNull());
     expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 
@@ -244,7 +258,7 @@ describe("given the summary strip", () => {
     });
 
     expect(await screen.findByText("The free allowance could not be read just now.")).toBeVisible();
-    await waitFor(() => expect(screen.queryByText("Free for evals")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Free for Instant, Evals and Judge")).toBeNull());
     expect(await screen.findByText("Spent this month")).toBeVisible();
     expect(screen.getByTestId("hosted-models")).toBeVisible();
   });
@@ -305,7 +319,9 @@ describe("given a state that is not known yet", () => {
   it("shows skeletons and no could-not-be-read line before the organization is known", async () => {
     const rendered = open({ organization: null });
 
-    expect(screen.getAllByText(/Spent this month|Free for evals/)).toHaveLength(2);
+    expect(screen.getAllByText(/Spent this month|Free for Instant, Evals and Judge/)).toHaveLength(
+      2,
+    );
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/could not be read/)).toBeNull();
     expect(rendered.calls).toHaveLength(0);

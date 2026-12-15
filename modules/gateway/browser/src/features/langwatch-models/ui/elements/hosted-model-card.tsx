@@ -27,7 +27,7 @@ export function HostedModelCard({
     >
       <VStack align="stretch" gap={2}>
         <HStack gap={1} justify="space-between">
-          <InlineCode fontSize="xs" whiteSpace="normal" overflowWrap="anywhere" textOverflow="clip">
+          <InlineCode fontSize="xs" truncate="none">
             {model.id}
           </InlineCode>
           {model.offeredOnGateway && (

@@ -44,8 +44,6 @@ export interface ProductDefinition {
 
 /** The Models home. It sits under /gateway, so no project slug can collide with it. */
 export const LANGWATCH_MODELS_PATH = "/gateway/models";
-export const LANGWATCH_MODELS_API_KEYS_PATH = "/settings/api-keys";
-export const LANGWATCH_MODELS_DOCS_URL = "https://docs.langwatch.ai/ai-gateway/api/decisions";
 
 // The switcher lists products in this order. Dashboards leads: it is the overview every
 // other product feeds, so it is the first place to look.

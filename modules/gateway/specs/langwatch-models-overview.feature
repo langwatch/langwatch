@@ -43,6 +43,11 @@ Feature: LangWatch Models overview
       And from that day on the card names no start day
 
     @unit
+    Scenario: A model id wraps only after its slash
+      Given a card too narrow for its model's id
+      Then the id breaks after "langwatch/" and never inside the model's name
+
+    @unit
     Scenario: Judge has no API affordance
       Given an administrator opens the Models overview
       Then the Judge card has no Copy id button
@@ -86,7 +91,7 @@ Feature: LangWatch Models overview
     Scenario: The free allowance is shown when the organization has one
       Given the organization has 0.62 of its 1.00 USD free allowance left
       When an administrator opens the Models overview
-      Then the page says "Free for evals" with 0.62 of 1.00 USD left
+      Then the page says "Free for Instant, Evals and Judge" with 0.62 of 1.00 USD left
 
     @unit
     Scenario: No allowance shows nothing
@@ -124,12 +129,6 @@ Feature: LangWatch Models overview
       When the member opens the Models overview
       Then "Spent this month" is followed by a note that it covers the projects they have access to
 
-    @unit
-    Scenario: A small or barely used allowance is not rounded into a false figure
-      Given an allowance with less than a cent left, or a little used
-      When an administrator opens the Models overview
-      Then it does not read as 0.00 left and does not read as untouched
-
   Rule: Nothing is claimed before it is known
 
     @unit
@@ -144,11 +143,3 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then the summary strip shows skeletons
       And no "could not be read" line is shown
-
-  Rule: The same links are named in the sidebar and on the page
-
-    @unit
-    Scenario: The sidebar and the page agree on the Docs and API keys links
-      Given the Models sidebar entries and the quickstart links
-      Then the Docs address is the same in both
-      And the API keys path is the same in both
