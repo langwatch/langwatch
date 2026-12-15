@@ -108,7 +108,10 @@ function harness({
   spentNanoUsd = 0n,
   usageBilled = true,
   beforeDecision,
+  unreadable = [],
 }: {
+  /** Criterion keys the decision model bills for but answers with no verdict. */
+  unreadable?: readonly string[];
   /**
    * Whether the meter bills the organization; most suites here judge routing, so it does. A free
    * organization holds each send's worst case first, which the synthetic LLM prices outgrow.
@@ -148,7 +151,11 @@ function harness({
   const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
     answer: async ({ questions }) => {
       await beforeDecision?.();
-      return decisionAnswer(probabilities, questions[0]?.id);
+      const id = questions[0]?.id;
+      if (id !== undefined && unreadable.includes(id)) {
+        return { verdicts: [], inputTokens: DECISION_TOKENS, isTextTruncated: false };
+      }
+      return decisionAnswer(probabilities, id);
     },
   });
   const classifierRequests: string[] = [];
@@ -1075,6 +1082,30 @@ describe("given a free organization with room for the decision model but not the
         ],
       });
       expect(recorded).toHaveLength(1);
+    });
+  });
+});
+
+describe("given a free organization whose paid decision sends gave no verdict", () => {
+  describe("when the shared verdict call that would settle them does not fit", () => {
+    /** @scenario "A scenario judgement holds each send's worst case before it goes out" */
+    it("is not refused as exhausted, and its charge stands as its hold", async () => {
+      const keys = ["criterion_0", "criterion_1", "criterion_2"];
+      const { service, llmJudge, recorded, seed, holds } = harness({
+        unreadable: keys,
+        usageBilled: false,
+        spentNanoUsd: 1_000_000_000n - 10_000_000n,
+      });
+      await seed();
+
+      const answer = await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(0);
+      expect(recorded).toHaveLength(1);
+      expect(answer).toEqual({ outcome: "unavailable" });
+      const charged = recorded[0]?.priceNanoUsd ?? 0;
+      expect(charged).toBeGreaterThan(0);
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(charged);
     });
   });
 });

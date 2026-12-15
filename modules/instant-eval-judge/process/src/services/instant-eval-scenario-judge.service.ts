@@ -65,6 +65,10 @@ type Payer = Readonly<{
   hold?: InstantEvalJudgeCallHoldService | undefined;
 }>;
 type CriterionOutcome = Readonly<{ key: string; result: InstantEvalScenarioCriterionResult }>;
+/** A verdict whose paid sends gave nothing still carries its charge, which its hold stands for. */
+type PhaseAnswer =
+  | InstantEvalScenarioJudgeAnswer
+  | Readonly<{ outcome: "unavailable"; priceUsd: number }>;
 
 export class InstantEvalScenarioJudgeService {
   private readonly logger: Pick<Logger, "error">;
@@ -87,17 +91,19 @@ export class InstantEvalScenarioJudgeService {
     if (admission.outcome === "refused") return admission;
     const { organizationId, spentNanoUsd, posted } = admission;
     if (spentNanoUsd === undefined)
-      return this.phaseOf({ call, payer: { organizationId, projectId } });
+      return answerOf(await this.phaseOf({ call, payer: { organizationId, projectId } }));
     const hold = this.deps.judge.callHoldOf({ organizationId, spentNanoUsd, posted });
     let priceUsd: number | undefined;
     try {
       const answer = await this.phaseOf({ call, payer: { organizationId, projectId, hold } });
-      priceUsd = answer.outcome === "judged" ? answer.priceUsd : 0;
-      if ((hold.isRefused || hold.isUnavailable) && answer.outcome === "unavailable") {
+      priceUsd = "priceUsd" in answer ? answer.priceUsd : 0;
+      // Only a judgement that billed nothing is refused; a charged one is unavailable, as answered.
+      const isRefusal = (hold.isRefused || hold.isUnavailable) && priceUsd === 0;
+      if (isRefusal && answer.outcome === "unavailable") {
         const heldBeside = spentNanoUsd + BigInt(hold.heldBesideNanoUsd);
         return hold.refusal({ spentNanoUsd: heldBeside });
       }
-      return answer;
+      return answerOf(answer);
     } finally {
       await hold.finish({ priceUsd });
     }
@@ -109,7 +115,7 @@ export class InstantEvalScenarioJudgeService {
   }: {
     call: InstantEvalScenarioJudgeCall;
     payer: Payer;
-  }): Promise<InstantEvalScenarioJudgeAnswer> {
+  }): Promise<PhaseAnswer> {
     return call.phase === "verdict"
       ? this.verdict({ call, payer })
       : this.decision({ call, payer });
@@ -121,7 +127,7 @@ export class InstantEvalScenarioJudgeService {
   }: {
     call: InstantEvalScenarioJudgeCall;
     payer: Payer;
-  }): Promise<InstantEvalScenarioJudgeAnswer> {
+  }): Promise<PhaseAnswer> {
     const { projectId, criteria, llmCall, signal, requestKey } = call;
     const text = instantEvalScenarioTextOf(call);
     const { hold } = payer;
@@ -163,7 +169,7 @@ export class InstantEvalScenarioJudgeService {
     const isAnswered = settled.some(
       (one) => one.status === "fulfilled" && one.value.verdicts.length > 0,
     );
-    if (criteria.length > 0 && !isAnswered) return { outcome: "unavailable" };
+    if (criteria.length > 0 && !isAnswered) return { outcome: "unavailable", priceUsd };
     const reasoning = sharedCallReasoningOf({ settled, verdicts });
     return {
       outcome: "judged",
@@ -438,4 +444,9 @@ async function settledInBatches<T, R>({
     settled.push(...(await Promise.allSettled(items.slice(at, at + size).map(run))));
   }
   return settled;
+}
+
+/** The caller's answer: an unavailable one never carries the charge the hold kept. */
+function answerOf(answer: PhaseAnswer): InstantEvalScenarioJudgeAnswer {
+  return answer.outcome === "unavailable" ? { outcome: "unavailable" } : answer;
 }

@@ -454,6 +454,7 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When its decision sends, its shared verdict call or its turn decision go out
       Then each holds its worst case first, beside every other live hold of the organization
       And a send that does not fit is not sent, and a judgement that could send nothing is refused with the free budget exhausted error
+      And a judgement whose paid sends gave no verdict is not refused: it answers unavailable and its charge stands as its hold
       And the judgement's charge stands as its hold until its spend row lands
 
     @unit
