@@ -16,6 +16,8 @@ const server = vi.hoisted(() => ({
   /** Experiments whose runs call fails. */
   failing: new Set<string>(),
   setups: {} as Record<string, unknown>,
+  /** Setups that have not answered yet. */
+  heldSetups: new Set<string>(),
   /** Each (procedure, experiment) the comparison asked for, once. */
   asked: new Set<string>(),
 }));
@@ -45,6 +47,7 @@ vi.mock("../../../../behavior/experiment-api.ts", async () => {
         ? { data: undefined, isError: true, isPending: false }
         : { data: { runs: server.runs[id] ?? [] }, isError: false, isPending: false };
     }
+    if (server.heldSetups.has(id)) return { data: undefined, isError: false, isPending: true };
     return { data: { workbenchState: server.setups[id] }, isError: false, isPending: false };
   };
   return {
@@ -206,6 +209,7 @@ beforeEach(() => {
   server.runs = {};
   server.failing = new Set();
   server.setups = {};
+  server.heldSetups = new Set();
   server.asked = new Set();
   publishWorkflowHost();
 });
@@ -377,6 +381,37 @@ describe("given the experiments list with experiments to compare", () => {
     const table = screen.getByRole("table", { name: "Experiments side by side" });
     expect(within(table).getAllByText("Tickets")).toHaveLength(2);
     expect(screen.getByText("Experiment e1 leads on correct pass rate, 90.0%")).toBeTruthy();
+  });
+
+  /** @scenario A workbench experiment with no listed dataset reads its setup */
+  it("draws no verdict while a setup is still on its way", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    server.rows = server.rows.map((row, at) =>
+      at === 0
+        ? { ...(row as object), type: "EVALUATIONS_V3", dataset: undefined, workbenchState: {} }
+        : row,
+    );
+    server.heldSetups.add("slug-e1");
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e2"]);
+    expect(screen.queryByText(/not recorded/)).toBeNull();
+    expect(screen.queryByText("Best")).toBeNull();
+    expect(screen.queryByText(/leads on/)).toBeNull();
+    expect(screen.queryByText("Nothing to compare yet")).toBeNull();
+  });
+
+  /** @scenario Ticking experiments offers a comparison */
+  it("does not open the row when its box is ticked", async () => {
+    serve([{ id: "e1", passed: 0.9 }]);
+    renderWithDesignSystem(<Page />);
+    const box = screen.getByRole("checkbox", { name: "Select Experiment e1 to compare" });
+    // A person clicks the visible box, which is the label around the input.
+    await user().click(box.closest("label") as HTMLElement);
+    expect(box).toHaveProperty("checked", true);
+    expect(screen.queryByTestId("experiment-details-e1")).toBeNull();
   });
 
   /** @scenario A failed read is shown as failed, never as empty */
