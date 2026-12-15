@@ -6,7 +6,6 @@ import {
   LangyConversationNotFoundError,
   LangyModelNotAllowedError,
   LangyTurnInProgressError,
-  type LangyConversationVisibility,
   type LangyCredentials,
   type LangyMessageRow,
   type LangyWorkerKeyRole,
@@ -28,6 +27,7 @@ import {
 import { mintRunToken } from "../../../rules/langy-frame-auth.rules.ts";
 import { langyDispatchIntentOf } from "../../../rules/langy-worker-runtime.rules.ts";
 import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
+import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import type { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnOverrideService } from "./langy-turn-override.service.ts";
@@ -100,7 +100,7 @@ export class LangyTurnPreparationService {
     handoffStore: LangyTurnServiceDependencies["handoffStore"];
     credentials: LangyCredentials;
     turnModel: string;
-    conversation: { id: string; isNew: boolean; visibility?: LangyConversationVisibility };
+    conversation: LangyEnsuredConversation;
     /** What a new conversation records about its scope; absent, it records nothing new. */
     newConversationScope?: LangyNewConversationScope;
     /** The turn's one team answer (ADR-232): every read and the team key's mint use it. */
