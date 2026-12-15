@@ -35,7 +35,11 @@ export function hasLangWatchOutput(span: Span): boolean {
 class LangWatchSpanInternal implements LangWatchSpan {
   constructor(private span: Span) {}
   setAttributes(attributes: SemConvAttributes): this {
-    if (attributes[intSemconv.ATTR_LANGWATCH_OUTPUT] !== undefined) {
+    const output = intSemconv.ATTR_LANGWATCH_OUTPUT;
+    if (
+      Object.prototype.propertyIsEnumerable.call(attributes, output) &&
+      attributes[output] !== undefined
+    ) {
       spansWithLangWatchOutput.add(this.span);
     }
     this.span.setAttributes(attributes);

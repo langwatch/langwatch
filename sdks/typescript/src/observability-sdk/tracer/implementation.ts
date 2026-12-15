@@ -9,7 +9,10 @@ import {
   trace,
 } from "@opentelemetry/api";
 
+import { getObservabilitySdkLogger } from "../config";
 import { emitEvaluationEvent, type AddEvaluationParams } from "../evaluation";
+import { type DataCaptureMode } from "../features/data-capture/types";
+import { validateDataCaptureMode } from "../features/data-capture/utils";
 import { createLangWatchSpan, type LangWatchSpan, type LangWatchSpanOptions } from "../span";
 import {
   recordAutoInput,
@@ -143,6 +146,10 @@ interface SpanCall {
 function normalizeSpanArgs(call: readonly unknown[]): SpanCall {
   const [name, second, third, fourth] = call;
   if (typeof name === "string") {
+    if (isSpanCallback(second) && call.length === 3 && isLegacyTrailingOptions(third)) {
+      warnLegacyTrailingOptionsOnce();
+      return { name, fn: second, options: third, args: [] };
+    }
     if (isSpanCallback(second)) return { name, fn: second, args: call.slice(2) };
     if (isSpanCallback(third)) {
       return { name, options: asSpanOptions(second), fn: third, args: call.slice(3) };
@@ -159,6 +166,33 @@ function normalizeSpanArgs(call: readonly unknown[]): SpanCall {
   }
 
   throw new Error("Expected a span callback as the last argument");
+}
+
+/**
+ * `{ dataCapture }` after the callback: the form the 3.1 docs showed, which 3.1 ignored. It
+ * still means options, so a caller who asked for no capture never gets it as input instead.
+ */
+function isLegacyTrailingOptions(value: unknown): value is LangWatchSpanOptions {
+  if (typeof value !== "object" || value === null) return false;
+  if (Object.getPrototypeOf(value) !== Object.prototype) return false;
+  const keys = Object.keys(value);
+  return keys.length === 1 && keys[0] === "dataCapture" && isDataCaptureMode(value);
+}
+
+function isDataCaptureMode(value: object): boolean {
+  const mode: unknown = "dataCapture" in value ? value.dataCapture : undefined;
+  return typeof mode === "string" && validateDataCaptureMode(mode as DataCaptureMode);
+}
+
+let legacyTrailingOptionsWarned = false;
+
+function warnLegacyTrailingOptionsOnce(): void {
+  if (legacyTrailingOptionsWarned) return;
+  legacyTrailingOptionsWarned = true;
+  getObservabilitySdkLogger().warn(
+    "[LangWatch] withActiveSpan(name, fn, { dataCapture }) is read as options; " +
+      "write withActiveSpan(name, { dataCapture }, fn) instead.",
+  );
 }
 
 function isSpanCallback(value: unknown): value is SpanCallback {
