@@ -37,7 +37,7 @@ describe("modelSelectionFrom", () => {
   });
 
   describe("given a built-in model that sets its own line", () => {
-    /** @scenario "An LLM judge is offered one LangWatch model, named by the judge router flag" */
+    /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
     it("shows its own line over the catalogue's for the same id", () => {
       const line = (description?: string) =>
         modelSelectionFrom({
@@ -47,14 +47,14 @@ describe("modelSelectionFrom", () => {
           featureKey: undefined,
           builtInModels: [
             {
-              value: "langwatch/instant-evals",
-              label: "LangWatch Evals (preview)",
+              value: "langwatch/instant-preview",
+              label: "LangWatch Instant (preview)",
               ...(description ? { description } : {}),
             },
           ],
         }).selectOptions[0]?.subtitle;
 
-      expect(line("Optimized for evals")).toBe("Optimized for evals");
+      expect(line("A line of its own")).toBe("A line of its own");
       expect(line()).toBe("Optimized for search and quick classification");
     });
   });

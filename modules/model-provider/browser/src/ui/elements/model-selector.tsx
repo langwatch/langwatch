@@ -20,7 +20,7 @@ import {
   type BuiltInModel,
   canonicalModelId,
   type GroupedModelOptions,
-  findSelectedOptions,
+  findSelectedOption,
   isServedOnlyAsBuiltIn,
   modelSelectionFrom,
   type ModelOption,
@@ -67,7 +67,7 @@ export const useModelSelectionOptions = ({
     ...(builtInModels ? { builtInModels } : {}),
   });
 
-  const [modelOption] = findSelectedOptions({ options: selectOptions, model });
+  const modelOption = findSelectedOption({ options: selectOptions, model });
 
   // THE LOCAL DEV ESCAPE HATCH DID NOT TRAVEL. It read `import.meta.env.PROD`,
   // and a reusable package may not read the environment (ADR-101) — the same

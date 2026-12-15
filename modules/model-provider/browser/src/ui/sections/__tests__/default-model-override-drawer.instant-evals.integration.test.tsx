@@ -338,7 +338,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
     });
   });
 
-  describe("given a config row that stores the written id for the column and its feature", () => {
+  describe("given a config row that stores the earlier id for the column and its feature", () => {
     beforeEach(() => {
       mockGetDefaultModels.mockReturnValue({
         data: {
@@ -365,7 +365,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       });
     });
 
-    /** @scenario "Default models names the written id LangWatch Instant (preview)" */
+    /** @scenario "Default models names the earlier id LangWatch Instant (preview)" */
     it("reads LangWatch Instant (preview), checked, in the role row", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
 
@@ -375,7 +375,7 @@ describe("<DefaultModelOverrideDrawer/> Instant Evals column", () => {
       expect(optionTitled("LangWatch Instant (preview)")).toHaveAttribute("aria-selected", "true");
     });
 
-    /** @scenario "Default models names the written id LangWatch Instant (preview)" */
+    /** @scenario "Default models names the earlier id LangWatch Instant (preview)" */
     it("reads LangWatch Instant (preview), checked, in the instant_eval.judge feature row", () => {
       renderWithModelProviderHost(<DefaultModelOverrideDrawer editingId="cfg_1" />);
       fireEvent.click(screen.getByTestId("role-row-instant_evals-expand"));

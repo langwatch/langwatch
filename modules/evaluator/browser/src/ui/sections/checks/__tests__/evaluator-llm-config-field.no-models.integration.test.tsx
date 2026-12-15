@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 /**
- * The judges Instant Evals answers are offered LangWatch's model where the server releases it,
- * named by the router flag, and own decision models either way. The stand-in lists what it gets.
+ * Judges Instant Evals answers are offered LangWatch's models where released (Evals only with the
+ * router flag on) and own decision models; the popover stand-in replays the real popover's pick.
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { INSTANT_EVALS_FLAG } from "@langwatch/instant-eval-contract";
-import { findSelectedOptions } from "@langwatch/model-provider-contract";
+import { findSelectedOption } from "@langwatch/model-provider-contract";
+import { LLM_CONFIG_POPOVER_PICK_DEFAULTS } from "@langwatch/prompt-client";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,26 +79,35 @@ vi.mock("../../../../behavior/lent-model-provider.tsx", () => ({
     builtInModels?: { value: string; label: string }[];
   }) => (
     <span data-testid="model display" data-model={model}>
-      {findSelectedOptions({ options: builtInModels ?? [], model })[0]?.label ?? "Update needed"}
+      {findSelectedOption({ options: builtInModels ?? [], model })?.label ?? "Update needed"}
     </span>
   ),
 }));
 
-// Lists what it is handed, and edits a parameter the way the real popover does: every key back.
+// Lists what it is handed. A pick sends the picked id with the shared pick defaults, which
+// prompt's llm-config-popover.built-in-pick suite pins on the real popover; a parameter edit
+// sends every key.
 vi.mock("../../../../behavior/lent-peers.tsx", () => ({
   LLMConfigPopover: ({
     builtInModels,
     values,
     onChange,
   }: {
-    builtInModels?: { label: string }[];
+    builtInModels?: { label: string; value: string }[];
     values: Record<string, unknown>;
     onChange: (config: Record<string, unknown>) => void;
   }) => (
     <>
       <ul aria-label="model options">
         {builtInModels?.map((model) => (
-          <li key={model.label}>{model.label}</li>
+          <li key={model.label} data-value={model.value}>
+            <button
+              type="button"
+              onClick={() => onChange({ model: model.value, ...LLM_CONFIG_POPOVER_PICK_DEFAULTS })}
+            >
+              {model.label}
+            </button>
+          </li>
         ))}
       </ul>
       <button type="button" onClick={() => onChange({ ...values, temperature: 0.3 })}>
@@ -126,7 +136,10 @@ function renderField({
   evaluatorType = "langevals/llm_boolean",
 }: { model?: string; evaluatorType?: string } = {}) {
   const FormModel = () => (
-    <output aria-label="form model">{useWatch({ name: "settings.model" })}</output>
+    <>
+      <output aria-label="form model">{useWatch({ name: "settings.model" })}</output>
+      <output aria-label="form temperature">{useWatch({ name: "settings.temperature" })}</output>
+    </>
   );
   const Harness = () => {
     const methods = useForm({ defaultValues: { settings: model ? { model } : {} } });
@@ -154,6 +167,25 @@ function offersInstantEvals(): boolean {
 
 function offeredLabels(): string[] {
   return screen.queryAllByRole("listitem").map((option) => option.textContent ?? "");
+}
+
+/** Each offered row as `label = the id a pick of it saves`. */
+function offeredRows(): string[] {
+  return screen
+    .queryAllByRole("listitem")
+    .map((option) => `${option.textContent ?? ""} = ${option.getAttribute("data-value") ?? ""}`);
+}
+
+function pick(label: string): void {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+}
+
+function storedTemperature(): string {
+  return screen.getByLabelText("form temperature").textContent ?? "";
+}
+
+function storedModel(): string {
+  return screen.getByLabelText("form model").textContent ?? "";
 }
 
 describe("EvaluatorLLMConfigField", () => {
@@ -228,19 +260,72 @@ describe("EvaluatorLLMConfigField", () => {
         state.decisionModels = [HOSTED_DECISION_MODEL];
       });
 
-      /** @scenario "An LLM judge is offered one LangWatch model, named by the judge router flag" */
-      it("offers only LangWatch Evals (preview), saved as langwatch/instant-evals, with the router flag on", () => {
+      /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
+      it("offers LangWatch Evals (preview) then LangWatch Instant (preview), each on its own id, with the router flag on", () => {
         state.judgeRouted = true;
         renderField();
 
-        expect(offeredLabels()).toEqual(["LangWatch Evals (preview)"]);
+        expect(offeredRows()).toEqual([
+          "LangWatch Evals (preview) = langwatch/evals-preview",
+          "LangWatch Instant (preview) = langwatch/instant-preview",
+        ]);
       });
 
-      /** @scenario "An LLM judge is offered one LangWatch model, named by the judge router flag" */
-      it("offers only LangWatch Instant (preview) with the router flag off", () => {
+      /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
+      it.each([
+        ["LangWatch Evals (preview)", "langwatch/evals-preview"],
+        ["LangWatch Instant (preview)", "langwatch/instant-preview"],
+      ])("saves a pick of %s as %s with the router flag on", (label, saved) => {
+        state.judgeRouted = true;
         renderField();
 
-        expect(offeredLabels()).toEqual(["LangWatch Instant (preview)"]);
+        pick(label);
+
+        expect(storedModel()).toBe(saved);
+        expect(storedTemperature()).toBe("1");
+      });
+
+      /** @scenario "An LLM judge may pick LangWatch Evals (preview) or LangWatch Instant (preview) where routing is on" */
+      it("lists both LangWatch models ahead of the project's own decision models", () => {
+        state.judgeRouted = true;
+        state.decisionModels = [HOSTED_DECISION_MODEL, OWN_DECISION_MODEL];
+        renderField();
+
+        expect(offeredLabels()).toEqual([
+          "LangWatch Evals (preview)",
+          "LangWatch Instant (preview)",
+          OWN_DECISION_MODEL.label,
+        ]);
+      });
+
+      /** @scenario "An LLM judge is offered only LangWatch Instant (preview) where routing is off" */
+      it("offers only LangWatch Instant (preview), saved as langwatch/instant-preview, with the router flag off", () => {
+        renderField();
+
+        expect(offeredRows()).toEqual(["LangWatch Instant (preview) = langwatch/instant-preview"]);
+        pick("LangWatch Instant (preview)");
+        expect(storedModel()).toBe("langwatch/instant-preview");
+      });
+
+      /** @scenario "Re-picking the row a judge already shows keeps its stored id" */
+      it("keeps a judge on langwatch/instant-evals when its shown row is picked again", () => {
+        state.judgeRouted = true;
+        renderField({ model: "langwatch/instant-evals" });
+
+        pick("LangWatch Evals (preview)");
+
+        expect(storedModel()).toBe("langwatch/instant-evals");
+        expect(storedTemperature()).toBe("1");
+      });
+
+      /** @scenario "Re-picking the row a judge already shows keeps its stored id" */
+      it("stores langwatch/instant-preview when a judge on langwatch/instant-evals picks the other row", () => {
+        state.judgeRouted = true;
+        renderField({ model: "langwatch/instant-evals" });
+
+        pick("LangWatch Instant (preview)");
+
+        expect(storedModel()).toBe("langwatch/instant-preview");
       });
 
       /** @scenario "A judge saved on the old id shows LangWatch Evals (preview) where routing is on" */
@@ -306,13 +391,6 @@ describe("EvaluatorLLMConfigField", () => {
           "LangWatch Evals (preview)",
           "LangWatch Instant (preview)",
         ]);
-      });
-
-      it("lists only LangWatch Evals (preview) in the open picker for any other judge, router flag on", () => {
-        state.judgeRouted = true;
-        renderField({ model: "langwatch/instant-evals" });
-
-        expect(offeredLabels()).toEqual(["LangWatch Evals (preview)"]);
       });
 
       /** @scenario "The judge picker waits for the judge router flag before naming a model" */

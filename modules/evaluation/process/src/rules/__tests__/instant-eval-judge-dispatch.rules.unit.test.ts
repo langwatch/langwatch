@@ -1,8 +1,6 @@
 import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
-import {
-  INSTANT_EVAL_JUDGE_EVALUATOR_TYPES,
-  INSTANT_EVAL_JUDGE_MODEL_ID,
-} from "@langwatch/instant-eval-judge-contract";
+import { INSTANT_EVAL_JUDGE_EVALUATOR_TYPES } from "@langwatch/instant-eval-judge-contract";
+import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -31,18 +29,18 @@ describe("instantEvalJudgeOf", () => {
     /** @scenario "An evaluator Instant Evals does not answer is offered no decision model" */
     it.each(INSTANT_EVAL_JUDGE_EVALUATOR_TYPES)("answers %s, and nothing else", (evaluatorType) => {
       expect(
-        instantEvalJudgeOf({ evaluatorType, settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID } }),
+        instantEvalJudgeOf({ evaluatorType, settings: { model: LANGWATCH_EVALS_MODEL_ID } }),
       ).toMatchObject({ kind: "instant_eval" });
       expect(
         instantEvalJudgeOf({
           evaluatorType: "langevals/off_topic",
-          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID },
+          settings: { model: LANGWATCH_EVALS_MODEL_ID },
         }),
       ).toEqual({ kind: "runs_as_today" });
     });
   });
 
-  describe("given a boolean judge whose model is LangWatch Evals (preview), or the id the picker writes", () => {
+  describe("given a boolean judge whose model is LangWatch Evals (preview), or the id the picker used to write", () => {
     it.each(["langwatch/evals-preview", "langwatch/instant-evals"])(
       "marks %s as one the judge router may answer",
       (model) => {
@@ -61,7 +59,7 @@ describe("instantEvalJudgeOf", () => {
       expect(
         instantEvalJudgeOf({
           evaluatorType: "langevals/llm_score",
-          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "rate it", min: 1, max: 5 },
+          settings: { model: LANGWATCH_EVALS_MODEL_ID, prompt: "rate it", min: 1, max: 5 },
         }),
       ).toEqual({
         kind: "instant_eval",
@@ -84,7 +82,7 @@ describe("instantEvalJudgeOf", () => {
       expect(
         instantEvalJudgeOf({
           evaluatorType: "langevals/llm_category",
-          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID },
+          settings: { model: LANGWATCH_EVALS_MODEL_ID },
         }),
       ).toEqual({
         kind: "instant_eval",
@@ -113,7 +111,7 @@ describe("instantEvalJudgeOf", () => {
       expect(
         instantEvalJudgeOf({
           evaluatorType: "openai/moderation",
-          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID },
+          settings: { model: LANGWATCH_EVALS_MODEL_ID },
         }),
       ).toEqual({ kind: "runs_as_today" });
     });

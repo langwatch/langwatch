@@ -6,7 +6,7 @@
  */
 
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
+import { LANGWATCH_EVALS_MODEL_ID } from "@langwatch/model-provider-contract";
 import { act, cleanup, screen } from "@testing-library/react";
 import { type FieldValues, FormProvider, useForm, type UseFormReturn } from "react-hook-form";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -66,7 +66,7 @@ describe("DynamicZodForm score range", () => {
         const { form } = renderScoreJudge({ model: "openai/gpt-5-mini" });
         expect(scoreRangeInputs()).toHaveLength(0);
 
-        act(() => form.current!.setValue("settings.model", INSTANT_EVAL_JUDGE_MODEL_ID));
+        act(() => form.current!.setValue("settings.model", LANGWATCH_EVALS_MODEL_ID));
         expect(scoreRangeInputs()).toHaveLength(2);
 
         act(() => form.current!.setValue("settings.model", "anthropic/claude-sonnet-4"));

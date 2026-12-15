@@ -234,9 +234,9 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
       expect(saved.config).toEqual({ INSTANT_EVALS: MERCURY, FAST: "openai/gpt-5.4-mini" });
     });
 
-    /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
+    /** @scenario "Saving a config stores LangWatch's model under its -preview id" */
     it.each(["langwatch/instant-preview", "langwatch/instant-evals"])(
-      "stores %s as langwatch/instant-evals",
+      "stores %s as langwatch/instant-preview",
       async (sent) => {
         const writer = await writerOver({ isOwnModelOn: false });
 
@@ -246,24 +246,24 @@ describe("ModelProviderDefaultsWriteService and the Instant Evals column", () =>
           authorId: null,
         });
 
-        expect(saved.config).toEqual({ INSTANT_EVALS: "langwatch/instant-evals" });
+        expect(saved.config).toEqual({ INSTANT_EVALS: "langwatch/instant-preview" });
       },
     );
 
-    /** @scenario "Saving a config stores LangWatch's model under the id the previous release reads" */
-    it("stores LangWatch Instant (preview) set as one default under the earlier id", async () => {
+    /** @scenario "Saving a config stores LangWatch's model under its -preview id" */
+    it("stores the earlier id set as one default under langwatch/instant-preview", async () => {
       const { defaults } = MemoryModelProviderRepositories.create();
       const writer = await writerOver({ isOwnModelOn: false, defaults });
 
       await writer.set({
         scope: SCOPE,
         key: "INSTANT_EVALS",
-        model: "langwatch/instant-preview",
+        model: "langwatch/instant-evals",
         authorId: null,
       });
 
       const [stored] = await defaults.findForOrganization(ORGANIZATION);
-      expect(stored?.config).toEqual({ INSTANT_EVALS: "langwatch/instant-evals" });
+      expect(stored?.config).toEqual({ INSTANT_EVALS: "langwatch/instant-preview" });
     });
 
     /** @scenario "The Instant Evals column refuses LangWatch Evals (preview)" */
