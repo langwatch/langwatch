@@ -95,6 +95,14 @@ Feature: Captured content restricted by default for the whole organization
     `organization:manage` writes every tier, and a key that holds only
     `team:manage` on one team writes only that team's rule.
 
+    # The route picks organization:manage from the body's scope; the real organization door asks it.
+    @unit
+    Scenario: The organization key door answers a permission chosen at its own organization
+      Given an organization key whose grant holds organization:manage
+      When a route that chose its permission from the input asks it at the key's organization
+      Then the door asks the key's grants at that organization and permits
+      And asked at another organization, it refuses without asking the grants
+
     @integration
     Scenario: An organization key sets the organization default and a team grant-back
       Given an organization key holding organization:manage
