@@ -422,6 +422,23 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
 
       expect(request.kind).toBe("ask");
     });
+
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks under a small token budget too", () => {
+      const tight = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 400 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tight,
+        data: { system_instructions: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["system_instructions"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
   });
 
   describe("given a stable value larger than the judge's whole budget", () => {

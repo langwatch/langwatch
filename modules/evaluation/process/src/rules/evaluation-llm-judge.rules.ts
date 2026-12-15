@@ -307,10 +307,17 @@ export function llmJudgeRequestOf({
   const instructions = taskOf({ resultType, settings });
   const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
   const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
+  const stableSections = stableOf({ data, stableVariables });
+  const sectionNames = new Set(stableSections.map(({ name }) => name));
+  const traceContent = contentOf(
+    Object.fromEntries(Object.entries(data).filter(([name]) => !sectionNames.has(name))),
+  );
   const stable = llmJudgeFittedStableOf({
-    sections: stableOf({ data, stableVariables }),
+    sections: stableSections,
     budget,
     reservedTexts: [system, instructions],
+    perTraceContent:
+      !!traceContent.input || !!traceContent.output || traceContent.contexts.length > 0,
   });
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(
