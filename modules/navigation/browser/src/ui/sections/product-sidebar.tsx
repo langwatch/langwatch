@@ -18,7 +18,7 @@ import {
   PanelLeftOpen,
   Search,
 } from "lucide-react";
-import { type FocusEvent, type KeyboardEvent, useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   DashboardsSidebarStars,
@@ -39,6 +39,7 @@ import {
 import { useReachableProducts } from "../../behavior/use-reachable-products.ts";
 import { useSettingsEntryHref } from "../../behavior/use-settings-entry-href.ts";
 import { useSettingsMenu } from "../../behavior/use-settings-menu.ts";
+import { useSidebarPeek } from "../../behavior/use-sidebar-peek.ts";
 import { useSidebarShortcut } from "../../behavior/use-sidebar-shortcut.ts";
 import { useVisibleSectionNavItems } from "../../behavior/use-visible-section-nav-items.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
@@ -679,14 +680,12 @@ export function ProductSidebar({
   /** The reader may collapse and open this sidebar themselves. */
   isCollapsible?: boolean;
 }) {
-  const [isHovered, setIsHovered] = useState(false);
-  const [hasKeyboardFocus, setHasKeyboardFocus] = useState(false);
-  const columnRef = useRef<HTMLDivElement>(null);
-  // Put away by a key: the focus still inside does not bring the menu out until it has left.
-  const isPutAway = useRef(false);
+  const { isOverPage, slideIn, putAway, columnProps } = useSidebarPeek({
+    isCompact,
+    isCollapsible,
+  });
   const { rememberedWidth, setRememberedWidth, resetWidth, toggleCollapsed } =
     useSidebarWidthStore();
-  const isOverPage = isCompact && (isHovered || (isCollapsible && hasKeyboardFocus));
   const showExpanded = !isCompact || isOverPage;
   // The dragged width is the wide screen's: small screens keep their hover-out column.
   const draggedWidth = shellSidebarWidth({ remembered: rememberedWidth });
@@ -695,15 +694,6 @@ export function ProductSidebar({
   const columnWidth = isCompact ? SHELL_SIDEBAR_WIDTH_COMPACT : expandedWidth;
   const fullHeight = `calc(100vh - ${APP_HEADER_HEIGHT}px)`;
 
-  /** Back to the icons at once, though the pointer or the focus is still inside. */
-  const slideIn = () => {
-    setIsHovered(false);
-    setHasKeyboardFocus(false);
-  };
-  const putAway = () => {
-    slideIn();
-    isPutAway.current = columnRef.current?.contains(document.activeElement) ?? false;
-  };
   useSidebarShortcut({
     enabled: isCollapsible,
     onToggle: () => {
@@ -715,28 +705,13 @@ export function ProductSidebar({
   return (
     <SideMenuDensityProvider density="compact">
       <Box
-        ref={columnRef}
+        {...columnProps}
         data-testid="product-sidebar"
         background="bg.page"
         width={columnWidth}
         minWidth={columnWidth}
         height={fullHeight}
         position="relative"
-        onMouseEnter={() => isCompact && setIsHovered(true)}
-        onMouseLeave={() => isCompact && setIsHovered(false)}
-        onFocus={({ target }: FocusEvent<HTMLElement>) => {
-          if (!isPutAway.current && target.matches(":focus-visible")) setHasKeyboardFocus(true);
-        }}
-        onBlur={({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>) => {
-          if (currentTarget.contains(relatedTarget)) return;
-          setHasKeyboardFocus(false);
-          isPutAway.current = false;
-        }}
-        onKeyDown={({ key, currentTarget, target }: KeyboardEvent<HTMLElement>) => {
-          // The Support menu is drawn outside this box: its own Escape closes it alone.
-          const isOwnKey = target instanceof Node && currentTarget.contains(target);
-          if (isCollapsible && key === "Escape" && isOwnKey) putAway();
-        }}
       >
         <Box
           position={isCompact ? "absolute" : "relative"}

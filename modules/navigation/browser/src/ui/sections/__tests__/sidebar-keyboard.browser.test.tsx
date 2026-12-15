@@ -84,7 +84,7 @@ describe("the collapsed sidebar from the keyboard", () => {
     });
 
     /** @scenario The collapsed sidebar works from the keyboard */
-    it("stays at the icons after Escape until the focus leaves", async () => {
+    it("stays at the icons after Escape, and comes out on the next Tab", async () => {
       expect(drawnWidth()).toBe(212);
       expect(document.activeElement).toHaveAttribute("name", "theme");
 
@@ -92,14 +92,9 @@ describe("the collapsed sidebar from the keyboard", () => {
       await settle();
       expect(drawnWidth()).toBe(56);
       expect(focusedName()).toMatch(/^Current theme/);
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      await settle();
-      expect(focusedName()).toBe("Support");
-      expect(drawnWidth()).toBe(56);
 
-      await userEvent.keyboard("{Tab}{Tab}{Tab}");
-      expect(focusedName()).toBe("Page button");
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(focusedName()).toBe("Support");
       await waitFor(() => expect(drawnWidth()).toBe(212));
     });
 

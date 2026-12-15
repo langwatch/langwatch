@@ -182,7 +182,7 @@ Feature: Product sidebars
     And I can go through its entries backwards and forwards without losing my place
     And it goes back to the icons when I tab out of it
     And it goes back to the icons when I press Escape, even with the pointer resting on it
-    And after Escape it stays at the icons until I leave it or point at it anew
+    And after Escape it stays at the icons until I tab on or point at it anew
     But with the Support menu or a hint open, Escape closes that first
 
   @integration
