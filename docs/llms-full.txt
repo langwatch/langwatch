@@ -22002,6 +22002,55 @@ openapi: "PATCH /api/v1/dashboards/{dashboardId}/widgets/{widgetId}"
 
 ---
 
+# FILE: ./api-reference/data-privacy/delete-rules.mdx
+
+---
+title: "Delete Rules"
+openapi: "DELETE /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/get-effective.mdx
+
+---
+title: "Get Effective"
+openapi: "GET /api/v1/data-privacy/projects/{projectId}/effective"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/list-rules.mdx
+
+---
+title: "List Rules"
+openapi: "GET /api/v1/data-privacy/rules"
+---
+
+---
+
+# FILE: ./api-reference/data-privacy/overview.mdx
+
+---
+title: "Overview"
+description: "Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with."
+---
+
+## Intro
+
+Read and set which trace content is redacted: the organization-wide rule, the team and project rules that change it, and the rule a project ends up with.
+
+---
+
+# FILE: ./api-reference/data-privacy/update-rules.mdx
+
+---
+title: "Update Rules"
+openapi: "PUT /api/v1/data-privacy/rules"
+---
+
+---
+
 # FILE: ./api-reference/datasets/action-records.mdx
 
 ---
