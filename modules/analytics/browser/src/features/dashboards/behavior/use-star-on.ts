@@ -1,20 +1,24 @@
 /**
- * "Star on…" (ADR-003, Revisions R8): every area whose sidebar the member may place a board on,
+ * "Star on…" (ADR-003, Revisions R8, R11): the areas, and the projects that matter to the board,
  * each ticked where the board is in that sidebar for them. A tick is Add existing, an untick is
  * Remove from <area>; the Dashboards tick is the library's own star, so both stay in step.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import type { DashboardSidebar } from "@langwatch/dashboard-contract";
+import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { useAnalyticsHost } from "../../../model/analytics-host.ts";
-import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
+import type { LibraryBoard } from "../model/organization-library.ts";
 import {
+  dashboardProjectOf,
   isOnSidebar,
   placementsOn,
   type StarOnArea,
   starOnAreas,
+  starredOnProjectIds,
+  starredOnProjects,
 } from "../model/sidebar-placements.ts";
 import { useLibraryStars } from "./use-library-stars.ts";
 import { useProjectWorkspaces } from "./use-project-workspaces.ts";
@@ -34,22 +38,39 @@ export type StarOnTarget = {
  */
 const AREA_PERMISSIONS = { gateway: "virtualKeys:view", governance: "governance:view" } as const;
 
+/**
+ * Every id seen since mount, so an unticked project keeps its row and can be ticked back. It is
+ * forgotten when the "Star on…" submenu's content unmounts (`unmountOnExit` in board-menu.tsx):
+ * when that submenu closes, alone or with the "⋮" menu, whose own unmount also takes it.
+ */
+function useKeptUntilUnmount(ids: readonly string[]): readonly string[] {
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const added = ids.filter((id) => !kept.includes(id));
+  if (added.length > 0) setKept([...kept, ...added]);
+  return [...kept, ...added];
+}
+
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
   const host = useAnalyticsHost();
   const organizationId = host.organizationId() ?? "";
   const enabled = organizationId !== "";
   const placing = useSidebarPlacements();
   const star = useLibraryStars().starOf(board);
-  const list = analyticsApi.boards.listInOrganization.useQuery({ organizationId }, { enabled });
-  const stores = analyticsApi.boards.storeProjects.useQuery({ organizationId }, { enabled });
   // The host reads the same graph for the project in view, so this asks nothing new.
+  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data;
   const { workspaceOf } = useProjectWorkspaces({ enabled });
+  const inView = host.project();
   const userId = host.userId();
+  const listedIds = useKeptUntilUnmount(
+    starredOnProjectIds({ boardId: board.id, all: placing.all }),
+  );
+  const starredOn = graph ? starredOnProjects({ ids: listedIds, graph }) : [];
   const areas = starOnAreas({
-    boards: (list.data ?? []).map(libraryBoardOf),
-    storeProjects: stores.data ?? [],
-    // "Star on…" offers no personal project's area.
-    isPersonal: (projectId) => workspaceOf(projectId) === "personal",
+    board,
+    inView: inView && dashboardProjectOf(inView),
+    starredOn,
+    // Until the graph answers, any project may be another member's personal one: offer none.
+    isPersonal: (projectId) => workspaceOf(projectId) !== "team",
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
 

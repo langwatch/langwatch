@@ -553,6 +553,7 @@ describe("the Dashboards library's creation", () => {
       const items = await screen.findAllByRole("menuitem");
       expect(items.map((item) => item.textContent)).toEqual([
         "Rename",
+        "Move to product…",
         "Star on…",
         "Add to sidebar",
         "Delete",
@@ -568,7 +569,7 @@ describe("the Dashboards library's creation", () => {
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
 
       const items = await screen.findAllByRole("menuitem");
-      expect(items.map((item) => item.textContent)).toEqual(["Star on…"]);
+      expect(items.map((item) => item.textContent)).toEqual(["Move to product…", "Star on…"]);
     });
   });
 });

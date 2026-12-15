@@ -1,5 +1,4 @@
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { formatPiiMarker } from "@langwatch/redaction";
 
 import {
   clearingOfAnswer,
@@ -10,7 +9,7 @@ import {
   type PresidioFinding,
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
-import { type PlacedPiece, withNamesAcrossPieces } from "./pii-names-across-pieces.rules.ts";
+import { withNamesAcrossPieces } from "./pii-names-across-pieces.rules.ts";
 import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
 import { isPythonSpace } from "./python-whitespace.rules.ts";
 
@@ -24,18 +23,26 @@ export const PII_EVALUATION_PIECE_CHARACTERS = 1_000;
 type PieceSize = Readonly<{
   /** The most characters of a piece; a cut at whitespace leaves at least half of them. */
   characters: number;
-  /** Characters a piece repeats from the one before it, so a name across a cut is seen whole. */
+  /** Characters a piece repeats after a cut at whitespace, so a name across it is seen whole. */
   overlap: number;
-  /** How far before a cut the next piece may start, to start on a whole word. */
+  /** How far before a cut at whitespace the next piece may start, to start on a whole word. */
   lookBack: number;
+  /**
+   * Characters repeated at a cut inside a run with no whitespace (ADR-207 v15); none for an
+   * evaluator check, whose caller waits on every extra call and stores nothing.
+   */
+  longRunRepeat?: number;
 }>;
 
-/** A redaction span's pieces (ADR-207 decision 3). */
-const SPAN_PIECES: PieceSize = {
+/** Pieces of 4,000: an evaluator check's where its model takes one call at a time. */
+const SERIAL_CHECK_PIECES: PieceSize = {
   characters: PII_REDACTION_MODEL_PIECE_CHARACTERS,
   overlap: 200,
   lookBack: 1_000,
 };
+
+/** A redaction span's pieces (ADR-207 decision 3): a check's, repeating 500 at a hard cut. */
+export const SPAN_PIECES: PieceSize = { ...SERIAL_CHECK_PIECES, longRunRepeat: 500 };
 
 /** An evaluator check's pieces (ADR-213 decision 4). */
 const CHECK_PIECES: PieceSize = {
@@ -44,20 +51,23 @@ const CHECK_PIECES: PieceSize = {
   lookBack: 500,
 };
 
-/** A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text. */
-type SplitPiece = Readonly<{ text: number; start: number; end: number; whole: boolean }>;
+/**
+ * A slice of one text, `[start, end)` in UTF-16; `whole` when it is the entire text, `lines` when
+ * it is a run of whole lines (ADR-207 decision 16), packed beside others as a whole text is.
+ */
+export type SplitPiece = Readonly<{
+  text: number;
+  start: number;
+  end: number;
+  whole: boolean;
+  lines?: true;
+}>;
 
 /**
  * One split call to the model: one or more pieces, at most one piece's characters in all, but for a
  * whole text of 4,001 to 8,000 characters alone in its call (ADR-207 v12).
  */
 export type SplitCall = Readonly<{ pieces: readonly SplitPiece[] }>;
-
-/** How a span batch reaches the model: one call, split, or not at all where it may not split. */
-type SpanPlan =
-  | Readonly<{ kind: "single" }>
-  | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>
-  | Readonly<{ kind: "too_long" }>;
 
 /** How an evaluator text reaches the model. */
 type EvaluationPlan =
@@ -66,31 +76,6 @@ type EvaluationPlan =
 
 /** The model's answer for one piece, as its Presidio route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
-
-/** Why a run ended without every answer. */
-export type SplitFailureReason = "timeout" | "throttled" | "error" | "breaker_open" | "busy";
-
-/**
- * How a text's split calls ended: every answer, or why not. `reason` is the failed piece's first
- * failure and `retryOutcome` its last; `atDeadline`: the deadline ended it, waiting for `reason`.
- */
-export type SplitOutcome =
-  | Readonly<{
-      kind: "answered";
-      answers: PieceAnswer[];
-      callDurationsMs: number[];
-      retried: boolean;
-      /** Calls answered from earlier answers, without calling the model (ADR-213 v3). */
-      held?: number;
-    }>
-  | Readonly<{
-      kind: "failed";
-      reason: SplitFailureReason;
-      retried: boolean;
-      retryOutcome?: SplitFailureReason;
-      atDeadline?: true;
-      error?: unknown;
-    }>;
 
 /** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
 export function isTooLongForModel({
@@ -103,27 +88,11 @@ export function isTooLongForModel({
   return !splitting && characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
 }
 
-/** The plan for a span batch; `splitting` says whether this batch may split (decisions 8, 9). */
-export function planSpan({
-  texts,
-  splitting,
-}: {
-  texts: readonly string[];
-  splitting: boolean;
-}): SpanPlan {
-  const characters = batchCharactersOf(texts);
-  if (isTooLongForModel({ characters, splitting })) return { kind: "too_long" };
-  if (characters <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS) return { kind: "single" };
-  // A text that fits one call goes whole (v12), so its answer is the one it gets alone and the
-  // process can hold it (decision 14); only a text over 8,000 is cut, the same way as alone. A
-  // text of only whitespace is not sent: the model would trim it away, so it stays as it was.
-  const pieces = texts.flatMap((text, index) => {
-    if (isBlankText(text)) return [];
-    return text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
-      ? [{ text: index, start: 0, end: text.length, whole: true }]
-      : cutText({ text, index, size: SPAN_PIECES });
-  });
-  return { kind: "split", calls: packCalls(pieces) };
+/** A text's pieces, read as a whole: whole up to 8,000 characters, else cut (v12). */
+export function textPiecesOf({ text, index }: { text: string; index: number }): SplitPiece[] {
+  return text.length <= PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS
+    ? [{ text: index, start: 0, end: text.length, whole: true }]
+    : cutText({ text, index, size: SPAN_PIECES });
 }
 
 /**
@@ -138,7 +107,7 @@ export function planEvaluationText({
   text: string;
   splitting: boolean;
 }): EvaluationPlan {
-  const size = splitting ? CHECK_PIECES : SPAN_PIECES;
+  const size = splitting ? CHECK_PIECES : SERIAL_CHECK_PIECES;
   const oneCall = splitting
     ? PII_EVALUATION_PIECE_CHARACTERS
     : PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS;
@@ -148,34 +117,137 @@ export function planEvaluationText({
 }
 
 /**
- * A long text cut at whitespace; the next piece starts at the word holding the character `overlap`
- * before the cut, or at that character inside one long word. Pieces overlap by that much or more,
- * but for a long run of spaces, and none starts or ends on a character the model trims (ADR-207).
+ * A long text, or its `[from, to)`, cut at whitespace, its pieces overlapping by `overlap` or more
+ * (a span's by `longRunRepeat` at a cut inside a run), but for a long run of spaces; none starts
+ * or ends on a character the model trims (ADR-207 decision 3).
  */
-function cutText({
+export function cutText({
   text,
   index,
   size,
+  from = 0,
+  to = text.length,
 }: {
   text: string;
   index: number;
   size: PieceSize;
+  from?: number;
+  to?: number;
 }): SplitPiece[] {
   const pieces: SplitPiece[] = [];
-  let start = skipSpaces({ text, from: 0 });
-  let end = text.length;
+  let start = skipSpaces({ text, from });
+  let end = to;
   while (end > start && isPythonSpace(text[end - 1])) end--;
   const last = end;
+  let measuredFrom = start;
   while (start < last) {
     if (last - start <= size.characters) {
       pieces.push({ text: index, start, end: last, whole: false });
       break;
     }
-    end = cutBefore({ text, start, size });
+    end = cutBefore({ text, start, measuredFrom, size });
     pieces.push({ text: index, start, end, whole: false });
-    start = nextStart({ text, start, end, size });
+    const overlapping = nextStart({ text, start, end, size });
+    start = startAfterCut({ text, start, end, last, overlapping, size });
+    measuredFrom = overlapping;
   }
   return pieces;
+}
+
+/** Where the piece from `start` ends, `last` being where the text's last piece ends. */
+function pieceEndFrom({
+  text,
+  start,
+  last,
+  measuredFrom,
+  size,
+}: {
+  text: string;
+  start: number;
+  last: number;
+  measuredFrom: number;
+  size: PieceSize;
+}): number {
+  return last - start <= size.characters ? last : cutBefore({ text, start, measuredFrom, size });
+}
+
+/** How many characters past a refused start the next piece may start instead (ADR-207 v15). */
+const NUDGES = 8;
+
+/**
+ * Where the piece after [start, end) starts, for a span: at a hard cut, the later of the run's
+ * start and `longRunRepeat` back, else `overlapping` (`nextStart`); or up to `NUDGES` past that,
+ * the first whose piece is placeable; else `overlapping`, a defensive guard (ADR-207 v15).
+ */
+function startAfterCut({
+  text,
+  start,
+  end,
+  last,
+  overlapping,
+  size,
+}: {
+  text: string;
+  start: number;
+  end: number;
+  last: number;
+  overlapping: number;
+  size: PieceSize;
+}): number {
+  const { longRunRepeat } = size;
+  if (longRunRepeat === undefined) return overlapping;
+  const isHardCut = end < text.length && !isPythonSpace(text[end]) && !isPythonSpace(text[end - 1]);
+  const base = isHardCut
+    ? runStartWithin({ text, end, floor: Math.max(start + 1, end - longRunRepeat) })
+    : overlapping;
+  // A piece from the base can be a whole JSON value the model would unfold (pre_json); a start a
+  // few characters on is not, and still repeats all but those characters.
+  const candidates = Array.from({ length: NUDGES + 1 }, (_, step) => base + step);
+  const starts = candidates.filter(
+    (from) =>
+      from > start &&
+      from < end &&
+      (from <= overlapping || !isHardCut) &&
+      !isPythonSpace(text[from]) &&
+      offLowSurrogate({ text, at: from }) === from,
+  );
+  const measuredFrom = overlapping;
+  return (
+    starts.find((from) => isPlaceableFrom({ text, from, last, measuredFrom, size })) ?? overlapping
+  );
+}
+
+/** Where the run holding the character before `end` starts, but not before `floor`. */
+function runStartWithin({
+  text,
+  end,
+  floor,
+}: {
+  text: string;
+  end: number;
+  floor: number;
+}): number {
+  let runStart = end;
+  while (runStart > floor && !isPythonSpace(text[runStart - 1])) runStart--;
+  return offLowSurrogate({ text, at: runStart });
+}
+
+/** Whether the piece that would start at `from` is one the model cannot reshape. */
+function isPlaceableFrom({
+  text,
+  from,
+  last,
+  measuredFrom,
+  size,
+}: {
+  text: string;
+  from: number;
+  last: number;
+  measuredFrom: number;
+  size: PieceSize;
+}): boolean {
+  const to = pieceEndFrom({ text, start: from, last, measuredFrom, size });
+  return piecePlacementOf(text.slice(from, to)) === "placeable";
 }
 
 /**
@@ -210,23 +282,25 @@ function nextStart({
 
 /**
  * Where a piece from `start` ends: before the last whitespace run within its size, unless that
- * leaves under half of it; then a hard cut at its size, inside a long word, which the overlap
- * covers.
+ * leaves under half of it past `measuredFrom` (where the 200 overlap would have started it, so a
+ * longer repeat cuts as before); then a hard cut at its size, which the next piece repeats.
  */
 function cutBefore({
   text,
   start,
+  measuredFrom,
   size,
 }: {
   text: string;
   start: number;
+  measuredFrom: number;
   size: PieceSize;
 }): number {
   const limit = start + size.characters;
   let end = limit;
   while (end > start && !isPythonSpace(text[end])) end--;
   while (end > start && isPythonSpace(text[end - 1])) end--;
-  if (end - start >= size.characters / 2) return end;
+  if (end - measuredFrom >= size.characters / 2) return end;
   end = offLowSurrogate({ text, at: limit });
   while (end > start && isPythonSpace(text[end - 1])) end--;
   return end;
@@ -243,20 +317,30 @@ export function isBlankText(text: string): boolean {
   return skipSpaces({ text, from: 0 }) === text.length;
 }
 
-function skipSpaces({ text, from }: { text: string; from: number }): number {
+/** The first non-space at or after `from`, or `to` (the text's end by default) when none is. */
+export function skipSpaces({
+  text,
+  from,
+  to = text.length,
+}: {
+  text: string;
+  from: number;
+  to?: number;
+}): number {
   let at = from;
-  while (at < text.length && isPythonSpace(text[at])) at++;
+  while (at < to && isPythonSpace(text[at])) at++;
   return at;
 }
 
 /**
- * A span's cut piece is a call of its own; whole texts share calls, first fit, 4,000 at most. A
- * whole text over 4,000 (up to 8,000) fits beside nothing, so it is a call of its own (v12).
+ * A span's cut piece is a call of its own; whole texts and runs of lines share calls, first fit,
+ * 4,000 at most. One over 4,000 (up to 8,000) fits beside nothing: a call of its own (v12).
  */
-function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
-  const calls: SplitPiece[][] = pieces.filter((piece) => !piece.whole).map((piece) => [piece]);
+export function packCalls(pieces: readonly SplitPiece[]): SplitCall[] {
+  const isPacked = (piece: SplitPiece) => piece.whole || piece.lines === true;
+  const calls: SplitPiece[][] = pieces.filter((piece) => !isPacked(piece)).map((piece) => [piece]);
   const wholes: { pieces: SplitPiece[]; size: number }[] = [];
-  for (const piece of pieces.filter((candidate) => candidate.whole)) {
+  for (const piece of pieces.filter(isPacked)) {
     const length = piece.end - piece.start;
     const room = wholes.find((call) => call.size + length <= PII_REDACTION_MODEL_PIECE_CHARACTERS);
     if (room) {
@@ -295,7 +379,7 @@ export function piecePlacementOf(piece: string): "placeable" | "pre_json" | "pre
  * Whether the model could take the piece as JSON, its NaN and Infinity included. Errs towards
  * yes: a token inside a string is replaced too, and any failure but a syntax error counts.
  */
-function mayReadAsJson(piece: string): boolean {
+export function mayReadAsJson(piece: string): boolean {
   try {
     JSON.parse(piece.replace(/-?Infinity|NaN/g, "null"));
     return true;
@@ -319,49 +403,10 @@ export type UnplaceableDetail =
 /** A split span the answers cannot place, and why. */
 export type Unplaceable = Readonly<{ unplaceable: UnplaceableDetail }>;
 
-/** A split span's texts, cleared or left as they were, and how many ranges that masked. */
-type ClearedSpan = Readonly<{ texts: (string | null)[]; findings: number }>;
-
-/** Each text cleared from every piece's answer, or why a piece cannot be placed. */
-export function clearSplitSpan({
-  texts,
-  answers,
-  spareNamesAndPlaces,
-}: {
-  texts: readonly string[];
-  answers: readonly PieceAnswer[];
-  spareNamesAndPlaces?: readonly boolean[] | undefined;
-}): ClearedSpan | Unplaceable {
-  const cut = texts.map((): PlacedPiece[] => []);
-  const whole = new Map<number, PieceAnswer>();
-  for (const answer of answers) {
-    const { piece } = answer;
-    if (piece.whole) {
-      whole.set(piece.text, answer);
-      continue;
-    }
-    const placed = placedFindings({ text: texts[piece.text] ?? "", answer });
-    if (!Array.isArray(placed)) return placed;
-    cut[piece.text]?.push({ start: piece.start, end: piece.end, findings: placed });
-  }
-  if (lacksMaskedText({ texts, whole })) return { unplaceable: "no_masked" };
-  const cleared = texts.map((text, index) => {
-    const spared = spareNamesAndPlaces?.[index] ?? false;
-    const answer = whole.get(index);
-    return answer
-      ? clearWholeText({ text, answer, spared })
-      : clearCutText({ text, pieces: cut[index] ?? [], spared });
-  });
-  return {
-    texts: cleared.map(({ text }) => text),
-    findings: cleared.reduce((total, { findings }) => total + findings, 0),
-  };
-}
-
-type ClearedText = Readonly<{ text: string | null; findings: number }>;
+export type ClearedText = Readonly<{ text: string | null; findings: number }>;
 
 /** A text sent whole keeps the model's own masked text, its name rule included (decision 4). */
-function clearWholeText({
+export function clearWholeText({
   text,
   answer,
   spared,
@@ -383,44 +428,8 @@ function clearWholeText({
   };
 }
 
-function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
+export function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
   return findings.filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type));
-}
-
-/** A cut text masked once from all its pieces: names spread across them, unless it is spared. */
-function clearCutText({
-  text,
-  pieces,
-  spared,
-}: {
-  text: string;
-  pieces: readonly PlacedPiece[];
-  spared: boolean;
-}): ClearedText {
-  const findings = spared
-    ? withoutNamesAndPlaces(pieces.flatMap((piece) => piece.findings))
-    : withNamesAcrossPieces({ text, pieces });
-  const ranges = mergeOverlapping(findings);
-  if (ranges.length === 0) return { text: null, findings: 0 };
-  return {
-    text: maskRanges({ text, ranges, marker: formatPiiMarker }),
-    findings: ranges.length,
-  };
-}
-
-/** The model masks every text it processes; only a blank one comes back without it, or empty. */
-function lacksMaskedText({
-  texts,
-  whole,
-}: {
-  texts: readonly string[];
-  whole: ReadonlyMap<number, PieceAnswer>;
-}): boolean {
-  return [...whole].some(
-    ([index, answer]) =>
-      (typeof answer.anonymized !== "string" || answer.anonymized === "") &&
-      !isBlankText(texts[index] ?? ""),
-  );
 }
 
 /** An evaluator text's findings in its code points, and its masked text where there is one. */
@@ -518,7 +527,7 @@ function inCodePoints({
  * One cut piece's findings in the full text's UTF-16 offsets, once the piece passes both guards:
  * placeable, and its findings rebuild the model's own masked piece exactly.
  */
-function placedFindings({
+export function placedFindings({
   text,
   answer,
 }: {
@@ -582,7 +591,7 @@ function masked({
 }
 
 /** `text` with each range, in order and apart from the others, replaced by its marker. */
-function maskRanges({
+export function maskRanges({
   text,
   ranges,
   marker,

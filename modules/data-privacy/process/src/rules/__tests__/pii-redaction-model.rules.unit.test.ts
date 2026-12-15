@@ -5,11 +5,12 @@ import {
   batchCharactersOf,
   batchSizeOf,
   MODEL_CALL_RULES,
+  PII_REDACTION_MODEL_TIMEOUT_MS,
   SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
   piiRedactionModelTargetOf,
 } from "../pii-redaction-model.rules.ts";
-import { planSpan } from "../pii-redaction-split.rules.ts";
+import { isTooLongForModel } from "../pii-redaction-split.rules.ts";
 
 const ARN =
   "arn:aws:lambda:eu-central-1:123456789012:function:langwatch-pii-redaction-model-all:live";
@@ -45,16 +46,16 @@ describe("piiRedactionModelTargetOf", () => {
     );
   });
 });
-describe("planSpan with splitting off", () => {
+describe("isTooLongForModel with splitting off", () => {
   /** @scenario "A long batch skips the model and goes to Presidio" */
   it("keeps a batch of exactly 8,000 characters on the model", () => {
     expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
-    expect(planSpan({ texts: ["a".repeat(8_000)], splitting: false }).kind).toBe("single");
+    expect(isTooLongForModel({ characters: 8_000, splitting: false })).toBe(false);
   });
 
   /** @scenario "A long batch skips the model and goes to Presidio" */
   it("sends one text over 8,000 characters to Presidio", () => {
-    expect(planSpan({ texts: ["a".repeat(8_001)], splitting: false }).kind).toBe("too_long");
+    expect(isTooLongForModel({ characters: 8_001, splitting: false })).toBe(true);
   });
 
   /** @scenario "A long batch skips the model and goes to Presidio" */
@@ -62,7 +63,9 @@ describe("planSpan with splitting off", () => {
     const texts = Array.from({ length: 5 }, () => "a".repeat(2_000));
 
     expect(batchCharactersOf(texts)).toBe(10_000);
-    expect(planSpan({ texts, splitting: false }).kind).toBe("too_long");
+    expect(isTooLongForModel({ characters: batchCharactersOf(texts), splitting: false })).toBe(
+      true,
+    );
   });
 });
 
@@ -72,10 +75,17 @@ describe("MODEL_CALL_RULES", () => {
   /** @scenario "A guardrail is answered while every slot of trace redaction is taken" */
   it("holds every per-context rule: a single call unlimited, pieces with slots and eight failures", () => {
     expect(MODEL_CALL_RULES).toEqual({
-      single: { slots: null, failuresToOpen: 1, throttleCounts: false, coolDownMs: 120_000 },
+      single: { slots: null, failuresToOpen: 3, throttleCounts: false, coolDownMs: 60_000 },
       split: { slots: 8, failuresToOpen: 8, throttleCounts: true, coolDownMs: 60_000 },
       check: { slots: 40, failuresToOpen: 8, throttleCounts: false, coolDownMs: 60_000 },
     });
+  });
+
+  /** @scenario "A model that times out three times in a row is skipped for a minute" */
+  it("keeps every breaker open longer than its probe's time cap", () => {
+    for (const rules of Object.values(MODEL_CALL_RULES)) {
+      expect(rules.coolDownMs).toBeGreaterThan(PII_REDACTION_MODEL_TIMEOUT_MS);
+    }
   });
 });
 

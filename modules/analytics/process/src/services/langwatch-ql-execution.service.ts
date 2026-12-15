@@ -5,6 +5,9 @@
 
 import {
   LangWatchQLResultTooLargeError,
+  QueryMemoryExceededError,
+  QueryScanLimitExceededError,
+  QueryTimeoutError,
   type LangWatchQLCaller,
   type LangWatchQLMemberWindow,
   type LangWatchQLProtections,
@@ -21,13 +24,19 @@ import type {
   LangWatchQLExecutorRepository,
   LangWatchQLResultLimits,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import { timeWindowReads } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { hydratableProjects, scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
+import { hintsByLikelihood, readReports } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import {
   langWatchQLExecutionParameters,
   langWatchQLRowLimitedSql,
   type ValidatedLangWatchQL,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
-import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
+import type { LangWatchQLKeyedFloorGate } from "../rules/lwql-view-dedup-shape.rules.ts";
+import {
+  LangWatchQLCatalogShapesService,
+  type LangWatchQLViewDefinition,
+} from "./langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLDiagnosticsService } from "./langwatch-ql-diagnostics.service.ts";
 import type { LangWatchQLExtractionService } from "./langwatch-ql-extraction.service.ts";
 import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.service.ts";
@@ -35,6 +44,7 @@ import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetr
 import type { LangWatchQLGranularityResolution } from "./langwatch-ql-time-window.service.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
+const catalogShapes = LangWatchQLCatalogShapesService.create();
 
 const logger = createLogger("langwatch:analytics:lwql");
 
@@ -69,6 +79,8 @@ type LangWatchQLExecutionInput = {
   readonly signal?: AbortSignal;
   /** Who ran it: the caller and the widget's ids on the log line, the caller on the metrics. */
   readonly telemetry?: LangWatchQLRunTelemetry | undefined;
+  /** The keyed floors the run reads: the release flags on for every project it reads. */
+  readonly keyedFloor?: LangWatchQLKeyedFloorGate;
 };
 
 export class LangWatchQLExecutionService {
@@ -97,8 +109,12 @@ export class LangWatchQLExecutionService {
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
     const { views } = this.deps;
-    const { database, validation, granularity, memberWindows } = run;
-    const execution = await this.runRestricted({ ...run, projects });
+    const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
+    const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
+      (error: unknown) => {
+        throw this.withReads({ error, validation, database, keyedFloor, protections });
+      },
+    );
     const hydrationStartedMs = this.deps.stopwatch();
     // A widget's eval results are kept under the widget; any other query's under itself.
     const widgetId = telemetry?.widgetId;
@@ -129,6 +145,7 @@ export class LangWatchQLExecutionService {
       // The database's own time: the 60 s refusal the note warns of counts only that, and the
       // read is what its fixes change. Judging time is not the read's.
       statistics: { ...execution.statistics, rowsReturned: answer.rows.length },
+      keyedFloor,
     });
 
     const outcome = this.deps.runTelemetry.recordAnswered({
@@ -182,10 +199,10 @@ export class LangWatchQLExecutionService {
     tenantCapability,
     memberWindows,
     timeWindow,
-  }: Omit<
-    LangWatchQLExecutionInput,
-    "protections" | "signal" | "telemetry"
-  >): Promise<LangWatchQLExecutionResult> {
+    keyedFloor,
+  }: Omit<LangWatchQLExecutionInput, "protections" | "signal" | "telemetry" | "keyedFloor"> & {
+    keyedFloor: LangWatchQLKeyedFloorGate;
+  }): Promise<LangWatchQLExecutionResult> {
     const { views, limits } = this.deps;
     // The resolved record plus the step this run was bucketed at, when the
     // statement declares the parameter. Built unconditionally and omitted when
@@ -212,11 +229,58 @@ export class LangWatchQLExecutionService {
       tenantCapability,
       projectIds: projects.map(({ id }) => id),
     };
-    const execution = await flooredRead.execute({ executor, request, database, views });
+    const execution = await flooredRead.execute({
+      executor,
+      request,
+      database,
+      views,
+      keyedFloor,
+    });
     // Refused rather than cut: a body that looks whole but is missing its tail is the worse
     // failure for an analytics caller. The row count is already bounded by the LIMIT above.
     this.assertResultWithinByteCeiling({ rows: execution.rows });
     return execution;
+  }
+
+  /**
+   * A memory, scan or time refusal again, carrying which views the run read, how far each
+   * window reached, and the hint for the likeliest cause leading its tips. Catalog names only:
+   * no statement, literal, project or twin name. Any other failure passes through unchanged.
+   */
+  private withReads({
+    error,
+    validation,
+    database,
+    keyedFloor,
+    protections,
+  }: {
+    error: unknown;
+    validation: ValidatedLangWatchQL;
+    database: string;
+    keyedFloor: LangWatchQLKeyedFloorGate;
+    protections: LangWatchQLProtections;
+  }): unknown {
+    const isLimit =
+      error instanceof QueryMemoryExceededError ||
+      error instanceof QueryScanLimitExceededError ||
+      error instanceof QueryTimeoutError;
+    if (!isLimit) return error;
+    const { views } = this.deps;
+    const reads = readReports({
+      reads: timeWindowReads({ validation, database, views, keyedFloor }),
+      gatedColumns: catalogShapes.gatedColumns({ protections, views }),
+    });
+    const [hint] = hintsByLikelihood(reads);
+    const options = { reasons: error.reasons, meta: { reads }, ...(hint ? { hint } : {}) };
+    if (error instanceof QueryMemoryExceededError) return new QueryMemoryExceededError(options);
+    if (error instanceof QueryScanLimitExceededError) {
+      return new QueryScanLimitExceededError(options);
+    }
+    const { durationMs, hint: ownHint } = error.meta;
+    return new QueryTimeoutError(Number(durationMs), {
+      ...options,
+      ...(hint || typeof ownHint !== "string" ? {} : { hint: ownHint }),
+    });
   }
 
   /** @throws {LangWatchQLResultTooLargeError} when the rows' JSON exceeds `maxResultBytes`. */

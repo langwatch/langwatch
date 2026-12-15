@@ -950,7 +950,7 @@ If the user's request is **general** ("add scenarios", "test my agent"):
 - Generate comprehensive coverage (happy path, edge cases, error handling)
 - When the agent is connected to the platform, read the run parameters it declares before you propose anything (`langwatch agent get <id> --format json`, under `parameters`). Each one is a lever the team built into the agent: cover it with one scenario per value that changes the expected behavior, and offer a comparison run across an option list (see Read the agent's levers in the Platform Approach)
 - For conversational agents, include multi-turn scenarios, because that's where the interesting edge cases live (context retention, topic switching, recovery from misunderstandings)
-- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its fixture are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
+- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its test data are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
 - After tests are green, transition to consultant mode (see Consultant Mode below) and suggest 2-3 domain-specific improvements.
 
 If the user's request is **specific** ("test the refund flow"):
@@ -1423,7 +1423,7 @@ import scenario
 scenario.configure(default_model="openai/gpt-6-luna")
 
 # The user's Pipecat bot must be reachable at this URL when the test runs.
-# Typical setups: spin it up in a fixture, point at a staging deployment,
+# Typical setups: start it in your test setup, point at a staging deployment,
 # or `make bot` in another terminal. The adapter does NOT start the bot.
 BOT_WS_URL = os.environ.get("PIPECAT_BOT_URL", "ws://localhost:8765/stream")
 
@@ -1581,7 +1581,7 @@ describe("Voice agent: angry billing", () => {
 
 ### Worked example (TypeScript, Pipecat WS: adapter connects to the user's deployed bot)
 
-Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (a fixture, a staging deploy, or `make bot` in another terminal) when the test runs.
+Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (started in your test setup, a staging deploy, or `make bot` in another terminal) when the test runs.
 
 ```typescript
 import scenario, { voice } from "@langwatch/scenario";
@@ -1751,7 +1751,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's fixtures or test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, write the identifiers the run needs into `--situation` (the colleague, the order, the ticket, the account) as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -1968,7 +1968,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a scenario without instrumenting. A green run that emits no traces is half the value; call `setupScenarioTracing()` (run-level) and instrument the agent-under-test (`langwatch.setup()` / `setupObservability`) BEFORE running, and confirm traces appear in the LangWatch UI.
 - Do NOT create your own testing framework. `@langwatch/scenario` already handles simulation, judging, multi-turn, and tool-call verification
 - Do NOT write a `main.py` / `run_scenarios.py` / custom runner that loops over scenarios. Each scenario IS a test (`it(...)` / `async def test_*`). Run them with `pytest` or `vitest`. The test runner already gives you parallelism, retries of just the failing case, watch mode, CI integration, and per-test timeouts; a runner script re-implements all of that and ships with none of it wired up.
-- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), pull a fixture, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
+- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), call a setup function, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
 - Do NOT use regex or word matching to evaluate responses. Always use `JudgeAgent` natural-language criteria
 - Do NOT fix a failing scenario by pasting new rules, or the failing conversation itself, into the agent's system prompt (see Improving the Agent When a Scenario Fails)
 - Do NOT write judge criteria by restating the agent's system prompt. Criteria describe user outcomes; a rubric that quotes the prompt grades obedience, not quality
@@ -2196,7 +2196,7 @@ Rules for the connect function:
 - Return a string, one message, a list of messages, or `langwatch.AgentReply(output, session=...)` (`{ output, session }` in TypeScript).
 - The connect function is the adapter, and only it carries the decorator. Never place the decorator on a function the app already has when that function returns its own result, for example a dict with the output, a thread id and an order number: the SDK cannot turn that into a reply, and every turn of the run times out. Call that function from the connect function and return its reply text.
 - Do not change the agent's own code to fit the connect function. Map the turn onto the agent's existing call in the connect function instead.
-- Do NOT add a `traceparent` middleware. The SDK adopts the turn's trace context before it calls the function, so the agent's spans land in the turn's trace and the judge reads them.
+- Do NOT add a `traceparent` middleware. The SDK adopts the run's trace context before it calls the function, so the agent's spans are stored in the run's trace and the judge reads them.
 
 ### Run parameters
 
@@ -2347,7 +2347,7 @@ A change to the connect call is not live until the process that holds it starts 
 
 When you could not restart the process, write in the body, in one line, that the restart is left to the user and that the parameters are not registered yet. A sentence such as "confirmed the connected agent registered both options" is false unless the `agent get` output in this conversation lists both options. Copy the pull request address that `gh pr create` prints into your reply as well, character for character.
 
-A connected setup shows, on the run page: the conversation transcript, a trace link on each turn opening the agent's own spans, and judge reasoning that cites spans.
+With a connected agent, the run page shows the conversation transcript, a link to the run's trace with the agent's own spans, and judge reasoning that can cite the spans behind its verdict.
 
 ## Plan Limits
 
@@ -2385,10 +2385,12 @@ langwatch secret create SCENARIO_API_KEY --value "<key>"
 
 ### Adopt the trace context
 
-This step belongs to the HTTP path only. The platform sends a W3C `traceparent` header on every call, one trace per conversation turn. When the server adopts it, the spans the agent produces land in that same trace, and the judge reads them before its verdict. Without it the judge can only grade the reply text, and criteria about tool calls or lookups come back inconclusive.
+This step belongs to the HTTP path only: the server adopts the `traceparent` header the platform sends on every call. If the server does not adopt it, criteria about tool calls and lookups come back inconclusive.
+
+Also check: [Linking your traces](https://langwatch.ai/docs/agent-testing/linking-your-traces).
 
 - If the service uses OpenTelemetry HTTP auto-instrumentation, adoption already happens. Verify it in the code and change nothing.
-- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans land in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
+- Otherwise, attach the extracted context in a middleware that runs before any tracing starts. Do not extract inside the handler body: a handler decorated with `@langwatch.trace()` opens its root span before the body runs, so an extraction there is too late and the agent's spans are stored in a separate trace. The middleware placement covers every tracing style: decorators, `with langwatch.trace()`, autotrack, community instrumentations, and plain OpenTelemetry spans.
 
 **Python (ASGI middleware, e.g. FastAPI):**
 
@@ -2451,7 +2453,7 @@ The body template renders as a Liquid template on every turn. The URL and header
 | `{{ input }}`                        | The text of the last user message                                                                                             |
 | `{{ threadId }}`                     | A conversation id, the same on every turn of a run                                                                            |
 | `{{ params.NAME }}`                  | A run parameter the scenario declares                                                                                         |
-| `{{ traceId }}`, `{{ traceparent }}` | The turn's trace identifiers, for systems that read them from the body or a custom header instead of the `traceparent` header |
+| `{{ traceId }}`, `{{ traceparent }}` | The run's trace identifiers, the same trace id on every turn, for systems that read them from the body or a custom header instead of the `traceparent` header |
 
 Run it with `--target http:<agent-id>`, and follow Step 5 and Step 6 otherwise unchanged.
 
@@ -2848,7 +2850,7 @@ Read the project structure, find the main application code:
 - What does the system do? What's its purpose?
 - What frameworks/SDKs are used?
 - What are the input/output formats?
-- Are there any existing test fixtures or example data?
+- Is there existing test data or example data?
 - Are there tool/function definitions the agent can call?
 - Is it a multi-turn conversational system or single-shot?
 
@@ -3616,7 +3618,7 @@ GROUP BY TenantId ORDER BY cost_usd DESC
 
 If more than one project comes back, ask whether the report covers the user's own sessions or the whole team. For one project, add `AND TenantId = '<id>'` to every query below; the project id is `$LANGWATCH_PROJECT_ID` when set (never run `langwatch whoami` then: it reads only the device login and reports "Not logged in" next to a working key). Without it, the user's own id is `personal_project.id` in `langwatch whoami`; if whoami reports "Not logged in" or that field is missing, ask the user which project id to use.
 
-If the report window has no `model_call` rows, run `SELECT count() AS events, max(TimeUnixMs) AS newest FROM coding_session_events WHERE EventKind = 'model_call'` inline (not a `sql` fence) for the newest event in any window, adding `AND TenantId = '<id>'` when the report covers one project. `events = 0` means no Claude Code model call is stored for the report's scope (one project, or the whole team), so there is no cost data; otherwise report the age (`the newest Claude Code event is from <time>, <age> ago`). Name what to check in the Claude Code telemetry setup: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at LangWatch, and the project API key in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <key>`). Report that gap instead of the cost checks.
+If the report window has no `model_call` rows, run `SELECT count() AS events, max(TimeUnixMs) AS newest FROM coding_session_events WHERE EventKind = 'model_call' AND TimeUnixMs >= now() - INTERVAL 90 DAY` inline (not a `sql` fence) for the newest event in the last 90 days, adding `AND TenantId = '<id>'` when the report covers one project. `events = 0` means no Claude Code model call is stored in the last 90 days for the report's scope (one project, or the whole team), so those 90 days hold no cost data; older data was not checked; otherwise report the age (`the newest Claude Code event is from <time>, <age> ago`). Name what to check in the Claude Code telemetry setup: `CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_EXPORTER_OTLP_ENDPOINT` pointing at LangWatch, and the project API key in `OTEL_EXPORTER_OTLP_HEADERS` (`Authorization=Bearer <key>`). Report that gap instead of the cost checks.
 
 `coding_sessions` holds one row per session, with `Title`, `PeakContextTokens`, `Compactions`, `Models`, `SubAgentTypes`, `CostUsd`, `StartedAt` and `UserId`. Use it to name example sessions.
 
@@ -4568,7 +4570,7 @@ If the user's request is **general** ("add scenarios", "test my agent"):
 - Generate comprehensive coverage (happy path, edge cases, error handling)
 - When the agent is connected to the platform, read the run parameters it declares before you propose anything (`langwatch agent get <id> --format json`, under `parameters`). Each one is a lever the team built into the agent: cover it with one scenario per value that changes the expected behavior, and offer a comparison run across an option list (see Read the agent's levers in the Platform Approach)
 - For conversational agents, include multi-turn scenarios, because that's where the interesting edge cases live (context retention, topic switching, recovery from misunderstandings)
-- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its fixture are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
+- ALWAYS run the tests after writing them, and report the result in the same answer. With the Code approach, that means waiting: run `pytest` or `vitest` in the foreground with a timeout that covers every simulation, and never hand it to a background task or end the answer with "I will report when it finishes". A code run you did not wait for is not a run: the turn ends, the report never arrives, and the user is left with test files no one has seen pass. With the Platform approach, a run is scheduled rather than executed in your process, so do not block on `--wait` in an interactive turn: trigger it, hand over the link, and say what the page will show (see step 5 of the Platform Approach). Report the result: how many scenarios ran, which passed, and what the failures said. When you go on to fix failures, set an attempts budget first and stop when it is spent, reporting what still fails and what you tried (see Improving the Agent When a Scenario Fails). A loop that keeps rerunning the suite with no budget spends the user's money and tells them nothing until it ends. If they fail, first decide which side is wrong. Change the test only when you have evidence that its criteria or its test data are wrong; otherwise the agent is what needs the fix (see Improving the Agent When a Scenario Fails below). A scenario that goes green because its assertions got weaker has tested nothing.
 - After tests are green, transition to consultant mode (see Consultant Mode below) and suggest 2-3 domain-specific improvements.
 
 If the user's request is **specific** ("test the refund flow"):
@@ -4984,7 +4986,7 @@ import scenario
 scenario.configure(default_model="openai/gpt-6-luna")
 
 # The user's Pipecat bot must be reachable at this URL when the test runs.
-# Typical setups: spin it up in a fixture, point at a staging deployment,
+# Typical setups: start it in your test setup, point at a staging deployment,
 # or `make bot` in another terminal. The adapter does NOT start the bot.
 BOT_WS_URL = os.environ.get("PIPECAT_BOT_URL", "ws://localhost:8765/stream")
 
@@ -5142,7 +5144,7 @@ describe("Voice agent: angry billing", () => {
 
 ### Worked example (TypeScript, Pipecat WS: adapter connects to the user's deployed bot)
 
-Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (a fixture, a staging deploy, or `make bot` in another terminal) when the test runs.
+Use this shape when the user's voice bot is a **deployed Pipecat / Twilio Media Streams WebSocket** that is already reachable. The adapter only connects. It does NOT start the bot, so the bot must be running (started in your test setup, a staging deploy, or `make bot` in another terminal) when the test runs.
 
 ```typescript
 import scenario, { voice } from "@langwatch/scenario";
@@ -5312,7 +5314,7 @@ langwatch scenario create "Angry refund request" \
 - Returns `{ id, name, situation, criteria, labels, platformUrl }`. Keep the `id`.
 - `langwatch scenario update <id>` **replaces** `--criteria` / `--labels` wholesale rather than merging. Pass the complete list you want to end up with.
 - `--field identifier=value` gives the scenario's value for a field its test suite declares (see [Fields and evaluators](#fields-and-evaluators-on-a-test-suite)). It repeats, and on `update` the flags together replace the values the scenario holds. A number field reads a number, a boolean field reads `true` or `false`, and a field the suite does not declare is refused with the list it does.
-- When the scenario reproduces a trace or a conversation the user pasted, `--situation` names the identifiers the run needs, the colleague, the order, the ticket, the account, as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's fixtures or test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
+- When the scenario reproduces a trace or a conversation the user pasted, write the identifiers the run needs into `--situation` (the colleague, the order, the ticket, the account) as invented test data rather than the customer's. A situation that leaves a role unnamed ("a colleague") lets the simulated user make an address up, a different one on every run, and the run stops being reproducible. A `[REDACTED]` value is the same case: invent a stand-in instead of asking for the original. An identifier the agent looks up needs a record it can find, so read the agent's test data first and add the record in the same change when it is missing; a lookup that always misses proves the miss rather than the behaviour under test. Run parameters still travel in `--param`, never in the situation.
 
 #### 2. ASK: run this one scenario, or the whole test suite?
 
@@ -5521,7 +5523,7 @@ Once tests are green, summarize what you delivered and suggest 2-3 domain-specif
 - Do NOT write a scenario without instrumenting. A green run that emits no traces is half the value; call `setupScenarioTracing()` (run-level) and instrument the agent-under-test (`langwatch.setup()` / `setupObservability`) BEFORE running, and confirm traces appear in the LangWatch UI.
 - Do NOT create your own testing framework. `@langwatch/scenario` already handles simulation, judging, multi-turn, and tool-call verification
 - Do NOT write a `main.py` / `run_scenarios.py` / custom runner that loops over scenarios. Each scenario IS a test (`it(...)` / `async def test_*`). Run them with `pytest` or `vitest`. The test runner already gives you parallelism, retries of just the failing case, watch mode, CI integration, and per-test timeouts; a runner script re-implements all of that and ships with none of it wired up.
-- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), pull a fixture, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
+- Do NOT invent a JSON / YAML / TOML "scenario DSL" with keys like `{ "name": ..., "description": ..., "criteria": [...] }` and then load it into a generic loop. The whole point of Scenario being code is that each test is real code: you can use `for`, `if`, parametrize (`@pytest.mark.parametrize`, `it.each(...)`), call a setup function, call a helper to mint a session, branch by environment, share setup via a `conftest.py`, mock a tool inline, none of which a DSL gives you. The moment a teammate needs a new edge case ("only on Tuesdays the agent should escalate"), the DSL grows another key, then another, until it's a worse version of Python/TypeScript with none of the tooling. If the same boilerplate repeats across scenarios, extract a helper FUNCTION that returns an `AgentAdapter` / a built `UserSimulatorAgent` / a script tuple, and keep each scenario its own test case so it stays grep-able and debuggable.
 - Do NOT use regex or word matching to evaluate responses. Always use `JudgeAgent` natural-language criteria
 - Do NOT fix a failing scenario by pasting new rules, or the failing conversation itself, into the agent's system prompt (see Improving the Agent When a Scenario Fails)
 - Do NOT write judge criteria by restating the agent's system prompt. Criteria describe user outcomes; a rubric that quotes the prompt grades obedience, not quality
@@ -5737,11 +5739,13 @@ Each hypothesis becomes real artifacts. Pick the right tool per case:
 
 Turn real failing traces into scenario tests that reproduce the failure. Run them more than once before you trust them: a scenario that fails on every run reproduces the problem, one that fails on some runs shows an unstable behaviour, which is also worth fixing, but measured by its pass rate. Read what happened with `langwatch trace get <traceId> -f json`, then follow the `scenarios` skill (`langwatch scenario-docs getting-started`) to write them. The trace tells you what the conversation did; the scenario reproduces it with test data of your own.
 
-A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure. A `[REDACTED]` value is the same case with nothing to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, a fixture or a PR.
+A scenario is a simulation, so its inputs are test data and never the customer's. Invent every identifier it needs, the names, emails, order, ticket and account ids, and keep only the shape of the original: its length, language, format and the property that triggers the failure.
+
+A `[REDACTED]` value is the same case with no original to recover, so invent a stand-in rather than asking anyone for the original. The real conversation stays in the trace, linked from the test or the scenario description, and raw customer content never reaches a scenario, a test, its test data or a PR.
 
 Write the invented identifier into the situation instead of leaving a role unnamed. A situation that says "a colleague" leaves the simulated user to make an address up, and it makes up a different one every run, so the run stops being reproducible. Naming the colleague and the address the customer would have typed pins it for every run.
 
-Then make the lookup resolve. When the agent looks one of those identifiers up, its fixtures or test data need a record to find: use an identifier the data already carries, or add the record in the same change. A scenario whose lookup always misses proves the miss rather than the behaviour you are chasing, and it can never go green.
+Then make the lookup resolve. When the agent looks one of those identifiers up, its test data needs a record to find: use an identifier the data already carries, or add the record in the same change. A scenario whose lookup always misses proves the miss rather than the behaviour you are chasing, and it can never go green.
 
 ### Measure every change
 
@@ -7903,6 +7907,8 @@ Read the view's grain, its time column, and which columns are `available` to you
 
 Every query reads the dashboard's own period: bound the view's time column with `{dashboard_context_period_start:DateTime}` and `{dashboard_context_period_end:DateTime}` (Step 2), never a fixed window such as `subtractDays(now(), 400)`. Try the statement once before writing the widget, with the dashboard period from your context: `langwatch query run "<sql>" --start "<period start>" --end "<period end>" --format json` (this command takes `--format`, not `-f`). Zero rows over the period is an answer, not a bug.
 
+**A bound the scan can use.** Every read of a time-windowed view bounds its own time column in the same SELECT, with a lower bound. These do not count: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING`, and a SELECT alias with the column's name. If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+
 ## Step 2: Write the queries file
 
 `--queries-file` is a JSON array of named queries: `{ name, sql, parameters?, sources?, projects? }`. A widget's code calls a query by `name` — the two files are one unit.
@@ -7910,7 +7916,8 @@ Every query reads the dashboard's own period: bound the view's time column with 
 - `parameters` declares what a `LW.query` call may pass for this query: each entry is `{ name, type, default? }`, where `type` is one of `"string" | "number" | "boolean"` (the JS type of the value, not the SQL type). Any key the widget code passes that is **not** declared here is rejected before any request fires — declare it or don't pass it.
 - The reserved bound names `{dashboard_context_period_start:DateTime}`, `{dashboard_context_period_end:DateTime}`, `{dashboard_context_granularity_seconds:UInt32}` and `{dashboard_context_timezone:String}` (the reader's time zone, see "Time" below) are opt-in: use them in a query's SQL and the executor fills them from the page's own time window automatically. The `dashboard_context_` prefix is reserved — supplied by the dashboard, read-only; author-declared params are separate. **Do not** add them to that query's `parameters` array, and never pass them yourself in a `LW.query` call — either mistake is refused with `dashboard_widget_query_reserved_param` / a schema validation error. On the dashboard-widgets authoring page, that window comes from a session-only range chip (1h / 24h / 7d / 30d, default 24h, resets on reload) — a query using the reserved bounds automatically re-runs when the chip changes. On a dashboard, a pinned widget instead follows that dashboard's own period selector.
 - `sources` lists the trace origins `{dashboard_context_sources:Array(String)}` is bound to, from `application`, `simulation`, `evaluation`, `sample`, `coding_agent`, `ai_tool`, `gateway`, `workflow`, `playground`, `langy` and `other` (any origin not listed). A query that names none counts `["application"]`, and a new widget is stored with that. Add an origin when the question is about those traces: `langy` for the user's own conversations with Langy (`TraceName = 'langy.turn'`, Langy's failed or refused requests), `simulation` for scenario runs. Without it, such a widget is always empty. An unknown name is refused.
-- A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}". Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget; when none does, save it and tell the person it is slow and why.
+- A query is kept to its `sources` **only where its SQL reads `{dashboard_context_sources:Array(String)}`**, for example `WHERE Source IN {dashboard_context_sources:Array(String)}` (the `Source` column of `trace_metrics` and `evaluation_metrics` is the origin: `application` for a missing one, `other` for an unlisted one; reach the other views through `(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM trace_metrics WHERE Source IN {dashboard_context_sources:Array(String)} AND OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime})`). A query that does not read it counts every origin, and the editor says "The SQL does not read {dashboard_context_sources}".
+- **Read the answer.** Every run answers with `params`, a flat map of each placeholder the SQL declares by its SQL name (`dashboard_context_sources`, `dashboard_context_projects`, your own) plus the `period`. Read `diagnostics` too: `SOURCES_IGNORED` means the query counts every origin whatever `sources` holds, `SHARE_WINDOW_LIMITED` means a project shared only from some date on, so the rows start later than the period asked for, `GRANULARITY_COARSENED` means the step ran coarser than asked, and `SLOW_QUERY` means the database spent 5 s or more on the query, or it read a third of a limit: its message says what it read, the likely heavy part and the fixes. Apply only the fixes that keep the answer the widget asks for (its period, projects and sources stay as they are) and run it again before you save the widget. A refusal, or a memory limit (`query_memory_exceeded`), means rewrite the query narrower (fewer columns, fewer groups, pre-aggregate) over the same period and never save it as it is. A `SLOW_QUERY` that no safe fix shortens may be saved, with the person told it is slow and why. `coding_session_events` grouped per agent follows the dashboard period like any other query: if a run is refused with `query_memory_exceeded`, rewrite it narrower (fewer columns, group in a subquery bounded by the period) rather than shortening the window.
 - `projects` lists the project ids the query reads, bound to `{dashboard_context_projects:Array(String)}`. A query that names none reads its board's project. Name only projects the user can read; a project the writer cannot read, one that does not exist and one of another organization are all refused with `project_not_found` (404) and no id. A widget does not store `"all"` (it is for `langwatch query --projects all` and `run_query`, never in a queries file or `widget add --projects`); name the ids.
 - `{dashboard_context_sources:Array(String)}` and `{dashboard_context_projects:Array(String)}` are reserved like the period names: type `Array(String)`, never in `parameters`, never passed by you, and never assigned or aliased in the SQL (`SET param_…`, `WITH … AS dashboard_context_projects`) — all are refused with `lwql_reserved_parameter_supplied`.
 - Your own bind parameters use the same ClickHouse-style SQL placeholder syntax as `lwql-charts` (`{since:DateTime}`, `{model:String}`, …), declared with their JS type in `parameters`.
@@ -7927,7 +7934,7 @@ Every query reads the dashboard's own period: bound the view's time column with 
 
 ## Step 3: Write the widget file
 
-One React/TSX file, default-exporting a component. **React and Recharts are available as globals** in the render iframe (`window.React`, `window.Recharts`) — no import needed, no build step (in-browser Babel compiles the file on load). You may also `import` from `"react"`, `"react-dom"`, `"react-dom/client"`, `"recharts"`, or `"@langwatch/charts"` if you prefer that style; these resolve to the same globals, and importing anything else is refused at compile time.
+One React/TSX file, default-exporting a component, with no build step (in-browser Babel compiles the file on load). **React, Recharts and the chart kit are globals** in the render iframe (`window.React`, `window.Recharts`, `window.LWCharts`). Each is a namespace, not a set of bare names: write `Recharts.LineChart` or `LWCharts.Leaderboard`, or import a component by name from `"recharts"` or `"@langwatch/charts"`, which is the style the examples use. `"react"`, `"react-dom"`, `"react-dom/client"` and `"react/jsx-runtime"` also come from the frame itself. Any other bare package (say, `"date-fns"`) loads from esm.sh at runtime; prefer the built-ins, since an esm.sh package is a network fetch and can fail to load.
 
 Fetch data with the `LW.useChartQuery(name, params)` hook, where `name` matches an entry in the queries file. It returns the same shape as TanStack Query's `useQuery` — same field names, on purpose:
 
@@ -7935,22 +7942,38 @@ Fetch data with the `LW.useChartQuery(name, params)` hook, where `name` matches 
 const { data, isLoading, isError, error } = LW.useChartQuery("cost_by_model", {});
 ```
 
-- `data` is the query's result rows, or `null` until the first result lands. An empty array (`data.length === 0`) means the query genuinely returned zero rows — not an error: draw an empty state that says there is no data for the period.
+- `data` is the query's result rows, or `null` until the first result lands. An empty array (`data.length === 0`) means the query genuinely returned zero rows, not an error.
 - `isLoading` is `true` only for the first fetch, before any data has ever landed. `isFetching` is `true` for any fetch in flight, including a background refetch — use it if you want to show a subtle "updating" state without clearing the chart.
 - `isError` is `true` on failure; `error` is then an `Error` (`error.message`) — it never throws into the component. An undeclared param, a reserved-param misuse, or a SQL error all surface here instead of crashing the widget. `status` is `"pending" | "error" | "success"` if you prefer a single field to branch on.
 - The hook auto-refetches when the page's time window changes, and when `params` changes by value — pass a plain object, not one you rebuild with a different identity every render for no reason. Call the returned `refetch()` to re-run it manually (e.g. from a button).
 
-Always render all three branches (loading / error / data) — a widget that only handles the happy path shows nothing useful while data is stale-empty or a query is misconfigured.
+The board's frame draws the failed, no-traffic, missing and no-access states and the loading skeleton, so the widget draws only its chart and returns nothing while `data` is `null`. The hook also returns `completeness`: read it, never show a missing value as 0 (show "–"), and mark a lower bound with "+" ("$830+"). The exact contract is in `modules/analytics/browser/src/features/dashboards/WIDGET_STANDARD.md`.
 
 Params are validated against the query's declared `parameters` before anything is forwarded to LangWatchQL — an undeclared key, or a required parameter with no default that is omitted, comes back through `error` rather than firing the request.
 
 For code outside a component (or when you need a raw promise instead of hook semantics), `LW.query(name, params)` is the low-level escape hatch the hook is built on: it returns a promise that resolves to `{ rows, statistics }` or rejects with `{ code, title, message }`.
 
+### Design
+
+- The title states the takeaway or asks the question ("Errors doubled since Monday"), not "Errors by day".
+- Every number has a comparison: the last period, a baseline or a target.
+- Colour carries meaning only: grey (`fg-subtle`) for everything, `chart-1` for the one thing the title is about, `fg-error` plus a word for "act". No amber token exists in the frame: for "watch" use `chart-1` plus a word. Never red against green.
+- At most 5 series; group the rest as "Other".
+- Sorted horizontal bars to compare, lines for trends, never a pie or donut for more than 3 parts.
+- Tables only behind a click.
+- Light horizontal gridlines only, as the kit draws them; no vertical ones, and no legend that repeats the axis: label lines and bars directly. Bars start at zero.
+- A comparison is a second query over the same-length window just before the period (the reserved period names, shifted back by the period's length), or a baseline row in the same query.
+- Plain words and real names: "85% → 63%", model names, never codes or "-22.3 pts". No money headline unless the project set values.
+- Every number opens its traces (`LW.navigate("traces", ...)`, or `navigateTo` on `Leaderboard`). A widget that flags problems says "All clear" when there are none.
+- No description line or footnote: rigour (sample size, method, coverage) goes in the (i) hover, which shows the widget's description: set it with `--description` on `widget add` or `update`.
+- Never show prompt text or full commands.
+- Board: problems first, 4 to 6 cards, one time range for the whole board.
+
 ### Colours and size: follow the dashboard
 
 The widget runs in a frame on the dashboard, in the reader's light or dark theme. The frame sets the theme's colours as CSS variables, so use only these, written as `var(--chakra-colors-fg)`:
 
-- `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (grid lines, tile borders)
+- `--chakra-colors-fg` (text), `--chakra-colors-fg-subtle` (labels, axes), `--chakra-colors-border-muted` (tile borders)
 - `--chakra-colors-bg-card` and `--chakra-colors-border-card` (a tooltip or panel), `--chakra-colors-fg-error`, `--chakra-colors-fg-success`
 - `--chakra-colors-chart-1` to `--chakra-colors-chart-8` (series colours)
 
@@ -7978,24 +8001,37 @@ GROUP BY bucket ORDER BY bucket
 
 ### Prebuilt charts: `@langwatch/charts`
 
-Ten chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard / table) from a query's row shape — pass it `data`, and optionally `kind` to force one.
+Nine chart primitives, prebuilt and themed, so most widgets don't need to hand-roll a Recharts layout: `MetricStat`, `Sparkline`, `AreaTimeseries`, `StackedBars`, `GroupedBars`, `ProjectionBars`, `Donut`, `Leaderboard`, `Heatmap`. Plus `LwqlChart`, an auto-picker that infers a chart type (area / bars / donut / leaderboard / table) from a query's row shape: pass it `data`, and `kind` to force one. `LwqlChart` guesses from the row shape and may land on a donut or a table, so a board card names its component (`Leaderboard`, `AreaTimeseries`, `MetricStat`, ...). Keep `LwqlChart` for a quick look that checks a query while you write it, never a board card; there `kind` only forces the picker's choice.
+
+Map the kit to the Design rules: `MetricStat` or `Sparkline` for the headline, `AreaTimeseries` for a trend, `Leaderboard` for sorted bars. A ranked list (say, traces by model) is a `Leaderboard`, never a table, and each row opens its traces over the dashboard period: `navigateTo={{ target: "traces", params: (row) => ({ "spans.model": row.model, startDate: timeWindow.start, endDate: timeWindow.end }) }}`, with `timeWindow` from `LW.useDashboardContext()`.
 
 Every component consumes `LW.useChartQuery` rows directly, themes itself and fills its card when you pass no `height` — no color or style props needed.
 
 ```jsx
+import { Leaderboard } from "@langwatch/charts";
+
 export default function Widget() {
-  const { data, isLoading, isError, error } = LW.useChartQuery("cost_by_model", {});
+  const { timeWindow } = LW.useDashboardContext();
+  const { data } = LW.useChartQuery("cost_by_model", {});
 
-  if (isError) return <div style={{ fontSize: 11, color: "var(--chakra-colors-fg-error)" }}>{error.message}</div>;
-  if (isLoading || data === null) return <div style={{ fontSize: 11, color: "var(--chakra-colors-fg-subtle)" }}>Loading…</div>;
+  if (data === null) return null;
 
-  return <LwqlChart data={data} />;
+  return (
+    <Leaderboard
+      data={data}
+      labelKey="model"
+      valueKey="cost"
+      navigateTo={{ target: "traces", params: (row) => ({ "spans.model": row.model, startDate: timeWindow.start, endDate: timeWindow.end }) }}
+    />
+  );
 }
 ```
 
 ### Drill-down: `LW.navigate`
 
 `LW.navigate(target, params)` sends the user to another LangWatch page from inside a widget. `target` is a route key, never a path: `"traces"` and `"trace"` take `params` keyed by filter field ids (e.g. `"metadata.user_id"`) or `traceId`, which the host resolves into the Trace Explorer URL; `"scenarios"`, `"onlineEvaluations"`, `"annotations"`, `"gatewayVirtualKeys"`, `"codingSessions"` and `"modelCosts"` (Settings, Model costs) open that page and take no params; `"metadataDocs"` opens the metadata and labels docs page in a new tab.
+
+`"traces"` opens the Explorer's default window unless `params` carries both `startDate` and `endDate` (epoch ms). Pass the dashboard period, `LW.useDashboardContext().timeWindow` (`start`, `end`), for a total, and a point's own bucket for a point, as the worked example below does.
 
 `Leaderboard` wraps this for you: pass `navigateTo={{ target, params: (row) => ({ ... }) }}` and a row click navigates. An unknown `target` is ignored rather than erroring.
 
@@ -8005,7 +8041,7 @@ A widget always lives on a dashboard; pick one first (see **Dashboards** below),
 
 ```bash
 langwatch dashboard widget add <dashboardId> \
-  --name "Cost by model" \
+  --name "Which model costs the most?" \
   --code-file widget.tsx \
   --queries-file queries.json \
   -f json
@@ -8015,7 +8051,7 @@ Creating (and updating) validates the queries file's shape and the widget's JS/T
 
 ## Dashboards and their widgets
 
-A dashboard is the page widgets live on. The dashboard the user is on arrives in your context with its id: a chart they ask for there goes on that board, even when they say "now a chart of..." or "another dashboard" without naming one. If they name a different existing dashboard, the chart goes on that one. **Create a board** only when they ask for a separate or new board by name ("make a new dashboard called X"), or they are on no board and none fits. When you do create one, say so in the first line of your reply and name it, so they know where to look.
+A dashboard is the page widgets live on. The dashboard the user is on arrives in your context with its id: a chart they ask for there goes on that board, even when they say "now a chart of..." or "another dashboard" without naming one. If they name a different existing dashboard, the chart goes on that one. **Create a board** only when they ask for a separate or new board by name ("make a new dashboard called X"), or they are on no board and none fits. When you do create one, say so in the first line of your reply and name it, so they know where to look. Never pick a dashboard for the user: the board comes from their words or the one they are on.
 
 ```bash
 langwatch dashboard list -f json                          # ids, names, widget counts
@@ -8036,54 +8072,80 @@ langwatch dashboard widget delete <dashboardId> <widgetId>
 
 **Which dashboard:** place on the dashboard the user named; if they named none, on the dashboard they are on. If no dashboard is in context, ask which one with the `question` tool, one option per dashboard from `langwatch dashboard list` with its id in `ref`. If that list is empty, create a board named after what they asked for and say so in the first line of your reply. Never choose between existing dashboards for the user.
 
-- **Never pick a dashboard for the user.** When more than one dashboard fits, ask with the `question` tool (a choices card): one option per dashboard from `langwatch dashboard list`, its id in `ref`.
 - **Confirm before any delete** of a dashboard or widget with a choices card (`Delete "NAME"?` with Delete and Keep), and run the command only on Delete. Deleting a dashboard takes its widgets with it.
 - The project needs Dashboards switched on. A 404 with `dashboards_not_released` means it is off: tell the user, do not retry.
 
 `--sources` and `--projects A,B` on `widget add` or `update` set the same list on every query of the widget, and override `sources` and `projects` in the queries file. `widget update` accepts `--name`, `--description`, `--sources` or `--projects` on its own, or a full definition (`--code`/`--code-file` together with `--queries-file`) — passing one definition flag without the other is refused locally rather than saving half a widget. A call with nothing to change is refused too.
 
-## Worked example: bar chart of daily trace counts
+## Worked example: trend with a comparison
+
+Meets the Design rules: a grey line for the trend with the newest day in `chart-1`, a headline compared with the previous period, and no legend; gridlines are left to the kit. The headline and every point open the period's traces. While the report says `partial`, the headline says so in words instead of a percentage.
 
 `widget.tsx`:
 
 ```jsx
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 
 const color = (name) => `var(--chakra-colors-${name})`;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const openTraces = (startDate, endDate) => LW.navigate("traces", { startDate, endDate });
+const openDay = (row) => row && openTraces(row.start, row.start + DAY_MS);
+// A button styled as text keeps the browser's focus ring.
+const asText = { background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" };
 
 export default function Widget() {
-  const { data, isLoading, isError, error } = LW.useChartQuery("daily_traces", {});
+  const { timeWindow } = LW.useDashboardContext();
+  const daily = LW.useChartQuery("daily_traces", {});
+  const before = LW.useChartQuery("previous_traces", {});
 
-  if (isError) {
-    return <div style={{ fontSize: 11, color: color("fg-error") }}>{error.message}</div>;
-  }
-  if (isLoading || data === null) {
-    return <div style={{ fontSize: 11, color: color("fg-subtle") }}>Loading…</div>;
-  }
-  if (data.length === 0) {
-    return <div style={{ fontSize: 11, color: color("fg-subtle") }}>No traces in this period.</div>;
-  }
+  if (daily.data === null || before.data === null) return null;
 
-  const rows = data.map((row) => ({
+  const rows = daily.data.map((row) => ({
+    start: LW.parseTime(row.day).getTime(),
     day: LW.formatTime(row.day, { month: "short", day: "numeric" }),
     traces: Number(row.traces),
   }));
   const total = rows.reduce((sum, row) => sum + row.traces, 0);
+  const previous = Number(before.data[0]?.traces ?? 0);
+  const change = previous > 0 ? Math.round(((total - previous) / previous) * 100) : null;
+  const versus =
+    change === null
+      ? ""
+      : `, ${Math.abs(change)}% ${change >= 0 ? "up" : "down"} on the previous period`;
+  const trend = daily.completeness?.state === "partial" ? ", some data still missing" : versus;
+  const newest = rows.length - 1;
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={{ fontSize: 11, color: color("fg-subtle") }}>{total.toLocaleString()} traces</div>
+      <button
+        onClick={() => openTraces(timeWindow.start, timeWindow.end)}
+        style={{ ...asText, fontSize: 13, color: color("fg") }}
+      >
+        {total.toLocaleString()} traces{trend}
+      </button>
       <div style={{ flex: 1, minHeight: 0 }}>
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows}>
-            <CartesianGrid stroke={color("border-muted")} vertical={false} />
+          <LineChart
+            data={rows}
+            onClick={(chart) => openDay(rows[chart?.activeTooltipIndex])}
+            style={{ cursor: "pointer" }}
+          >
             <XAxis dataKey="day" tick={{ fontSize: 10, fill: color("fg-subtle") }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 10, fill: color("fg-subtle") }} />
             <Tooltip
               contentStyle={{ background: color("bg-card"), border: `1px solid ${color("border-card")}` }}
             />
-            <Bar dataKey="traces" fill={color("chart-1")} />
-          </BarChart>
+            <Line
+              dataKey="traces"
+              stroke={color("fg-subtle")}
+              dot={({ cx, cy, index }) =>
+                index === newest ? (
+                  <circle key={index} cx={cx} cy={cy} r={5} fill={color("chart-1")} />
+                ) : (
+                  <g key={index} />
+                )
+              }
+            />
+          </LineChart>
         </ResponsiveContainer>
       </div>
     </div>
@@ -8091,13 +8153,18 @@ export default function Widget() {
 }
 ```
 
-`queries.json`:
+`queries.json` (the second query reads the window of the same length just before the period):
 
 ```json
 [
   {
     "name": "daily_traces",
     "sql": "SELECT toTimeZone(toStartOfDay(OccurredAt, {dashboard_context_timezone:String}), 'UTC') AS day, uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= {dashboard_context_period_start:DateTime} AND OccurredAt < {dashboard_context_period_end:DateTime} AND Source IN {dashboard_context_sources:Array(String)} GROUP BY day ORDER BY day",
+    "parameters": []
+  },
+  {
+    "name": "previous_traces",
+    "sql": "SELECT uniqExact(TraceId) AS traces FROM trace_metrics WHERE OccurredAt >= subtractSeconds({dashboard_context_period_start:DateTime}, dateDiff('second', {dashboard_context_period_start:DateTime}, {dashboard_context_period_end:DateTime})) AND OccurredAt < {dashboard_context_period_start:DateTime} AND Source IN {dashboard_context_sources:Array(String)}",
     "parameters": []
   }
 ]
@@ -8107,7 +8174,7 @@ Add it:
 
 ```bash
 langwatch dashboard widget add <dashboardId> \
-  --name "Daily traces" \
+  --name "Are daily traces growing?" \
   --code-file widget.tsx \
   --queries-file queries.json \
   -f json
@@ -8120,8 +8187,8 @@ langwatch dashboard widget add <dashboardId> \
 - A save that succeeds but a blank or errored widget when opened — the SQL names a column that does not exist, or the component threw at render; re-read the schema (Step 1) and the error panel shown in the widget frame, then update.
 - `dashboard_widget_query_undeclared_param` (shows up in the hook's `error`) — the widget code passed a param the query's `parameters` array doesn't declare; add the declaration or stop passing it.
 - `dashboard_widget_query_reserved_param` (shows up in the hook's `error`) — the widget code passed `dashboard_context_period_start`, `dashboard_context_period_end`, `dashboard_context_granularity_seconds` or `dashboard_context_timezone` directly as a param; these are bound by the executor from the page window, never by the caller.
-- "Cannot import '\<specifier>'" — the widget imported something other than `react`, `react-dom`, `react-dom/client`, `recharts`, or `@langwatch/charts`; use only those, or the corresponding global.
-- A query returning 0 rows over the dashboard's period — the project has no matching data in that window; say so in the widget's empty state rather than widening the window.
+- "Module URLs must use https:", or a widget that fails to load a package: an `http:` module URL is refused, and a package other than the built-ins loads from esm.sh at runtime, which can fail. Use an `https:` URL, or swap the package for React, Recharts or `@langwatch/charts`.
+- A query returning 0 rows over the dashboard's period: the project has no matching data in that window; the frame says so, so do not widen the window.
 ````
 
         </div>

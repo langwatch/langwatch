@@ -202,7 +202,7 @@ func TestARunMissingAShardIsNotComplete(t *testing.T) {
 
 // @scenario "The file is written heaviest first and names its runs"
 func TestRenderListsHeaviestFirstAndNamesTheRuns(t *testing.T) {
-	out := Render(map[string]float64{"@x/b": 120.4, "@x/a": 120.2, "@x/c": 300, "@x/tiny": 9.4}, []int64{11, 22}, []int64{7})
+	out := Render(Weights{Packages: map[string]float64{"@x/b": 120.4, "@x/a": 120.2, "@x/c": 300, "@x/tiny": 9.4}}, []int64{11, 22}, []int64{7})
 
 	var body []string
 	for _, line := range strings.Split(out, "\n") {
@@ -238,4 +238,41 @@ func TestParseJobsReadsIDConclusionAndName(t *testing.T) {
 	require.Error(t, err, "a short line is an error, not a skipped job")
 	_, err = parseJobs("x\tsuccess\tlint\n")
 	assert.Error(t, err)
+}
+
+const partsLog = "2026-12-12T12:30:13.1Z ##[group]@x/big (modules/big) — pnpm run test:integration --shard=1/3 (210s)\n" +
+	"2026-12-12T12:31:13.1Z ##[group]@x/big (modules/big) — pnpm run test (40s)\n"
+
+// @scenario "A split script's parts are measured as one script"
+func TestParseJobLogReadsAPartsShard(t *testing.T) {
+	assert.Equal(t, []Measurement{
+		{Package: "@x/big", Script: "test:integration", Seconds: 210, Part: "1/3"},
+		{Package: "@x/big", Script: "test", Seconds: 40},
+	}, ParseJobLog(partsLog))
+}
+
+// @scenario "A split script's parts are measured as one script"
+func TestWeighSumsAScriptsPartsWithinARun(t *testing.T) {
+	part := func(seconds float64, of string) Measurement {
+		return Measurement{Package: "@x/big", Script: "test:integration", Seconds: seconds, Part: of}
+	}
+	runs := [][]Measurement{
+		{part(200, "1/3"), part(220, "2/3"), part(180, "3/3"), m("@x/big", "test", 40, false)},
+		{part(250, "1/3"), part(250, "2/3"), part(250, "3/3"), m("@x/big", "test", 40, false)},
+		{part(100, "1/3"), part(100, "2/3"), part(100, "3/3"), m("@x/big", "test", 40, false)},
+	}
+
+	assert.InDelta(t, 640.0, Weigh(runs, nil)["@x/big"], 0.001)
+	split := ParseSplits("# heading\n@x/big  test:integration  3  # slowest\n")
+	assert.Equal(t, map[Script]float64{{"@x/big", "test:integration"}: 600}, ScriptWeights(runs, split))
+}
+
+// @scenario "A split script's weight has its own line"
+func TestRenderListsSplitScriptsAfterThePackages(t *testing.T) {
+	out := Render(Weights{
+		Packages: map[string]float64{"@x/big": 640},
+		Scripts:  map[Script]float64{{"@x/big", "test:integration"}: 600.4},
+	}, []int64{1}, nil)
+
+	assert.True(t, strings.HasSuffix(out, "@x/big  640\n\n# Scripts .github/package-suites.split divides, measured whole.\n@x/big  test:integration  600\n"), out)
 }

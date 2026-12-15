@@ -53,7 +53,7 @@ describe("evaluator persistence behind the server boundary", () => {
       });
 
       expect(evaluatorSchema.validate(found)).toBe(true);
-      expect(found).toEqual({ ...storedRow, project: undefined });
+      expect(found).toEqual({ ...storedRow, engine: null, project: undefined });
       expect(Object.keys(found ?? {})).not.toContain("project");
     });
 

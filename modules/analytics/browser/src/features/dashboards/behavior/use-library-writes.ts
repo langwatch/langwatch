@@ -1,5 +1,5 @@
 /**
- * A board's create, duplicate and delete over `boards.*`, from the library or a product
+ * A board's create, duplicate, delete and move over `boards.*`, from the library or a product
  * sidebar. A new board or copy is stored in the store project (`use-store-project.ts`); a delete
  * goes to the board's own project. Failures travel raw to the host (#5984). ADR-002.
  */
@@ -11,6 +11,7 @@ import type {
   DashboardProject,
   DashboardScope,
 } from "@langwatch/dashboard-contract";
+import { toaster } from "@langwatch/design-system/toaster";
 import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -18,7 +19,7 @@ import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { personalProjectOf } from "../../../model/analytics-personal-project.ts";
 import { dashboardsPath, organizationBoardPath } from "../model/boards.ts";
 import { dashboardCreated, dashboardDeleted } from "../model/dashboard-usage-events.ts";
-import type { LibraryBoard } from "../model/organization-library.ts";
+import { HOME_PRODUCT_LABELS, type LibraryBoard } from "../model/organization-library.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
 import { useProjectWorkspaces } from "./use-project-workspaces.ts";
 import { useStoreProject } from "./use-store-project.ts";
@@ -158,6 +159,7 @@ export function useLibraryDuplicate() {
   return { duplicateBoard };
 }
 
+/** Deletes a board from the library, freeing a plan allowance; shows why when refused. */
 export function useLibraryDelete() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
@@ -190,4 +192,48 @@ export function useLibraryDelete() {
   };
 
   return { deleteBoard, isDeleting: remove.isPending };
+}
+
+/** Long enough to read the toast and reach Open; the toast holds while hovered. */
+const MOVED_TOAST_MS = 8_000;
+
+/** Gives a library board another home product (ADR-003, R11), then offers to open it. */
+export function useLibraryMove() {
+  const host = useAnalyticsHost();
+  const utils = analyticsApi.useUtils();
+  const organizationId = host.organizationId() ?? "";
+  const move = analyticsApi.boards.move.useMutation();
+
+  /** Gives the board another home, so that product's sidebar lists it; true once it moved. */
+  const moveBoard = async ({
+    board,
+    homeProduct,
+  }: {
+    board: LibraryBoard;
+    homeProduct: DashboardHomeProduct;
+  }) => {
+    // Asked in the owning project, as a rename is; Move is disabled without one (no edit grant).
+    if (!board.project) return false;
+    const input = { projectId: board.project.id, dashboardId: board.id, homeProduct };
+    const moved = await move.mutateAsync(input).catch((error: unknown) => {
+      host.failed({ error, fallbackTitle: "Couldn't move the dashboard" });
+      return void 0;
+    });
+    if (!moved) return false;
+    // The answer is the library's row; every project's lists are re-read for each sidebar.
+    utils.boards.listInOrganization.setData({ organizationId }, (rows) =>
+      rows?.map((row) => (row.id === moved.id ? moved : row)),
+    );
+    void Promise.all([utils.boards.getAll.invalidate(), utils.boards.listStarred.invalidate()]);
+    const href = organizationBoardPath({ dashboardId: board.id });
+    toaster.create({
+      title: `Moved "${board.name}" to ${HOME_PRODUCT_LABELS[homeProduct]}`,
+      type: "success",
+      duration: MOVED_TOAST_MS,
+      action: { label: "Open", onClick: () => host.navigate(href) },
+    });
+    return true;
+  };
+
+  return { moveBoard, isMoving: move.isPending };
 }

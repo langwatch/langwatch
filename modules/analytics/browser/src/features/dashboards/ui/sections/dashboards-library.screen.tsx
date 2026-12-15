@@ -1,6 +1,6 @@
 /**
  * `/dashboards`, the organization's Dashboards library (ADR-002): one table of every board the
- * member can see, searched and filtered, each starred on any area from its menu. A board
+ * member can see, searched and filtered, each moved or starred on an area from its menu. A board
  * opens at `/dashboards/<id>`; `?new=1` opens the create dialog. dashboards-organization-area
  */
 
@@ -25,6 +25,7 @@ import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useLibraryCreateDialog } from "../../behavior/use-library-create-dialog.ts";
 import { useLibraryFilters } from "../../behavior/use-library-filters.ts";
+import { useLibraryMove } from "../../behavior/use-library-writes.ts";
 import { useOrganizationLibrary } from "../../behavior/use-organization-library.ts";
 import {
   LIBRARY_OWNER_CHOICES,
@@ -39,6 +40,7 @@ import {
 import { LIBRARY_COLUMNS } from "../blocks/library-row.tsx";
 import { BoardMenuDialogs } from "./board-menu-dialogs.tsx";
 import { LibraryBoardRow } from "./library-board-rows.tsx";
+import { MoveBoardDialog } from "./move-board-dialog.tsx";
 import { NewDashboardDialog } from "./new-dashboard-dialog.tsx";
 
 const LIBRARY_DOCS = "https://docs.langwatch.ai/features/dashboards";
@@ -46,6 +48,7 @@ const LIBRARY_DOCS = "https://docs.langwatch.ai/features/dashboards";
 export default function DashboardsLibraryScreen() {
   const library = useOrganizationLibrary();
   const [pendingDelete, setPendingDelete] = useState<LibraryBoard | undefined>();
+  const [pendingMove, setPendingMove] = useState<LibraryBoard | undefined>();
   const { storeProject } = library;
   // The store project is one where the member may create, so having one is the permission;
   // creation waits until it is known personal or team, as that may still change the pick.
@@ -77,12 +80,14 @@ export default function DashboardsLibraryScreen() {
         loadError={loadError}
         hasList={library.hasList}
         newButton={newButton}
-        handlers={{ ...duplicates, onDelete: setPendingDelete }}
+        handlers={{ ...duplicates, onMove: setPendingMove, onDelete: setPendingDelete }}
       />
       <LibraryDialogs
         library={library}
         isNewDialogOpen={createDialog.isOpen}
         onCloseNewDialog={createDialog.close}
+        pendingMove={pendingMove}
+        onSettleMove={() => setPendingMove(void 0)}
         pendingDelete={pendingDelete}
         onSettleDelete={() => setPendingDelete(void 0)}
       />
@@ -232,6 +237,7 @@ function LibraryTable({
                 {...(handlers.onDuplicate
                   ? { onDuplicate: () => handlers.onDuplicate?.(board) }
                   : {})}
+                onMove={() => handlers.onMove(board)}
                 onDelete={() => handlers.onDelete(board)}
               />
             ))}
@@ -280,21 +286,27 @@ function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) 
   );
 }
 
-/** The create dialog and the delete confirmation; the screen owns which is open. */
+/** The create and move dialogs and the delete confirmation; the screen owns which is open. */
 function LibraryDialogs({
   library,
   isNewDialogOpen,
   onCloseNewDialog,
+  pendingMove,
+  onSettleMove,
   pendingDelete,
   onSettleDelete,
 }: {
   library: ReturnType<typeof useOrganizationLibrary>;
   isNewDialogOpen: boolean;
   onCloseNewDialog: () => void;
+  pendingMove: LibraryBoard | undefined;
+  onSettleMove: () => void;
   pendingDelete: LibraryBoard | undefined;
   onSettleDelete: () => void;
 }) {
   const { organizationName } = useBoardReader();
+  const host = useAnalyticsHost();
+  const moving = useLibraryMove();
   const { storeProject } = library;
   return (
     <>
@@ -314,6 +326,16 @@ function LibraryDialogs({
           onClose={onCloseNewDialog}
         />
       )}
+      {pendingMove && (
+        <MoveBoardDialog
+          key={pendingMove.id}
+          board={pendingMove}
+          userId={host.userId()}
+          isMoving={moving.isMoving}
+          onMove={(homeProduct) => moving.moveBoard({ board: pendingMove, homeProduct })}
+          onClose={onSettleMove}
+        />
+      )}
       <BoardMenuDialogs pendingDelete={pendingDelete} onSettleDelete={onSettleDelete} />
     </>
   );
@@ -322,5 +344,6 @@ function LibraryDialogs({
 /** The duplicates are unset where there is no store project to copy into. */
 type BoardHandlers = {
   onDuplicate?: (board: LibraryBoard) => void;
+  onMove: (board: LibraryBoard) => void;
   onDelete: (board: LibraryBoard) => void;
 };
