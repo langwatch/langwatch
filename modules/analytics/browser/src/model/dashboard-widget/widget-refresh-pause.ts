@@ -8,11 +8,16 @@ const MEMORY_REFUSALS_BEFORE_PAUSE = 3;
 
 const MEMORY_REFUSAL_CODE = "query_memory_exceeded";
 
-/** On a board card, under the failure's own words. */
-export const REFRESH_PAUSED_NOTE = "Auto-refresh is paused for this widget.";
+/** Under a memory refusal's own words, which already say why. */
+const REFRESH_PAUSED_NOTE = "Auto-refresh is paused for this widget.";
 /** On a card whose failure says nothing of memory, or that still shows an earlier chart. */
 export const REFRESH_PAUSED_STRIP =
   "Auto-refresh is paused for this widget after repeated memory errors.";
+
+/** The paused line under a failed card: short when the failure on show is the memory refusal. */
+export function refreshPausedNote({ failureCode }: { failureCode: string }): string {
+  return failureCode === MEMORY_REFUSAL_CODE ? REFRESH_PAUSED_NOTE : REFRESH_PAUSED_STRIP;
+}
 
 /** One read's streak after an outcome: a memory refusal adds one; anything else starts over. */
 export function nextMemoryRefusals({
