@@ -9,10 +9,16 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalClassifierUnavailableError,
   InstantEvalJudgeStoppedError,
+  instantEvalClassifierSendWorstCaseTokens,
+  instantEvalCostUsd,
+  instantEvalFittedTextMaxBytes,
+  instantEvalSkipped,
+  NANO_USD_PER_USD,
   pickInstantEvalJudgementRoutedSpend,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgement,
+  type InstantEvalQuestion,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
@@ -34,6 +40,8 @@ import type {
   EvalResultsRecallService,
   EvalResultsSourceReference,
 } from "./eval-results-recall.service.ts";
+
+const UTF8 = new TextEncoder();
 
 /**
  * Classifications one batch of rows keeps in flight. High enough that the judge's own token
@@ -209,16 +217,26 @@ export class InstantEvalJudgeRowsService {
     lost: unknown[];
     routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
   }): Promise<InstantEvalJudgement | null> {
+    const questions = unit.questions.map((question) => question.question);
+    // A ceiling with no route bounds the classifier too: a send that cannot fit is skipped.
+    const { costCeiling } = routing;
+    const heldNanoUsd =
+      costCeiling && !routing.route ? this.#classifierWorstCaseNanoUsd({ unit, questions }) : 0;
+    if (
+      costCeiling &&
+      heldNanoUsd > 0 &&
+      !(await costCeiling.hold(heldNanoUsd, signal ?? undefined))
+    ) {
+      return instantEvalSkipped("query_cost_ceiling");
+    }
+    let billedNanoUsd = 0;
     try {
-      return await this.judge.classify(
-        {
-          projectId,
-          text: unit.text,
-          questions: unit.questions.map((question) => question.question),
-          ...routing,
-        },
+      const judgement = await this.judge.classify(
+        { projectId, text: unit.text, questions, ...routing },
         signal ?? undefined,
       );
+      if (heldNanoUsd > 0) billedNanoUsd = this.#classifierCostNanoUsd(judgement.inputTokens);
+      return judgement;
     } catch (error) {
       // A routed call stopped after paid legs: what they spent is billed with the batch.
       if (error instanceof InstantEvalJudgeStoppedError) {
@@ -230,7 +248,36 @@ export class InstantEvalJudgeRowsService {
       lost.push(error);
 
       return null;
+    } finally {
+      if (costCeiling && heldNanoUsd > 0) {
+        costCeiling.settle({ heldNanoUsd, costNanoUsd: billedNanoUsd });
+      }
     }
+  }
+
+  /** What one classifier send can cost us: a token per byte of the text as cut, plus slack. */
+  #classifierWorstCaseNanoUsd({
+    unit,
+    questions,
+  }: {
+    unit: InstantEvalJudgementUnit;
+    questions: readonly InstantEvalQuestion[];
+  }): number {
+    return this.#classifierCostNanoUsd(
+      instantEvalClassifierSendWorstCaseTokens({
+        textBytes: instantEvalFittedTextMaxBytes({
+          text: unit.text,
+          questions,
+          limits: this.judge.limits,
+        }),
+        questionsBytes: UTF8.encode(JSON.stringify(questions)).length,
+      }),
+    );
+  }
+
+  #classifierCostNanoUsd(inputTokens: number): number {
+    const { pricing } = this.judge;
+    return Math.ceil(instantEvalCostUsd({ inputTokens, pricing }) * NANO_USD_PER_USD);
   }
 }
 

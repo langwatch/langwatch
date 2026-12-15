@@ -13,11 +13,12 @@ import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import {
-  requiresTimeWindow,
+  hasHistoryFloor,
   timeWindowReads,
 } from "../../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { LWQL_EXAMPLES } from "../../rules/langwatch-ql-examples.rules.ts";
 import { timeRangeRequiredViolations } from "../../rules/langwatch-ql-time-window-hints.rules.ts";
+import { flooredViewName, flooredViewNames } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { EVERY_CATALOGUE_PERMISSION } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -85,7 +86,7 @@ function unboundedReads(sql: string, protections: LangWatchQLProtections): strin
   });
   if (!validation.ok) return null;
   return timeRangeRequiredViolations({
-    reads: timeWindowReads({ validation, database, views: LWQL_VIEW_CATALOG }),
+    reads: timeWindowReads({ validation, database, views: LWQL_VIEW_CATALOG, keyedFloor: true }),
     gatedColumns: catalogShapes.gatedColumns({ protections, views: LWQL_VIEW_CATALOG }),
   }).map(({ view }) => view ?? "?");
 }
@@ -135,19 +136,48 @@ describe("given the docs' export of a week of conversations", () => {
 
 describe("given the catalogue", () => {
   /** @scenario "A read of a whole-history view with no usable lower bound is refused before it runs" */
-  it("requires a window on the latest-in-order views and coding_session_events, as the docs list them", () => {
-    expect(
-      LWQL_VIEW_CATALOG.filter(requiresTimeWindow)
-        .map(({ name }) => name)
-        .toSorted(),
-    ).toEqual([
+  it("requires a window on every view with a floored twin, as the docs list them", () => {
+    const required = LWQL_VIEW_CATALOG.filter(hasHistoryFloor)
+      .map(({ name }) => name)
+      .toSorted();
+
+    expect(required.map(flooredViewName)).toEqual(flooredViewNames(LWQL_VIEW_CATALOG).toSorted());
+    expect(required).toEqual([
+      "billing_events",
       "coding_session_events",
+      "coding_sessions",
+      "coding_tool_results",
+      "coding_trace_sessions",
+      "dspy_optimizer_steps",
+      "evaluation_metrics",
       "evaluations",
       "experiment_items",
       "experiment_run_results",
+      "gateway_budget_ledger",
       "gateway_request_spend",
+      "governance_cost_restatements",
+      "governance_daily_cost_rollup",
+      "governance_hourly_kpis",
+      "governance_security_events",
+      "langy_conversation_messages",
+      "langy_usage_events",
+      "legacy_log_records",
+      "legacy_metric_records",
+      "log_ingestion_usage",
+      "logs",
+      "metric_ingestion_usage",
+      "metric_points",
+      "metric_rollups",
+      "metric_series_definitions",
+      "objects",
+      "session_metrics",
+      "simulation_metric_rollups",
       "simulation_trace_metrics",
       "simulations",
+      "spans",
+      "test_suite_runs",
+      "trace_evaluation_checks",
+      "trace_evaluation_metrics",
       "trace_metrics",
       "traces",
     ]);
