@@ -438,8 +438,8 @@ const PII_SUMMARY_LABELS: Record<PiiLevel, string> = {
 
 const DISPOSITION_SUMMARY_LABELS: Record<Disposition, string> = {
   capture: "captured",
-  restrict: "restrict",
-  drop: "drop",
+  restrict: "restricted",
+  drop: "dropped",
 };
 
 /**
