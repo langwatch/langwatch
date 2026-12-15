@@ -34,7 +34,7 @@ Feature: Small LangWatchQL reads over a long history
     Then each read returns the latest version of each recent event
     And its peak memory and rows read are measured from the query log, as for the trace reads
 
-  # The keyed floor (analytics ADR-006, amendment 2026-12-11), with release_lwql_keyed_floor on.
+  # The keyed floor (analytics ADR-006, amendment 2026-12-11), always on for traces since 2026-12-14.
   @integration
   Scenario: A small read on traces through the keyed floor costs its window, not its history
     Given a second project whose traces history runs twice as far back at the same density

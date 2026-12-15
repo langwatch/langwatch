@@ -68,6 +68,7 @@ function guardrailsOver({
     privacy: createApiFixture<DataPrivacyApi>({}),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
+      isInstantRouted: unused("judgeRouting.isInstantRouted"),
       isHostedOff: unused("judgeRouting.isHostedOff"),
     },
     monitorJudgments: notKeptMonitorJudgments(),

@@ -34,8 +34,8 @@ export const EVALS_PREVIEW_BUILT_IN_MODEL: BuiltInModel = {
 };
 
 /**
- * A judge saved on the LangWatch Instant (preview) id where the flag is on is never routed; named
- * only.
+ * A judge saved on the LangWatch Instant (preview) id where the flag is on is never sent the
+ * llm_judge route; named only.
  */
 const INSTANT_PREVIEW_SHOWN: BuiltInModel = {
   value: LANGWATCH_DECISION_MODEL_ID,
