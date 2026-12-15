@@ -17,12 +17,21 @@ import type {
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
+import type { JudgePromptCacheTtl } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { EvaluationInstantEvalResults } from "../../../channels/evaluation-instant-eval-results.channel.ts";
 import type { InstantEvalJudgeInputs } from "../../../rules/instant-eval-judge-question.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:monitor-judgments");
+
+/** An LLM judge's automatic prompt cache (ADR-249): what repeats across traces, how long. */
+export type EvaluationMonitorPromptCache = Readonly<{
+  /** The mapped variables whose value repeats across traces, sent ahead as the cached prefix. */
+  stableVariables: readonly string[];
+  /** How long the cache marker lasts; absent, no marker is sent. */
+  ttl?: JudgePromptCacheTtl;
+}>;
 
 /**
  * The monitor a queued evaluation runs for; a guardrail's run is never kept. `engine` is the
@@ -32,6 +41,7 @@ export type EvaluationMonitorReference = Readonly<{
   id: string;
   isGuardrail: boolean;
   engine?: EvaluatorEngine | null | undefined;
+  promptCache?: EvaluationMonitorPromptCache | undefined;
 }>;
 
 /** A monitor's run at the level it judged; a thread's text has no single trace (ADR-189 s. 2). */

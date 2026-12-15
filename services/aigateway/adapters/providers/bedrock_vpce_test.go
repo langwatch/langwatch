@@ -449,7 +449,7 @@ func TestMapBedrockToolConfig_ForwardsForcedToolChoice(t *testing.T) {
 			},
 		},
 	}
-	cfg := mapBedrockToolConfig(params)
+	cfg := mapBedrockToolConfig(params, false)
 	if cfg == nil {
 		t.Fatal("expected non-nil ToolConfiguration")
 	}

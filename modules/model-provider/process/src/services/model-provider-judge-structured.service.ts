@@ -19,9 +19,11 @@ import { createLogger, type Logger } from "@langwatch/observability";
 import { generateText, tool } from "ai";
 import { z } from "zod";
 
+import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
-  judgeModelMessagesOf,
+  judgePromptOf,
+  type JudgePromptCache,
   judgeUsageOf,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
@@ -69,6 +71,37 @@ function judgeAbortSignal({
   return controller.signal;
 }
 
+/** What the execution handle is asked: a cache marker prefers the Messages route (ADR-249). */
+function executionRequestOf(input: ModelProviderJudgeStructuredInput<z.ZodType>): {
+  projectId: string;
+  featureKey: string;
+  model?: string;
+  preferMessagesDialect?: boolean;
+} {
+  return {
+    projectId: input.projectId,
+    featureKey: input.featureKey,
+    ...(input.model === undefined ? {} : { model: input.model }),
+    ...(input.promptCache?.ttl ? { preferMessagesDialect: true } : {}),
+  };
+}
+
+/** The call's prompt-cache request, when it asked for one. */
+function cacheOptionOf({
+  input,
+  dialect,
+  model,
+}: {
+  input: ModelProviderJudgeStructuredInput<z.ZodType>;
+  dialect: ExecutionDialect;
+  model: string;
+}): { cache?: JudgePromptCache } {
+  const promptCache = input.promptCache;
+  if (!promptCache) return {};
+  const ttl = promptCache.ttl === undefined ? {} : { ttl: promptCache.ttl };
+  return { cache: { dialect, model, key: promptCache.key, ...ttl } };
+}
+
 type JudgeStructuredDependencies = {
   execution: Pick<ModelProviderExecutionHandleService, "resolveWithModel">;
   aiCallFailures: AiCallFailureService;
@@ -107,19 +140,17 @@ export class ModelProviderJudgeStructuredService {
     const messages = judgeMessagesSchema.parse(input.messages);
 
     const answered = await this.aiCallFailures.wrapAiCall(feature, async () => {
-      const { handle, model } = await this.execution.resolveWithModel({
-        projectId: input.projectId,
-        featureKey: input.featureKey,
-        ...(input.model === undefined ? {} : { model: input.model }),
-      });
+      const { handle, model, dialect } = await this.execution.resolveWithModel(
+        executionRequestOf(input),
+      );
       refuseUnsendableMedia({ model, messages });
+      const cacheOption = cacheOptionOf({ input, dialect, model });
 
       // A forced tool call carries the schema on every OpenAI-compatible wire; a JSON response
       // format does not (the proxy handle drops it without structured outputs), see ADR-236.
       const result = await generateText({
         model: handle,
-        system: input.system,
-        messages: judgeModelMessagesOf(messages),
+        ...judgePromptOf({ system: input.system, messages, ...cacheOption }),
         tools: {
           [VERDICT_TOOL]: tool({
             description: VERDICT_TOOL_DESCRIPTION,
@@ -137,7 +168,9 @@ export class ModelProviderJudgeStructuredService {
       if (verdict.invalid) throw verdict.error;
       // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
       const object = verdict.input as z.infer<Schema>;
-      return { model, object, usage: result.usage };
+      const writesLastAnHour =
+        cacheOption.cache?.dialect === "anthropic_messages" && cacheOption.cache.ttl === "1h";
+      return { model, object, usage: result.usage, writesLastAnHour };
     });
 
     const usage = judgeUsageOf(answered.usage);
@@ -146,6 +179,7 @@ export class ModelProviderJudgeStructuredService {
       ? judgeCostOf({
           model: answered.model,
           usage,
+          writesLastAnHour: answered.writesLastAnHour,
           projectRates: projectRates.rates,
           catalogueRates: getStaticModelCostRates(),
         })

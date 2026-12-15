@@ -145,7 +145,7 @@ export interface ExecuteEvaluationCommandDeps {
   /** Sends the next attempt when the evaluator service was not up. */
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   /** Counts each settled run toward its monitor's error rate; absent where nothing counts. */
-  monitorErrorRates?: Pick<MonitorErrorRateService, "observe">;
+  monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
   /** The result columns an online run records; absent, runs record none. */
   resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */

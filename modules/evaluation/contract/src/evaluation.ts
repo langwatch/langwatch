@@ -53,6 +53,10 @@ const evaluationResultColumnsSchemaDefinition = z.object({
   conversationId: z.string().nullish(),
   /** What the run cost, in US dollars. */
   costUsd: z.number().nonnegative().nullish(),
+  /** The input tokens the run's LLM judge sent, cached ones included (ADR-249). */
+  judgeInputTokens: z.number().int().nonnegative().nullish(),
+  /** How many of those input tokens the prompt cache served. */
+  judgeCacheReadTokens: z.number().int().nonnegative().nullish(),
 });
 export interface EvaluationResultColumnsSchema extends Named<
   typeof evaluationResultColumnsSchemaDefinition
@@ -105,6 +109,8 @@ const evaluationRunDataSchemaDefinition = z.object({
   reason: z.string().nullable().optional(),
   conversationId: z.string().nullable().optional(),
   costUsd: z.number().nonnegative().nullable().optional(),
+  judgeInputTokens: z.number().int().nonnegative().nullable().optional(),
+  judgeCacheReadTokens: z.number().int().nonnegative().nullable().optional(),
 });
 export interface EvaluationRunDataSchema extends Named<typeof evaluationRunDataSchemaDefinition> {}
 export const evaluationRunDataSchema: EvaluationRunDataSchema = evaluationRunDataSchemaDefinition;
@@ -173,6 +179,10 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   error: z.string().optional(),
   errorDetails: z.string().optional(),
   cost: evaluationCostSchema.optional(),
+  /** The input tokens an LLM judge sent, cached ones included, and those the cache served. */
+  judgeTokens: z
+    .object({ input: z.number().int().nonnegative(), cacheRead: z.number().int().nonnegative() })
+    .optional(),
   evaluationThreadId: z.string().optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
   /** A skip the trace itself caused (no thread_id, errored with no I/O): the evaluator never ran

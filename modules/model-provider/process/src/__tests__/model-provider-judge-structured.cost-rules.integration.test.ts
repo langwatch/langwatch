@@ -113,6 +113,7 @@ describe.skipIf(!DB_URL)("judge call pricing with a stored cost rule (real Postg
         }),
       }),
       model: JUDGE_MODEL,
+      dialect: "chat",
     });
     const service = ModelProviderJudgeStructuredService.create({
       execution,

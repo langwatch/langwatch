@@ -128,7 +128,9 @@ func converseInputFromResponsesRequest(
 		return nil, errors.New("anthropic messages body could not be converted for Bedrock")
 	}
 
-	system, messages, err := mapBedrockMessages(chatReq.Input)
+	restoreResponsesCacheControl(bfReq, chatReq)
+	hourTTL := bedrockModelTakesHourCache(bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(chatReq.Input, hourTTL)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func converseInputFromResponsesRequest(
 		Messages:        messages,
 		System:          system,
 		InferenceConfig: convertBedrockInferenceConfig(vendored.InferenceConfig),
-		ToolConfig:      mapBedrockToolConfig(chatReq.Params),
+		ToolConfig:      mapBedrockToolConfig(chatReq.Params, hourTTL),
 	}
 	if fields := vendored.AdditionalModelRequestFields; fields != nil && fields.Len() > 0 {
 		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(fields.ToMap())

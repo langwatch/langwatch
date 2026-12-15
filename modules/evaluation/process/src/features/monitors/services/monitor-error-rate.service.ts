@@ -57,6 +57,23 @@ export class MonitorErrorRateService {
     }
   }
 
+  /**
+   * The monitor revision's settled runs in the last hour, counting nothing: a judge reads it to
+   * pick how long its prompt cache lasts (ADR-249). Never throws; an unreadable count is zero.
+   */
+  async runsLastHour(key: {
+    projectId: string;
+    monitorId: string;
+    monitorRevision: number;
+  }): Promise<number> {
+    try {
+      return await this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds });
+    } catch (error) {
+      logger.warn({ error, ...key }, "the monitor's recent runs were not read");
+      return 0;
+    }
+  }
+
   private async count(run: ObservedMonitorRun): Promise<void> {
     const { outcome } = run;
     if (outcome === "skipped") return;

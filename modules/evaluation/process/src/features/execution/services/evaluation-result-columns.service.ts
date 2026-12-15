@@ -4,6 +4,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import type { JudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
 
 const logger = createLogger("langwatch:evaluation:result-columns");
@@ -43,6 +44,8 @@ export class EvaluationResultColumnsService {
     cost?: EvaluationCost | undefined;
     /** The reason code a failed run's judge picked (ADR-240). */
     reason?: string | undefined;
+    /** The input tokens an LLM judge call sent and the ones its cache served (ADR-249). */
+    judgeTokens?: JudgeTokens | undefined;
   }): Promise<EvaluationResultColumns> {
     if (!(await this.isRecording(input.projectId))) return {};
     return onlineEvaluationResultColumns(input);

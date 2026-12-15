@@ -1,0 +1,160 @@
+package providers
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+
+	brtypes "github.com/aws/aws-sdk-go-v2/service/bedrockruntime/types"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
+)
+
+// Bedrock over a private runtime endpoint goes through the aws-sdk Converse
+// lane, not bifrost. Cache markers must become Converse cache points there
+// too, and the cache token counts must reach billing and the response.
+
+const vpceCachedConverseAnswer = `{
+	"output": {"message": {"role": "assistant", "content": [{"text": "pass"}]}},
+	"stopReason": "end_turn",
+	"usage": {"inputTokens": 40, "outputTokens": 3, "totalTokens": 3043,
+		"cacheReadInputTokens": 1000, "cacheWriteInputTokens": 2000,
+		"cacheDetails": [{"inputTokens": 2000, "ttl": "1h"}]}
+}`
+
+const vpceJudgeMessagesBody = `{"model":"claude-sonnet-4-5","max_tokens":64,` +
+	`"tools":[{"name":"grade","description":"d","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral","ttl":"1h"}}],` +
+	`"system":[{"type":"text","text":"rubric","cache_control":{"type":"ephemeral","ttl":"1h"}}],` +
+	`"messages":[{"role":"user","content":[` +
+	`{"type":"text","text":"static examples","cache_control":{"type":"ephemeral","ttl":"1h"}},` +
+	`{"type":"text","text":"trace to grade"}]}]}`
+
+// converseRecorder answers every Converse call with answer and keeps the
+// last request body.
+type converseRecorder struct {
+	mu     sync.Mutex
+	body   string
+	server *httptest.Server
+}
+
+func newConverseRecorder(t *testing.T, answer string) *converseRecorder {
+	t.Helper()
+	rec := &converseRecorder{}
+	rec.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		rec.mu.Lock()
+		rec.body = string(body)
+		rec.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(answer))
+	}))
+	t.Cleanup(rec.server.Close)
+	return rec
+}
+
+func (rec *converseRecorder) sent() gjson.Result {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	return gjson.Parse(rec.body)
+}
+
+func dispatchVPCEMessages(t *testing.T, rec *converseRecorder, model, body string) *domain.Response {
+	t.Helper()
+	cred := vpceBedrockCred(rec.server.URL)
+	bfCtx := bfschemasNewCtx()
+	bfReq, err := buildMessagesResponsesRequest(bfCtx, messagesRequest(body), mapProvider(cred), model)
+	require.NoError(t, err)
+	resp, err := (&BifrostRouter{}).dispatchMessagesTranslatedBedrockVPCE(context.Background(), bfCtx, bfReq, model, cred, rec.server.URL)
+	require.NoError(t, err)
+	return resp
+}
+
+// @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
+func TestMessagesTranslated_BedrockVPCE_WritesCachePointsAfterMarkedBlocks(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	dispatchVPCEMessages(t, rec, bedrockSonnet, vpceJudgeMessagesBody)
+	sent := rec.sent()
+
+	tools := sent.Get("toolConfig.tools").Array()
+	require.Len(t, tools, 2)
+	assert.Equal(t, "grade", tools[0].Get("toolSpec.name").String())
+	assert.Equal(t, "1h", tools[1].Get("cachePoint.ttl").String())
+
+	system := sent.Get("system").Array()
+	require.Len(t, system, 2)
+	assert.Equal(t, "rubric", system[0].Get("text").String())
+	assert.Equal(t, "default", system[1].Get("cachePoint.type").String())
+	assert.Equal(t, "1h", system[1].Get("cachePoint.ttl").String())
+
+	content := sent.Get("messages.0.content").Array()
+	require.Len(t, content, 3, "one cache point, after the marked block only: %s", sent.Get("messages").Raw)
+	assert.Equal(t, "static examples", content[0].Get("text").String())
+	assert.Equal(t, "1h", content[1].Get("cachePoint.ttl").String())
+	assert.Equal(t, "trace to grade", content[2].Get("text").String())
+}
+
+// @scenario "A Bedrock model that refuses the hour-long lifetime keeps the default one"
+func TestMessagesTranslated_BedrockVPCE_ModelWithoutHourCacheKeepsDefaultLifetime(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	dispatchVPCEMessages(t, rec, "anthropic.claude-3-5-sonnet-20240620-v1:0", vpceJudgeMessagesBody)
+	point := rec.sent().Get("system.1.cachePoint")
+	require.True(t, point.Exists())
+	assert.False(t, point.Get("ttl").Exists())
+}
+
+// @scenario "The fresh input-token count excludes cached tokens"
+func TestMessagesTranslated_BedrockVPCE_CarriesCacheUsage(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	resp := dispatchVPCEMessages(t, rec, bedrockSonnet, vpceJudgeMessagesBody)
+
+	usage := gjson.GetBytes(resp.Body, "usage")
+	assert.Equal(t, int64(40), usage.Get("input_tokens").Int(), "Anthropic input_tokens exclude cache reads and writes")
+	assert.Equal(t, int64(1000), usage.Get("cache_read_input_tokens").Int())
+	assert.Equal(t, int64(2000), usage.Get("cache_creation_input_tokens").Int())
+	assert.Equal(t, int64(2000), usage.Get("cache_creation.ephemeral_1h_input_tokens").Int())
+
+	assert.Equal(t, 3040, resp.Usage.PromptTokens)
+	assert.Equal(t, 1000, resp.Usage.CacheReadTokens)
+	assert.Equal(t, 2000, resp.Usage.CacheCreationTokens)
+	assert.Equal(t, 2000, resp.Usage.CacheCreation1hTokens)
+}
+
+// @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
+func TestChat_BedrockVPCE_MessageMarkersBecomeCachePointsAndUsageCarriesCache(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	req := &domain.Request{
+		Type:  domain.RequestTypeChat,
+		Model: bedrockSonnet,
+		Body: []byte(`{"model":"m","messages":[` +
+			`{"role":"system","content":"rubric","cache_control":{"type":"ephemeral","ttl":"1h"}},` +
+			`{"role":"user","content":"trace to grade"}]}`),
+	}
+	cred := vpceBedrockCred(rec.server.URL)
+	resp, err := (&BifrostRouter{}).dispatchBedrockVPCE(context.Background(), req, mapProvider(cred), bedrockSonnet, cred, rec.server.URL)
+	require.NoError(t, err)
+
+	sent := rec.sent()
+	assert.Equal(t, "1h", sent.Get("system.1.cachePoint.ttl").String())
+	assert.Len(t, sent.Get("messages.0.content").Array(), 1, "the unmarked user turn gets no cache point")
+
+	assert.Equal(t, int64(3040), gjson.GetBytes(resp.Body, "usage.prompt_tokens").Int())
+	assert.Equal(t, 1000, resp.Usage.CacheReadTokens)
+	assert.Equal(t, 2000, resp.Usage.CacheCreationTokens)
+	assert.Equal(t, 2000, resp.Usage.CacheCreation1hTokens)
+}
+
+// @scenario "The fresh input-token count excludes cached tokens"
+func TestBedrockUsage_StreamChunkRoundTripKeepsCacheCounts(t *testing.T) {
+	usage := &brtypes.TokenUsage{
+		InputTokens: int32Ptr(40), OutputTokens: int32Ptr(3), TotalTokens: int32Ptr(3043),
+		CacheReadInputTokens: int32Ptr(1000), CacheWriteInputTokens: int32Ptr(2000),
+		CacheDetails: []brtypes.CacheDetail{{InputTokens: int32Ptr(2000), Ttl: brtypes.CacheTTLOneHour}},
+	}
+	assert.Equal(t, bedrockLLMUsage(usage), bedrockLLMUsage(usagePtr(bedrockUsage(usage))))
+}

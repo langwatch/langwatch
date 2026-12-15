@@ -60,10 +60,13 @@ function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
+  dialect = "chat",
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
+  /** The route the resolved handle takes when the call asks for the Messages route. */
+  dialect?: "chat" | "anthropic_messages";
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -72,7 +75,11 @@ function harness({
   });
   const resolveWithModel = vi
     .spyOn(execution, "resolveWithModel")
-    .mockImplementation(async (input) => ({ handle: provider, model: input.model ?? model }));
+    .mockImplementation(async (input) => ({
+      handle: provider,
+      model: input.model ?? model,
+      dialect: input.preferMessagesDialect ? dialect : "chat",
+    }));
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
@@ -332,5 +339,142 @@ describe("ModelProviderJudgeStructuredService", () => {
     await expect(unconfigured.judge(request)).rejects.toMatchObject({
       code: "model_not_configured",
     });
+  });
+});
+
+describe("ModelProviderJudgeStructuredService prompt caching", () => {
+  const CLAUDE = "anthropic/claude-sonnet-4-5";
+  const HOUR = { anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } } };
+  const FIVE_MINUTES = { anthropic: { cacheControl: { type: "ephemeral", ttl: "5m" } } };
+  const stableThenTrace: JudgeMessage = {
+    role: "user",
+    content: [
+      { type: "text", text: "# Stable context\nThe agent's system prompt.", cacheBreakpoint: true },
+      { type: "text", text: "# Output\nHello there." },
+    ],
+  };
+  const cached = {
+    ...request,
+    messages: [stableThenTrace],
+    promptCache: { key: "p_1:m_1", ttl: "1h" as const },
+  };
+
+  /** @scenario "A Claude judge asking for an hour-long cache ends its stable prefix in an hour-long marker" */
+  it("asks for the Messages route and marks only the stable part, leaving the system turn plain", async () => {
+    const { judge, provider, resolveWithModel } = harness({
+      model: CLAUDE,
+      dialect: "anthropic_messages",
+    });
+
+    await judge(cached);
+
+    expect(resolveWithModel).toHaveBeenCalledWith(
+      expect.objectContaining({ preferMessagesDialect: true }),
+    );
+    const [system, user] = provider.doGenerateCalls[0]?.prompt ?? [];
+    expect(system).toMatchObject({ role: "system", content: request.system });
+    expect(system?.providerOptions).toBeUndefined();
+    const parts = user?.role === "user" ? user.content : [];
+    expect(parts[0]?.providerOptions).toEqual(HOUR);
+    expect(parts[1]?.providerOptions).toBeUndefined();
+  });
+
+  /** @scenario "With no stable part the marker sits at the end of the system turn" */
+  it("marks the system turn when no part carries a breakpoint", async () => {
+    const { judge, provider } = harness({ model: CLAUDE, dialect: "anthropic_messages" });
+
+    await judge({ ...request, promptCache: { key: "p_1:m_1", ttl: "1h" } });
+
+    const [system, user] = provider.doGenerateCalls[0]?.prompt ?? [];
+    expect(system?.providerOptions).toEqual(HOUR);
+    const parts = user?.role === "user" ? user.content : [];
+    expect(parts.every((part) => part.providerOptions === undefined)).toBe(true);
+  });
+
+  /** @scenario "An OpenAI judge asking for prompt caching sends its prompt cache key" */
+  it("sends the key as prompt_cache_key, a long one as its 64 character digest", async () => {
+    const { judge, provider } = harness({ model: "openai/gpt-5-mini" });
+
+    await judge(cached);
+    await judge({ ...cached, promptCache: { key: `${"p".repeat(40)}:${"m".repeat(40)}` } });
+
+    const [short, long] = provider.doGenerateCalls.map((call) => call.providerOptions?.openai);
+    expect(short).toEqual({ prompt_cache_key: "p_1:m_1" });
+    expect(long?.prompt_cache_key).toMatch(/^[0-9a-f]{64}$/);
+    const user = provider.doGenerateCalls[0]?.prompt[1];
+    const parts = user?.role === "user" ? user.content : [];
+    expect(parts.every((part) => part.providerOptions === undefined)).toBe(true);
+  });
+
+  /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */
+  it("marks the stable part with a five-minute marker", async () => {
+    const { judge, provider } = harness({ model: CLAUDE, dialect: "anthropic_messages" });
+
+    await judge({ ...cached, promptCache: { key: "p_1:m_1", ttl: "5m" } });
+
+    const user = provider.doGenerateCalls[0]?.prompt[1];
+    const parts = user?.role === "user" ? user.content : [];
+    expect(parts[0]?.providerOptions).toEqual(FIVE_MINUTES);
+  });
+
+  /** @scenario "A call with no cache lifetime sends no cache marker and stays on the chat route" */
+  it("sends no marker and does not ask for the Messages route", async () => {
+    const { judge, provider, resolveWithModel } = harness({
+      model: CLAUDE,
+      dialect: "chat",
+    });
+
+    await judge({ ...request, messages: [stableThenTrace], promptCache: { key: "p_1:m_1" } });
+
+    expect(resolveWithModel.mock.calls[0]?.[0]).not.toHaveProperty("preferMessagesDialect");
+    const call = provider.doGenerateCalls[0];
+    expect(call?.providerOptions).toBeUndefined();
+    const [system, user] = call?.prompt ?? [];
+    expect(system?.providerOptions).toBeUndefined();
+    const parts = user?.role === "user" ? user.content : [];
+    expect(parts.every((part) => part.providerOptions === undefined)).toBe(true);
+  });
+
+  /** @scenario "Cache writes and reads are priced apart, writes at the rate of their lifetime" */
+  it("prices reads at the read rate and writes at the write rate of the lifetime asked", async () => {
+    const provider = new MockLanguageModelV3({
+      doGenerate: async () => ({
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "call_1",
+            toolName: "submit_verdict",
+            input: JSON.stringify({ reasoning: "Fine.", verdict: true }),
+          },
+        ],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" },
+        usage: {
+          inputTokens: { total: 3_100, noCache: 100, cacheRead: 2_000, cacheWrite: 1_000 },
+          outputTokens: { total: 50, text: 50, reasoning: 0 },
+        },
+        warnings: [],
+      }),
+    });
+    const { judge } = harness({ model: CLAUDE, provider, dialect: "anthropic_messages" });
+
+    const answer = await judge(cached);
+    const fiveMinutes = await judge({ ...cached, promptCache: { key: "p_1:m_1", ttl: "5m" } });
+
+    expect(answer.usage).toMatchObject({
+      inputTokens: 100,
+      cacheReadInputTokens: 2_000,
+      cacheWriteInputTokens: 1_000,
+    });
+    const [rate] = findMatchingModelCost(CLAUDE, getStaticModelCostRates());
+    const hourWrite = rate?.cacheCreation1hCostPerToken ?? 0;
+    expect(hourWrite).toBeGreaterThan(rate?.cacheCreationCostPerToken ?? 0);
+    const expected =
+      100 * (rate?.inputCostPerToken ?? 0) +
+      2_000 * (rate?.cacheReadCostPerToken ?? 0) +
+      1_000 * hourWrite +
+      50 * (rate?.outputCostPerToken ?? 0);
+    expect(answer.costUsd).toBeCloseTo(expected, 10);
+    const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
+    expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
   });
 });

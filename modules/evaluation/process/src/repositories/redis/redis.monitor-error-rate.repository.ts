@@ -75,6 +75,11 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     return { runs, errors };
   }
 
+  async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
+    const fields = monitorErrorRateBuckets(input.now).map((bucket) => `r:${bucket}`);
+    return sumOf(await this.redis.hmget(keysOf(input).counts, ...fields));
+  }
+
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
     const keys = keysOf(input);
     const pipe = this.redis.pipeline();

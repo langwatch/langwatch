@@ -3301,6 +3301,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       Reason: { content: "output" },
       ConversationId: "inherit",
       CostUsd: { access: { allOf: ["cost:view"] } },
+      JudgeInputTokens: "omit",
+      JudgeCacheReadTokens: "omit",
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },

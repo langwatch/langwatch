@@ -30,6 +30,7 @@ import {
   scoreHistogramOf,
   SUMMARY_LABELS_SHOWN,
   summaryWindow,
+  promptCacheShareOf,
   sumCounts,
   totalsOf,
   withoutCostResults,
@@ -101,10 +102,8 @@ export class OnlineEvaluationResultsService {
       window: { ...window, timeZone },
       evaluations: monitors.map((monitor) => {
         const monitorBuckets = byMonitor.get(monitor.id) ?? [];
-        const totals = totalsOf({
-          counts: sumCounts(monitorBuckets),
-          labelsShown: SUMMARY_LABELS_SHOWN,
-        });
+        const counts = sumCounts(monitorBuckets);
+        const totals = totalsOf({ counts, labelsShown: SUMMARY_LABELS_SHOWN });
         const over = activeDays({
           startMs: window.start,
           endMs: window.end,
@@ -122,6 +121,7 @@ export class OnlineEvaluationResultsService {
           }),
           runsPerDay: totals.runs / over,
           costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
+          promptCacheShare: promptCacheShareOf(counts),
           cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
         };
       }),

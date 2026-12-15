@@ -104,3 +104,57 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     Given a judge call still waiting on the provider
     When the caller's own signal aborts
     Then the provider call is aborted with it
+
+  # --- Prompt caching (ADR-249) ---
+
+
+  @unit
+  Scenario: A Claude judge asking for an hour-long cache ends its stable prefix in an hour-long marker
+    Given a judge call on a Claude model that asks for prompt caching for an hour
+    And its user turn marks the stable context part as the end of the cached prefix
+    When the call runs
+    Then it takes nlpgo's Messages route
+    And the marked part carries an hour-long cache marker
+    And no other part and not the system turn carries one
+
+  @unit
+  Scenario: A five-minute cache lifetime marks the stable prefix for five minutes
+    Given a judge call on a Claude model that asks for prompt caching for five minutes
+    When the call runs
+    Then the marked part carries a five-minute cache marker
+
+  @unit
+  Scenario: With no stable part the marker sits at the end of the system turn
+    Given a judge call on a Claude model that asks for prompt caching for an hour
+    And no part of it is marked
+    When the call runs
+    Then the system turn carries the hour-long cache marker
+
+  @unit
+  Scenario: An OpenAI judge asking for prompt caching sends its prompt cache key
+    Given a judge call on an OpenAI model that asks for prompt caching with a key
+    When the call runs
+    Then the request carries the key as prompt_cache_key
+    And a key longer than 64 characters is sent as its 64 character digest
+    And no part carries a cache marker
+
+  @unit
+  Scenario: A call with no cache lifetime sends no cache marker and stays on the chat route
+    Given a judge call on a Claude model that asks for prompt caching with a key and no lifetime
+    When the call runs
+    Then it does not ask for the Messages route
+    And no turn carries a cache marker
+
+  @unit
+  Scenario: Only Claude on Anthropic or Bedrock takes the Messages route
+    Given models on Anthropic, Bedrock, Vertex and OpenAI
+    When a judge call with a cache lifetime resolves each
+    Then only Claude on Anthropic or Bedrock is sent to nlpgo's messages route, with its credential headers
+    And the cache write the provider reports is read back
+
+  @unit
+  Scenario: Cache writes and reads are priced apart, writes at the rate of their lifetime
+    Given a Claude judge call that wrote and read the prompt cache
+    When it is priced
+    Then the uncached input, the cache reads and the cache writes are each priced at their own rate
+    And hour-long writes are priced at the hour-long write rate, five-minute writes at the default write rate

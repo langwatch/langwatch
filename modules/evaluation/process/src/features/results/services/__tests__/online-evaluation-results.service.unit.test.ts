@@ -212,6 +212,33 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.costPerDayUsd).toBeNull();
     });
 
+    /** @scenario "The list reports the share of judge input the prompt cache served" */
+    it("reads the cache read tokens over every judge input token of the week", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" })],
+        runs: [
+          run({ evaluatorId: "judge", judgeInputTokens: 2500, judgeCacheReadTokens: 2000 }),
+          run({ evaluatorId: "judge", judgeInputTokens: 1500, judgeCacheReadTokens: 1000 }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.promptCacheShare).toBeCloseTo(0.75);
+    });
+
+    /** @scenario "An evaluation whose runs recorded no judge tokens has no prompt cache share" */
+    it("leaves the share unknown when no run recorded judge tokens", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge" }), monitor({ id: "quiet" })],
+        runs: [run({ evaluatorId: "judge", passed: true, judgeInputTokens: null })],
+      });
+
+      const evaluations = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(evaluations.map((summary) => summary.promptCacheShare)).toEqual([null, null]);
+    });
+
     /** @scenario "A capped evaluation shows when it runs again" */
     it("reads a cap that ends in the future", async () => {
       const tomorrow = Date.parse("2026-12-14T00:00:00Z");

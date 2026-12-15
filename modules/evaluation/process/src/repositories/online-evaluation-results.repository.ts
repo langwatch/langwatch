@@ -27,6 +27,10 @@ export type OnlineEvaluationResultBucket = {
   costUsd: number;
   /** Runs that recorded a cost; zero means the cost is unknown, not free. */
   costCount: number;
+  /** The input tokens the runs' LLM judges sent, cached ones included (ADR-249). */
+  judgeInputTokens: number;
+  /** How many of those input tokens the prompt cache served. */
+  judgeCacheReadTokens: number;
   firstRunAt: number;
   lastRunAt: number;
 };

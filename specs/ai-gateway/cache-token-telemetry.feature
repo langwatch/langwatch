@@ -131,11 +131,11 @@ Feature: AI Gateway — prompt-cache token telemetry and cache-aware cost
     And no additional breakpoint is injected
 
   @bdd @gateway @cache-telemetry @unit
-  Scenario: Markers the translated lane cannot forward do not block caching
-    Given an OpenAI-dialect request whose per-message cache markers are dropped in translation
-    When the gateway forwards the request to an Anthropic model
-    Then the request still gets the default prompt-cache breakpoint
-    And the follow-up is served from the provider's cache
+  Scenario: Per-message cache markers on the chat dialect reach the provider instead of the default
+    Given an OpenAI-dialect request with a cache marker on its system or user message
+    When the gateway forwards the request to an Anthropic or Bedrock model
+    Then the marker lands on that message's last content block, its lifetime kept
+    And no default breakpoint is added beside it
 
   @bdd @gateway @cache-telemetry @unit
   Scenario: Providers that cache automatically are left alone

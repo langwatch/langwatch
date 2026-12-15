@@ -342,8 +342,54 @@ func parseOpenAIChatRequest(body []byte) ([]bfschemas.ChatMessage, *bfschemas.Ch
 		return nil, nil, err
 	}
 	liftExtensionParams(body, &params)
+	if err := liftMessageCacheControl(body, messagesWrap.Messages); err != nil {
+		return nil, nil, err
+	}
 
 	return messagesWrap.Messages, &params, nil
+}
+
+// liftMessageCacheControl moves a message-level cache_control, which
+// ChatMessage has no field for, onto the message's last content block, where
+// the Anthropic and Bedrock converters read it. String content becomes one
+// text block; a last block with its own marker keeps it.
+func liftMessageCacheControl(body []byte, messages []bfschemas.ChatMessage) error {
+	var liftErr error
+	gjson.GetBytes(body, "messages").ForEach(func(index, msg gjson.Result) bool {
+		raw := msg.Get("cache_control")
+		i := int(index.Int())
+		if !raw.IsObject() || i >= len(messages) || messages[i].Content == nil {
+			return true
+		}
+		var cacheControl bfschemas.CacheControl
+		if err := sonic.UnmarshalString(raw.Raw, &cacheControl); err != nil {
+			liftErr = fmt.Errorf("parse messages.%d.cache_control: %w", i, err)
+			return false
+		}
+		markLastBlock(messages[i].Content, &cacheControl)
+		return true
+	})
+	return liftErr
+}
+
+// markLastBlock puts cacheControl on the content's last block. Empty string
+// content is left alone: Anthropic refuses an empty text block.
+func markLastBlock(content *bfschemas.ChatMessageContent, cacheControl *bfschemas.CacheControl) {
+	if content.ContentStr != nil {
+		if *content.ContentStr == "" {
+			return
+		}
+		content.ContentBlocks = []bfschemas.ChatContentBlock{{
+			Type:         bfschemas.ChatContentBlockTypeText,
+			Text:         content.ContentStr,
+			CacheControl: cacheControl,
+		}}
+		content.ContentStr = nil
+		return
+	}
+	if last := len(content.ContentBlocks) - 1; last >= 0 && content.ContentBlocks[last].CacheControl == nil {
+		content.ContentBlocks[last].CacheControl = cacheControl
+	}
 }
 
 // normalizeStopString accepts OpenAI's bare-string form of `stop`

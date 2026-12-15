@@ -51,6 +51,9 @@ func writeHandlerError(ctx context.Context, w http.ResponseWriter, e herr.E) {
 	if msg, ok := e.Meta["message"].(string); ok {
 		fields = append(fields, zap.String("message", msg))
 	}
+	if level >= zapcore.ErrorLevel && len(e.Reasons) > 0 {
+		fields = append(fields, zap.Errors("reasons", e.Reasons))
+	}
 	clog.Get(ctx).Log(level, "request_failed", fields...)
 	herr.WriteHTTP(w, e)
 }

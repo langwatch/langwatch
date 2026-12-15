@@ -6,7 +6,8 @@ Feature: Online evaluation results in the list and the Results tab
   The online evaluations list reads the last seven days of every online
   evaluation in the project with one ClickHouse statement over
   evaluation_runs: runs, the result (pass rate, mean score or label share) and
-  cost per day from the CostUsd each run recorded, plus when a capped
+  cost per day from the CostUsd each run recorded, the share of the judge's
+  input tokens the prompt cache served (ADR-249), plus when a capped
   evaluation runs again. The Results tab reads one evaluation over any window
   up to 400 days: a chart by hour, day or week, split by evaluator version, the
   label share and the score spread. Both count each run at its latest
@@ -52,6 +53,25 @@ Feature: Online evaluation results in the list and the Results tab
       Given an evaluation whose runs recorded no cost
       When the viewer opens the online evaluations list
       Then its cost per day is unknown
+
+    @unit
+    Scenario: The list reports the share of judge input the prompt cache served
+      Given an LLM judge evaluation whose runs sent 4000 input tokens this week, 3000 of them read from the prompt cache
+      When the viewer opens the online evaluations list
+      Then its prompt cache share is 75 percent
+
+    @unit
+    Scenario: An evaluation whose runs recorded no judge tokens has no prompt cache share
+      Given an evaluation whose runs recorded no judge input tokens
+      When the viewer opens the online evaluations list
+      Then its prompt cache share is unknown
+
+    @integration
+    Scenario: The prompt cache share is summed from the token columns ClickHouse stores
+      Given runs this week that recorded judge input and cache read tokens
+      When the viewer opens the online evaluations list
+      Then the evaluation's prompt cache share is the cache read tokens over the input tokens
+      And a ClickHouse without the token columns yet reads no prompt cache share
 
     @unit
     Scenario: A capped evaluation shows when it runs again

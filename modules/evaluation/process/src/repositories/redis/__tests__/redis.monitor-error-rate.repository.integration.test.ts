@@ -87,6 +87,25 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
     });
   });
 
+  describe("when a judge reads the hour's runs of a revision two workers recorded", () => {
+    /** @scenario The match rate a judge reads is the hour's settled runs, read without counting one */
+    it("reads the window's total from either worker and records nothing", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const key = { ...KEY, monitorId: "monitor-rate" };
+      await workerA.record({ ...key, outcome: "processed", now: NOW });
+      await workerB.record({ ...key, outcome: "error", now: NOW + 60_000 });
+      await workerB.record({ ...key, outcome: "processed", now: NOW + 120_000 });
+
+      expect(await workerA.countRuns({ ...key, now: NOW + 120_000 })).toBe(3);
+      expect(await workerB.countRuns({ ...key, now: NOW + 120_000 })).toBe(3);
+      expect(await workerA.countRuns({ ...key, now: NOW + 2 * 60 * 60 * 1000 })).toBe(0);
+
+      const base = `evaluation:monitor_error_rate:{${key.projectId}:${key.monitorId}:${key.monitorRevision}}`;
+      await redis.del(`${base}:counts`);
+    });
+  });
+
   describe("when a revision keeps receiving runs for hours", () => {
     it("drops the buckets that left the window, so the hash stays bounded", async () => {
       const repository = RedisMonitorErrorRateRepository.create({ redis });

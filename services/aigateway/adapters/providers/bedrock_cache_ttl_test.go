@@ -53,6 +53,38 @@ func TestCarryBedrockCacheTTL_SetsHourOnTheMatchingCachePoints(t *testing.T) {
 	assert.Equal(t, "default", body.Get("system.1.cachePoint.type").String())
 }
 
+// judgeCacheBody is an LLM judge's shape: a marked rubric in system, a marked
+// static user block, then the per-call text with no marker.
+const judgeCacheBody = `{
+  "model": "claude-sonnet-4-5", "max_tokens": 10,
+  "system": [{"type": "text", "text": "rubric", "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
+  "messages": [
+    {"role": "user", "content": [
+      {"type": "text", "text": "static examples", "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+      {"type": "text", "text": "trace to grade"}
+    ]}
+  ]
+}`
+
+// @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
+func TestCarryBedrockCacheTTL_JudgeBreakpointsLandAfterTheMarkedBlocksOnly(t *testing.T) {
+	bfCtx, bfReq := translatedRequest(t, bfschemas.Bedrock, judgeCacheBody)
+	require.True(t, usesRawBody(bfCtx))
+	body := gjson.ParseBytes(bfReq.RawRequestBody)
+
+	system := body.Get("system").Array()
+	require.Len(t, system, 2)
+	assert.Equal(t, "rubric", system[0].Get("text").String())
+	assert.Equal(t, "1h", system[1].Get("cachePoint.ttl").String())
+
+	content := body.Get("messages.0.content").Array()
+	require.Len(t, content, 3, "one cache point, after the marked block only")
+	assert.Equal(t, "static examples", content[0].Get("text").String())
+	assert.Equal(t, "1h", content[1].Get("cachePoint.ttl").String())
+	assert.Equal(t, "trace to grade", content[2].Get("text").String())
+	assert.False(t, content[2].Get("cachePoint").Exists())
+}
+
 // @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
 func TestCarryBedrockCacheTTL_KeepsMidConversationSystemBreakpoint(t *testing.T) {
 	_, bfReq := translatedRequest(t, bfschemas.Bedrock, `{"model": "m", "max_tokens": 10, "messages": [

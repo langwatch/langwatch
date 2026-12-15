@@ -164,6 +164,8 @@ const EMPTY_COUNTS: BucketCounts = {
   labelCounts: {},
   costUsd: 0,
   costCount: 0,
+  judgeInputTokens: 0,
+  judgeCacheReadTokens: 0,
   firstRunAt: Number.POSITIVE_INFINITY,
   lastRunAt: Number.NEGATIVE_INFINITY,
 };
@@ -188,6 +190,8 @@ export function sumCounts(buckets: readonly BucketCounts[]): BucketCounts {
       labelCounts,
       costUsd: sum.costUsd + bucket.costUsd,
       costCount: sum.costCount + bucket.costCount,
+      judgeInputTokens: sum.judgeInputTokens + bucket.judgeInputTokens,
+      judgeCacheReadTokens: sum.judgeCacheReadTokens + bucket.judgeCacheReadTokens,
       firstRunAt: Math.min(sum.firstRunAt, bucket.firstRunAt),
       lastRunAt: Math.max(sum.lastRunAt, bucket.lastRunAt),
     };
@@ -218,6 +222,12 @@ export function totalsOf({
     }),
     costUsd: counts.costCount > 0 ? counts.costUsd : null,
   };
+}
+
+/** The share of judge input tokens the prompt cache served; null when no run recorded any. */
+export function promptCacheShareOf(counts: BucketCounts): number | null {
+  if (counts.judgeInputTokens <= 0) return null;
+  return Math.min(1, counts.judgeCacheReadTokens / counts.judgeInputTokens);
 }
 
 /** A pass or fail answer leads, then a score, then the labels; null before any result. */

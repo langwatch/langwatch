@@ -378,3 +378,41 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 });
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  describe("given a monitor whose output is stable and whose last hour earns an hour-long cache", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("asks under the project and monitor key for an hour, the stable block first and marked", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+
+      const call = calls[0];
+      expect(call?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+      const [turn] = call?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain("It ships tomorrow.");
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain("It ships tomorrow.");
+    });
+  });
+
+  describe("given a monitor with nothing stable and too few runs for a cache marker", () => {
+    /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
+    it("still sends its key, with no lifetime and one unmarked user part", async () => {
+      const { service, calls } = buildService();
+
+      await service.execute(judgeRun);
+
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1" });
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts).toHaveLength(1);
+      expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
+    });
+  });
+});

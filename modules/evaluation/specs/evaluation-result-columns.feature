@@ -5,6 +5,8 @@ Feature: An online evaluation run records its result columns
   of evaluator that judged it (Engine: llm_judge, decision, agent, code, query or specialised),
   what the judge read (JudgedOn: text, audio or image), the reason code on a fail (Reason), the
   conversation the trace belongs to (ConversationId) and what it cost in US dollars (CostUsd).
+  An LLM judge run also records the input tokens its judge call sent (JudgeInputTokens, cached
+  ones included) and how many of them the prompt cache served (JudgeCacheReadTokens), ADR-249.
   A project records them while release_online_evaluations_foundations is on. They are stored on
   evaluation_runs and queryable on the LangWatchQL evaluations view. Trace views leave out audit
   runs. A run that did not record a column reads it as null.
@@ -17,6 +19,19 @@ Feature: An online evaluation run records its result columns
     When an evaluation runs and the judge charges 0.002 USD
     Then the reported result records origin "online", engine "llm_judge" and judged on "text"
     And it records conversation "thread-1" and a cost of 0.002 US dollars
+
+  @unit
+  Scenario: An LLM judge run records its input tokens and the ones the prompt cache served
+    Given a project with release_online_evaluations_foundations on
+    And a monitor on the LLM judge "langevals/llm_boolean"
+    When the judge sends 300 uncached input tokens, reads 1700 from the prompt cache and writes 100 to it
+    Then the reported result records 2100 judge input tokens and 1700 judge cache read tokens
+
+  @unit
+  Scenario: A run whose judge reported no token usage records no judge token columns
+    Given a project with release_online_evaluations_foundations on
+    When a run is judged by an evaluator that reports no token usage, or never reaches its judge
+    Then the reported result records nothing for judge input tokens and judge cache read tokens
 
   @unit
   Scenario: Each evaluator type records its engine

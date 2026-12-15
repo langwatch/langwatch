@@ -53,6 +53,14 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     return { runs: sum(state.runs), errors: sum(state.errors) };
   }
 
+  async countRuns(input: MonitorRevisionKey & { now: number }): Promise<number> {
+    const state = this.#state(input);
+    return monitorErrorRateBuckets(input.now).reduce(
+      (total, bucket) => total + (state.runs.get(bucket) ?? 0),
+      0,
+    );
+  }
+
   async findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]> {
     const state = this.#state(input);
     const totals = new Map<string, number>();

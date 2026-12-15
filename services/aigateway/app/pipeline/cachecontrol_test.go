@@ -138,7 +138,7 @@ func largeChatBody(t *testing.T) []byte {
 }
 
 // @scenario "A client's own cache markers are never overridden by the default"
-// @scenario "Markers the translated lane cannot forward do not block caching"
+// @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
 func TestApplyDefaultCacheControl(t *testing.T) {
 	t.Run("injects top-level ephemeral on a large chat body", func(t *testing.T) {
 		got, applied := applyDefaultCacheControl(largeChatBody(t), domain.CacheActionForce, domain.RequestTypeChat)
@@ -162,24 +162,23 @@ func TestApplyDefaultCacheControl(t *testing.T) {
 		assert.Equal(t, input, got)
 	})
 
-	t.Run("message-level markers do not disable the chat default", func(t *testing.T) {
-		// OpenAI-dialect SDKs (opencode) stamp cache_control on individual
-		// messages, but the Anthropic translation drops that spelling — so
-		// the default must still add the top-level marker or nothing is
-		// ever cached on this lane.
+	t.Run("message- or block-level markers disable the chat default", func(t *testing.T) {
 		system := make([]byte, defaultCacheMinBodyBytes)
 		for i := range system {
 			system[i] = 'a'
 		}
-		input := []byte(`{"model":"claude-haiku-4-5","messages":[{"role":"system","content":"` + string(system) + `","cache_control":{"type":"ephemeral"}},{"role":"user","content":"hi","cache_control":{"type":"ephemeral"}}]}`)
-		got, applied := applyDefaultCacheControl(input, domain.CacheActionForce, domain.RequestTypeChat)
-		require.True(t, applied)
-
-		var parsed map[string]any
-		require.NoError(t, json.Unmarshal(got, &parsed))
-		cc, ok := parsed["cache_control"].(map[string]any)
-		require.True(t, ok, "top-level marker should be added despite message-level ones")
-		assert.Equal(t, "ephemeral", cc["type"])
+		bodies := map[string]string{
+			"message-level": `{"model":"claude-haiku-4-5","messages":[{"role":"system","content":"` + string(system) + `","cache_control":{"type":"ephemeral","ttl":"1h"}},{"role":"user","content":"hi"}]}`,
+			"block-level":   `{"model":"claude-haiku-4-5","messages":[{"role":"system","content":"` + string(system) + `"},{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`,
+		}
+		for name, body := range bodies {
+			t.Run(name, func(t *testing.T) {
+				input := []byte(body)
+				got, applied := applyDefaultCacheControl(input, domain.CacheActionForce, domain.RequestTypeChat)
+				assert.False(t, applied, "the translated lane forwards these markers, so they are client intent")
+				assert.Equal(t, input, got)
+			})
+		}
 	})
 
 	t.Run("any marker disables the default on the native messages dialect", func(t *testing.T) {

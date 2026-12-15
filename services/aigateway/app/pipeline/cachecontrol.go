@@ -55,20 +55,11 @@ func defaultCacheAction(resolved *domain.ResolvedModel) (domain.CacheAction, boo
 	}
 }
 
-// applyDefaultCacheControl applies the provider-default cache action without
-// overriding client intent, skipping bodies too small to plausibly clear the
-// provider's minimum cacheable prefix. The second return reports whether the
-// body was modified.
-//
-// What counts as client intent is dialect-specific. On the native Messages
-// dialect every cache_control spelling reaches the provider verbatim, so any
-// marker anywhere means the client manages its own breakpoints. On the
-// OpenAI chat dialect only a TOP-LEVEL cache_control survives the Anthropic
-// translation (it maps onto the Messages API's request-level auto-cache
-// field); message-level markers that OpenAI-dialect SDKs attach (opencode
-// stamps them on the system and last user message) are silently dropped in
-// translation — backing off on those would leave the request permanently
-// uncached, so they do not disable the default.
+// applyDefaultCacheControl applies the provider-default cache action unless
+// the client placed a cache_control marker anywhere in the body (top-level,
+// message or block), skipping bodies too small to clear the provider's minimum
+// cacheable prefix. Both dialects forward every spelling to the provider. The
+// second return reports whether the body was modified.
 func applyDefaultCacheControl(body []byte, action domain.CacheAction, reqType domain.RequestType) ([]byte, bool) {
 	if action != domain.CacheActionForce {
 		return body, false
@@ -77,12 +68,7 @@ func applyDefaultCacheControl(body []byte, action domain.CacheAction, reqType do
 		return body, false
 	}
 	switch reqType {
-	case domain.RequestTypeChat:
-		if gjson.GetBytes(body, "cache_control").Exists() {
-			return body, false
-		}
-		return applyCacheControl(body, action, reqType), true
-	case domain.RequestTypeMessages:
+	case domain.RequestTypeChat, domain.RequestTypeMessages:
 		if bytes.Contains(body, []byte(`"cache_control"`)) {
 			return body, false
 		}

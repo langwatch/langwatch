@@ -228,3 +228,21 @@ Feature: What to evaluate in the online evaluation editor
     Given a statement over several lines, and one on a single line
     Then the lines inside SELECT are tinted as what the judge reads
     And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included
+
+  @integration
+  Scenario: Editing an evaluation shows how much of its judge input the prompt cache served
+    Given a saved online evaluation whose runs this week read 62 percent of their judge input from the prompt cache
+    When the member opens it in the editor
+    Then the cost strip shows a Prompt cache cell reading "62% cached"
+
+  @integration
+  Scenario: The cost strip shows no prompt cache cell when nothing was read from the cache
+    Given a saved online evaluation whose runs read nothing from the prompt cache, or recorded no judge tokens
+    When the member opens it in the editor
+    Then the cost strip has no Prompt cache cell
+    And a new evaluation's cost strip has none either
+
+  @unit
+  Scenario: The prompt cache share reads as a whole percent
+    Then a share of 0.624 reads "62% cached", a share under one percent reads "under 1% cached"
+    And a share of 0 or an unknown share reads nothing

@@ -2026,6 +2026,16 @@
           "name": "CostUsd",
           "type": "Nullable(Float64)",
           "comment": ""
+        },
+        {
+          "name": "JudgeInputTokens",
+          "type": "Nullable(UInt64)",
+          "comment": ""
+        },
+        {
+          "name": "JudgeCacheReadTokens",
+          "type": "Nullable(UInt64)",
+          "comment": ""
         }
       ]
     },

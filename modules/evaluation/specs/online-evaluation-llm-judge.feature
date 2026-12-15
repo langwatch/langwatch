@@ -188,3 +188,65 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given no provider serves the evaluator's model
     When the LLM judge runs
     Then the model provider's refusal is thrown, and the online run reports it as skipped
+
+  # --- Prompt caching (ADR-249) ---
+  # Caching is automatic: nothing to switch on and nothing to mark in the mapping.
+
+  @unit
+  Scenario: The agent's system instructions are sent ahead of the per-trace content
+    Given an online evaluation whose query selects Attributes['gen_ai.system_instructions'] as system_prompt
+    And selects the captured input and output
+    When its stable variables are read from the query
+    Then system_prompt is stable and the input and output are not
+    And a selection that also reads a per-trace column, another attribute or an app function is not stable
+
+  @unit
+  Scenario: The cache lifetime follows the monitor's matches in the last hour
+    Given an LLM judge monitor and the count of its settled runs in the last hour
+    When it judges a trace
+    Then 12 or more runs (one every five minutes) ask for a five-minute cache
+    And 4 to 11 runs ask for an hour-long cache
+    And 3 or fewer ask for no cache marker at all
+    And the judge always receives the stable variables to send first
+
+  @integration
+  Scenario: The match rate a judge reads is the hour's settled runs, read without counting one
+    Given a monitor revision whose runs two workers recorded in Redis
+    When the judge reads its runs in the last hour
+    Then it reads the same total the error rate counts
+    And reading it records no run
+
+  @unit
+  Scenario: The judge call asks for prompt caching under the online evaluation's own key
+    Given a monitor whose output is stable and whose last hour earns an hour-long cache
+    When it judges a trace
+    Then judgeStructured is asked for prompt caching under the key "<projectId>:<monitorId>" for an hour
+    And the user turn opens with the stable block, marked as the end of the cached prefix
+    And the per-trace content follows it and never repeats the stable value
+    When a monitor with nothing stable and too few runs judges a trace
+    Then it still sends the same key, with no lifetime and one unmarked user part
+
+  @unit
+  Scenario: The cached prefix is byte-identical across traces that share their stable content
+    Given two traces with the same system prompt and different inputs and outputs
+    When the judge builds both calls
+    Then the system turns and the stable parts are byte for byte the same
+    And only the part after the stable block differs
+
+  @unit
+  Scenario: A stable variable is sent once, in the stable block, and the task points at it
+    Given a judge prompt that names {{system_prompt}}, a stable variable
+    When it judges a trace
+    Then the task names "system_prompt" in the stable context instead of repeating its value
+
+  @unit
+  Scenario: A stable variable the run does not carry sends no stable block
+    Given system_prompt is stable
+    When a trace has no system prompt, or an empty one
+    Then the call carries one unmarked user part, as a judge with nothing stable does
+
+  @unit
+  Scenario: A judge whose only content is stable still asks
+    Given a judge whose only content is stable
+    When it judges a trace
+    Then it asks the model instead of skipping with "No content to evaluate"

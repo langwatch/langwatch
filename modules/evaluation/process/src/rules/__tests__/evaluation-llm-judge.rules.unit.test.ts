@@ -338,3 +338,89 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 });
+
+describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefix", () => {
+  const SYSTEM_PROMPT = "You are ACME's support agent. Never promise refunds.";
+  const settings = llmJudgeSettingsOf({
+    resultType: "pass_fail",
+    settings: {
+      model: "anthropic/claude-sonnet-4-5",
+      prompt: "Return false when {{output}} breaks a rule in {{system_prompt}}",
+    },
+  });
+
+  function partsOf(request: ReturnType<typeof askOf>) {
+    const [turn] = request.messages;
+    if (turn?.role !== "user") throw new Error("expected one user turn");
+    return turn.content.map((part) => (part.type === "text" ? part : null));
+  }
+
+  function requestFor(data: Record<string, unknown>) {
+    return askOf(
+      llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data,
+        stableVariables: ["system_prompt"],
+      }),
+    );
+  }
+
+  describe("given two traces with the same stable system prompt and different content", () => {
+    /** @scenario The cached prefix is byte-identical across traces that share their stable content */
+    it("sends the same system turn and the same stable part, and only the part after differs", () => {
+      const first = requestFor({
+        system_prompt: SYSTEM_PROMPT,
+        input: "hi",
+        output: "Refund done",
+      });
+      const second = requestFor({ system_prompt: SYSTEM_PROMPT, input: "yo", output: "No refund" });
+
+      expect(first.system).toBe(second.system);
+      const [stableA, traceA] = partsOf(first);
+      const [stableB, traceB] = partsOf(second);
+      expect(stableA).toEqual(stableB);
+      expect(stableA).toMatchObject({ cacheBreakpoint: true });
+      expect(stableA?.text).toContain(`## system_prompt\n${SYSTEM_PROMPT}`);
+      expect(stableA?.text).not.toContain("hi");
+      expect(traceA?.text).not.toBe(traceB?.text);
+    });
+  });
+
+  describe("given a prompt that names a stable variable", () => {
+    /** @scenario A stable variable is sent once, in the stable block, and the task points at it */
+    it("fills its placeholder with a pointer to the stable block, not the value again", () => {
+      const request = requestFor({ system_prompt: SYSTEM_PROMPT, input: "hi", output: "ok" });
+
+      const [, trace] = partsOf(request);
+      expect(trace?.text).toContain('"system_prompt" in the stable context above');
+      expect(trace?.text).not.toContain(SYSTEM_PROMPT);
+      expect(trace).not.toHaveProperty("cacheBreakpoint");
+    });
+  });
+
+  describe("given a stable variable the run does not carry or carries empty", () => {
+    /** @scenario A stable variable the run does not carry sends no stable block */
+    it("sends one unmarked part, as a judge with nothing stable does", () => {
+      for (const data of [{ output: "ok" }, { output: "ok", system_prompt: "  " }]) {
+        const parts = partsOf(requestFor(data));
+        expect(parts).toHaveLength(1);
+        expect(parts[0]).not.toHaveProperty("cacheBreakpoint");
+      }
+    });
+  });
+
+  describe("given a judge whose only content is stable", () => {
+    /** @scenario A judge whose only content is stable still asks */
+    it("asks instead of skipping with no content", () => {
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings,
+        data: { input: "The whole conversation" },
+        stableVariables: ["input"],
+      });
+
+      expect(request.kind).toBe("ask");
+    });
+  });
+});

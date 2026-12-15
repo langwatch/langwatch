@@ -110,6 +110,8 @@ function countsOf(
     labelCounts: processed && run.label ? { [run.label]: 1 } : {},
     costUsd: run.costUsd ?? 0,
     costCount: run.costUsd == null ? 0 : 1,
+    judgeInputTokens: run.judgeInputTokens ?? 0,
+    judgeCacheReadTokens: run.judgeCacheReadTokens ?? 0,
     firstRunAt: scheduledAt,
     lastRunAt: scheduledAt,
   };

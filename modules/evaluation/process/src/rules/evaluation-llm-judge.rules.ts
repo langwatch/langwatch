@@ -255,50 +255,97 @@ export type LlmJudgeRequest =
     }
   | { kind: "skip"; details: string };
 
+const STABLE_CONTEXT_HEADING =
+  "# Stable context\nThe same on every run; the task below refers to it by name.";
+
+/** The stable variables this run carries, in the order the judge lists them. */
+function stableOf({
+  data,
+  stableVariables,
+}: {
+  data: Record<string, unknown>;
+  stableVariables: readonly string[];
+}): { name: string; text: string }[] {
+  return [...new Set(stableVariables)].flatMap((name) => {
+    if (!Object.hasOwn(data, name)) return [];
+    const value = data[name];
+    const text =
+      name === "contexts"
+        ? contextsTextOf((toLangevalsContexts(value) ?? []).filter((item) => item.trim()))
+        : textOf(value);
+    return text ? [{ name, text }] : [];
+  });
+}
+
+/** The stable block: one section per stable variable, nothing that changes between traces. */
+function stableContextTextOf(stable: readonly { name: string; text: string }[]): string {
+  const sections = stable.map(({ name, text }) => `## ${name}\n${text}`);
+  return [STABLE_CONTEXT_HEADING, ...sections].join("\n\n");
+}
+
 /**
- * The judge call for one run: the evaluator's own prompt as the system turn; the content and
- * the prompt filled with it as the user turn. Content the prompt names is sent and counted once.
+ * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
+ * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
+ * names is sent and counted once; a stable variable is sent once, in the stable block.
  */
 export function llmJudgeRequestOf({
   resultType,
   settings,
   data,
+  stableVariables = [],
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
   data: Record<string, unknown>;
+  /** Variables whose value repeats across runs (ADR-249), sent ahead as the cached prefix. */
+  stableVariables?: readonly string[] | undefined;
 }): LlmJudgeRequest {
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
-  const content = contentOf(data);
-  if (!content.input && !content.output && content.contexts.length === 0) {
+  const stable = stableOf({ data, stableVariables });
+  const stableNames = new Set(stable.map(({ name }) => name));
+  const perTrace = Object.fromEntries(
+    Object.entries(data).filter(([name]) => !stableNames.has(name)),
+  );
+  const content = contentOf(perTrace);
+  if (!content.input && !content.output && content.contexts.length === 0 && !stable.length) {
     return { kind: "skip", details: "No content to evaluate" };
   }
   const instructions = taskOf({ resultType, settings });
   const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
   const named = namedContentOf(settings.prompt);
+  const stableText = stable.length > 0 ? stableContextTextOf(stable) : "";
+  const pointers = Object.fromEntries(
+    stable.map(({ name }) => [name, `"${name}" in the stable context above`]),
+  );
   const blank: LlmJudgeContent = { input: "", output: "", contexts: [] };
   const unfilled = taskOf({
     resultType,
     settings,
-    values: placeholderValuesOf({ data, content: blank }),
+    values: { ...placeholderValuesOf({ data: perTrace, content: blank }), ...pointers },
   });
   const fitted = llmJudgeFittedContentOf({
     content,
     budget: llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model }),
-    reservedTexts: [system, unfilled],
+    reservedTexts: [system, stableText, unfilled],
   });
   if (fitted.kind === "skip") return fitted;
-  const values = placeholderValuesOf({ data, content: fitted.content });
+  const values = {
+    ...placeholderValuesOf({ data: perTrace, content: fitted.content }),
+    ...pointers,
+  };
   const sections = sectionsOf({ content: fitted.content, named });
   const task = taskOf({ resultType, settings, values });
   const text = sections ? `${sections}\n\n# Task\n${task}` : `# Task\n${task}`;
+  const stablePart = stableText
+    ? [{ type: "text" as const, text: stableText, cacheBreakpoint: true as const }]
+    : [];
 
   return {
     kind: "ask",
     system,
-    messages: [{ role: "user", content: [{ type: "text", text }] }],
+    messages: [{ role: "user", content: [...stablePart, { type: "text", text }] }],
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
     ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
   };

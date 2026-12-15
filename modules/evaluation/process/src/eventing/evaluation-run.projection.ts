@@ -30,6 +30,8 @@ function resultColumnsOf(data: EvaluationResultColumns) {
     reason: data.reason ?? null,
     conversationId: data.conversationId ?? null,
     costUsd: data.costUsd ?? null,
+    judgeInputTokens: data.judgeInputTokens ?? null,
+    judgeCacheReadTokens: data.judgeCacheReadTokens ?? null,
   };
 }
 

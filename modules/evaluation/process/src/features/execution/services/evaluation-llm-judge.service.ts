@@ -12,10 +12,15 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
 import { generate } from "@langwatch/ksuid";
-import { AiCallFailedError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  AiCallFailedError,
+  type JudgeUsage,
+  type ModelProviderApi,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
   llmJudgeRequestOf,
   llmJudgeResultOf,
@@ -23,6 +28,7 @@ import {
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 
 const logger = createLogger("langwatch:evaluation:llm-judge");
 
@@ -85,7 +91,13 @@ export class EvaluationLlmJudgeService {
     evaluatorType: string;
     data: LlmJudgeRunData;
     settings?: Record<string, unknown> | undefined;
-    monitor?: { engine?: EvaluatorEngine | null | undefined } | undefined;
+    monitor?:
+      | {
+          id?: string;
+          engine?: EvaluatorEngine | null | undefined;
+          promptCache?: EvaluationMonitorPromptCache | undefined;
+        }
+      | undefined;
     droppedCategories: string[];
     signal?: AbortSignal | undefined;
   }): Promise<LlmJudgeHere> {
@@ -93,7 +105,12 @@ export class EvaluationLlmJudgeService {
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
     const args = { projectId, evaluatorType, engine, settings, data: data.data, signal };
-    return { kind: "judged", result: await this.judge({ ...args, droppedCategories }) };
+    const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
+    const promptCache = monitor?.promptCache ? { promptCache: monitor.promptCache } : {};
+    return {
+      kind: "judged",
+      result: await this.judge({ ...args, ...monitorId, ...promptCache, droppedCategories }),
+    };
   }
 
   /**
@@ -108,10 +125,16 @@ export class EvaluationLlmJudgeService {
     data,
     droppedCategories,
     signal,
+    monitorId,
+    promptCache,
   }: {
     projectId: string;
     evaluatorType: string;
     engine: EvaluatorJudgeEngine;
+    /** The online evaluation judging; its calls share one prompt cache key (ADR-249). */
+    monitorId?: string | undefined;
+    /** What repeats across the monitor's traces and how long its cache lasts (ADR-249). */
+    promptCache?: EvaluationMonitorPromptCache | undefined;
     settings: Record<string, unknown> | undefined;
     data: Record<string, unknown>;
     droppedCategories: string[];
@@ -122,11 +145,12 @@ export class EvaluationLlmJudgeService {
       resultType: engine.resultType,
       settings: judgeSettings,
       data,
+      stableVariables: promptCache?.stableVariables,
     });
     if (request.kind === "skip") return { status: "skipped", details: request.details };
     signal?.throwIfAborted();
 
-    let answered: { object: LlmJudgeVerdict; costUsd: number | null };
+    let answered: { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: number | null };
     try {
       answered = await this.deps.models.judgeStructured({
         projectId,
@@ -136,6 +160,10 @@ export class EvaluationLlmJudgeService {
         messages: request.messages,
         schema: request.schema,
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
+        promptCache: {
+          key: `${projectId}:${monitorId ?? "draft"}`,
+          ...(promptCache?.ttl ? { ttl: promptCache.ttl } : {}),
+        },
         ...(signal ? { signal } : {}),
       });
     } catch (error) {
@@ -150,7 +178,7 @@ export class EvaluationLlmJudgeService {
       return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
     }
 
-    return this.deps.evaluators.augmentResult({
+    const augmented = await this.deps.evaluators.augmentResult({
       evaluatorType,
       mappedData: data,
       settings,
@@ -162,5 +190,6 @@ export class EvaluationLlmJudgeService {
         note: request.note,
       }),
     });
+    return withJudgeTokens({ result: augmented, usage: answered.usage });
   }
 }

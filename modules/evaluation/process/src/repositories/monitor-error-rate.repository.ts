@@ -22,6 +22,8 @@ export interface MonitorErrorRateRepository {
       now: number;
     },
   ): Promise<MonitorErrorRateCounts>;
+  /** The window's settled runs at `now`, counting nothing. */
+  countRuns(input: MonitorRevisionKey & { now: number }): Promise<number>;
   /** The window's error messages at `now`, the most counted first; empty when none errored. */
   findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]>;
   /** Claims the single report of this revision: true for the first caller only. */

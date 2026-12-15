@@ -48,6 +48,9 @@ const store = vi.hoisted(() => ({
   estimated: [] as unknown[],
   estimate: undefined as unknown,
   refetched: [] as string[],
+  /** The list's summaries the edit screen reads the prompt cache share from. */
+  promptCacheShares: {} as Record<string, number | null>,
+  summariesAsked: 0,
 }));
 
 /** The selections between SELECT and FROM. */
@@ -198,6 +201,17 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         ),
         evaluations: createApiFixture(
           {
+            listOnlineEvaluationSummaries: {
+              useQuery: (_input: unknown, options: { enabled: boolean }) => {
+                if (!options.enabled) return answered(undefined);
+                store.summariesAsked += 1;
+                return answered({
+                  evaluations: Object.entries(store.promptCacheShares).map(
+                    ([monitorId, promptCacheShare]) => ({ monitorId, promptCacheShare }),
+                  ),
+                });
+              },
+            },
             estimateOnlineEvaluationCost: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
@@ -334,6 +348,8 @@ beforeEach(() => {
   store.estimated = [];
   store.estimate = undefined;
   store.refetched = [];
+  store.promptCacheShares = {};
+  store.summariesAsked = 0;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -1050,6 +1066,38 @@ describe("given a new evaluation whose first save half failed", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.update")[0]).toMatchObject({ id: "evaluator_1", decisionAsks: null });
+  });
+});
+
+describe("given a saved online evaluation whose runs read from the prompt cache", () => {
+  /** @scenario "Editing an evaluation shows how much of its judge input the prompt cache served" */
+  it("shows the share of judge input the cache served in the cost strip", () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    store.promptCacheShares = { monitor_1: 0.624, monitor_other: 0.1 };
+    renderEdit();
+
+    const cell = screen.getByTestId("cost-strip-prompt-cache");
+    expect(cell).toHaveTextContent("Prompt cache");
+    expect(cell).toHaveTextContent("62% cached");
+  });
+
+  /** @scenario "The cost strip shows no prompt cache cell when nothing was read from the cache" */
+  it("shows no cell for a share of 0, an unknown share, or a new evaluation", () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    const noShares: Record<string, number | null>[] = [{ monitor_1: 0 }, { monitor_1: null }, {}];
+    for (const shares of noShares) {
+      store.promptCacheShares = shares;
+      const view = renderEdit();
+      expect(screen.getByTestId("cost-strip")).toBeInTheDocument();
+      expect(screen.queryByTestId("cost-strip-prompt-cache")).not.toBeInTheDocument();
+      view.unmount();
+    }
+
+    store.promptCacheShares = { monitor_1: 0.9 };
+    store.summariesAsked = 0;
+    renderNew();
+    expect(screen.queryByTestId("cost-strip-prompt-cache")).not.toBeInTheDocument();
+    expect(store.summariesAsked).toBe(0);
   });
 });
 
