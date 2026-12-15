@@ -3118,6 +3118,13 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
+  readonly CreditPaymentFailureNotice: {
+    readonly id: "String";
+    readonly organizationId: "String";
+    readonly stripeCheckoutSessionId: "String";
+    readonly claimedAt: "DateTime";
+    readonly createdAt: "DateTime";
+  };
   readonly InstanceIdentity: {
     readonly id: "String";
     readonly instanceId: "String";

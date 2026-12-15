@@ -31370,6 +31370,61 @@
       ]
     },
     {
+      "name": "CreditPaymentFailureNotice",
+      "tableName": "CreditPaymentFailureNotice",
+      "documentation": "One \"your credits payment did not go through\" email per failed credits checkout (ADR-250\ndecision 14): claimed before sending, so a redelivered webhook sends nothing.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripeCheckoutSessionId",
+          "columnName": "stripeCheckoutSessionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "claimedAt",
+          "columnName": "claimedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "When the email was claimed, just before it was sent."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "InstanceIdentity",
       "tableName": "InstanceIdentity",
       "documentation": "The identity this install presents to LangWatch (ADR-139, section 2).\n\nExactly one row, minted on first use and never rewritten. It survives\nrestarts, backups and hostname changes, and an install restored into\nanother database mints another one, which is what the registry refuses as\nthe wrong instance.\n\nIt replaced an identity built from the organization name and id, which\nleaked the customer's name in cleartext, named one organization rather than\none install, and could not be joined to a license row without splitting a\nstring.",
