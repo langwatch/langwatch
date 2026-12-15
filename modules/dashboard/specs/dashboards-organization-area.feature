@@ -818,14 +818,19 @@ Feature: Organization-wide Dashboards area
     And a move of another member's Only me board is refused with "dashboard_not_found"
     # Evidence: the quoted refusals, and the board before and after
 
+  @integration
+  Scenario: Move marks the current product, and is disabled on a board I cannot change
+    Given boards I may edit, and an Organization board owned by a project I hold no role in, not even view
+    Then "Move" is disabled while the picked product is the board's current one, marked "Current"
+    And that Organization board shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
+    # Evidence: a screenshot of the dialog with Current picked, and of the hover
+
   @integration @unimplemented
   Scenario: Move edge cases
     Given boards I may edit
-    Then "Move" is disabled while the picked product is the board's current one, marked "Current"
-    And moving an Organization board back into LLM Ops keeps it Organization
+    Then moving an Organization board back into LLM Ops keeps it Organization
     And moving an Only me board into LLM Ops keeps it Only me, not Project
     And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
-    And an Organization board owned by a project I hold no role in, not even view, shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
     And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
     And a move of my personal board sent by another member is answered as "not found"
     # Evidence: a screenshot per case, and the quoted board after each move

@@ -144,7 +144,9 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
 - **R7. My dashboard** can be removed from a member's sidebar like any other board. It still
   cannot be deleted, and removing it does not make a new one.
 - **R8. One placement.** "Move to product…" becomes "Star on…": Dashboards, Coding agents,
-  Governance, Gateway and each non-personal project. Starring a board on an area puts it in that
+  Governance, Gateway and each non-personal project. Amended by R11: library rows keep "Move to
+  product…" beside "Star on…", and "Star on…" lists only the board's own project, the project in
+  view and any project the member starred it on. Starring a board on an area puts it in that
   area's sidebar for that member only; Add existing stars, and Remove from <area> un-stars there.
   Dashboards stars are the Dashboards area's placements. A board's home is now set at Create and
   no menu changes it (amended by R11); it still decides which area's sidebar lists the board by
@@ -165,7 +167,8 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   sidebar row offers "Star on…" and no "Move to product…". "Star on…" lists the products, then
   only the board's own project, the project in view and any project the member already starred it
   on, so it can be unticked; personal projects are still never offered. A project unticked there
-  stays listed, unticked, until the menu closes, and is not listed the next time it opens.
+  stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until
+  the member can no longer open that project, and is not listed the next time that submenu opens.
 
 ### Storage chosen for R8 (build, 9 Dec 2026)
 

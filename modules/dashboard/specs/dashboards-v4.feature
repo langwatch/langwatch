@@ -350,7 +350,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     Then it offers "Star on…", and a sidebar row offers no "Move to product…"
     And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal
     And it lists no other project of the organization
-    And a starred-on project I untick stays listed, unticked, until the menu closes or I can no longer open it, and is not listed the next time the menu opens
+    And a starred-on project I untick stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until I can no longer open that project, and is not listed the next time that submenu opens
     And each is ticked where the board is in my sidebar of that area
     When I tick Coding agents
     Then my Coding agents sidebar lists the board at once, as Add existing would

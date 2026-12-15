@@ -145,13 +145,16 @@ describe("the Dashboards library's board edits", () => {
   describe("given a board of another project, starred on no project", () => {
     /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it('lists the project in view under "Star on…", unticked', async () => {
-      const { user } = renderLibrary();
+      // Alpha is in the store and the scope graph, but neither the board's, in view nor starred on.
+      const { user } = renderLibrary({ storeProjects: [IN_VIEW, ALPHA] });
 
       await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
       await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
 
       const inView = await screen.findByRole("menuitemcheckbox", { name: IN_VIEW.name });
       expect(inView).toHaveAttribute("aria-checked", "false");
+      const listed = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
+      expect(listed).not.toContain(ALPHA.name);
     });
   });
 

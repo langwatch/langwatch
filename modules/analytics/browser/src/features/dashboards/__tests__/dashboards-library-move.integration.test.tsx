@@ -185,7 +185,7 @@ describe("the Dashboards library's move", () => {
   });
 
   describe("when the picked product is the board's current one", () => {
-    /** @scenario "Move edge cases" */
+    /** @scenario "Move marks the current product, and is disabled on a board I cannot change" */
     it("marks it Current and keeps Move disabled while it is picked", async () => {
       const { user } = renderLibrary();
 
@@ -216,7 +216,7 @@ describe("the Dashboards library's move", () => {
       expect(move).toHaveAttribute("title", "You can view this dashboard but not change it.");
     });
 
-    /** @scenario "Move edge cases" */
+    /** @scenario "Move marks the current product, and is disabled on a board I cannot change" */
     it("greys out Move on a board owned by a project they cannot read, saying why", async () => {
       const { user } = renderLibrary();
 

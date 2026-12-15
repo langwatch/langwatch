@@ -56,9 +56,9 @@ function isPersonalIn({
 }
 
 /**
- * Every id seen since mount, so an unticked project keeps its row and can be ticked back. The
- * "Star on…" submenu unmounts on close (`unmountOnExit` in `ui/blocks/board-menu.tsx`), which is
- * what forgets them; a holder outliving the submenu would keep them across opens.
+ * Every id seen since mount, so an unticked project keeps its row and can be ticked back. It is
+ * forgotten when the "Star on…" submenu's content unmounts (`unmountOnExit` in board-menu.tsx):
+ * when that submenu closes, alone or with the "⋮" menu, whose own unmount also takes it.
  */
 function useKeptUntilUnmount(ids: readonly string[]): readonly string[] {
   const [kept, setKept] = useState<readonly string[]>([]);

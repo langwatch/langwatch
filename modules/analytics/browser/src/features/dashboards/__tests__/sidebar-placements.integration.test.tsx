@@ -834,6 +834,41 @@ describe('"Star on…"', () => {
   });
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("forgets a project I unticked once only the Star on… submenu closes", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+    const billing = screen.getByRole("menuitemcheckbox", { name: "Billing" });
+    await user.click(billing);
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    const submenu = billing.closest<HTMLElement>("[role=menu]");
+    act(() => submenu?.focus());
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(screen.queryAllByRole("menuitemcheckbox")).toEqual([]));
+    expect(screen.getByRole("menuitem", { name: "Star on…" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Star on…" }));
+
+    await waitFor(() =>
+      expect(ticks()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Shop", false],
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("lists no project while the scope graph that names the personal ones is unanswered", async () => {
     const theirs = board({
       id: "board-theirs",
