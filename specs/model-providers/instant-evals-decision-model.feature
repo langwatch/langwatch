@@ -627,7 +627,7 @@ Feature: Instant Evals decision model column in Default models
     Given an evaluator whose model is stored as "langwatch/instant-preview"
     And the judge router flag is on for my organization
     When its model picker is shown
-    Then it reads "LangWatch Instant (preview)", since that judge is never routed
+    Then it reads "LangWatch Instant (preview)", since that judge is never sent the llm_judge route
 
   @integration
   Scenario: The judge picker waits for the judge router flag before naming a model
@@ -648,4 +648,4 @@ Feature: Instant Evals decision model column in Default models
     Given writes store the -preview ids
     When I open an LLM judge's model picker with the judge router flag on
     Then "LangWatch Instant (preview)" and "LangWatch Evals (preview)" are both listed
-    And a judge on LangWatch Instant (preview) is never routed
+    And a judge on LangWatch Instant (preview) is never sent the llm_judge route

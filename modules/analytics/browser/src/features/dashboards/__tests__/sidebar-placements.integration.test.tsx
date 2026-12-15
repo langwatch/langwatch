@@ -18,6 +18,10 @@ import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helper
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 const OPS = { id: "proj-ops", slug: "ops-abc123", name: "Ops" };
+/** A project I may only view, in no store or library list. */
+const BILLING = { id: "proj-billing", slug: "billing-abc123", name: "Billing" };
+/** Another member's personal project, which an admin reads. */
+const THEIRS = { id: "proj-theirs", slug: "personal-bea-abc123", name: "Bea's project" };
 const ACME = "org-1";
 const ME = "user-1";
 
@@ -102,7 +106,8 @@ const holding = (gate: Gate | undefined, kind: "reads" | "writes", answer: () =>
 
 /**
  * Every sidebar, and a server that stores my placements and stars, each Dashboards star after
- * the others. `refuse` names the writes it refuses; `gate` holds answers back.
+ * the others. `refuse` names the writes it refuses; `gate` holds answers back; a `pending` scope
+ * graph is never answered.
  */
 function render({
   listed = [TEAM_SPEND, AGENT_HEALTH],
@@ -110,12 +115,14 @@ function render({
   refuse = [],
   host = editor(),
   gate,
+  scopeGraph = [],
 }: {
   listed?: readonly ReturnType<typeof board>[];
   placements?: readonly { sidebar: Sidebar; addedIds: string[]; removedIds: string[] }[];
   refuse?: readonly string[];
   host?: StubAnalyticsHost;
   gate?: Gate;
+  scopeGraph?: unknown;
 } = {}) {
   const stored = new Map<string, { sidebar: Sidebar } & Placements>(
     placements.map((placing) => [JSON.stringify(placing.sidebar), structuredClone(placing)]),
@@ -159,8 +166,9 @@ function render({
         return Promise.resolve({ dashboardIds: [] });
       case "boards.getAll":
       case "boards.listStarred":
-      case "organization.getScopeGraph":
         return Promise.resolve([]);
+      case "organization.getScopeGraph":
+        return scopeGraph === "pending" ? new Promise(() => {}) : Promise.resolve(scopeGraph);
       case "boards.sidebarPlacements": {
         const dashboards = {
           sidebar: { area: "dashboards" },
@@ -661,12 +669,13 @@ describe("Remove from <area>", () => {
 describe('"Star on…"', () => {
   const both = ["virtualKeys:view", "governance:view"];
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
-  it("replaces Move to product and lists every area I may open, ticked where the board is", async () => {
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists the products I may open and the board's project, ticked where it is", async () => {
     const { user } = render({ host: editor(both) });
 
     const items = await rowMenu(user, "Team spend");
     expect(items).toContain("Star on…");
+    // A sidebar row offers no move; the library's does (dashboards-organization-area.feature).
     expect(items.some((item) => item.includes("Move to product"))).toBe(false);
     await user.click(screen.getByRole("menuitem", { name: "Star on…" }));
 
@@ -683,16 +692,19 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("offers Gateway and Governance only where I may open them", async () => {
     const { user } = render();
 
     const ticks = await starOn(user, "Team spend");
 
-    expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents", "Shop"]);
+    // Projects join once the scope graph answers.
+    await waitFor(() =>
+      expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents", "Shop"]),
+    );
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("adds and removes as Add existing and Remove would, and stars Dashboards", async () => {
     const { user, calls } = render({ host: editor(both) });
     await waitFor(async () => expect(await listedIn("Coding agents")).toEqual(["Team spend"]));
@@ -717,7 +729,161 @@ describe('"Star on…"', () => {
     expect(boardWrites(calls)).toEqual([]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists a project I starred it on, ticked, and lets me untick it", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+        // Ops holds another board only, so Team spend's menu leaves it out.
+        {
+          sidebar: { area: "llm-ops", projectId: OPS.id },
+          addedIds: [AGENT_HEALTH.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+
+    const ticks = await starOn(user, "Team spend");
+
+    await waitFor(() =>
+      expect(ticks()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Billing", true],
+        ["Shop", false],
+      ]),
+    );
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+
+    await waitFor(() =>
+      expect(inputsTo(calls, "boards.removeFromSidebar")).toEqual([
+        {
+          organizationId: ACME,
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          dashboardId: TEAM_SPEND.id,
+        },
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("keeps a project I untick listed, unticked, so it can be ticked again", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() =>
+      expect(inputsTo(calls, "boards.addToSidebar")).toEqual([
+        {
+          organizationId: ACME,
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          dashboardIds: [TEAM_SPEND.id],
+        },
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("forgets a project I unticked once the menu closes", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    await closeMenus(user);
+    const reopened = await starOn(user, "Team spend");
+
+    await waitFor(() =>
+      expect(reopened()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Shop", false],
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("forgets a project I unticked once only the Star on… submenu closes", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+    const billing = screen.getByRole("menuitemcheckbox", { name: "Billing" });
+    await user.click(billing);
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    const submenu = billing.closest<HTMLElement>("[role=menu]");
+    act(() => submenu?.focus());
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(screen.queryAllByRole("menuitemcheckbox")).toEqual([]));
+    expect(screen.getByRole("menuitem", { name: "Star on…" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Star on…" }));
+
+    await waitFor(() =>
+      expect(ticks()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Shop", false],
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists no project while the scope graph that names the personal ones is unanswered", async () => {
+    const theirs = board({
+      id: "board-theirs",
+      name: "Bea's spend",
+      homeProduct: "me",
+      project: THEIRS,
+    });
+    const { user } = render({ listed: [theirs], scopeGraph: "pending" });
+
+    const ticks = await starOn(user, "Bea's spend");
+
+    expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents"]);
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("is offered on a board I may only view", async () => {
     const viewer = new StubAnalyticsHost({
       project: { ...SHOP, hasFirstMessage: true },

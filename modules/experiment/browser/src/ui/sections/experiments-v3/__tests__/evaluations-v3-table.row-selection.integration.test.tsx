@@ -217,3 +217,36 @@ describe("Workbench row selection", () => {
     });
   });
 });
+
+describe("Workbench column headers while another experiment loads", () => {
+  afterEach(cleanup);
+
+  /** @scenario "The table hides the previous experiment while the next one loads" */
+  it("shows placeholders until the experiment has loaded", () => {
+    useEvaluationsV3Store.getState().reset();
+    useEvaluationsV3Store.setState({
+      targets: [
+        {
+          id: "target-a",
+          type: "agent",
+          agentType: "workflow",
+          dbAgentId: "agent-a",
+          inputs: [],
+          outputs: [],
+          mappings: {},
+        },
+      ],
+    });
+    const { rerender } = renderWithDesignSystem(
+      <EvaluationsV3Table disableVirtualization isLoadingExperiment />,
+    );
+
+    expect(screen.queryByText("wf agent")).not.toBeInTheDocument();
+    expect(screen.getAllByTestId("header-skeleton").length).toBeGreaterThan(1);
+
+    rerender(<EvaluationsV3Table disableVirtualization />);
+
+    expect(screen.getByText("wf agent")).toBeInTheDocument();
+    expect(screen.queryByTestId("header-skeleton")).not.toBeInTheDocument();
+  });
+});

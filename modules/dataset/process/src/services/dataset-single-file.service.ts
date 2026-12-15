@@ -33,6 +33,7 @@ import { assertColumnsCurrent } from "../rules/dataset-columns.rules.ts";
 import {
   matchesDatasetSearch,
   refuseSearchScan,
+  type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
 import {
@@ -103,7 +104,7 @@ export class DatasetSingleFileService implements Omit<
     projectId: string;
     page: number;
     limit: number;
-    search: string;
+    search: DatasetRowSearch;
     caps: DatasetSearchCaps;
   }): Promise<DatasetRecordPage> {
     const records = await this.readRecords(input.dataset, input.caps.maxBytes);

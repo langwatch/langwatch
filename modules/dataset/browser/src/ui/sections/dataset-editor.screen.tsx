@@ -133,6 +133,7 @@ export default function DatasetEditorScreen() {
             datasetId={datasetId}
             readEnabled={isReady}
             floatingSelectionBar
+            reviewTools
             headerSlot={headerSlot}
             headerActions={
               <>
