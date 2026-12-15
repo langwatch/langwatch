@@ -22,6 +22,8 @@ import {
   SeatRequestNotFoundError,
   type SeatRequestReason,
   type SeatRequestResolved,
+  type TeamAccessContacts,
+  type TeamAccessRequestOutcome,
 } from "@langwatch/organization-contract";
 
 import type { OrganizationMembershipRepository } from "../repositories/organization-membership.repository.ts";
@@ -72,6 +74,8 @@ export interface SeatRequestPeers {
     organizationId: string;
   }): Promise<{ pricingModel: "TIERED" | "SEAT_EVENT" | null; currency: "USD" | "EUR" }>;
   organizationName(input: { organizationId: string }): Promise<string>;
+  /** The organization's own support contact setting, as written; null when unset. */
+  supportContact(input: { organizationId: string }): Promise<string | null>;
   /** Authz's Billing role holders on enabled memberships. */
   billingMembers(input: { organizationId: string }): Promise<readonly { userId: string }[]>;
   /** Whether the address holds an unexpired invitation to the organization. */
@@ -386,6 +390,46 @@ export class SeatRequestService {
     if (!declined) throw new SeatRequestNotFoundError(request.id);
     await this.notice.tellRequester({ request, outcome: "declined" });
     return { outcome: "declined" };
+  }
+
+  /** Whom a member with no team asks: the support contact, then administrators and Billing. */
+  async teamAccessContacts({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<TeamAccessContacts> {
+    const [supportContact, contacts] = await Promise.all([
+      this.dependencies.peers.supportContact({ organizationId }),
+      this.contacts.contacts({ organizationId }),
+    ]);
+    return {
+      supportContact,
+      administrators: contacts.flatMap((contact) => {
+        const name = contact.name ?? contact.email;
+        return name ? [{ name, email: contact.email }] : [];
+      }),
+    };
+  }
+
+  /**
+   * A member on no team asks to be added to one (team-access-waiting.feature). Their
+   * administrators are mailed; a full seat is never asked for here.
+   */
+  async requestTeamAccess({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<TeamAccessRequestOutcome> {
+    const membership = await this.dependencies.members.getMembership({ organizationId, userId });
+    const email = membership.user.email?.toLowerCase();
+    if (!email) throw new SeatRequestNoEmailError();
+    return this.dependencies.notices.recordTeamAccessRequest({
+      organizationId,
+      email,
+      name: membership.user.name,
+    });
   }
 
   /** The caller's memberships they cannot use, each with whom to contact (ruling R2). */

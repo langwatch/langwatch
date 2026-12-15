@@ -98,11 +98,16 @@ export class PrismaOrganizationAccessNoticeRepository
   }
 }
 
+/** The stored kind; an unknown value reads as a seat request, as every row did before. */
+function kindOf(stored: string): AccessNoticeKind {
+  return stored === "idp_refused" || stored === "team_access" ? stored : "seat_request";
+}
+
 function rowOf(row: StoredNotice): AccessNoticeRow {
   return {
     id: row.id,
     organizationId: row.organizationId,
-    kind: row.kind === "idp_refused" ? "idp_refused" : ("seat_request" satisfies AccessNoticeKind),
+    kind: kindOf(row.kind),
     email: row.email,
     name: row.name,
     idp: row.idp,

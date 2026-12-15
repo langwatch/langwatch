@@ -21,33 +21,85 @@ const baseInput: PersonaResolverInput = {
   hasGovernanceUi: true,
   firstProjectSlug: null,
   planHome: null,
+  hasCodingAgentSeat: false,
+  waitingRoom: null,
 };
 
 const withPersonalKey = { ...baseInput.setupState, hasPersonalVKs: true };
 const withIngest = { ...baseInput.setupState, hasIngestionSources: true };
+const developer = { ...baseInput, hasCodingAgentSeat: true };
+const WAITING = "/waiting-for-access";
 
 describe("given the persona matrix", () => {
-  describe("when a user holds a personal key and belongs to no project", () => {
+  describe("when a Developer holds a personal key and belongs to no project", () => {
     /** @scenario "Personal-only user → /coding-agents" */
     it("lands on /coding-agents as persona 1", () => {
-      const result = personaHomes.resolve({ ...baseInput, setupState: withPersonalKey });
+      const result = personaHomes.resolve({ ...developer, setupState: withPersonalKey });
 
       expect(result.destination).toBe("/coding-agents");
       expect(result.persona).toBe("personal_only");
     });
   });
 
-  describe("when a user holds a personal key and belongs to a project", () => {
+  describe("when a Developer holds a personal key and belongs to a project", () => {
     /** @scenario "User has personal VK + project membership → /coding-agents with WorkspaceSwitcher flip available" */
     it("defaults to /coding-agents as persona 2", () => {
       const result = personaHomes.resolve({
-        ...baseInput,
+        ...developer,
         setupState: withPersonalKey,
         firstProjectSlug: "alex-team-prod",
       });
 
       expect(result.destination).toBe("/coding-agents");
       expect(result.persona).toBe("mixed");
+    });
+  });
+
+  describe("when a full member holds a personal key and belongs to a project", () => {
+    /** @scenario "A member without the Developer seat lands on their project, not /coding-agents" */
+    it("lands on the project", () => {
+      const result = personaHomes.resolve({
+        ...baseInput,
+        setupState: withPersonalKey,
+        firstProjectSlug: "alex-team-prod",
+      });
+
+      expect(result.destination).toBe("/alex-team-prod");
+    });
+  });
+
+  describe("when a member reaches no team", () => {
+    /** @scenario "A member who reaches no team lands on the waiting page" */
+    it("lands on the waiting page over the intent and a pin, as an override", () => {
+      for (const organizationIntent of [null, "AGENT_GOVERNANCE", "LLM_OPS"] as const) {
+        const result = personaHomes.resolve({
+          ...baseInput,
+          organizationIntent,
+          setupState: withPersonalKey,
+          userLastHomePath: "/coding-agents",
+          waitingRoom: WAITING,
+        });
+
+        expect(result.destination).toBe(WAITING);
+        expect(result.isOverride).toBe(true);
+      }
+    });
+
+    it("leaves a Developer on /coding-agents", () => {
+      const result = personaHomes.resolve({ ...developer, waitingRoom: WAITING });
+
+      expect(result.destination).toBe("/coding-agents");
+    });
+
+    /** @scenario "An administrator with no project is never sent to the waiting page" */
+    it("never sends an administrator there", () => {
+      const result = personaHomes.resolve({
+        ...baseInput,
+        hasOrganizationManagePermission: true,
+        waitingRoom: WAITING,
+      });
+
+      expect(result.destination).not.toBe(WAITING);
     });
   });
 
@@ -124,8 +176,12 @@ describe("given the persona matrix", () => {
     });
 
     /** @scenario "Non-governance org member with no projects → onboarding, not the gated /coding-agents" */
-    it("sends a member with no projects to onboarding", () => {
-      const result = personaHomes.resolve({ ...baseInput, hasGovernanceUi: false });
+    it("sends an administrator with no projects to onboarding", () => {
+      const result = personaHomes.resolve({
+        ...baseInput,
+        hasGovernanceUi: false,
+        hasOrganizationManagePermission: true,
+      });
 
       expect(result.destination).toBe("/onboarding/welcome");
       expect(result.destination).not.toBe("/coding-agents");
@@ -157,9 +213,10 @@ describe("given the persona matrix", () => {
     });
 
     /** @scenario "User has no project membership AND setupState fails → resolver falls back to /coding-agents" */
-    it("falls back to /coding-agents when the user belongs to no project either", () => {
+    it("falls back to /coding-agents for a Developer who belongs to no project either", () => {
       const unreadable = {
         firstProjectSlug: null,
+        hasCodingAgentSeat: true,
         get setupState(): never {
           throw new Error("setupState could not be read");
         },

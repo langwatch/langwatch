@@ -1,7 +1,7 @@
 Feature: Persona-aware home resolver
   When a user authenticates and lands on `/`, the resolver picks the right
   default home for their persona from {`/coding-agents`, `/[project]`,
-  `/governance`}. This is the apache2-floor demo wedge plus the
+  `/governance`, `/waiting-for-access`}. This is the apache2-floor demo wedge plus the
   must-not-break-existing-LLMOps-customers invariant from rchaves's
   directive 2026-04-29.
 
@@ -33,9 +33,13 @@ Feature: Persona-aware home resolver
   # Persona 1 — Personal-only (just CLI users)
   # ---------------------------------------------------------------------------
 
+  # `/coding-agents` is the home of the paid Developer seat (ADR-171, about 5 USD a month) and
+  # of nobody else: a full or Lite member is never landed there, whatever their keys.
+
   @unit
   Scenario: Personal-only user → /coding-agents
-    Given user "jane@acme.com" has a personal VirtualKey
+    Given user "jane@acme.com" holds the Developer seat
+    And the user has a personal VirtualKey
     And the user belongs to no projects (no ProjectMember rows)
     And the org has no governance ingest (no IngestionSource)
     When the resolver runs for the user
@@ -48,12 +52,50 @@ Feature: Persona-aware home resolver
 
   @unit
   Scenario: User has personal VK + project membership → /coding-agents with WorkspaceSwitcher flip available
-    Given user "alex@acme.com" has a personal VirtualKey
+    Given user "alex@acme.com" holds the Developer seat
+    And the user has a personal VirtualKey
     And the user is a member of project "alex-team-prod" (has ProjectMember row)
     And the org has no governance ingest
     When the resolver runs for the user
     Then the resolver returns "/coding-agents"
     And the destination matches Persona 2 (mixed) — defaults to /coding-agents, WorkspaceSwitcher provides the project flip
+
+  @unit
+  Scenario: A member without the Developer seat lands on their project, not /coding-agents
+    Given user "alex@acme.com" holds a full seat, not the Developer seat
+    And the user has a personal VirtualKey
+    And the user is a member of project "alex-team-prod"
+    When the resolver runs for the user
+    Then the resolver returns "/alex-team-prod"
+    And NOT "/coding-agents"
+
+  # ---------------------------------------------------------------------------
+  # No team yet — the waiting page
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A member who reaches no team lands on the waiting page
+    Given user "lena@acme.com" is a Lite Member, or a full member, on no team
+    And the user holds no Developer seat and cannot manage the organization
+    When the resolver runs for the user
+    Then the resolver returns "/waiting-for-access"
+    And NOT "/coding-agents"
+    And the destination outranks the organization's intent, a pinned home and the remembered product
+
+  @unit
+  Scenario: An administrator with no project is never sent to the waiting page
+    Given user "ada@acme.com" can manage the organization
+    And the organization has no project yet
+    When the resolver runs for the user
+    Then the resolver does not return "/waiting-for-access"
+
+  @unit
+  Scenario: The waiting page is decided from the member's own seat and team access
+    Given the home resolver gathers the signals for a member
+    When the member holds no Developer seat, cannot manage the organization and reaches no project
+    Then the resolver is handed the waiting page
+    And a Developer seat is read from the member's organization role
+    But an unreadable membership offers no waiting page
 
   # ---------------------------------------------------------------------------
   # Persona 3 — Project-only LLMOps (the existing customer majority — DO NOT BREAK)
@@ -128,7 +170,8 @@ Feature: Persona-aware home resolver
 
   @unit
   Scenario: Non-governance org member with no projects → onboarding, not the gated /coding-agents
-    Given user "dave@acme.com" belongs to no projects (no ProjectMember rows)
+    Given user "dave@acme.com" can manage the organization
+    And the user belongs to no projects (no ProjectMember rows)
     But the org does not have the governance UI enabled
     When the resolver runs for the user
     Then the resolver returns "/onboarding/welcome"
@@ -164,6 +207,7 @@ Feature: Persona-aware home resolver
   @unit
   Scenario: User has no project membership AND setupState fails → resolver falls back to /coding-agents
     Given the api.governance.setupState query throws on resolve
+    And the user holds the Developer seat
     And the user belongs to no projects
     When the resolver runs for the user
     Then the resolver returns "/coding-agents"

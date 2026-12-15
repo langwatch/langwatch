@@ -49,6 +49,10 @@ import type {
   SeatRequestResolved,
   SeatRequestScope,
 } from "./features/seat-request/seat-request.ts";
+import type {
+  TeamAccessContacts,
+  TeamAccessRequestOutcome,
+} from "./features/seat-request/team-access.ts";
 import type { TeamWithProjects } from "./features/team/team.responses.ts";
 import type {
   CreateOrganizationTeamWithMembersInput,
@@ -692,6 +696,13 @@ export interface OrganizationApi {
   isSeatRequested(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   /** The caller's memberships they cannot use, with whom to contact (ruling R2). */
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships>;
+  /** Whom a member with no team asks: the support contact, then the active administrators. */
+  getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts>;
+  /** Tells the administrators the caller waits for a team, mailed once a day at most. */
+  requestTeamAccess(
+    input: Readonly<{ organizationId: string }>,
+    by: OrganizationCaller,
+  ): Promise<TeamAccessRequestOutcome>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,

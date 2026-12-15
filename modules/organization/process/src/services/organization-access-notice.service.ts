@@ -1,6 +1,6 @@
 import { describeSignInIdp } from "@langwatch/identity-contract";
 import type { Logger } from "@langwatch/observability";
-import type { SeatApprovalPath } from "@langwatch/organization-contract";
+import type { SeatApprovalPath, TeamAccessRequestOutcome } from "@langwatch/organization-contract";
 import { Temporal } from "@langwatch/time";
 
 import type { AccessNoticeMailChannel } from "../channels/access-notice-mail.channel.ts";
@@ -127,6 +127,25 @@ export class OrganizationAccessNoticeService {
       return { recorded: true, mailed: false };
     }
     return { recorded: true, mailed: true };
+  }
+
+  /**
+   * A member on no team asks to be added to one: their administrators are mailed at once, and
+   * a second ask the same day mails nobody again.
+   */
+  async recordTeamAccessRequest(input: {
+    organizationId: string;
+    email: string;
+    name: string | null;
+  }): Promise<TeamAccessRequestOutcome> {
+    const { recorded, mailed } = await this.record({
+      ...input,
+      kind: "team_access",
+      idp: null,
+      idpRefused: false,
+    });
+    if (!recorded) return { outcome: "already_sent" };
+    return { outcome: mailed ? "sent" : "not_delivered" };
   }
 
   /** Notices about refused sign-ins the organization recorded today, both kinds together. */
@@ -285,6 +304,9 @@ export class OrganizationAccessNoticeService {
           personEmail: notice.email,
           idempotencyKey: `access-notice:${notice.id}:${recipient.userId}`,
         };
+        if (notice.kind === "team_access") {
+          return mail.sendTeamAccessRequest({ ...envelope, requestsUrl });
+        }
         return approval
           ? mail.sendSeatRequest({
               ...envelope,

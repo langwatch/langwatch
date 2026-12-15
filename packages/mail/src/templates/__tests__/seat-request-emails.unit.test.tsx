@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { TestMailer } from "../../__tests__/mailer.test-double.ts";
 import type { EmailContent } from "../../email-sender.ts";
-import { sendIdpRefusedSignInEmail, sendSeatRequestEmail } from "../seat-request-emails.tsx";
+import {
+  sendIdpRefusedSignInEmail,
+  sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
+} from "../seat-request-emails.tsx";
 
 class RecordingMailer extends TestMailer {
   readonly sent: EmailContent[] = [];
@@ -159,5 +163,27 @@ describe("sendIdpRefusedSignInEmail", () => {
     expect(mailer.sent[0]?.html).toContain(
       "Foo Bar (foo@acme.com) tried to sign in, but your identity provider (Okta) refused it. If they should have access, assign them to the LangWatch app in Okta.",
     );
+  });
+});
+
+describe("sendTeamAccessRequestEmail", () => {
+  /** @scenario "Request access mails every administrator and answers that it was sent" */
+  it("names the member, says they wait for a team and links to the Users page", async () => {
+    const mailer = new RecordingMailer();
+
+    await sendTeamAccessRequestEmail({
+      mailer,
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    });
+
+    const [content] = mailer.sent;
+    expect(content?.to).toBe("priya@acme.example");
+    expect(content?.subject).toBe("Lena Lite is waiting for team access in Acme Corp");
+    expect(content?.html).toContain("not on any team yet");
+    expect(content?.html).toContain("https://app.langwatch.ai/settings/directory?tab=people");
   });
 });

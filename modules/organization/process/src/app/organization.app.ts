@@ -152,6 +152,8 @@ import {
   type OrganizationSeatCheckoutRedirect,
   type OrganizationAdmission,
   type HeldMemberships,
+  type TeamAccessContacts,
+  type TeamAccessRequestOutcome,
   type OpenSeatRequests,
   type CompleteSeatApprovalInput,
   type MyAccessRequest,
@@ -907,6 +909,8 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           dependencies.entitlement.getActivePlan({ organizationId }),
         pricing: (input) => organizations.getPricing(input),
         organizationName,
+        supportContact: async (input) =>
+          (await organizations.getSettings(input)).supportContact ?? null,
         billingMembers: (input) => dependencies.permissions.listBillingMembers(input),
         hasOpenInvite: (input) => setup.repositories.invite.hasOpenInviteForEmail(input),
         inviteMember: async ({ organizationId, email, invitedBy }) => {
@@ -1665,6 +1669,20 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships> {
     return this.#seatRequests.heldMemberships({ userId: by.id });
+  }
+
+  getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts> {
+    return this.#seatRequests.teamAccessContacts(input);
+  }
+
+  requestTeamAccess(
+    input: Readonly<{ organizationId: string }>,
+    by: OrganizationCaller,
+  ): Promise<TeamAccessRequestOutcome> {
+    return this.#seatRequests.requestTeamAccess({
+      organizationId: input.organizationId,
+      userId: by.id,
+    });
   }
 
   /**

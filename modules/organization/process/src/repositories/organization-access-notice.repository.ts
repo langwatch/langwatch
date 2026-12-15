@@ -1,5 +1,5 @@
 /** The two things an access notice tells administrators about. */
-export type AccessNoticeKind = "seat_request" | "idp_refused";
+export type AccessNoticeKind = "seat_request" | "idp_refused" | "team_access";
 
 /** One notice in the outbox; timestamps are epoch milliseconds. */
 export type AccessNoticeRow = Readonly<{

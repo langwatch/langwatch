@@ -337,3 +337,73 @@ export const sendSeatRequestAnsweredEmail = async ({
     },
   });
 };
+
+/* ── A member with no team asked to be added to one. ─────────────────────── */
+
+export const teamAccessRequestProps = z.object({
+  recipientEmail: z.email(),
+  organizationName: z.string().min(1),
+  personName: z.string().nullable(),
+  personEmail: z.string().min(1),
+  /** The Users page link, or null when the deployment has no public origin to link from. */
+  requestsUrl: z.url().nullable(),
+});
+
+export type TeamAccessRequestProps = z.infer<typeof teamAccessRequestProps>;
+
+/** "Gus Growth is waiting for team access in Acme Corp". */
+export const teamAccessRequestSubject = ({
+  personName,
+  personEmail,
+  organizationName,
+}: TeamAccessRequestProps) =>
+  `${personName ?? personEmail} is waiting for team access in ${organizationName}`;
+
+export const TeamAccessRequestEmail = (props: TeamAccessRequestProps) => (
+  <EmailLayout
+    preview={teamAccessRequestSubject(props)}
+    heading={`${props.personName ?? props.personEmail} is waiting for team access`}
+    footNote={recipientNotice}
+  >
+    <Paragraph>
+      {`${personLabel({ name: props.personName, email: props.personEmail })} is a member of ${props.organizationName} but is not on any team yet, so they cannot open any project. They asked to be added to a team.`}
+    </Paragraph>
+    <Paragraph>Add them to a team from the Users page.</Paragraph>
+    {props.requestsUrl && <PrimaryButton href={props.requestsUrl}>Open Users</PrimaryButton>}
+  </EmailLayout>
+);
+
+export const teamAccessRequestTemplate = defineTemplate({
+  id: "team-access-request",
+  title: "A member is waiting for team access",
+  sentWhen:
+    "A member who is on no team presses Request access on the waiting page. Sent to the organization's administrators and Billing members, once a day at most per member.",
+  schema: teamAccessRequestProps,
+  subject: teamAccessRequestSubject,
+  Component: TeamAccessRequestEmail,
+  fixtures: {
+    "a named member": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    },
+    "no public origin to link from": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: null,
+      personEmail: "lena@acme.example",
+      requestsUrl: null,
+    },
+  },
+});
+
+export const sendTeamAccessRequestEmail = async ({
+  mailer,
+  idempotencyKey,
+  ...props
+}: TeamAccessRequestProps & { mailer: MailSender; idempotencyKey?: string }) => {
+  const { subject, html } = await renderMailTemplate(teamAccessRequestTemplate, props);
+  await sendEmail({ mailer, content: { to: props.recipientEmail, subject, html, idempotencyKey } });
+};

@@ -5,6 +5,19 @@ import { page } from "vitest/browser";
 import { renderWithOrganizationHost } from "../../../testing.tsx";
 import { TeamAccessWaiting } from "../team-access-waiting.tsx";
 
+vi.mock("../../../behavior/organization-api.ts", () => ({
+  api: {
+    seatRequest: {
+      teamAccessContacts: {
+        useQuery: () => ({
+          data: { supportContact: null, administrators: [{ name: "Ada Admin", email: null }] },
+        }),
+      },
+      requestTeamAccess: { useMutation: () => ({ isPending: false, mutateAsync: async () => {} }) },
+    },
+  },
+}));
+
 const screenshots = "../../../../../../../.claude/tmp/astra-identity";
 
 afterEach(() => {

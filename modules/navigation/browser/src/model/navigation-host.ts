@@ -261,9 +261,10 @@ export abstract class NavigationHost {
   /**
    * What a member on none of the organization's teams sees in place of the
    * body; organization's `teamAccessWaiting` capability, with the shell's own
-   * reload behind "check again". Null keeps the chrome's own refusal.
+   * reload behind "check again". Null keeps the chrome's own refusal. With a project slug it
+   * refuses an address naming a project the reader cannot open.
    */
-  teamAccessWaiting(_input: { organizationName: string }): ReactNode {
+  teamAccessWaiting(_input: { organizationName: string; projectSlug?: string }): ReactNode {
     return null;
   }
 

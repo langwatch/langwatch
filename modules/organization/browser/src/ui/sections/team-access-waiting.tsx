@@ -1,77 +1,117 @@
+/**
+ * A member who reaches no team, or a project link they cannot open: what they wait for, whom to
+ * ask, and Request access. Spec: modules/organization/specs/team-access-waiting.feature
+ */
 import { Link } from "@langwatch/browser-host/link";
 import { AccessStateIcon } from "@langwatch/design-system/access-state";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { accessRequestText } from "@langwatch/design-system/restricted-access";
-import { useState } from "react";
+import type { TeamAccessContacts } from "@langwatch/organization-contract";
 
+import { useTeamAccessRequest } from "../../behavior/use-team-access-request.ts";
 import { useOrganizationHost } from "../../model/organization-host.ts";
+
+export type TeamAccessWaitingProps = {
+  organizationName: string;
+  onCheckAccess: () => void;
+  /** The project an address named that this member cannot open; absent on the waiting page. */
+  projectSlug?: string;
+  /** Off where home is this very page, so the link would only come back here. */
+  showsHomeLink?: boolean;
+};
+
+function wording({
+  organizationName,
+  projectSlug,
+}: Pick<TeamAccessWaitingProps, "organizationName" | "projectSlug">) {
+  if (projectSlug) {
+    return {
+      title: "You don't have access to this project",
+      description: `The project “${projectSlug}” in ${organizationName} is not open to you, or it does not exist. Ask to be added to its team.`,
+    };
+  }
+  return {
+    title: "Waiting for team access",
+    description: `You are a member of ${organizationName}, but not of any team yet, so there is no project to open. Ask to be added to a team.`,
+  };
+}
 
 export function TeamAccessWaiting({
   organizationName,
   onCheckAccess,
-}: {
-  organizationName: string;
-  onCheckAccess: () => void;
-}) {
+  projectSlug,
+  showsHomeLink = true,
+}: TeamAccessWaitingProps) {
   const host = useOrganizationHost();
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "failed">("idle");
-  const copyRequest = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        accessRequestText({ area: `projects in ${organizationName}`, link: window.location.href }),
-      );
-      setCopyStatus("copied");
-    } catch {
-      setCopyStatus("failed");
-    }
-  };
+  const access = useTeamAccessRequest();
+  const { title, description } = wording({ organizationName, projectSlug });
 
   return (
     <Dialog
       open
       onClose={() => void 0}
-      title="Waiting for team access"
+      title={title}
       size="md"
       placement="center"
       dismissible={false}
       initialFocus="primary"
-      description={`Ask an organization admin to add you to a team in ${organizationName} so you can open its projects.`}
+      description={description}
       note={
         <HStack gap={2}>
           <Button size="sm" variant="ghost" onClick={() => host.signOut()}>
             Sign out
           </Button>
-          <Button size="sm" asChild variant="ghost">
-            <Link unstyled href="/">
-              Back to home
-            </Link>
-          </Button>
+          {showsHomeLink && (
+            <Button size="sm" asChild variant="ghost">
+              <Link unstyled href="/">
+                Back to home
+              </Link>
+            </Button>
+          )}
         </HStack>
       }
-      secondaryAction={{
-        label: copyStatus === "copied" ? "Request copied" : "Copy access request",
-        onClick: () => void copyRequest(),
+      secondaryAction={{ label: "Check access", onClick: onCheckAccess }}
+      primaryAction={{
+        label: "Request access",
+        onClick: () => void access.send(),
+        loading: access.isSending,
+        ...(access.canRequest ? {} : { disabledReason: "Your organization is still loading" }),
       }}
-      primaryAction={{ label: "Check access", onClick: onCheckAccess }}
     >
       <VStack align="stretch" gap={3}>
         <AccessStateIcon kind="permission" compact />
         <Text color="fg.muted" fontSize="sm">
           You’re signed in to {organizationName}.
         </Text>
-        {copyStatus === "copied" && (
-          <Text as="output" fontSize="sm" color="fg.muted">
-            Send the copied request to an organization admin.
-          </Text>
-        )}
-        {copyStatus === "failed" && (
-          <Text role="alert" fontSize="sm" color="fg.muted">
-            Couldn't copy the request. Send this page's address to an organization admin.
-          </Text>
-        )}
+        {access.contacts && <WhomToAsk contacts={access.contacts} />}
       </VStack>
     </Dialog>
   );
 }
+
+/** The support contact first, as the organization wrote it, then its administrators. */
+function WhomToAsk({ contacts }: { contacts: TeamAccessContacts }) {
+  const administrators = contacts.administrators.map(({ name, email }) =>
+    email && email !== name ? `${name} (${email})` : name,
+  );
+  if (!contacts.supportContact && administrators.length === 0) return null;
+  return (
+    <VStack align="stretch" gap={1} data-testid="team-access-contacts">
+      <Text fontSize="sm" fontWeight="medium">
+        Who to ask
+      </Text>
+      {contacts.supportContact && (
+        <Text fontSize="sm">
+          Your organization&apos;s support contact: {contacts.supportContact}
+        </Text>
+      )}
+      {administrators.length > 0 && (
+        <Text fontSize="sm">
+          {administrators.length === 1 ? "Admin" : "Admins"}: {administrators.join(", ")}
+        </Text>
+      )}
+    </VStack>
+  );
+}
+
 export default TeamAccessWaiting;

@@ -1,4 +1,8 @@
-import type { SeatRequestAnsweredProps, SeatRequestProps } from "@langwatch/mail";
+import type {
+  SeatRequestAnsweredProps,
+  SeatRequestProps,
+  TeamAccessRequestProps,
+} from "@langwatch/mail";
 
 type Envelope = Readonly<{ idempotencyKey: string }>;
 
@@ -21,4 +25,6 @@ export abstract class AccessNoticeMailChannel {
   abstract sendIdpRefused(input: IdpRefusedMail & Envelope): Promise<void>;
   /** The answer to the person who asked for the seat. */
   abstract sendSeatRequestAnswered(input: SeatRequestAnsweredProps & Envelope): Promise<void>;
+  /** A member on no team asked to be added to one. */
+  abstract sendTeamAccessRequest(input: TeamAccessRequestProps & Envelope): Promise<void>;
 }
