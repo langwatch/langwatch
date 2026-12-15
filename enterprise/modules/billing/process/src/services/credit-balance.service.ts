@@ -175,6 +175,7 @@ export class CreditBalanceService {
         organizationId,
         records,
         fromMs: Math.min(month.fromMs, nowMs, ...expiredStartsMs),
+        splitsMs: [month.fromMs],
         toMs: Infinity,
       }),
       this.peers.getActivePlan(organizationId),
@@ -265,11 +266,14 @@ export class CreditBalanceService {
     records,
     fromMs,
     toMs,
+    splitsMs = [],
   }: {
     organizationId: string;
     records: readonly CreditPurchaseRecord[];
     fromMs: number;
     toMs: number;
+    /** More times a stretch must not cross, so a window inside the read sums apart. */
+    splitsMs?: readonly number[];
   }): Promise<CreditLedger | "no_credits"> {
     const purchases = records
       .map(creditAllocationPurchaseOf)
@@ -281,7 +285,7 @@ export class CreditBalanceService {
       organizationId,
       fromMs: Math.min(start.fromMs, fromMs),
       toMs,
-      edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs }),
+      edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs, splitsMs }),
     });
     return { ...allocateCredits({ purchases, rows }), purchases, rows };
   }

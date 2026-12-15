@@ -168,12 +168,18 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       });
     }
 
-    await Promise.all(
-      intents.flatMap((intent) => [
-        purchases.markKept({ stripePaymentIntentId: intent, at: at("2026-05-03T00:00:00Z") }),
-        purchases.markDisputed({ stripePaymentIntentId: intent, at: at("2026-05-02T00:00:00Z") }),
-      ]),
-    );
+    // A few pairs at a time: enough to interleave, never enough to wait on the connection pool.
+    for (let index = 0; index < intents.length; index += 5) {
+      await Promise.all(
+        intents.slice(index, index + 5).flatMap((intent) => [
+          purchases.markKept({ stripePaymentIntentId: intent, at: at("2026-05-03T00:00:00Z") }),
+          purchases.markDisputed({
+            stripePaymentIntentId: intent,
+            at: at("2026-05-02T00:00:00Z"),
+          }),
+        ]),
+      );
+    }
 
     const rows = await Promise.all(
       intents.map((intent) => purchases.findByPaymentIntent({ stripePaymentIntentId: intent })),

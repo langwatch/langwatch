@@ -214,10 +214,13 @@ export function creditAllocationEdgesMs({
   purchases,
   fromMs,
   toMs,
+  splitsMs = [],
 }: {
   purchases: readonly CreditAllocationPurchase[];
   fromMs: number;
   toMs: number;
+  /** Other times a window inside the read starts or ends at. */
+  splitsMs?: readonly number[];
 }): number[] {
   const edges = purchases.flatMap((purchase) => [
     purchase.purchasedAtMs,
@@ -226,7 +229,7 @@ export function creditAllocationEdgesMs({
     purchase.keptAtMs,
     purchase.refundedAtMs,
   ]);
-  return [...new Set([...edges, fromMs, toMs])]
+  return [...new Set([...edges, fromMs, toMs, ...splitsMs])]
     .filter((edge): edge is number => edge !== null && Number.isFinite(edge))
     .toSorted((a, b) => a - b);
 }

@@ -390,6 +390,19 @@ describe("CreditBalanceService", () => {
         );
         expect(summary.balanceUsd).toBe(0);
       });
+
+      it("still counts only this month's credit spend while it reads back that far", async () => {
+        const world = creditsWorld({ nowMs: Date.UTC(2026, 1, 15) });
+        await world.buy({ usd: 10, atMs: Date.UTC(2025, 0, 10) });
+        await world.buy({ usd: 10, atMs: Date.UTC(2025, 11, 20) });
+        world.spend({ requestId: "r1", atMs: Date.UTC(2026, 0, 20), usd: 1 });
+        world.spend({ requestId: "r2", atMs: Date.UTC(2026, 1, 5), usd: 3 });
+
+        const summary = await world.credits.summary({ ...ORG, available: true });
+
+        expect(summary.spentFromCreditsThisMonthUsd).toBe(3);
+        expect(summary.balanceUsd).toBe(6);
+      });
     });
 
     describe("given a Growth organisation whose plan reads Free while its subscription bills", () => {
