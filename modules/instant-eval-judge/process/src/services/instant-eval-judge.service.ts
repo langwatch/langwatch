@@ -271,13 +271,14 @@ export class InstantEvalJudgeService {
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId } = spend;
-        const { inputTokens, costNanoUsd } = error;
+        const { inputTokens, outputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
             organizationId,
             projectId,
             inputTokens,
+            outputTokens,
             costNanoUsd,
           });
         } catch (recordError) {
@@ -289,6 +290,7 @@ export class InstantEvalJudgeService {
         }
         throw new InstantEvalJudgeStoppedError({
           inputTokens,
+          outputTokens,
           costNanoUsd,
           priceUsd,
           cause: error.cause,
