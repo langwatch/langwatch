@@ -413,7 +413,7 @@ describe("coming back from checkout", () => {
   });
 
   /** @scenario A paid checkout still unconfirmed after the wait says what happens next */
-  it("says the bank is still confirming once the wait ends, and that a failure charges nothing", () => {
+  it("says the credits are not confirmed yet once the wait ends, and that a failure charges nothing", () => {
     vi.useFakeTimers();
     try {
       state.summary = summaryWith({ balanceUsd: 0 });
@@ -425,6 +425,9 @@ describe("coming back from checkout", () => {
 
       const banner = screen.getByTestId("credits-paid");
       expect(banner.textContent).toContain("Payment not confirmed yet");
+      expect(banner.textContent).toContain("We have not confirmed your credits yet.");
+      // A late webhook looks the same as a pending bank payment, so the copy blames neither.
+      expect(banner.textContent).not.toContain("bank is still confirming");
       expect(banner.textContent).toContain(
         "If it fails, no credits are added and nothing is charged.",
       );

@@ -102,10 +102,10 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
 
     @integration
     Scenario: A paid checkout still unconfirmed after the wait says what happens next
-      Given an admin returns from a credits checkout paid by a method the bank confirms later
+      Given an admin returns from a paid credits checkout, by card or by a method the bank confirms later
       And billing has not recorded the purchase after 30 seconds
-      Then the banner says the payment is not confirmed yet
-      And that credits are added once it clears, and a failure adds none and charges nothing
+      Then the banner says the payment is not confirmed yet, without saying the bank is the cause
+      And that credits are added once it is confirmed, and a failure adds none and charges nothing
 
     @integration
     Scenario: A cancelled checkout says nothing was charged
