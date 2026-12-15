@@ -1,3 +1,4 @@
+import { gapIsNoise } from "./experiment-gap-noise.ts";
 import type { ListMetric } from "./experiment-list-metrics.ts";
 import { targetValue, type TargetResult } from "./experiment-list-targets.ts";
 
@@ -44,15 +45,16 @@ export function isTied({
   metric: ListMetric;
 }): boolean {
   if (hasTooFewItems({ a, b, metric })) return true;
-  const pa = (targetValue({ target: a, metric }) ?? 0) / 100;
-  const pb = (targetValue({ target: b, metric }) ?? 0) / 100;
-  const standardError = Math.sqrt(
-    (pa * (1 - pa)) / Math.max(decidedItems({ target: a, metric }), 1) +
-      (pb * (1 - pb)) / Math.max(decidedItems({ target: b, metric }), 1),
-  );
-  // Identical rates are tied, also at 0% and 100% where the standard error is zero. Differing
-  // rates with a zero error over enough items (100% against 0%) are a real gap.
-  return pa === pb || Math.abs(pa - pb) < 1.96 * standardError;
+  return gapIsNoise({
+    a: {
+      rate: targetValue({ target: a, metric }) ?? 0,
+      items: decidedItems({ target: a, metric }),
+    },
+    b: {
+      rate: targetValue({ target: b, metric }) ?? 0,
+      items: decidedItems({ target: b, metric }),
+    },
+  });
 }
 
 export type RankedTarget = { target: TargetResult; value: number; rank: number };

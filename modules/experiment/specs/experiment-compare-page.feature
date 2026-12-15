@@ -1,0 +1,157 @@
+Feature: The experiments list compares several experiments side by side
+  As a person choosing between experiments
+  I want one column per experiment's latest finished run
+  So that I see which one is better without opening each, and when nothing can be said
+
+  # Today's endpoints only: the runs call the list already makes for each row (read from the same
+  # cache), and the workbench setup for a workbench row that names no dataset. At most one of each
+  # per picked experiment. No run items are loaded: the run summary carries no error count, so
+  # errors are not compared. A run's cells stand for its items; a scorer's own item count is not
+  # in the summary, so the number of cells the run planned is the item count.
+
+  @integration
+  Scenario: Ticking experiments offers a comparison
+    Given an experiments list of three experiments
+    When I tick two of them
+    Then a bar says "2 selected" and offers "Compare"
+    And ticking none leaves no bar
+
+  @unit
+  Scenario: Picking is capped at five experiments
+    Given five ticked experiments
+    When I try to tick a sixth
+    Then the pick is refused and the five stay
+    And the other rows' boxes are disabled with the reason
+
+  @integration
+  Scenario: A pick survives a search or another page
+    Given I ticked an experiment and then searched for another name
+    When I compare
+    Then the ticked experiment is still a column
+
+  @integration
+  Scenario: A comparison has a column per experiment and rows for what decides
+    Given two experiments whose latest finished runs share the "correct" scorer
+    When I open the comparison
+    Then each column names its experiment and run
+    And the rows read the primary scorer, other scores, cost, latency, items and dataset
+
+  @unit
+  Scenario: A column uses the latest finished run
+    Given an experiment whose newest run was stopped and an earlier run finished
+    When its column is read
+    Then it shows the finished run and says a newer run did not finish
+
+  @unit
+  Scenario: A column holds back runs older than the list describes
+    Given runs that are behind what the list reports
+    When the column is read
+    Then it is loading and shows no number
+
+  @unit
+  Scenario: An experiment with no finished run says so
+    Given an experiment that has only a running run
+    When its column is read
+    Then the column reads "No finished run" and takes no part in a verdict
+
+  @unit
+  Scenario: A clear gap on the same data names the best one
+    Given two experiments on the same dataset with 200 items each and pass rates of 90% and 70%
+    When the verdict is read
+    Then the 90% experiment is best
+
+  @unit
+  Scenario: A gap inside the noise names nobody
+    Given two experiments on the same dataset with 200 items each and pass rates of 80% and 79%
+    When the verdict is read
+    Then it reads no clear winner
+
+  @unit
+  Scenario: Several experiments within the noise of the top share the lead
+    Given three experiments on one dataset with 200 items and pass rates of 90%, 89% and 60%
+    When the verdict is read
+    Then the first two are best together
+
+  @unit
+  Scenario: Fewer than ten items cannot name a best one
+    Given two experiments on the same dataset with 8 items each and pass rates of 100% and 0%
+    When the verdict is read
+    Then nothing is called best and the reason says there are too few items
+
+  @unit
+  Scenario: Different datasets cannot be compared
+    Given two experiments on different datasets
+    When the verdict is read
+    Then nothing is called best and the reason names both datasets
+
+  @unit
+  Scenario: A dataset nobody recorded cannot be confirmed as the same
+    Given an SDK experiment that recorded no dataset beside a workbench experiment
+    When the verdict is read
+    Then nothing is called best and the reason says the dataset is not recorded
+
+  @unit
+  Scenario: Different item counts cannot be compared
+    Given two experiments on the same dataset that ran 100 and 120 items
+    When the verdict is read
+    Then nothing is called best and the reason names both counts
+
+  @unit
+  Scenario: A pooled run is never ranked
+    Given an experiment whose run has two targets beside a one-target experiment
+    When the verdict is read
+    Then nothing is called best and the reason says the number is pooled
+
+  @unit
+  Scenario: A run that did not complete every cell is never ranked
+    Given a finished run that completed 90 of 100 cells
+    When the verdict is read
+    Then nothing is called best
+
+  @unit
+  Scenario: Scorers some experiments lack are listed, not compared
+    Given two experiments where only one reports a "faithfulness" scorer
+    When the rows are read
+    Then "faithfulness" is listed with a dash for the other and carries no verdict
+
+  @unit
+  Scenario: Experiments with no scorer in common have no primary row
+    Given two experiments that report different scorers
+    When the rows are read
+    Then there is no primary scorer and no verdict
+
+  @unit
+  Scenario: A score that is not a pass rate is never ranked
+    Given two experiments that share only an average score
+    When the rows are read
+    Then the row has no verdict
+
+  @unit
+  Scenario: A scorer named like an object property is an ordinary scorer
+    Given a scorer named "constructor"
+    When the column is read
+    Then it is read as any other scorer
+
+  @integration
+  Scenario: The comparison reads the runs once per experiment
+    Given three ticked experiments
+    When I open the comparison
+    Then each experiment's runs are read once, and no run items are read
+
+  @integration
+  Scenario: A workbench experiment with no listed dataset reads its setup
+    Given a ticked workbench experiment whose list row names no dataset
+    When I open the comparison
+    Then its setup is read once and its dataset is shown
+
+  @integration
+  Scenario: A failed read is shown as failed, never as empty
+    Given the runs of one ticked experiment fail to load
+    When I open the comparison
+    Then that column says it could not be loaded and the others still show
+
+  @integration
+  Scenario: The comparison can be left and reopened from the keyboard
+    Given an open comparison
+    When I activate "Back to experiments"
+    Then the list returns, my pick is kept and focus is on "Compare"

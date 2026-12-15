@@ -1,0 +1,125 @@
+/** @see modules/experiment/specs/experiment-compare-page.feature */
+import { describe, expect, it } from "vitest";
+
+import { verdictOf } from "../experiment-compare-verdict.ts";
+import { columnOf, rated, runOf } from "./compare-fixtures.ts";
+
+const KEY = "passRate:correct";
+const verdict = (columns: ReturnType<typeof rated>[]) => verdictOf({ columns, scoreKey: KEY });
+const reasonsOf = (columns: ReturnType<typeof rated>[]) => {
+  const result = verdict(columns);
+  return result.status === "blocked" ? result.reasons.join(" ") : result.status;
+};
+
+describe("verdictOf", () => {
+  /** @scenario A clear gap on the same data names the best one */
+  it("names the 90% experiment best over the 70% one", () => {
+    expect(verdict([rated({ id: "a", rate: 90 }), rated({ id: "b", rate: 70 })])).toEqual({
+      status: "best",
+      bestIds: ["a"],
+    });
+  });
+
+  /** @scenario A gap inside the noise names nobody */
+  it("reads no clear winner for 80% against 79%", () => {
+    expect(verdict([rated({ id: "a", rate: 80 }), rated({ id: "b", rate: 79 })])).toEqual({
+      status: "tie",
+    });
+  });
+
+  /** @scenario Several experiments within the noise of the top share the lead */
+  it("shares the lead between 90% and 89% over 60%", () => {
+    const result = verdict([
+      rated({ id: "a", rate: 90 }),
+      rated({ id: "b", rate: 89 }),
+      rated({ id: "c", rate: 60 }),
+    ]);
+    expect(result).toEqual({ status: "best", bestIds: ["a", "b"] });
+  });
+
+  /** @scenario Fewer than ten items cannot name a best one */
+  it("blocks 100% against 0% on eight items", () => {
+    const columns = [
+      rated({ id: "a", rate: 100, items: 8 }),
+      rated({ id: "b", rate: 0, items: 8 }),
+    ];
+    expect(reasonsOf(columns)).toContain("too few");
+  });
+
+  it("calls a clear gap on exactly ten items", () => {
+    const columns = [
+      rated({ id: "a", rate: 100, items: 10 }),
+      rated({ id: "b", rate: 0, items: 10 }),
+    ];
+    expect(verdict(columns).status).toBe("best");
+  });
+
+  /** @scenario Different datasets cannot be compared */
+  it("blocks different datasets and names both", () => {
+    const columns = [
+      rated({ id: "a", rate: 90, dataset: { key: "dataset:1", name: "Tickets" } }),
+      rated({ id: "b", rate: 70, dataset: { key: "dataset:2", name: "Refunds" } }),
+    ];
+    const reason = reasonsOf(columns);
+    expect(reason).toContain("different datasets");
+    expect(reason).toContain("Tickets");
+    expect(reason).toContain("Refunds");
+  });
+
+  /** @scenario A dataset nobody recorded cannot be confirmed as the same */
+  it("blocks when one experiment recorded no dataset", () => {
+    const columns = [rated({ id: "a", rate: 90 }), rated({ id: "b", rate: 70, dataset: {} })];
+    expect(reasonsOf(columns)).toContain("not recorded for Experiment b");
+  });
+
+  /** @scenario Different item counts cannot be compared */
+  it("blocks 100 against 120 items", () => {
+    const columns = [
+      rated({ id: "a", rate: 90, items: 100 }),
+      rated({ id: "b", rate: 70, items: 120 }),
+    ];
+    expect(reasonsOf(columns)).toContain("different item counts: 100, 120");
+  });
+
+  /** @scenario A pooled run is never ranked */
+  it("blocks a two-target run beside a one-target run", () => {
+    const pooled = columnOf({
+      id: "a",
+      run: runOf({ targets: 2, evaluators: { c: { name: "correct", passed: 0.9 } } }),
+    });
+    expect(reasonsOf([pooled, rated({ id: "b", rate: 60 })])).toContain("pooled");
+  });
+
+  it("blocks a run that repeated every item", () => {
+    const repeated = columnOf({
+      id: "a",
+      run: runOf({ repeat: 3, evaluators: { c: { name: "correct", passed: 0.9 } } }),
+    });
+    expect(reasonsOf([repeated, rated({ id: "b", rate: 60 })])).toContain("pooled");
+  });
+
+  /** @scenario A run that did not complete every cell is never ranked */
+  it("blocks a run that completed 90 of 100 cells", () => {
+    const partial = columnOf({
+      id: "a",
+      run: runOf({ items: 100, progress: 90, evaluators: { c: { name: "correct", passed: 0.9 } } }),
+    });
+    expect(reasonsOf([partial, rated({ id: "b", rate: 60, items: 100 })])).toContain(
+      "did not complete",
+    );
+  });
+
+  it("needs two experiments", () => {
+    expect(reasonsOf([rated({ id: "a", rate: 90 })])).toContain("at least two");
+  });
+
+  it("does not call a best one when a column lacks the scorer", () => {
+    const other = columnOf({
+      id: "b",
+      run: runOf({ evaluators: { f: { name: "faithful", passed: 0.5 } } }),
+    });
+    expect(reasonsOf([rated({ id: "a", rate: 90 }), other])).toContain(
+      "Not every experiment reports",
+    );
+  });
+});
