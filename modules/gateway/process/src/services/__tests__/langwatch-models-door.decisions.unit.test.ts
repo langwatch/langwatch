@@ -67,6 +67,7 @@ function doorOver({ judge = judgeDouble() }: { judge?: ReturnType<typeof judgeDo
   const door = LangwatchModelsDoorService.create({
     judge: judge.api,
     pii: createApiFixture<DataPrivacyApi>({}),
+    isInstantRouted: async () => false,
   });
   const call = (payload: unknown) =>
     door.answer({ operation: "decisions", raw: envelope(payload) });

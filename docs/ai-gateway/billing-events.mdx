@@ -24,9 +24,11 @@ Spend events, spend summaries and the webhook endpoints are an Enterprise capabi
 
 An outcome that arrives after settlement is recorded as `success` or `error`. A `success` event is never downgraded.
 
-An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, model `langwatch/instant-preview` (or `langwatch-judge` for a routed LLM judge or a routed judged query, or `langwatch-judge-preview` for a scenario judge), an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
 
-A LangWatch model call through the gateway (`POST /v1/systemone` or `POST /v1/decisions` with a LangWatch API key) that is charged is recorded the same way, under the public id it was called with: `langwatch/instant-preview` for Instant (also when called by its old id `langwatch/instant-evals`) and `langwatch/evals-preview` for Evals. A call refused before the model runs, such as a `402` over budget or a `429` rate limit, writes no spend event.
+Its model is `langwatch/instant-preview`, or `langwatch-judge` for a routed LLM judge, judged query or run, or `langwatch-judge-preview` for a scenario judge.
+
+A LangWatch model call through the gateway (`POST /v1/systemone` or `POST /v1/decisions` with a LangWatch API key) that is charged is recorded the same way, under the public id it was called with, routed or not: `langwatch/instant-preview` for Instant (also when called by its old id `langwatch/instant-evals`) and `langwatch/evals-preview` for Evals. A call refused before the model runs, such as a `402` over budget or a `429` rate limit, writes no spend event.
 
 Every priced PII redaction batch, from the gateway (`POST /v1/pii/detect` or `/v1/pii/redact` with a LangWatch API key) or from redacting traces, is one event (a batch answered without a model call still records one, and a batch split across calls records once) with `request_type: "pii_redaction"`, model `langwatch/pii-redaction-1`, and `usage.input_chars` set to the characters it was priced on.
 

@@ -38,6 +38,7 @@ import {
 } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
+  type InstantEvalJudgeApi,
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
@@ -365,6 +366,12 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         judges: setup.channels.judges,
       },
     });
+    const searchRouting = InstantEvalSearchRoutingService.create({
+      flags: setup.dependencies.featureFlags,
+      projects,
+      judges: setup.channels.judges,
+      ownModels: judge,
+    });
     const queries = InstantEvalQueryJudgingService.create({
       rows: InstantEvalJudgeRowsService.create({ judge, results }),
       budget,
@@ -372,10 +379,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       spend: judgedSpend,
       holdPricing: () => setup.channels.judges.queryHoldPricing(),
       queryTokenBudget: setup.config.queryTokenBudget,
-      searchRouting: InstantEvalSearchRoutingService.create({
-        flags: setup.dependencies.featureFlags,
-        projects,
-      }),
+      searchRouting,
       ownModels: judge,
     });
 
@@ -428,7 +432,12 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
             commands: dispatcher,
             now: () => nowInstant().epochMilliseconds,
           }),
-          estimates: InstantEvalEstimateService.create({ rowSource, textSource, judge }),
+          estimates: InstantEvalEstimateService.create({
+            rowSource,
+            textSource,
+            judge,
+            routing: setup.channels.judges,
+          }),
           cancellations: InstantEvalCancelService.create({
             reads,
             commands: dispatcher,
@@ -443,6 +452,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
           budget,
           gatewayBudget,
           proofs: InstantEvalTraceProofService.create({ authz: setup.dependencies.authz }),
+          routing: searchRouting,
         },
         peers: {
           compileFilter: (input) => traces.compileLangWatchQLTraceFilter(input),
@@ -479,6 +489,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
             judgedSpend,
             results,
             ownModels: judge,
+            routing: setup.channels.judges,
           }),
           commands: () => dispatcher.outcomeCommands(),
         },
@@ -637,6 +648,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judgedSpend,
     results,
     ownModels,
+    routing,
   }: {
     context: InstantEvalRunContextService;
     rowSource: InstantEvalRowSourceService;
@@ -650,6 +662,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judgedSpend: InstantEvalJudgedSpendService;
     results: EvalResultsRecallService;
     ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
+    routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }): InstantEvalRunExecutor {
     const plans = InstantEvalPlanService.create({
       context,
@@ -668,6 +681,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       results,
       gatewayBudget,
       ownModels,
+      routing,
     });
     const finishes = InstantEvalFinishService.create({
       spend: judgedSpend,

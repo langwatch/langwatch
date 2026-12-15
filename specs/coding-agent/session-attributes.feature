@@ -151,3 +151,10 @@ Feature: Custom session attributes on coding agent cost
     When the reconvergence check reads the mark
     Then it replaces coding_session_events and its twin, whichever still read the session events
     And a view reading a copy with no mark goes back to the session events
+
+  @integration
+  Scenario: Full LWQL reconciliation refreshes both existing session view definitions
+    Given the existing coding_session_events view and its floored twin use the array declarations
+    When the full LangWatchQL reconciliation runs
+    Then both views use the interval definitions
+    And reconciling again keeps both interval definitions

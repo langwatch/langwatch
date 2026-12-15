@@ -28,6 +28,21 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And the response holds the score and its usage cost
 
   @unit
+  Scenario: With routed Instant on, a yes or no System One call on Instant sends the search route
+    Given the routed Instant flag is on for the key's project within its organization
+    And the judge says the call routes: every question yes or no, at most 20, a table that reaches an LLM
+    When a System One call on Instant asks only yes or no questions
+    Then the metered judge is asked once with the "search" route
+    And the response has the same fields, model id and route header as an unrouted one
+    And a score or category question, a mix, or the flag off, is asked with no route
+
+  @unit
+  Scenario: A System One call on Instant that the judge could not finish is charged what it names
+    Given the routed Instant flag is on and the judge charged a routed call that gave no answer
+    When the call is answered
+    Then it is refused with 422 and usage names the charge, as for an unrouted call
+
+  @unit
   Scenario: The old Instant id is answered as Instant
     When the client POSTs /v1/systemone with model "langwatch/instant-evals"
     Then it is answered as "langwatch/instant-preview"
