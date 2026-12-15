@@ -14,7 +14,7 @@ import {
   summaryOf,
   verdictOnRow,
 } from "./results-view.review.test-helpers.ts";
-import { evaluators, targets } from "./results-view.test-helpers.ts";
+import { evaluators, target, targets } from "./results-view.test-helpers.ts";
 
 const down = (row: number, extra = {}) => verdictOnRow({ row, verdict: "down", ...extra });
 const up = (row: number, extra = {}) => verdictOnRow({ row, verdict: "up", ...extra });
@@ -88,6 +88,20 @@ describe("given verdicts on the results of a board", () => {
       expect(
         shownBy({ view: { review: "unreviewed", targetId: "a" }, entries, results: settled }),
       ).toEqual([0]);
+    });
+  });
+
+  describe("when an evaluator is a target", () => {
+    /** @scenario "Not reviewed lists the results that can still be rated" */
+    it("does not list a row for an output nobody can rate", () => {
+      const judge = target("c", "evaluator");
+      const results = boardOf({
+        targetOutputs: { a: [], b: [], c: ["out", "out", "out", "out"] },
+      });
+
+      expect(
+        shownBy({ view: { review: "unreviewed" }, entries: [], results, on: [judge] }),
+      ).toEqual([]);
     });
   });
 

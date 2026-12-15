@@ -3,7 +3,7 @@ import { visibleRowIndices } from "../results-view-order.ts";
 import { reviewScopeOf } from "../results-view-review.ts";
 import { summariseResults } from "../results-view-verdict.ts";
 import type { ResultsView } from "../results-view.ts";
-import type { EvaluationResults } from "../types.ts";
+import type { EvaluationResults, TargetConfig } from "../types.ts";
 import { evaluators, failed, passed, targets, viewOf } from "./results-view.test-helpers.ts";
 
 export const ROWS = 4;
@@ -65,11 +65,13 @@ export const shownBy = ({
   entries,
   results = boardOf(),
   pinned = new Set<number>(),
+  on = targets,
 }: {
   view: Partial<ResultsView>;
   entries: FeedbackEntry[];
   results?: EvaluationResults;
   pinned?: ReadonlySet<number>;
+  on?: TargetConfig[];
 }): number[] => {
   const full = viewOf(view);
   const index = indexFeedback({ entries, storedOnly: false });
@@ -77,7 +79,7 @@ export const shownBy = ({
     view: full,
     rowCount: ROWS,
     displayRowCount: ROWS + 1,
-    targets,
+    targets: on,
     evaluators,
     results,
     feedback: reviewScopeOf({ view: full, index, pinned }),

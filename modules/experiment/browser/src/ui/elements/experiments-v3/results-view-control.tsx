@@ -441,7 +441,12 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             )}
           </Button>
         </Menu.Trigger>
-        <Menu.Content minWidth="240px" maxWidth="calc(100vw - 16px)">
+        <Menu.Content
+          minWidth="240px"
+          maxWidth="calc(100vw - 16px)"
+          maxHeight="calc(100vh - 112px)"
+          overflowY="auto"
+        >
           <ChoiceGroup
             title="Show"
             value={view.evaluatorId === undefined ? view.status : ""}
