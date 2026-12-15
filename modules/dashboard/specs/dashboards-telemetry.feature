@@ -230,9 +230,19 @@ Feature: Dashboards telemetry: product events and query telemetry
   @unit
   Scenario: Telemetry: query metrics carry only low-cardinality labels
     When a LangWatchQL query runs
-    Then lwql_queries_total counts it by caller and outcome
+    Then lwql_queries_total counts it by caller, outcome and target
     And lwql_query_duration_seconds and lwql_rows_read record it by caller
     And no metric label carries a project, dashboard or widget id
+
+  # Owner: the ClickHouse memory alert subtracts LangWatchQL's own memory refusals on the shared
+  # server only; a private server's never reach its count (langwatch/tasks#1439).
+  @unit
+  Scenario: Telemetry: a query is counted by the ClickHouse it ran on
+    When a LangWatchQL query is answered, refused or fails
+    Then lwql_queries_total labels it target "private" when its route chose an organisation's own ClickHouse
+    And target "shared" when its route chose the shared ClickHouse, or it was refused before a route was chosen
+    And a query over its memory limit on an organisation's own ClickHouse is counted under "private", never "shared"
+    And target takes no other value, never an organisation or project id
 
   @integration
   Scenario: Telemetry: a From LangWatch board's widgets count as dashboard widgets

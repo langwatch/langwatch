@@ -269,7 +269,45 @@ describe("LangWatchQL run telemetry", () => {
       await run({ telemetry: WIDGET_RUN });
 
       const labels = new Set(metrics.recorded.flatMap(({ attributes }) => Object.keys(attributes)));
-      expect([...labels].toSorted()).toEqual(["caller", "outcome"]);
+      expect([...labels].toSorted()).toEqual(["caller", "outcome", "target"]);
+    });
+  });
+
+  describe("given runs on the shared ClickHouse and on an organisation's own", () => {
+    const telemetry = LangWatchQLRunTelemetryService.create({ queryHashKey: QUERY_HASH_KEY });
+
+    /** @scenario "Telemetry: a query is counted by the ClickHouse it ran on" */
+    it("labels lwql_queries_total target with where it ran, and the histograms not at all", async () => {
+      await run({ telemetry: WIDGET_RUN });
+      telemetry.recordFailed({
+        telemetry: WIDGET_RUN,
+        sql: SQL,
+        error: new QueryMemoryExceededError(),
+        target: "private",
+      });
+
+      const runs = metrics.recorded.filter(({ instrument }) => instrument === "lwql_queries_total");
+      expect(runs.map(({ attributes }) => attributes)).toEqual([
+        { caller: "dashboard_widget", outcome: "ok", target: "shared" },
+        { caller: "dashboard_widget", outcome: "query_memory_exceeded", target: "private" },
+      ]);
+      const others = metrics.recorded.filter(
+        ({ instrument }) => instrument !== "lwql_queries_total",
+      );
+      expect(others.every(({ attributes }) => !("target" in attributes))).toBe(true);
+    });
+
+    /** @scenario "Telemetry: a query is counted by the ClickHouse it ran on" */
+    it("counts a run refused before its route was chosen as shared", async () => {
+      const code = await refusedAtTheDoor({ sql: SQL, telemetry: WIDGET_RUN, projects: "al" });
+
+      expect(
+        metrics.valueOf("lwql_queries_total", {
+          caller: "dashboard_widget",
+          outcome: code,
+          target: "shared",
+        }),
+      ).toBe(1);
     });
   });
 

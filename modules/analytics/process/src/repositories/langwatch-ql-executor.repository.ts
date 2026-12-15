@@ -78,8 +78,14 @@ export interface LangWatchQLRouter {
   close(): Promise<void>;
 }
 
+/** Which ClickHouse an executor dials: the shared one, or one organization's own. */
+export type LangWatchQLTarget = "shared" | "private";
+
 /** Runs a statement on one server; a single-server deployment routes every run to it. */
 export abstract class LangWatchQLExecutorRepository implements LangWatchQLRouter {
+  /** The ClickHouse this executor's runs reach; a single-server deployment's is the shared one. */
+  readonly target: LangWatchQLTarget = "shared";
+
   abstract execute(request: LangWatchQLExecutionRequest): Promise<LangWatchQLExecutionResult>;
 
   /**

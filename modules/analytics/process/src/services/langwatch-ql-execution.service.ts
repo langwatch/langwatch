@@ -150,6 +150,7 @@ export class LangWatchQLExecutionService {
 
     const outcome = this.deps.runTelemetry.recordAnswered({
       telemetry,
+      target: run.executor.target,
       rowsReturned: answer.rows.length,
       rowsRead: execution.statistics.rowsRead,
       elapsedMs,

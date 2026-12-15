@@ -21,6 +21,7 @@ import {
   type LangWatchQLExecutionRequest,
   type LangWatchQLExecutionResult,
   LangWatchQLExecutorRepository,
+  type LangWatchQLTarget,
 } from "../../repositories/langwatch-ql-executor.repository.ts";
 import { privateReaderOf } from "../../rules/lwql-private-reader.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
@@ -65,7 +66,7 @@ class RecordingExecutor extends LangWatchQLExecutorRepository {
 
   constructor(
     readonly connection: LangWatchQLConnection,
-    readonly target: string,
+    override readonly target: LangWatchQLTarget,
   ) {
     super();
   }

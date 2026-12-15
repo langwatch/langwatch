@@ -26,6 +26,7 @@ import type { LangWatchQLHydrationService } from "../features/hydration/services
 import {
   type LangWatchQLResultLimits,
   type LangWatchQLRouter,
+  type LangWatchQLTarget,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
@@ -108,6 +109,13 @@ export interface LangWatchQLServiceDependencies {
    */
   readonly releaseFlags?: LangWatchQLFlagLookup;
 }
+
+/** Where a run leaves the ClickHouse its route chose, for the count of a run refused after it. */
+export interface LangWatchQLRunPlacement {
+  target: LangWatchQLTarget;
+}
+
+type LangWatchQLPlacedRun = Readonly<{ placement?: LangWatchQLRunPlacement }>;
 
 export class LangWatchQLService {
   private readonly views: readonly LangWatchQLViewDefinition[];
@@ -322,7 +330,9 @@ export class LangWatchQLService {
   execute({
     project,
     ...input
-  }: LangWatchQLExecuteInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
+  }: LangWatchQLExecuteInput &
+    LangWatchQLEvalGate &
+    LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
     return this.executeForProjects({ ...input, projects: [project] });
   }
 
@@ -418,14 +428,17 @@ export class LangWatchQLService {
     signal,
     telemetry,
     timeBoundExemption,
+    placement,
   }: LangWatchQLProjectSetExecuteInput &
     LangWatchQLEvalGate &
-    LangWatchQLMemberScope): Promise<LangWatchQLQueryResult> {
+    LangWatchQLMemberScope &
+    LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
     const projectIds = projects.map((project) => project.id);
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
     const route = await this.route.admittedRoute({ tenantIds: projectIds });
+    if (placement && route.executor) placement.target = route.executor.target;
     const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",

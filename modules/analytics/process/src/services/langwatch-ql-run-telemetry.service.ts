@@ -1,7 +1,7 @@
 /**
- * Counts every LangWatchQL run by caller and outcome, records its time and the rows it read, and
- * logs a refused or failed one at its fault's level. Metric labels are the caller and the outcome
- * only, never a project, dashboard or widget id, so the series stay few.
+ * Counts every LangWatchQL run by caller, outcome and target (the ClickHouse it ran on), records
+ * its time and the rows it read, and logs a refused or failed one at its fault's level. No metric
+ * label is a project, organisation, dashboard or widget id, so the series stay few.
  * @see modules/dashboard/specs/dashboards-telemetry.feature
  */
 
@@ -15,6 +15,7 @@ import {
   type HistogramHandle,
 } from "@langwatch/observability/metrics";
 
+import type { LangWatchQLTarget } from "../repositories/langwatch-ql-executor.repository.ts";
 import {
   langWatchQLFailureLevel,
   langWatchQLFailureOutcome,
@@ -34,7 +35,8 @@ export class LangWatchQLRunTelemetryService {
       queryHashKey,
       runs: counter({
         name: "lwql_queries_total",
-        description: "LangWatchQL runs by caller and outcome (ok, empty, or the error code)",
+        description:
+          "LangWatchQL runs by caller, outcome (ok, empty, or the error code) and target (shared or private ClickHouse)",
       }),
       duration: histogram({
         name: "lwql_query_duration_seconds",
@@ -64,21 +66,23 @@ export class LangWatchQLRunTelemetryService {
     this.rowsRead = parts.rowsRead;
   }
 
-  /** A run that answered: counted as ok or empty, with its time and the rows it read. */
+  /** A run that answered: counted as ok or empty on its target, with its time and rows read. */
   recordAnswered({
     telemetry,
+    target,
     rowsReturned,
     rowsRead,
     elapsedMs,
   }: {
     telemetry: LangWatchQLRunTelemetry | undefined;
+    target: LangWatchQLTarget;
     rowsReturned: number;
     rowsRead: number;
     elapsedMs: number;
   }): LangWatchQLRunOutcome {
     const caller = langWatchQLTelemetryCaller(telemetry);
     const outcome = rowsReturned > 0 ? "ok" : "empty";
-    this.runs.inc({ caller, outcome });
+    this.runs.inc({ caller, outcome, target });
     this.duration.observe(elapsedMs / 1000, { caller });
     this.rowsRead.observe(rowsRead, { caller });
     return outcome;
@@ -96,22 +100,25 @@ export class LangWatchQLRunTelemetryService {
   }
 
   /**
-   * A run refused or failed anywhere on its way: counted under its error code, and logged at its
-   * fault's level with the projects it ran over, so a failing customer can be found by project.
+   * A run refused or failed anywhere on its way: counted under its error code and the target its
+   * route chose (shared when refused before one was), and logged at its fault's level with the
+   * projects it ran over, so a failing customer can be found by project.
    */
   recordFailed({
     telemetry,
     sql,
     error,
     projectIds = [],
+    target = "shared",
   }: {
     telemetry: LangWatchQLRunTelemetry | undefined;
     sql: string;
     error: unknown;
     projectIds?: readonly string[];
+    target?: LangWatchQLTarget;
   }): void {
     const outcome = langWatchQLFailureOutcome(error);
-    this.runs.inc({ caller: langWatchQLTelemetryCaller(telemetry), outcome });
+    this.runs.inc({ caller: langWatchQLTelemetryCaller(telemetry), outcome, target });
     const fields = langWatchQLTelemetryFields({
       telemetry,
       sql,
