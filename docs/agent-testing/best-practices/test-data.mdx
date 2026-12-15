@@ -51,7 +51,7 @@ Put the tag in a field the test data never sets, such as an `externalRef`, so a 
 
 **Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown.
 
-A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A state over 64 KiB fails the hook.
+A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A Scenario Connector replaces the values of its secrets with `[redacted]` in the state and the changes. A state over 64 KiB fails the hook.
 
 ## Setup and teardown report what changed
 

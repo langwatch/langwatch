@@ -17,7 +17,9 @@ The running example is the same: Anna, a gold customer with a delivered order of
   **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
 </Note>
 
-`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
+
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -211,10 +213,12 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Every record is tagged with the run id, so never create untagged or shared-tag data
+  if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   const created = await createTestData({
     customer: params.customer,
     order: params.order,
-    runId: run.scenarioRunId ?? "unknown-run",
+    runId: run.scenarioRunId,
   });
   const { customer, order } = created;
   return {
@@ -230,7 +234,8 @@ supportAgent.scenario.setup(async (run, params) => {
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed, unless only its changes had the wrong shape; {} when it returned no state
   if (!state) return;
-  return await deleteTestData(state, run.scenarioRunId ?? "unknown-run");
+  if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
+  return await deleteTestData(state, run.scenarioRunId);
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -240,7 +245,7 @@ setInterval(() => {}, 1 << 30);
 ```python agent.py
 import langwatch
 
-from test_data import create_test_data, delete_test_data
+from test_data import ORDER_DEFAULTS, create_test_data, delete_test_data
 
 
 def run_support_agent(order: dict | None) -> str:
@@ -260,13 +265,18 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    # Every record is tagged with the run id, so never create untagged or shared-tag data
+    if not run.scenario_run_id:
+        raise ValueError("No run id: setup creates no test data without one")
+    # Read the total before any record exists, so a bad value leaves no data behind
+    total = float({**ORDER_DEFAULTS, **order}["total"])
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     customer, order = created["customer"], created["order"]
     return {
         # What the judge and the simulated user read: the ids and the facts the criteria check
         "changes": [
             f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
-            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {order['total']}",
+            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
         ],
         "state": created,
     }
@@ -277,7 +287,9 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed, unless only its changes had the wrong shape; {} when it returned no state
     if not state:
         return None
-    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
+    if not run.scenario_run_id:
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    return await delete_test_data(state, run.scenario_run_id)
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C

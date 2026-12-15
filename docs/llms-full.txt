@@ -544,7 +544,7 @@ Put the tag in a field the test data never sets, such as an `externalRef`, so a 
 
 **Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown.
 
-A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A state over 64 KiB fails the hook.
+A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A Scenario Connector replaces the values of its secrets with `[redacted]` in the state and the changes. A state over 64 KiB fails the hook.
 
 ## Setup and teardown report what changed
 
@@ -990,11 +990,14 @@ Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one 
 ```python
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
+        raise ValueError("No run id: setup creates no test data without one")
+    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
             f"Created customer {created['customer']['id']}: {created['customer']['name']}",
-            f"Created order {created['order']['id']}: {created['order']['status']}, total {created['order']['total']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {total:.2f}",
         ],
         "state": created,
     }
@@ -1004,15 +1007,18 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
     if not state:  # None when setup failed, unless only its changes had the wrong shape
         return None
+    if not run.scenario_run_id:  # no tag to match, so delete no record
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
     # delete_test_data reads ids with .get, deletes only records tagged with this run, and returns
     # {"changes": ["Deleted order ord_1", "Skipped customer cus_9: not tagged with this run"]}
-    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
+    return await delete_test_data(state, run.scenario_run_id)
 ```
 
 - The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
-- Return only `changes` and `state`; any other key makes the whole object the state.
+- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: it does not fail the hook, and the judge gets none of the changes.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Tag every record with the run id. With no run id, setup raises and teardown deletes no record and reports that as a change; never fall back to an empty or shared tag.
 - Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
 - Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
 
@@ -33993,7 +33999,9 @@ The running example is the same: Anna, a gold customer with a delivered order of
   **Not yet available:** object and list values in `params` need the TypeScript `langwatch` release after 3.1.0, which is not published yet. The TypeScript SDK up to 3.1.0 drops them, so setup receives no test data and the TypeScript examples do not run on a published version. The Python examples need `langwatch` 2.2.0 or later, which is published.
 </Note>
 
-`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it. The test data module below calls four of its endpoints: `POST /customers`, which must accept an `externalRef` field, and `POST /orders`, each answering with the new record's `id`, and `DELETE /customers/{id}` and `DELETE /orders/{id}`. If yours differ, change the paths and field names in the module.
+`SUPPORT_API_URL` is the base address of your own app's API, the one your agent already uses, and `SUPPORT_API_KEY` is a key for it.
+
+The test data module below calls six of its endpoints. `POST /customers` and `POST /orders` must accept an `externalRef` field and answer with the new record's `id`. `GET /customers/{id}` and `GET /orders/{id}` must return the record with its `externalRef`, which teardown checks. `DELETE /customers/{id}` and `DELETE /orders/{id}` remove it. If yours differ, change the paths and field names in the module.
 
 Install the packages on a first run:
 
@@ -34187,10 +34195,12 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
+  // Every record is tagged with the run id, so never create untagged or shared-tag data
+  if (!run.scenarioRunId) throw new Error("No run id: setup creates no test data without one");
   const created = await createTestData({
     customer: params.customer,
     order: params.order,
-    runId: run.scenarioRunId ?? "unknown-run",
+    runId: run.scenarioRunId,
   });
   const { customer, order } = created;
   return {
@@ -34206,7 +34216,8 @@ supportAgent.scenario.setup(async (run, params) => {
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed, unless only its changes had the wrong shape; {} when it returned no state
   if (!state) return;
-  return await deleteTestData(state, run.scenarioRunId ?? "unknown-run");
+  if (!run.scenarioRunId) return { changes: ["Skipped every delete: the run has no id to match the records' tags against"] };
+  return await deleteTestData(state, run.scenarioRunId);
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -34216,7 +34227,7 @@ setInterval(() => {}, 1 << 30);
 ```python agent.py
 import langwatch
 
-from test_data import create_test_data, delete_test_data
+from test_data import ORDER_DEFAULTS, create_test_data, delete_test_data
 
 
 def run_support_agent(order: dict | None) -> str:
@@ -34236,13 +34247,18 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    # Every record is tagged with the run id, so never create untagged or shared-tag data
+    if not run.scenario_run_id:
+        raise ValueError("No run id: setup creates no test data without one")
+    # Read the total before any record exists, so a bad value leaves no data behind
+    total = float({**ORDER_DEFAULTS, **order}["total"])
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     customer, order = created["customer"], created["order"]
     return {
         # What the judge and the simulated user read: the ids and the facts the criteria check
         "changes": [
             f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
-            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {order['total']}",
+            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
         ],
         "state": created,
     }
@@ -34253,7 +34269,9 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed, unless only its changes had the wrong shape; {} when it returned no state
     if not state:
         return None
-    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
+    if not run.scenario_run_id:
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
+    return await delete_test_data(state, run.scenario_run_id)
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
@@ -34716,7 +34734,9 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+
+If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -34724,6 +34744,7 @@ https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app
 to our support app's API, and paste them into the "Refund support" connector:
 - create a customer: POST ____ , fields for name, email and loyalty tier: ____
 - create an order: POST ____ , field that links it to the customer: ____
+- read a customer / an order, returning its externalRef: GET ____ / ____
 - delete a customer / an order: DELETE ____ / ____
 - a field on customers and orders for a test-run reference (externalRef in the example): ____
 - send the conversation to the agent: POST ____ , field holding the reply: ____
@@ -34774,14 +34795,19 @@ ORDER_DEFAULTS = {"status": "pending", "total": 20}
 class Code:
     def __call__(self, input: dict):
         key = input["idempotencyKey"]
-        run_id = input["run"].get("scenarioRunId", "")
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # every record is tagged with the run id; never create untagged data
+            raise ValueError("No run id: setup creates no test data without one")
         params = input["params"]
 
+        order = {**ORDER_DEFAULTS, **params.get("order", {}), "externalRef": run_id}
+        # Read the total before any record exists, so a bad value leaves no data behind
+        total = float(order["total"])
         customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"], "externalRef": run_id}
+            order["customerId"] = customer["id"]
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:
@@ -34792,7 +34818,7 @@ class Code:
         return {
             "changes": [
                 f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
-                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {order['total']}",
+                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
             ],
             "state": {"customer": customer, "order": order},
         }
@@ -34850,7 +34876,9 @@ def call(method, path):
 
 class Code:
     def __call__(self, input: dict):
-        run_id = input["run"].get("scenarioRunId", "")
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # no tag to match, so delete no record
+            return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
         state = input.get("state") or {}
         changes = []
         for name, path in (("order", "/orders"), ("customer", "/customers")):
@@ -89974,11 +90002,14 @@ Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one 
 ```python
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
+        raise ValueError("No run id: setup creates no test data without one")
+    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
             f"Created customer {created['customer']['id']}: {created['customer']['name']}",
-            f"Created order {created['order']['id']}: {created['order']['status']}, total {created['order']['total']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {total:.2f}",
         ],
         "state": created,
     }
@@ -89988,15 +90019,18 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
     if not state:  # None when setup failed, unless only its changes had the wrong shape
         return None
+    if not run.scenario_run_id:  # no tag to match, so delete no record
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
     # delete_test_data reads ids with .get, deletes only records tagged with this run, and returns
     # {"changes": ["Deleted order ord_1", "Skipped customer cus_9: not tagged with this run"]}
-    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
+    return await delete_test_data(state, run.scenario_run_id)
 ```
 
 - The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
-- Return only `changes` and `state`; any other key makes the whole object the state.
+- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: it does not fail the hook, and the judge gets none of the changes.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Tag every record with the run id. With no run id, setup raises and teardown deletes no record and reports that as a change; never fall back to an empty or shared tag.
 - Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
 - Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
 

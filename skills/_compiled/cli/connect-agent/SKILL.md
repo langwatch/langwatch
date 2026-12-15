@@ -160,11 +160,14 @@ Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one 
 ```python
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    if not run.scenario_run_id:  # every record is tagged with the run id; never create untagged data
+        raise ValueError("No run id: setup creates no test data without one")
+    total = float(order["total"])  # before any record exists, so a bad value leaves no data behind
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id)
     return {
         "changes": [
             f"Created customer {created['customer']['id']}: {created['customer']['name']}",
-            f"Created order {created['order']['id']}: {created['order']['status']}, total {created['order']['total']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {total:.2f}",
         ],
         "state": created,
     }
@@ -174,15 +177,18 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
     if not state:  # None when setup failed, unless only its changes had the wrong shape
         return None
+    if not run.scenario_run_id:  # no tag to match, so delete no record
+        return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
     # delete_test_data reads ids with .get, deletes only records tagged with this run, and returns
     # {"changes": ["Deleted order ord_1", "Skipped customer cus_9: not tagged with this run"]}
-    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
+    return await delete_test_data(state, run.scenario_run_id)
 ```
 
 - The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
-- Return only `changes` and `state`; any other key makes the whole object the state.
+- Return only `changes` and `state`; any other key makes the whole object the state. So does a `changes` that is not a list, such as a single string: it does not fail the hook, and the judge gets none of the changes.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Tag every record with the run id. With no run id, setup raises and teardown deletes no record and reports that as a change; never fall back to an empty or shared tag.
 - Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
 - Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
 

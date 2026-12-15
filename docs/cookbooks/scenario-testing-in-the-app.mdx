@@ -19,7 +19,9 @@ Most of it happens in the platform. One step needs a developer: step 2, where th
 
 ### If your API differs from the example
 
-The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
+The blocks below call `POST /customers`, `POST /orders`, `GET /customers/{id}`, `GET /orders/{id}`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`. Each GET must return the record with its `externalRef`, which teardown checks. The blocks use camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field.
+
+If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
 
 ```text
 Please adapt the Scenario Connector blocks in
@@ -27,6 +29,7 @@ https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app
 to our support app's API, and paste them into the "Refund support" connector:
 - create a customer: POST ____ , fields for name, email and loyalty tier: ____
 - create an order: POST ____ , field that links it to the customer: ____
+- read a customer / an order, returning its externalRef: GET ____ / ____
 - delete a customer / an order: DELETE ____ / ____
 - a field on customers and orders for a test-run reference (externalRef in the example): ____
 - send the conversation to the agent: POST ____ , field holding the reply: ____
@@ -77,14 +80,19 @@ ORDER_DEFAULTS = {"status": "pending", "total": 20}
 class Code:
     def __call__(self, input: dict):
         key = input["idempotencyKey"]
-        run_id = input["run"].get("scenarioRunId", "")
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # every record is tagged with the run id; never create untagged data
+            raise ValueError("No run id: setup creates no test data without one")
         params = input["params"]
 
+        order = {**ORDER_DEFAULTS, **params.get("order", {}), "externalRef": run_id}
+        # Read the total before any record exists, so a bad value leaves no data behind
+        total = float(order["total"])
         customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
         customer.setdefault("email", f"test-{run_id}-customer@example.com")
         customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
         try:
-            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"], "externalRef": run_id}
+            order["customerId"] = customer["id"]
             order["id"] = api("POST", "/orders", order, key + ":order")["id"]
         except Exception:
             try:
@@ -95,7 +103,7 @@ class Code:
         return {
             "changes": [
                 f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
-                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {order['total']}",
+                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {total:.2f}",
             ],
             "state": {"customer": customer, "order": order},
         }
@@ -153,7 +161,9 @@ def call(method, path):
 
 class Code:
     def __call__(self, input: dict):
-        run_id = input["run"].get("scenarioRunId", "")
+        run_id = input["run"].get("scenarioRunId")
+        if not run_id:  # no tag to match, so delete no record
+            return {"changes": ["Skipped every delete: the run has no id to match the records' tags against"]}
         state = input.get("state") or {}
         changes = []
         for name, path in (("order", "/orders"), ("customer", "/customers")):
