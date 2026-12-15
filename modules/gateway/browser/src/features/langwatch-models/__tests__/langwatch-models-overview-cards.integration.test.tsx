@@ -1,0 +1,107 @@
+/**
+ * @vitest-environment jsdom
+ * Spec: modules/gateway/specs/langwatch-models-overview.feature
+ */
+import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
+import { cleanup, screen, within } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { hostedModelPriceOf } from "../model/hosted-model-price.ts";
+import { open } from "./support/overview-fixtures.tsx";
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+
+describe("given an administrator opens the Models overview", () => {
+  /** @scenario "The cards equal the hosted model list" */
+  it("shows one card for each hosted model, in catalogue order, with its name, id and description", () => {
+    open();
+
+    const cards = within(screen.getByTestId("hosted-models")).getAllByTestId(/^hosted-model-/);
+    expect(cards).toHaveLength(LANGWATCH_HOSTED_MODELS.length);
+    LANGWATCH_HOSTED_MODELS.forEach((model, place) => {
+      const card = within(cards[place]!);
+      expect(card.getByText(model.label)).toBeVisible();
+      expect(cards[place]).toHaveTextContent(model.id);
+      expect(card.getByText(model.description)).toBeVisible();
+    });
+  });
+
+  /** @scenario "A price that is an average says it is an average" */
+  it("shows each model's price as the list has it, and says which are averages", () => {
+    open();
+
+    for (const model of LANGWATCH_HOSTED_MODELS) {
+      const card = within(screen.getByTestId(`hosted-model-${model.job}`));
+      const { amounts, per } = hostedModelPriceOf({
+        price: model.listedPrice,
+        today: "2026-12-15",
+      });
+      for (const { amount } of amounts) expect(card.getByText(amount)).toBeVisible();
+      expect(card.getByText(per)).toBeVisible();
+    }
+    for (const job of ["evals", "judge"]) {
+      expect(
+        within(screen.getByTestId(`hosted-model-${job}`)).getByText(
+          "Average per 1M input tokens, output included",
+        ),
+      ).toBeVisible();
+    }
+  });
+
+  /** @scenario "A price not charged yet says when it starts" */
+  it("dates Judge's price for long calls while it is not charged, and drops the date after", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-31T23:59:59Z"), toFake: ["Date"] });
+    open();
+    const note = "Starts 1 January 2027. Costs less until then.";
+    const judge = () => within(screen.getByTestId("hosted-model-judge"));
+    expect(judge().getByText(note)).toBeVisible();
+
+    cleanup();
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    open();
+    expect(judge().queryByText(note)).toBeNull();
+    expect(judge().getByText("from 8,000 input tokens")).toBeVisible();
+  });
+
+  /** @scenario "A model id wraps only after its slash" */
+  it("keeps each part of a model id on one line", () => {
+    open();
+
+    for (const { id, job } of LANGWATCH_HOSTED_MODELS) {
+      const code = screen.getByTestId(`hosted-model-${job}`).querySelector("code")!;
+      const parts = [...code.querySelectorAll("span")];
+      expect(code.textContent).toBe(id);
+      expect(parts.map((part) => part.textContent).join("")).toBe(id);
+      expect(parts.map((part) => part.textContent)).toEqual(id.split(/(?<=\/)/));
+      for (const part of parts) expect(part).toHaveStyle({ whiteSpace: "nowrap" });
+    }
+  });
+
+  /** @scenario "Judge has no API affordance" */
+  it("gives the Judge card no Copy id button and says it is not available through the API", () => {
+    open();
+
+    const judge = within(screen.getByTestId("hosted-model-judge"));
+    expect(judge.queryByRole("button", { name: /Copy .* id/ })).toBeNull();
+    expect(judge.getByText("Used inside LangWatch. Not available through the API.")).toBeVisible();
+    expect(
+      within(screen.getByTestId("hosted-model-instant")).getByRole("button", {
+        name: /Copy .* id/,
+      }),
+    ).toBeVisible();
+  });
+
+  /** @scenario "No credit balance is shown anywhere" */
+  it("shows no credit balance, top-up or zero balance", async () => {
+    open();
+
+    await screen.findByText("Spent this month");
+    expect(screen.queryByTestId("models-credit-slot")).toBeNull();
+    expect(screen.queryByText(/credit|top.?up|balance/i)).toBeNull();
+  });
+});
