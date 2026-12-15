@@ -103,7 +103,7 @@ export interface LangWatchQLServiceDependencies {
   /** Counts each answered run: the instance the app's doors count refused runs on. */
   readonly runTelemetry: Pick<LangWatchQLRunTelemetryService, "recordAnswered" | "fieldsFor">;
   /**
-   * Per-project release flags (`release_lwql_keyed_floor`, `release_lwql_keyed_floor_more_views`,
+   * Per-project release flags (`release_lwql_keyed_floor_more_views`,
    * `release_lwql_require_time_bound`); absent, every one is off.
    */
   readonly releaseFlags?: LangWatchQLFlagLookup;

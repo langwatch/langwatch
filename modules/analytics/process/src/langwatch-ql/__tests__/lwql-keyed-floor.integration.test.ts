@@ -35,7 +35,14 @@ const asTime = (n: number) => `toDateTime64('${at(n)}', 3)`;
 /** Every version's UpdatedAt sits after every anchor, ordered by the version. */
 const updatedAt = (version: number) => at(10 + version / 24);
 
-type Version = { trace: string; occurredAt: number; version: number; name: string; tie?: string };
+type Version = {
+  trace: string;
+  occurredAt: number;
+  version: number;
+  name: string;
+  tie?: string;
+  spans?: number;
+};
 
 /**
  * Tenant A's keys, by the version the latest-in-order dedup keeps: keyed-5 at day 1 (its older
@@ -56,6 +63,9 @@ const TENANT_A_VERSIONS: Version[] = [
   { trace: "keyed-9", occurredAt: 3, version: 1, name: "stale", tie: "1" },
   { trace: "keyed-9", occurredAt: 1, version: 1, name: "latest", tie: "2" },
   { trace: "keyed-10", occurredAt: 2, version: 1, name: "latest" },
+  // Tied on the version and its tie-break, differing in name and spans: neither is the newer.
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-a", spans: 1 },
+  { trace: "tied", occurredAt: 1, version: 1, name: "tied-b", spans: 2 },
   // The trace tenant B also holds: every version before the windows below.
   { trace: "keyed-shared", occurredAt: 0.5, version: 1, name: "stale" },
   { trace: "keyed-shared", occurredAt: 0.6, version: 2, name: "latest" },
@@ -139,7 +149,7 @@ describe("given traces whose anchors move between versions, in two tenants shari
 
   async function seed(tenantId: string, versions: readonly Version[]): Promise<void> {
     // One insert per version, so each stays in its own part for the read to dedup.
-    for (const { trace, occurredAt, version, name, tie } of versions) {
+    for (const { trace, occurredAt, version, name, tie, spans = 0 } of versions) {
       await harness.admin.insert({
         table: `${harness.factDatabase}.trace_summaries`,
         format: "JSONEachRow",
@@ -153,6 +163,7 @@ describe("given traces whose anchors move between versions, in two tenants shari
             CreatedAt: at(occurredAt),
             UpdatedAt: updatedAt(version),
             TraceName: name,
+            SpanCount: spans,
             _retention_days: 0,
           },
         ],
@@ -235,6 +246,24 @@ describe("given traces whose anchors move between versions, in two tenants shari
     });
 
     /** @scenario "The keyed floored twin of traces returns the rows the view returns for every window" */
+    it("returns one of a fully tied key's rows whole, as the view does", async () => {
+      const tied = (from: string) =>
+        selectRows<{ TraceName: string; SpanCount: number }>(
+          asTenantA,
+          `SELECT TraceName, SpanCount FROM ${from} WHERE TraceId = 'tied'`,
+        );
+      const seeded = [
+        { TraceName: "tied-a", SpanCount: 1 },
+        { TraceName: "tied-b", SpanCount: 2 },
+      ];
+
+      for (const rows of [await tied(twin(1)), await tied(`${database}.traces`)]) {
+        expect(rows).toHaveLength(1);
+        expect(seeded).toContainEqual(rows[0]);
+      }
+    });
+
+    /** @scenario "The keyed floored twin of traces returns the rows the view returns for every window" */
     it("floors each side of a self-join by its own bound and returns the view's rows", async () => {
       const sql =
         `SELECT a.TraceId AS id, b.TraceName AS name FROM ${database}.traces AS a ` +
@@ -253,6 +282,40 @@ describe("given traces whose anchors move between versions, in two tenants shari
           finalSql: sql.replaceAll(`${database}.traces`, `${finalTwins}.traces`),
         }),
       ).toMatchObject({ twin: 2, reference: 2, onlyTwin: 0, onlyReference: 0 });
+    });
+  });
+
+  describe("when a statement names its count after the view it reads", () => {
+    /** @scenario "A count named like traces is read through its twin and counts what the view does" */
+    it("is sent to the twin, runs as the restricted identity and counts as the view", async () => {
+      const executor = ClickHouseLangWatchQLExecutorRepository.create({
+        connection: {
+          ...harness.restrictedConnection(),
+          database,
+          tenantSetting: harness.names.tenantSetting,
+        },
+      });
+      const sql = `SELECT count() AS traces FROM traces WHERE OccurredAt >= ${asTime(1.5)}`;
+      const sent = floorLangWatchQLDedup({ sql, database, views: VIEWS, keyedFloor: true });
+      const countOf = async (statement: string) => {
+        const projectIds = [`keyed-floor-named-count-${Date.now()}`];
+        const result = await executor.execute({
+          sql: statement,
+          tenantCapability: TENANT_A.keyHash,
+          projectIds,
+        });
+        return Number(result.rows[0]?.traces);
+      };
+      try {
+        const twinCount = await countOf(sent);
+        const viewCount = await countOf(sql);
+
+        expect(sent).toContain("traces__floor(");
+        expect(viewCount).toBe(4);
+        expect(twinCount).toBe(viewCount);
+      } finally {
+        await executor.close();
+      }
     });
   });
 
