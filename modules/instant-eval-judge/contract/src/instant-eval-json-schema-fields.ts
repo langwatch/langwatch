@@ -69,13 +69,11 @@ export function readJsonSchemaFields(
 }
 
 function findRootRefusal(schema: JsonObject): InstantEvalJsonSchemaRefusal | undefined {
-  const { additionalProperties = true, $schema = DRAFTS[0], $defs, definitions } = schema;
+  const { additionalProperties = true, $schema = DRAFTS[0], $defs = {}, definitions = {} } = schema;
   if (Object.keys(schema).some((key) => !ROOT_KEYWORDS.includes(key))) return "unsupported_keyword";
   if (typeof additionalProperties !== "boolean") return "unsupported_keyword";
   if (hasInvalidText(schema) || typeof $schema !== "string") return "invalid_schema";
-  if ([$defs, definitions].some((one) => one !== undefined && !isJsonObject(one))) {
-    return "invalid_schema";
-  }
+  if (!isJsonObject($defs) || !isJsonObject(definitions)) return "invalid_schema";
   return DRAFTS.includes($schema.replace(/#$/, "")) ? undefined : "unsupported_keyword";
 }
 

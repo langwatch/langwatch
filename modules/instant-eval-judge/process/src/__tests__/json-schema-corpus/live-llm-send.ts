@@ -82,7 +82,7 @@ function verdictOf({ fixture, json }: { fixture: SchemaFixture; json: unknown })
   verdict?: boolean | string;
 } {
   if (fixture.expected.outcome !== "fits") return {};
-  const value = (json as Record<string, unknown>)[fixture.expected.verdictField];
+  const value = verdictOfJson({ json, verdictField: fixture.expected.verdictField });
   return typeof value === "boolean" || typeof value === "string" ? { verdict: value } : {};
 }
 

@@ -84,13 +84,12 @@ function planOf({ fields }: JsonSchemaFields): Plan | InstantEvalJsonSchemaRefus
   if (fields.some(isUnread)) return "number_meaning_unknown";
   if (typeof verdict === "string") return verdict;
   if (!isJsonSchemaVerdictDefined(verdict)) return "verdict_meaning_unknown";
+  const isRequiredConstant = ({ shape, isRequired }: JsonSchemaField) =>
+    isRequired && shape.kind === "constant";
   const isWritten = (field: JsonSchemaField) =>
-    field === verdict ||
-    field === probabilityField ||
-    (field.isRequired && field.shape.kind === "constant");
-  if (fields.some((field) => !isWritten(field) && hasTellingDefault(field))) {
-    return "omitted_default";
-  }
+    field === verdict || field === probabilityField || isRequiredConstant(field);
+  const omitted = fields.filter((field) => !isWritten(field));
+  if (omitted.some(hasTellingDefault)) return "omitted_default";
   return { verdict, probabilityField, written: fields.filter(isWritten) };
 }
 
