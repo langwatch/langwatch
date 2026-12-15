@@ -253,7 +253,10 @@ async function judgeThroughRouter({
   const judged = await service.judge({ projectId: PROJECT_ID, ...input, route: SEARCH_ROUTE });
   return {
     judged,
-    heldAtMost: Math.max(...reserve.mock.calls.map(([{ nanoUsd }]) => nanoUsd)),
+    // What was held before anything was sent: the settle at the end reserves the charge itself.
+    heldAtMost: Math.max(
+      ...reserve.mock.calls.map(([{ nanoUsd, isHeldOnly }]) => (isHeldOnly ? 0 : nanoUsd)),
+    ),
     charged: charged.reduce((total, nanoUsd) => total + nanoUsd, 0),
     routerCalls: router.mock.calls.length,
   };
