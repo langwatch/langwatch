@@ -314,6 +314,24 @@ Feature: Team and private Langy conversations
       Then only that conversation's turn is stopped, and the team conversation's Stop is not sent again
 
     @integration
+    Scenario: A failed Stop for the left first send is kept while that turn still runs
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation while that turn is still running
+      And they press Stop on another conversation's running answer
+      Then the team conversation's Stop is sent again, along with that conversation's
+
+    @integration
+    Scenario: A failed Stop for the left first send is dropped once another turn runs there
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When they open the team conversation while a later turn runs in it
+      And they press Stop on another conversation's running answer
+      Then only that conversation's turn is stopped, and the team conversation's Stop is not sent again
+
+    @integration
     Scenario: A message queued behind the first send stays with it when a page writes a draft
       Given a team member's first message in a new team conversation is still waiting for its id
       And they have queued a message behind it
