@@ -2,6 +2,7 @@ import { toaster } from "@langwatch/browser-host/toaster";
 
 import type { EvaluationsV3Store } from "../../model/experiments-v3/types.ts";
 import { readWorkbenchAccess } from "./use-workbench-access.ts";
+import { useWorkbenchLeaving } from "./use-workbench-leaving.ts";
 
 type RecordData = Record<string, unknown>;
 
@@ -80,27 +81,13 @@ const sendLeftDatasetChanges = async ({
   return failed ? { error: failed.reason } : undefined;
 };
 
-/** The dataset client's writes, set by the screen that holds the dataset hooks. */
-let registeredWrites: DatasetWrites | undefined;
-
 /** The screen hands over the writes the next experiment switch may need. */
-export const registerDatasetWrites = (writes: DatasetWrites): void => {
-  registeredWrites = writes;
-};
-
-/** Saved datasets with writes on their way: their rows are not read into the store meanwhile. */
-const held = new Map<string, number>();
+export const registerDatasetWrites = (writes: DatasetWrites): void =>
+  useWorkbenchLeaving.getState().registerWrites(writes);
 
 /** Whether writes sent on leaving an experiment are still on their way to this dataset. */
-export const isDatasetHeld = (datasetId: string): boolean => held.has(datasetId);
-
-const hold = (datasetIds: string[], on: boolean): void => {
-  for (const id of datasetIds) {
-    const count = (held.get(id) ?? 0) + (on ? 1 : -1);
-    if (count > 0) held.set(id, count);
-    else held.delete(id);
-  }
-};
+export const isDatasetHeld = (datasetId: string): boolean =>
+  (useWorkbenchLeaving.getState().held[datasetId] ?? 0) > 0;
 
 /**
  * Leaving makes the cached rows of its saved datasets old and sends what is queued for them.
@@ -114,7 +101,7 @@ export const flushLeftDatasetChanges = ({
   left: EvaluationsV3Store;
   projectId: string | undefined;
 }): void => {
-  const writes = registeredWrites;
+  const { writes, hold } = useWorkbenchLeaving.getState();
   if (!writes || !projectId) return;
   const savedIds = left.datasets.flatMap((d) =>
     d.type === "saved" && d.datasetId ? [d.datasetId] : [],

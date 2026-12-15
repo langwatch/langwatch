@@ -199,3 +199,9 @@ Feature: Replicating an experiment creates an independent copy
     Given an autosave of an experiment failed with an error that may clear, such as a 503
     When another experiment is opened
     Then the edits are sent to the first experiment
+
+  @unit
+  Scenario: What the editor remembers about leaving is not saved and not undoable
+    Given the editor has counted a load, held a dataset and been handed the dataset writes
+    Then the saved workbench state is unchanged
+    And no undo step was taken

@@ -33,6 +33,7 @@ import {
   useWorkbenchAccess,
   useWorkbenchAccessRefusal,
 } from "./use-workbench-access.ts";
+import { useWorkbenchLeaving } from "./use-workbench-leaving.ts";
 
 const AUTOSAVE_DEBOUNCE_MS = 1500; // Wait 1.5s after last change before saving
 
@@ -274,9 +275,6 @@ type SavedExperiment = { id: string; slug: string; version: number; name?: strin
 /** An experiment's store as it was left, and how many loads the store had had by then. */
 type PinnedStore = { store: EvaluationsV3Store; loads: number };
 
-/** Loads taken into the store so far: an answer to a save pinned before a load is not for it. */
-let storeLoads = 0;
-
 /** The last save sent for an experiment and the version it was acknowledged at, if it was. */
 type LastSent = { id: string; version: number; snapshot: string };
 
@@ -290,7 +288,7 @@ type SaveWorkbench = (input: {
 /** Whether a save's experiment is still the open one, and for a pinned save, not reloaded. */
 const stillOpen = (sentFor: string, pinned: PinnedStore | undefined) => (): boolean =>
   useEvaluationsV3Store.getState().experimentId === sentFor &&
-  (!pinned || pinned.loads === storeLoads);
+  (!pinned || pinned.loads === useWorkbenchLeaving.getState().loads);
 
 /**
  * A lost save (network, 5xx) is not on the server: what it carried is still to be sent. A
@@ -403,11 +401,11 @@ const withoutFirst = (items: string[], item: string): string[] => {
 /** The experiments with a save queued or running, and how to count one until it settles. */
 const useSavingIds = () => {
   const [savingIds, setSavingIds] = useState<string[]>([]);
-  const holdSaving = useCallback((id: string | undefined): (() => void) => {
+  const holdSaving = (id: string | undefined): (() => void) => {
     if (!id) return () => undefined;
     setSavingIds((ids) => [...ids, id]);
     return () => setSavingIds((ids) => withoutFirst(ids, id));
-  }, []);
+  };
   return { savingIds, holdSaving };
 };
 
@@ -428,7 +426,7 @@ const loadExperimentIntoStore = (data: {
   version: number;
   workbenchState?: unknown;
 }): void => {
-  storeLoads += 1;
+  useWorkbenchLeaving.getState().countLoad();
   const store = useEvaluationsV3Store.getState();
   if (store.experimentId !== data.id) {
     store.reset();
@@ -726,17 +724,15 @@ export const useAutosaveEvaluationsV3 = () => {
   const saveNow = useCallback(() => queueSave(), [queueSave]);
 
   /** Edits made since the last save go to the experiment being left, not into the next one. */
-  const leaveExperiment = useCallback(
-    (left: EvaluationsV3Store) => {
-      // Dataset edits wait out their own debounce, which the reset below would cancel.
-      flushLeftDatasetChanges({ left, projectId: project?.id });
-      const snapshot = JSON.stringify(buildPersistedState(left));
-      // Not what the server has, and not what a save already on its way carries.
-      const known = [lastSavedRef.current, lastSentRef.current?.snapshot];
-      if (!known.includes(snapshot)) void queueSave({ store: left, loads: storeLoads });
-    },
-    [queueSave, project?.id],
-  );
+  const leaveExperiment = (left: EvaluationsV3Store) => {
+    // Dataset edits wait out their own debounce, which the reset below would cancel.
+    flushLeftDatasetChanges({ left, projectId: project?.id });
+    const snapshot = JSON.stringify(buildPersistedState(left));
+    // Not what the server has, and not what a save already on its way carries.
+    const known = [lastSavedRef.current, lastSentRef.current?.snapshot];
+    const loads = useWorkbenchLeaving.getState().loads;
+    if (!known.includes(snapshot)) void queueSave({ store: left, loads });
+  };
 
   const { routerSlug, shouldLoadExisting, existingExperiment, loadedSlugRef } = useWorkbenchLoad({
     experimentSlug,
