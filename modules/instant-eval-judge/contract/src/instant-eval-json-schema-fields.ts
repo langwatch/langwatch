@@ -70,7 +70,8 @@ export function readJsonSchemaFields(
 
 function findRootRefusal(schema: JsonObject): InstantEvalJsonSchemaRefusal | undefined {
   const { additionalProperties = true, $schema = DRAFTS[0], $defs = {}, definitions = {} } = schema;
-  if (Object.keys(schema).some((key) => !ROOT_KEYWORDS.includes(key))) return "unsupported_keyword";
+  const unread = Object.keys(schema).filter((key) => !ROOT_KEYWORDS.includes(key));
+  if (unread.length > 0) return "unsupported_keyword";
   if (typeof additionalProperties !== "boolean") return "unsupported_keyword";
   if (hasInvalidText(schema) || typeof $schema !== "string") return "invalid_schema";
   if (!isJsonObject($defs) || !isJsonObject(definitions)) return "invalid_schema";
