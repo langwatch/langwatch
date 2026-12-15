@@ -44,6 +44,13 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And the gateway writes no dispatch spend row for the call
 
   @unit
+  Scenario: A System One call's spend row stores the output tokens its answer reports
+    When a System One call is answered and its usage reports 3 output tokens
+    Then the priced fact carries 3 output tokens beside its input tokens
+    And the gateway's ledger row stores 3 output tokens
+    And the price is unchanged, since the call is priced on its input tokens
+
+  @unit
   Scenario: A System One call counts toward Instant Evals usage like any judgement
     Given the organization has used its free Instant Evals budget and no subscription prices Instant Evals
     When the client POSTs /v1/systemone
