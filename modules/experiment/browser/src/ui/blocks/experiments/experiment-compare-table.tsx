@@ -19,6 +19,9 @@ import { PanelTable } from "./panel-table.tsx";
 
 const NOT_REPORTED = "Not reported";
 
+/** Plain sentence-case headings: the design system's table heads are small capitals. */
+const PLAIN = { textTransform: "none", letterSpacing: "normal" } as const;
+
 function Value({ children }: { children: ReactNode }) {
   return (
     <Text as="span" fontVariantNumeric="tabular-nums">
@@ -46,7 +49,7 @@ function ScoreCell({ row, column }: { row: CompareScoreRow; column: CompareColum
 function ScoreRow({ row, columns }: { row: CompareScoreRow; columns: CompareColumn[] }) {
   return (
     <Table.Row>
-      <Table.ColumnHeader scope="row" fontWeight="normal" whiteSpace="normal">
+      <Table.ColumnHeader scope="row" fontWeight="normal" whiteSpace="normal" {...PLAIN}>
         {row.metric.label}{" "}
         <Text as="span" color="fg.muted">
           {metricNoun(row.metric)}
@@ -65,15 +68,24 @@ function FactRow({
   label,
   columns,
   render,
+  last,
 }: {
   label: string;
+  /** The table's last row: no rule under its label either. */
+  last?: boolean;
   columns: CompareColumn[];
   /** The cell's content, or undefined when the run does not say. */
   render: (column: CompareColumn) => ReactNode | undefined;
 }) {
   return (
     <Table.Row>
-      <Table.ColumnHeader scope="row" fontWeight="normal" whiteSpace="normal">
+      <Table.ColumnHeader
+        scope="row"
+        fontWeight="normal"
+        whiteSpace="normal"
+        borderBottomWidth={last ? 0 : undefined}
+        {...PLAIN}
+      >
         {label}
       </Table.ColumnHeader>
       {columns.map((column) => {
@@ -121,14 +133,14 @@ export function ExperimentCompareTable({
 }) {
   const scores = [...(rows.primary ? [rows.primary] : []), ...rows.others];
   return (
-    <PanelTable aria-label="Experiments side by side">
+    <PanelTable aria-label="Experiments side by side" tableLayout="fixed" width="full">
       <Table.Header>
         <Table.Row>
-          <Table.ColumnHeader>
+          <Table.ColumnHeader width="220px">
             <VisuallyHidden>Measure</VisuallyHidden>
           </Table.ColumnHeader>
           {columns.map((column) => (
-            <Table.ColumnHeader key={column.id} verticalAlign="top" minWidth="140px">
+            <Table.ColumnHeader key={column.id} verticalAlign="top" {...PLAIN}>
               <ExperimentCompareHead column={column} href={hrefOf(column.id)} nowMs={nowMs} />
             </Table.ColumnHeader>
           ))}
@@ -141,7 +153,7 @@ export function ExperimentCompareTable({
         <FactRow label="Cost" columns={columns} render={costOf} />
         <FactRow label="Latency per item" columns={columns} render={latencyOf} />
         <FactRow label="Items" columns={columns} render={itemsOf} />
-        <FactRow label="Dataset" columns={columns} render={(column) => column.dataset.name} />
+        <FactRow label="Dataset" columns={columns} render={(column) => column.dataset.name} last />
       </Table.Body>
     </PanelTable>
   );
