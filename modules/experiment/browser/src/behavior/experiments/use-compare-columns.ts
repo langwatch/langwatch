@@ -8,13 +8,12 @@ import type { ExperimentListRow } from "../../model/experiments/experiment-list-
 import { experimentApi } from "../experiment-api.ts";
 
 /** A workbench experiment names its dataset in its setup, which the list row does not carry. */
-const needsSetup = (row: ExperimentListRow) =>
-  row.type === "EVALUATIONS_V3" && !row.dataset && row.runsSummary.count > 0;
+const needsSetup = (row: ExperimentListRow) => row.type === "EVALUATIONS_V3" && !row.dataset;
 
 /**
  * One column per picked experiment: its runs (summaries, no items) and, for a workbench
- * experiment with no listed dataset, its setup. Two reads at most per experiment, both here.
- * Opening reads the runs again, so a column is never older than the moment it was opened.
+ * experiment with no listed dataset, its setup. The runs are read whatever the list row says: a
+ * pick may be older than its first run. `retry` reads again what failed for one experiment.
  */
 export function useCompareColumns({
   projectId,
@@ -22,17 +21,12 @@ export function useCompareColumns({
 }: {
   projectId: string;
   experiments: ExperimentListRow[];
-}): CompareColumn[] {
+}): { columns: CompareColumn[]; retry: (id: string) => void } {
   const runs = experimentApi.useQueries((t) =>
     experiments.map((row) =>
       t.experiments.getExperimentBatchEvaluationRuns(
         { projectId, experimentId: row.id },
-        {
-          enabled: row.runsSummary.count > 0,
-          refetchOnWindowFocus: false,
-          retry: false,
-          staleTime: 0,
-        },
+        { refetchOnWindowFocus: false, retry: false, staleTime: 0 },
       ),
     ),
   );
@@ -44,16 +38,26 @@ export function useCompareColumns({
       ),
     ),
   );
-  return experiments.map((row, at) => {
+  const columns = experiments.map((row, at) => {
     const run = runs[at]!;
     const setup = setups[at]!;
     const column = compareColumnOf({
       experiment: row,
       runs: run.data ? runsOldestFirst(run.data.runs) : undefined,
       failed: run.isError && !run.data,
+      setupFailed: needsSetup(row) && setup.isError && !setup.data,
       dataset: compareDatasetOf({ row, setup: setup.data?.workbenchState }),
     });
     const settingUp = needsSetup(row) && setup.isPending;
-    return settingUp && column.state === "ready" ? { ...column, state: "loading" } : column;
+    return settingUp && column.state === "ready"
+      ? { ...column, state: "loading" as const }
+      : column;
   });
+  const retry = (id: string) => {
+    const at = experiments.findIndex((row) => row.id === id);
+    if (at < 0) return;
+    if (runs[at]!.isError) void runs[at]!.refetch();
+    if (setups[at]!.isError) void setups[at]!.refetch();
+  };
+  return { columns, retry };
 }

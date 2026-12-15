@@ -80,7 +80,8 @@ function ScoreRow({ row, columns }: { row: CompareScoreRow; columns: CompareColu
   return (
     <Table.Row>
       <Table.ColumnHeader scope="row" whiteSpace="normal">
-        {row.metric.label}{" "}
+        {row.metric.label}
+        {row.ambiguous ? ` (${row.metric.evaluatorId})` : ""}{" "}
         <Text as="span" color="fg.muted">
           {metricNoun(row.metric)}
         </Text>
@@ -156,11 +157,13 @@ export function ExperimentCompareTable({
   rows,
   hrefOf,
   nowMs,
+  onRetry,
 }: {
   columns: CompareColumn[];
   rows: CompareRows;
   hrefOf: (id: string) => string;
   nowMs: number;
+  onRetry: (id: string) => void;
 }) {
   const scores = [...(rows.primary ? [rows.primary] : []), ...rows.others];
   return (
@@ -180,7 +183,12 @@ export function ExperimentCompareTable({
             </Table.ColumnHeader>
             {columns.map((column) => (
               <Table.ColumnHeader key={column.id}>
-                <ExperimentCompareHead column={column} href={hrefOf(column.id)} nowMs={nowMs} />
+                <ExperimentCompareHead
+                  column={column}
+                  href={hrefOf(column.id)}
+                  nowMs={nowMs}
+                  onRetry={() => onRetry(column.id)}
+                />
               </Table.ColumnHeader>
             ))}
           </Table.Row>

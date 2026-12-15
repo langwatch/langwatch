@@ -52,4 +52,45 @@ describe("compareRowsOf", () => {
     expect(rows.primary?.metric.kind).toBe("score");
     expect(rows.primary?.verdict).toBeUndefined();
   });
+
+  /** @scenario Two scorers with one name are never merged */
+  it("ranks neither of two same-named scorers against a single one", () => {
+    const rows = compareRowsOf([
+      withScorers("a", {
+        p: { name: "quality", passed: 0.9 },
+        q: { name: "quality", passed: 0.5 },
+      }),
+      withScorers("b", { z: { name: "quality", passed: 0.4 } }),
+    ]);
+    expect(rows.primary).toBeUndefined();
+    expect(rows.others).toHaveLength(3);
+    expect(rows.others.every((row) => row.verdict === undefined)).toBe(true);
+  });
+
+  /** @scenario No Best badge while a column is loading */
+  it("carries no verdict when ranking is held back, with the numbers kept", () => {
+    const rows = compareRowsOf(
+      [
+        withScorers("a", { c: { name: "correct", passed: 0.9 } }),
+        withScorers("b", { c: { name: "correct", passed: 0.5 } }),
+      ],
+      { rank: false },
+    );
+    expect(rows.primary?.verdict).toBeUndefined();
+    expect(rows.primary?.values).toEqual({ a: 90, b: 50 });
+  });
+
+  /** @scenario Two scorers with one name are never merged */
+  it("ranks neither of two same-named scorers even when both experiments carry both", () => {
+    const pair = (a: number, b: number) => ({
+      p: { name: "quality", passed: a },
+      q: { name: "quality", passed: b },
+    });
+    const rows = compareRowsOf([
+      withScorers("a", pair(0.9, 0.5)),
+      withScorers("b", pair(0.4, 0.8)),
+    ]);
+    expect(rows.primary).toBeUndefined();
+    expect(rows.others.every((row) => row.verdict === undefined && row.ambiguous)).toBe(true);
+  });
 });

@@ -10,7 +10,9 @@ export type CompareScoreRow = {
   values: Record<string, number | undefined>;
   /** Every column reports it. */
   shared: boolean;
-  /** Only a shared pass rate carries a verdict. */
+  /** Two scorers of one run share the label: shown apart by id, never ranked. */
+  ambiguous: boolean;
+  /** Only a shared pass rate carries a verdict, and never an ambiguous one. */
   verdict: CompareVerdict | undefined;
 };
 
@@ -25,7 +27,10 @@ export type CompareRows = {
 const byKind = (metric: ListMetric) => (metric.kind === "passRate" ? 0 : 1);
 
 /** Every scorer the ready columns report, pass rates first, each by name. */
-export function compareRowsOf(ready: CompareColumn[]): CompareRows {
+export function compareRowsOf(
+  ready: CompareColumn[],
+  { rank = true }: { rank?: boolean } = {},
+): CompareRows {
   const metrics = new Map<string, ListMetric>();
   for (const column of ready) {
     for (const [key, score] of Object.entries(column.scores)) metrics.set(key, score.metric);
@@ -33,19 +38,21 @@ export function compareRowsOf(ready: CompareColumn[]): CompareRows {
   const rows = [...metrics.entries()]
     .toSorted(([, a], [, b]) => byKind(a) - byKind(b) || a.label.localeCompare(b.label))
     .map(([key, metric]): CompareScoreRow => {
+      const ambiguous = ready.some((column) => column.scores[key]?.ambiguous === true);
       const shared = ready.every((column) => column.scores[key] !== undefined);
       return {
         key,
         metric,
         values: Object.fromEntries(ready.map((column) => [column.id, column.scores[key]?.value])),
         shared,
+        ambiguous,
         verdict:
-          shared && metric.kind === "passRate"
+          rank && shared && !ambiguous && metric.kind === "passRate"
             ? verdictOf({ columns: ready, scoreKey: key })
             : undefined,
       };
     });
-  const primary = rows.find((row) => row.shared);
+  const primary = rows.find((row) => row.shared && !row.ambiguous);
   return {
     primary,
     others: rows.filter((row) => row !== primary),

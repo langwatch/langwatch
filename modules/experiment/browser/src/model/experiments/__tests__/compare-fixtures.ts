@@ -23,6 +23,8 @@ export type RunSpec = {
   repeat?: number;
   finished?: boolean;
   stopped?: boolean;
+  /** A stopped run that also carries a finish time. */
+  stoppedAndFinished?: boolean;
   cost?: number;
   latency?: number;
   evaluators?: Record<string, EvaluatorSpec>;
@@ -35,7 +37,7 @@ export function runOf(spec: RunSpec = {}): ExperimentRun {
   const n = spec.n ?? 1;
   const items = spec.items ?? 200;
   const evaluators = spec.evaluators ?? { correct: { name: "correct", passed: 0.8 } };
-  const finished = spec.finished ?? !spec.stopped;
+  const finished = spec.finished ?? (!spec.stopped || !!spec.stoppedAndFinished);
   return {
     experimentId: "e",
     runId: `r${n}`,
@@ -44,7 +46,7 @@ export function runOf(spec: RunSpec = {}): ExperimentRun {
       createdAt: n * 1000,
       updatedAt: n * 1000 + 500,
       finishedAt: finished ? n * 1000 + 600 : null,
-      stoppedAt: spec.stopped ? n * 1000 + 600 : null,
+      stoppedAt: spec.stopped || spec.stoppedAndFinished ? n * 1000 + 600 : null,
     },
     progress: spec.progress ?? items,
     total: items,

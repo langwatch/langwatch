@@ -192,3 +192,39 @@ Feature: The experiments list compares several experiments side by side
     Given three ticked experiments, some of them ticked on another page
     When one of them is deleted
     Then the bar counts two and the comparison has no column for it
+
+  @unit
+  Scenario: A stopped run is never the finished one
+    Given an experiment whose newest run carries both a stop and a finish time and an earlier run finished
+    When its column is read
+    Then it shows the earlier run
+
+  @integration
+  Scenario: A pick made before the first run shows its run
+    Given an experiment ticked while the list said it had no runs, which has run since
+    When I open the comparison
+    Then its column shows the run, from the list's latest copy of the experiment
+
+  @integration
+  Scenario: A failed setup read is a failure, not an unrecorded dataset
+    Given a workbench experiment whose setup cannot be read
+    When I open the comparison
+    Then its column says it could not load its setup and offers Retry, and the dataset is not called unrecorded
+
+  @integration
+  Scenario: A failed read can be retried in its column
+    Given an experiment whose runs cannot be read
+    When I press Retry in its column
+    Then its numbers appear
+
+  @unit
+  Scenario: Two scorers with one name are never merged
+    Given a run whose two scorers share a name, beside an experiment with one scorer of that name
+    When the rows are read
+    Then both are listed with their ids and none is ranked
+
+  @integration
+  Scenario: No Best badge while a column is loading
+    Given three experiments of which one is still loading
+    When I open the comparison
+    Then the numbers of the other two show and nobody is marked Best

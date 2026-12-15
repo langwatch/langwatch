@@ -28,13 +28,15 @@ export function ExperimentCompareView({
   experiments: ExperimentListRow[];
   onBack: () => void;
 }) {
-  const columns = useCompareColumns({ projectId, experiments });
+  const { columns, retry } = useCompareColumns({ projectId, experiments });
   const nowMs = useMinuteClock();
   const heading = useRef<HTMLHeadingElement>(null);
   // Opening moves focus here, so the keyboard lands on the comparison, not on the list behind it.
   useEffect(() => heading.current?.focus(), []);
   const ready = columns.filter((column) => column.state === "ready");
-  const rows = compareRowsOf(ready);
+  const loading = columns.some((column) => column.state === "loading");
+  // While a column is still on its way a verdict could change: the numbers show, nobody is crowned.
+  const rows = compareRowsOf(ready, { rank: !loading });
   const byId = new Map(experiments.map((row) => [row.id, row]));
   return (
     <Box width="full">
@@ -52,13 +54,12 @@ export function ExperimentCompareView({
               Back to experiments
             </Button>
           </HStack>
-          {columns.some((column) => column.state === "loading") ? null : (
-            <ExperimentCompareNotice summary={compareSummaryOf({ ready, rows })} />
-          )}
+          {loading ? null : <ExperimentCompareNotice summary={compareSummaryOf({ ready, rows })} />}
           <ExperimentCompareTable
             columns={columns}
             rows={rows}
             nowMs={nowMs}
+            onRetry={retry}
             hrefOf={(id) => experimentPathOf({ projectSlug, experiment: byId.get(id)! })}
           />
         </VStack>

@@ -18,6 +18,8 @@ export type CompareScore = {
   value: number;
   /** Items the scorer passed or failed; undefined when the server did not count them. */
   decided?: number;
+  /** Another scorer of the same run has this name, so the two cannot be told apart by it. */
+  ambiguous?: boolean;
 };
 
 export type CompareColumnState = "ready" | "loading" | "failed" | "no-runs" | "no-finished-run";
@@ -59,15 +61,22 @@ function scoresOf(run: ExperimentRun): Record<string, CompareScore> {
   const passRated = new Set(
     metrics.filter((metric) => metric.kind === "passRate").map((metric) => metric.evaluatorId),
   );
-  for (const metric of metrics) {
-    if (metric.kind === "score" && passRated.has(metric.evaluatorId)) continue;
+  const shown = metrics.filter(
+    (metric) => !(metric.kind === "score" && passRated.has(metric.evaluatorId)),
+  );
+  const named = Object.groupBy(shown, scoreKeyOf);
+  for (const metric of shown) {
     const value = pooledValue({ run, metric });
     if (value === undefined) continue;
+    const ambiguous = (named[scoreKeyOf(metric)]?.length ?? 0) > 1;
     const decided = run.summary.evaluations[metric.evaluatorId]?.decidedItems;
-    scores[scoreKeyOf(metric)] = {
+    // Two scorers with one name are told apart by their id and matched with nothing else.
+    const key = ambiguous ? `${scoreKeyOf(metric)}:${metric.evaluatorId}` : scoreKeyOf(metric);
+    scores[key] = {
       metric,
       value,
       ...(metric.kind === "passRate" && decided !== undefined ? { decided } : {}),
+      ...(ambiguous ? { ambiguous } : {}),
     };
   }
   return scores;
@@ -75,7 +84,9 @@ function scoresOf(run: ExperimentRun): Record<string, CompareScore> {
 
 /** The newest run that finished; a stopped or running one says nothing a person can rank on. */
 export function latestFinishedRun(runs: ExperimentRun[]): ExperimentRun | undefined {
-  return runs.findLast((run) => run.timestamps.finishedAt != null);
+  return runs.findLast(
+    (run) => run.timestamps.finishedAt != null && run.timestamps.stoppedAt == null,
+  );
 }
 
 const idle = (row: ExperimentListRow) => ({
@@ -97,20 +108,25 @@ export function compareColumnOf({
   experiment,
   runs: fetched,
   failed,
+  setupFailed = false,
   dataset,
 }: {
   experiment: ExperimentListRow;
   runs: ExperimentRun[] | undefined;
   failed: boolean;
+  /** The workbench setup that names the dataset could not be read. */
+  setupFailed?: boolean;
   dataset: CompareDataset;
 }): CompareColumn {
   const base = { ...idle(experiment), dataset };
   const summary = listedSummaryOf(experiment);
-  if (summary.count === 0) return { ...base, state: "no-runs" };
   if (failed) return { ...base, state: "failed" };
-  const runs = runsOldestFirst(fetched ?? []);
-  if (!fetched || !runsAreFresh({ runs, runsSummary: summary }))
-    return { ...base, state: "loading" };
+  // The list row may be older than the runs (picked before the first run): the runs decide.
+  if (!fetched) return { ...base, state: "loading" };
+  if (fetched.length === 0) return { ...base, state: "no-runs" };
+  if (setupFailed) return { ...base, state: "setup-failed" };
+  const runs = runsOldestFirst(fetched);
+  if (!runsAreFresh({ runs, runsSummary: summary })) return { ...base, state: "loading" };
   const run = latestFinishedRun(runs);
   if (!run) return { ...base, state: "no-finished-run" };
   const targets = run.targets?.length ?? 0;

@@ -1,11 +1,12 @@
 import { Link } from "@langwatch/browser-host/link";
-import { Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
+import { Button, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 
 import type { CompareColumn } from "../../../model/experiments/experiment-compare-column.ts";
 import { shortDay } from "../../../model/experiments/experiment-list-row.ts";
 
 const STATE_TEXT: Record<Exclude<CompareColumn["state"], "ready" | "loading">, string> = {
   failed: "Could not load its runs",
+  "setup-failed": "Could not load its setup",
   "no-runs": "No runs yet",
   "no-finished-run": "No finished run",
 };
@@ -15,10 +16,12 @@ export function ExperimentCompareHead({
   column,
   href,
   nowMs,
+  onRetry,
 }: {
   column: CompareColumn;
   href: string;
   nowMs: number;
+  onRetry: () => void;
 }) {
   return (
     <VStack align="start" gap={0} minWidth={0}>
@@ -46,6 +49,11 @@ export function ExperimentCompareHead({
         <Text textStyle="caption" color="fg.muted" fontWeight="normal">
           {STATE_TEXT[column.state]}
         </Text>
+      )}
+      {(column.state === "failed" || column.state === "setup-failed") && (
+        <Button size="xs" variant="outline" onClick={onRetry}>
+          Retry
+        </Button>
       )}
     </VStack>
   );

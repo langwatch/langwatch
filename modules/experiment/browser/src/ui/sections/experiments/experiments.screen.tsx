@@ -26,6 +26,7 @@ import { useExperimentSelection } from "../../../behavior/experiments/use-experi
 import { useNarrowedExperiments } from "../../../behavior/experiments/use-narrowed-experiments.ts";
 import { useVisibleExperiments } from "../../../behavior/experiments/use-visible-experiments.ts";
 import { SetupWithAgentButton } from "../../../behavior/lent-setup-with-agent-button.tsx";
+import { refreshedPicks } from "../../../model/experiments/experiment-compare-selection.ts";
 import { kindOptions } from "../../../model/experiments/experiment-list-filter.ts";
 import { NARROWED_PAGE_SIZE } from "../../../model/experiments/experiment-list-pages.ts";
 import {
@@ -171,7 +172,7 @@ export function ExperimentsPage() {
       <ExperimentCompareView
         projectId={project.id}
         projectSlug={project.slug}
-        experiments={selection.selected}
+        experiments={refreshedPicks({ picks: selection.selected, listed: loaded ?? [] })}
         onBack={compare.close}
       />
     );

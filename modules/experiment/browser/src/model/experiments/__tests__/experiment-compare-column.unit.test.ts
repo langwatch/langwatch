@@ -115,4 +115,97 @@ describe("compareColumnOf", () => {
     expect(column.scores["passRate:correct"]?.decided).toBe(180);
     expect(column.scores["score:similarity"]?.decided).toBeUndefined();
   });
+
+  /** @scenario A stopped run is never the finished one */
+  it("skips a stopped run even when it carries a finish time", () => {
+    const runs = [runOf({ n: 1 }), runOf({ n: 2, stoppedAndFinished: true })];
+    const column = compareColumnOf({
+      experiment: rowOf({ id: "a", runs }),
+      runs,
+      failed: false,
+      dataset: NO_DATASET,
+    });
+    expect(column.runNumber).toBe(1);
+    expect(column.newerRunNotFinished).toBe(true);
+  });
+
+  /** @scenario A pick made before the first run shows its run */
+  it("reads the runs it was given when the list row still says no runs", () => {
+    const runs = [runOf({ n: 1 })];
+    const stale = { ...rowOf({ id: "a", runs }), runsSummary: { count: 0, latestRun: {} } };
+    const column = compareColumnOf({
+      experiment: stale as never,
+      runs,
+      failed: false,
+      dataset: NO_DATASET,
+    });
+    expect(column.state).toBe("ready");
+  });
+
+  /** @scenario A pick made before the first run shows its run */
+  it("is loading, not empty, while the runs of a row that said none are on their way", () => {
+    const stale = {
+      ...rowOf({ id: "a", runs: [runOf()] }),
+      runsSummary: { count: 0, latestRun: {} },
+    };
+    const column = compareColumnOf({
+      experiment: stale as never,
+      runs: undefined,
+      failed: false,
+      dataset: NO_DATASET,
+    });
+    expect(column.state).toBe("loading");
+  });
+
+  it("says no runs when the runs came back empty", () => {
+    const empty = {
+      ...rowOf({ id: "a", runs: [runOf()] }),
+      runsSummary: { count: 0, latestRun: {} },
+    };
+    const column = compareColumnOf({
+      experiment: empty as never,
+      runs: [],
+      failed: false,
+      dataset: NO_DATASET,
+    });
+    expect(column.state).toBe("no-runs");
+  });
+
+  /** @scenario A failed setup read is a failure, not an unrecorded dataset */
+  it("is a setup failure when the setup could not be read", () => {
+    const runs = [runOf()];
+    const column = compareColumnOf({
+      experiment: rowOf({ id: "a", runs }),
+      runs,
+      failed: false,
+      setupFailed: true,
+      dataset: NO_DATASET,
+    });
+    expect(column.state).toBe("setup-failed");
+  });
+
+  /** @scenario Two scorers with one name are never merged */
+  it("keeps two same-named scorers of one run apart and marks them ambiguous", () => {
+    const column = columnOf({
+      id: "a",
+      run: runOf({
+        evaluators: {
+          p: { name: "quality", passed: 0.9 },
+          q: { name: "quality", passed: 0.5 },
+        },
+      }),
+    });
+    expect(Object.keys(column.scores)).toHaveLength(2);
+    expect(Object.values(column.scores).every((score) => score.ambiguous)).toBe(true);
+    expect(
+      Object.values(column.scores)
+        .map((score) => score.value)
+        .toSorted((a, b) => a - b),
+    ).toEqual([50, 90]);
+  });
+
+  it("leaves a scorer with a unique name unmarked", () => {
+    const column = columnOf({ id: "a", run: runOf() });
+    expect(Object.values(column.scores).some((score) => score.ambiguous)).toBe(false);
+  });
 });

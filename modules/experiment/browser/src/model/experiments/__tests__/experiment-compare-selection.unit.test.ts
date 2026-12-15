@@ -1,7 +1,7 @@
 /** @see modules/experiment/specs/experiment-compare-page.feature */
 import { describe, expect, it } from "vitest";
 
-import { MAX_COMPARED, toggledSelection } from "../experiment-compare-selection.ts";
+import { MAX_COMPARED, refreshedPicks, toggledSelection } from "../experiment-compare-selection.ts";
 import { rowOf, runOf } from "./compare-fixtures.ts";
 
 const rows = Array.from({ length: 7 }, (_, at) => rowOf({ id: `e${at}`, runs: [runOf()] }));
@@ -23,5 +23,18 @@ describe("toggledSelection", () => {
   it("lets a ticked row be unticked while the pick is full", () => {
     const five = rows.slice(0, MAX_COMPARED);
     expect(toggledSelection({ selected: five, row: rows[0]! })).toHaveLength(4);
+  });
+
+  /** @scenario A pick made before the first run shows its run */
+  it("takes each pick from the list's fresh row and keeps the ones the list no longer shows", () => {
+    const picked = [rows[0]!, rows[1]!];
+    const fresh = { ...rows[0]!, name: "Renamed" };
+    const refreshed = refreshedPicks({ picks: picked, listed: [fresh, rows[2]!] });
+    expect(refreshed.map((row) => row.name)).toEqual(["Renamed", rows[1]!.name]);
+  });
+
+  it("hands back the same picks when nothing changed, so a render does not churn", () => {
+    const picked = [rows[0]!];
+    expect(refreshedPicks({ picks: picked, listed: [rows[0]!] })).toBe(picked);
   });
 });

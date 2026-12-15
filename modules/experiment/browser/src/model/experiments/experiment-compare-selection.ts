@@ -22,3 +22,20 @@ export function toggledSelection({
   }
   return isFull(selected) ? selected : [...selected, row];
 }
+
+/**
+ * The picks with each row replaced by the list's latest copy of it, so a pick made before an
+ * experiment's first run does not stay stale. A pick the list does not show (another page, a
+ * search) stays as it was.
+ */
+export function refreshedPicks({
+  picks,
+  listed,
+}: {
+  picks: ExperimentListRow[];
+  listed: ExperimentListRow[];
+}): ExperimentListRow[] {
+  const latest = new Map(listed.map((row) => [row.id, row]));
+  const next = picks.map((row) => latest.get(row.id) ?? row);
+  return next.every((row, at) => row === picks[at]) ? picks : next;
+}
