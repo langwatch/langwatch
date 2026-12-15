@@ -142,6 +142,19 @@ describe("the Dashboards library's board edits", () => {
     });
   });
 
+  describe("given a board of another project, starred on no project", () => {
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it('lists the project in view under "Star on…", unticked', async () => {
+      const { user } = renderLibrary();
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
+      await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
+
+      const inView = await screen.findByRole("menuitemcheckbox", { name: IN_VIEW.name });
+      expect(inView).toHaveAttribute("aria-checked", "false");
+    });
+  });
+
   describe("when the member duplicates a board", () => {
     /** @scenario "Delete, rename and duplicate from the library" */
     it("copies it into the store project at its scope, opens it, and names the copy", async () => {

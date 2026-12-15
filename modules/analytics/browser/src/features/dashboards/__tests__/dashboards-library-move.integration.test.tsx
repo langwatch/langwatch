@@ -206,7 +206,18 @@ describe("the Dashboards library's move", () => {
 
   describe("when the member may not edit the board", () => {
     /** @scenario "Move needs edit rights in the owning project" */
-    it("greys out Move on a board they cannot edit, saying why", async () => {
+    it("greys out Move on a Shop board when they may only view in Shop, saying why", async () => {
+      const { user } = renderLibrary({ projectPermissions: { [SHOP.id]: ["analytics:view"] } });
+
+      await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
+      const move = await screen.findByRole("menuitem", { name: "Move to product…" });
+
+      expect(move).toHaveAttribute("aria-disabled", "true");
+      expect(move).toHaveAttribute("title", "You can view this dashboard but not change it.");
+    });
+
+    /** @scenario "Move edge cases" */
+    it("greys out Move on a board owned by a project they cannot read, saying why", async () => {
       const { user } = renderLibrary();
 
       await user.click(await screen.findByRole("button", { name: "Actions for Everyone's board" }));
