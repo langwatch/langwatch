@@ -176,6 +176,38 @@ describe("useResultFeedback", () => {
     await waitFor(() => expect(ownVerdictOf(result)?.verdict).toBe("up"));
   });
 
+  // This suite runs without the React Compiler, so every render makes new inputs and callbacks.
+  it("reads once and keeps a pending write however often the table renders", async () => {
+    let answer: (response: Response) => void = () => {};
+    const server = fakeServer({
+      list: () => [entry({ id: "fb-other", traceId: "trace-2", rowIndex: 1 })],
+      set: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    const { result, rerender } = renderFeedback({ links: server.links });
+    await waitFor(() => expect(result.current.index.size).toBe(1));
+    const readsOf = () =>
+      server.calls.filter((call) => call.path === "experiments.listResultFeedback").length;
+    const { rate } = result.current;
+
+    for (let render = 0; render < 5; render += 1) rerender({ runId: "run-1" });
+    expect(readsOf()).toBe(1);
+
+    // The callback of an earlier render still writes.
+    let saving: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      saving = rate({ cell: CELL, verdict: "down", comment: undefined });
+    });
+    await waitFor(() => expect(ownVerdictOf(result)?.verdict).toBe("down"));
+    for (let render = 0; render < 5; render += 1) rerender({ runId: "run-1" });
+    expect(ownVerdictOf(result)?.verdict).toBe("down");
+
+    await act(async () => {
+      answer(answered(entry({ id: "fb-server", verdict: "down" })));
+      expect(await saving).toBe(true);
+    });
+    expect(readsOf()).toBe(2);
+  });
+
   /** @scenario A failed read of the verdicts says so and can be tried again */
   it("reports a failed read and reads again on retry", async () => {
     let isDown = true;

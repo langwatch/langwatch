@@ -10,7 +10,7 @@ import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { nowEpochMs } from "@langwatch/time";
 import { WORKFLOW_HOST_SLICE, type WorkflowHostSlice } from "@langwatch/workflow-contract";
 import { keepPreviousData } from "@tanstack/react-query";
-import { type RefObject, useCallback, useMemo, useRef } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 
 import {
   EMPTY_FEEDBACK_INDEX,
@@ -145,13 +145,13 @@ const writeOptimistically = async ({
   rollback,
   failureTitle,
   inFlight,
-  pending,
+  setPending,
   pendingWrite,
 }: {
   list: ListUtils;
   input: ListInput;
   inFlight: RefObject<number>;
-  pending: PendingWrites;
+  setPending: SetPendingWrites;
   pendingWrite: PendingWrite;
   apply: () => void;
   settle: () => Promise<void>;
@@ -161,7 +161,7 @@ const writeOptimistically = async ({
   await list.cancel(input);
   apply();
   const token = Symbol("feedback-write");
-  pending.current.set(token, pendingWrite);
+  setPending((pending) => new Map(pending).set(token, pendingWrite));
   inFlight.current += 1;
   try {
     await settle();
@@ -172,7 +172,7 @@ const writeOptimistically = async ({
     return false;
   } finally {
     inFlight.current -= 1;
-    pending.current.delete(token);
+    setPending((pending) => new Map([...pending].filter(([write]) => write !== token)));
     // Only the last write to settle reads again, or a refetch would drop the ones still pending.
     // A verdict sits in every run that carries its output, so all of the experiment's lists go.
     if (inFlight.current === 0) {
@@ -185,7 +185,8 @@ type ListInputOrNull = ListInput | null;
 
 /** A write still waiting on the server: what it shows, and the entry it takes off the screen. */
 type PendingWrite = Readonly<{ input: ListInput; shown?: FeedbackEntry; hiddenId?: string }>;
-type PendingWrites = RefObject<Map<symbol, PendingWrite>>;
+type PendingWrites = ReadonlyMap<symbol, PendingWrite>;
+type SetPendingWrites = (change: (pending: PendingWrites) => PendingWrites) => void;
 
 /**
  * Lays the writes still saving over a list read from the server, so a refetch cannot undo them.
@@ -197,7 +198,7 @@ function withPendingWrites({
   input,
 }: {
   entries: readonly FeedbackEntry[];
-  pending: ReadonlyMap<symbol, PendingWrite>;
+  pending: PendingWrites;
   input: ListInputOrNull;
 }): readonly FeedbackEntry[] {
   if (pending.size === 0 || !input) return entries;
@@ -223,8 +224,8 @@ type WriteContext = Readonly<{
   storedOnly: boolean;
   /** How many optimistic writes have not settled yet. */
   inFlight: RefObject<number>;
-  /** Writes not yet confirmed, laid over every list read until they settle. */
-  pending: PendingWrites;
+  /** Adds and drops the writes laid over every list read until they settle. */
+  setPending: SetPendingWrites;
 }>;
 
 /** Runs `task` after the earlier writes to the same cell, and records it as the new tail. */
@@ -269,18 +270,21 @@ function carriedEntriesOf({
   return isSameExperiment ? entries.filter((entry) => entry.traceId) : [];
 }
 
-/** The run's list of verdicts, indexed by cell; `onScreen` follows what the table shows. */
-function useFeedbackIndex({
+const isSameInput = (a: ListInputOrNull, b: ListInput): boolean =>
+  a?.projectId === b.projectId && a.experimentId === b.experimentId && a.runId === b.runId;
+
+/** The run's list of verdicts as the table shows it, or undefined before any answer. */
+function useFeedbackEntries({
   input,
-  storedOnly,
-  onScreen,
   pending,
 }: {
   input: ListInputOrNull;
-  storedOnly: boolean;
-  onScreen: { current: readonly FeedbackEntry[] };
   pending: PendingWrites;
-}): { index: FeedbackIndex; readError: unknown; retryRead: () => void } {
+}): {
+  entries: readonly FeedbackEntry[] | undefined;
+  readError: unknown;
+  retryRead: () => void;
+} {
   const query = experimentApi.experiments.listResultFeedback.useQuery(
     input ?? { projectId: "", experimentId: "", runId: "" },
     {
@@ -291,26 +295,23 @@ function useFeedbackIndex({
       meta: LIVE_RUN_READ_META,
     },
   );
-  const shownFor = useRef<ListInput | null>(null);
-  if (input && query.data && !query.isPlaceholderData) shownFor.current = input;
+  const [shownFor, setShownFor] = useState<ListInputOrNull>(null);
+  // Compared by value, so a render with an equal input does not set it again.
+  if (input && query.data && !query.isPlaceholderData && !isSameInput(shownFor, input)) {
+    setShownFor(input);
+  }
   const carried = carriedEntriesOf({
     entries: query.data?.entries,
     isPlaceholder: query.isPlaceholderData,
-    from: shownFor.current,
+    from: shownFor,
     to: input,
   });
-  const entries =
-    carried && pending.current.size > 0
-      ? withPendingWrites({ entries: carried, pending: pending.current, input })
-      : carried;
-  onScreen.current = entries ?? [];
-  const index = useMemo(
-    () => (entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX),
-    [entries, storedOnly],
-  );
   const { refetch } = query;
-  const retryRead = useCallback(() => void refetch(), [refetch]);
-  return { index, readError: query.isError ? query.error : null, retryRead };
+  return {
+    entries: carried && withPendingWrites({ entries: carried, pending, input }),
+    readError: query.isError ? query.error : null,
+    retryRead: () => void refetch(),
+  };
 }
 
 /** A traced cell is named by its trace, whatever row each side calls it; an untraced one by row. */
@@ -349,7 +350,7 @@ async function rateCell({
   setFeedback,
   storedOnly,
   inFlight,
-  pending,
+  setPending,
 }: Omit<WriteContext, "queues"> & {
   input: ListInput;
   list: ListUtils;
@@ -370,7 +371,7 @@ async function rateCell({
     list,
     input,
     inFlight,
-    pending,
+    setPending,
     pendingWrite: { input, shown: optimistic },
     apply: () => change((all) => withEntry({ all, entry: optimistic, replacing: optimistic.id })),
     settle: async () => {
@@ -389,94 +390,72 @@ async function rateCell({
   });
 }
 
-/**
- * Saving a verdict: shown at once, asked again while the run has not stored the cell. Writes to
- * one cell run in order, so a later one sees the id the earlier one was given.
- */
-function useRate({
+type RemoveMutation = ReturnType<typeof experimentApi.experiments.removeResultFeedback.useMutation>;
+
+/** One verdict taken back, gone at once and put back if the server refuses. */
+async function removeEntry({
+  list,
   input,
   onScreen,
-  queues,
-  storedOnly,
+  entry,
+  removeFeedback,
   inFlight,
-  pending,
-}: WriteContext): ResultFeedbackHandle["rate"] {
+  setPending,
+}: Pick<WriteContext, "onScreen" | "inFlight" | "setPending"> & {
+  input: ListInput;
+  list: ListUtils;
+  entry: FeedbackEntry;
+  removeFeedback: RemoveMutation;
+}): Promise<void> {
+  const change = (apply: (all: FeedbackEntry[]) => FeedbackEntry[]) =>
+    rewrite({ list, input, onScreen, change: apply });
+  await writeOptimistically({
+    list,
+    input,
+    inFlight,
+    setPending,
+    pendingWrite: { input, hiddenId: entry.id },
+    apply: () => change((all) => withoutId(all, entry.id)),
+    settle: async () => {
+      const { projectId, experimentId } = input;
+      await removeFeedback.mutateAsync({ projectId, experimentId, id: entry.id });
+    },
+    rollback: () => change((all) => [entry, ...withoutId(all, entry.id)]),
+    failureTitle: "Couldn't remove your feedback",
+  });
+}
+
+/**
+ * Saving a verdict, asked again while the run has not stored the cell, and taking back one's own.
+ * Writes to one cell run in order, so a later one sees the id the earlier one was given.
+ */
+function useFeedbackWrites(context: WriteContext): Pick<ResultFeedbackHandle, "rate" | "remove"> {
+  const { input, queues, storedOnly } = context;
   const { user } = useSession();
   const list = experimentApi.useUtils().experiments.listResultFeedback;
   const setFeedback = experimentApi.experiments.setResultFeedback.useMutation({
     retry: (failureCount, error) => failureCount < NOT_STORED_RETRIES && isNotStored(error),
     retryDelay: NOT_STORED_RETRY_DELAY_MS,
   });
-  return useCallback(
-    (request: RateRequest) => {
+  const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
+  return {
+    rate: (request) => {
       if (!input || !user) return Promise.resolve(false);
       return enqueue({
         queues,
         key: cellKeyOf({ cell: request.cell, storedOnly }),
-        task: () =>
-          rateCell({
-            list,
-            input,
-            onScreen,
-            user,
-            request,
-            setFeedback,
-            storedOnly,
-            inFlight,
-            pending,
-          }),
+        task: () => rateCell({ ...context, input, list, user, request, setFeedback }),
       });
     },
-    [input, onScreen, queues, user, list, setFeedback, storedOnly, inFlight, pending],
-  );
-}
-
-/** Taking back one's own verdict. */
-function useRemove({
-  input,
-  onScreen,
-  queues,
-  storedOnly,
-  inFlight,
-  pending,
-}: WriteContext): ResultFeedbackHandle["remove"] {
-  const list = experimentApi.useUtils().experiments.listResultFeedback;
-  const removeFeedback = experimentApi.experiments.removeResultFeedback.useMutation();
-  return useCallback(
-    async (entry: FeedbackEntry) => {
+    remove: async (entry) => {
       if (!input || isPendingEntry(entry)) return;
       await enqueue({
         queues,
         key: cellKeyOf({ cell: entry, storedOnly }),
-        task: () =>
-          writeOptimistically({
-            list,
-            input,
-            inFlight,
-            pending,
-            pendingWrite: { input, hiddenId: entry.id },
-            apply: () =>
-              rewrite({ list, input, onScreen, change: (all) => withoutId(all, entry.id) }),
-            settle: async () => {
-              await removeFeedback.mutateAsync({
-                projectId: input.projectId,
-                experimentId: input.experimentId,
-                id: entry.id,
-              });
-            },
-            rollback: () =>
-              rewrite({
-                list,
-                input,
-                onScreen,
-                change: (all) => [entry, ...withoutId(all, entry.id)],
-              }),
-            failureTitle: "Couldn't remove your feedback",
-          }),
+        task: () => removeEntry({ ...context, input, list, entry, removeFeedback }),
       });
     },
-    [input, onScreen, queues, list, removeFeedback, storedOnly, inFlight, pending],
-  );
+  };
 }
 
 /**
@@ -496,30 +475,24 @@ export function useResultFeedback({
   /** The results page shows a verdict only once the run has stored the cell. */
   storedOnly: boolean;
 }): ResultFeedbackHandle {
-  const input: ListInputOrNull = useMemo(
-    () => (projectId && experimentId && runId ? { projectId, experimentId, runId } : null),
-    [projectId, experimentId, runId],
-  );
+  const input: ListInputOrNull =
+    projectId && experimentId && runId ? { projectId, experimentId, runId } : null;
   const onScreen = useRef<readonly FeedbackEntry[]>([]);
   const queues = useRef(new Map<string, Promise<unknown>>());
   const inFlight = useRef(0);
-  const pending = useRef(new Map<symbol, PendingWrite>());
-  const context = useMemo(
-    () => ({ input, onScreen, queues, storedOnly, inFlight, pending }),
-    [input, storedOnly],
-  );
-  const { index, readError, retryRead } = useFeedbackIndex({
-    input,
-    storedOnly,
-    onScreen,
-    pending,
-  });
+  const [pending, setPending] = useState<PendingWrites>(() => new Map());
+  const context = { input, onScreen, queues, storedOnly, inFlight, setPending };
+  const { entries, readError, retryRead } = useFeedbackEntries({ input, pending });
+  // Read by the writes, which run after the commit.
+  useLayoutEffect(() => {
+    onScreen.current = entries ?? [];
+  }, [entries]);
+  const index = entries ? indexFeedback({ entries, storedOnly }) : EMPTY_FEEDBACK_INDEX;
   return {
     index,
     readError,
     retryRead,
     mayRate: useMayRateResults() && input !== null,
-    rate: useRate(context),
-    remove: useRemove(context),
+    ...useFeedbackWrites(context),
   };
 }
