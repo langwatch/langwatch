@@ -5,6 +5,7 @@
  */
 import type { JudgePromptCacheTtl } from "@langwatch/model-provider-contract";
 import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { extractSystemInstructions, type Span } from "@langwatch/trace-contract";
 
 /** Matches in the last hour at or above which a five-minute cache stays warm: one per 5 min. */
 export const FIVE_MINUTE_CACHE_MIN_RUNS_PER_HOUR = 12;
@@ -68,4 +69,44 @@ export function stableValuesOf({
       .filter((name) => Object.hasOwn(variables, name))
       .map((name) => [name, variables[name]]),
   );
+}
+
+/** The stable variable the trace's own system instructions are sent under. */
+export const TRACE_SYSTEM_INSTRUCTIONS_VARIABLE = "system_instructions";
+
+/**
+ * The agent's system instructions the matched trace carries: those of its earliest span that has
+ * any (`gen_ai.system_instructions`). Empty when no span has them.
+ */
+export function traceSystemInstructionsOf(spans: readonly Span[] | undefined): string {
+  const carrying = (spans ?? []).flatMap((span) => {
+    const text = extractSystemInstructions(span.params ?? null);
+    return text?.trim() ? [{ text, startedAt: span.timestamps.started_at, id: span.span_id }] : [];
+  });
+  const [first] = carrying.toSorted(
+    (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
+  );
+  return first?.text ?? "";
+}
+
+/**
+ * What the judge sends as stable context (ADR-249): the selected stable variables, then the
+ * trace's own system instructions unless a selected value already carries the same text.
+ */
+export function judgeStableContextOf({
+  variables,
+  stableVariables = [],
+  spans,
+}: {
+  variables?: Readonly<Record<string, unknown>> | undefined;
+  stableVariables?: readonly string[] | undefined;
+  spans?: readonly Span[] | undefined;
+}): { values: Record<string, unknown>; names: string[] } {
+  const values = stableValuesOf({ variables, stableVariables });
+  const names = [...stableVariables];
+  const instructions = traceSystemInstructionsOf(spans);
+  const name = TRACE_SYSTEM_INSTRUCTIONS_VARIABLE;
+  const repeated = Object.values(values).some((value) => value === instructions);
+  if (!instructions || repeated || names.includes(name)) return { values, names };
+  return { values: { ...values, [name]: instructions }, names: [...names, name] };
 }

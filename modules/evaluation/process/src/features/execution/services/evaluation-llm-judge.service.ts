@@ -19,6 +19,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { Trace } from "@langwatch/trace-contract";
 
 import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts";
 import {
@@ -27,7 +28,7 @@ import {
   llmJudgeSettingsOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
-import { stableValuesOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import { judgeStableContextOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 
@@ -88,10 +89,13 @@ export class EvaluationLlmJudgeService {
     droppedCategories,
     signal,
     variables,
+    trace,
   }: {
     projectId: string;
     evaluatorType: string;
     data: LlmJudgeRunData;
+    /** The matched trace; its own system instructions join the stable context (ADR-249). */
+    trace?: Pick<Trace, "spans"> | undefined;
     /** The statement's variables; a built-in evaluator's data drops all but its own fields. */
     variables?: Readonly<Record<string, unknown>> | undefined;
     settings?: Record<string, unknown> | undefined;
@@ -108,14 +112,15 @@ export class EvaluationLlmJudgeService {
     const engine = monitor?.engine;
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
-    const stable = stableValuesOf({
+    const stable = judgeStableContextOf({
       variables,
       stableVariables: monitor?.promptCache?.stableVariables,
+      spans: trace?.spans,
     });
-    const judged = { ...stable, ...data.data };
+    const judged = { ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
-    const promptCache = monitor?.promptCache ? { promptCache: monitor.promptCache } : {};
+    const promptCache = { promptCache: { ...monitor?.promptCache, stableVariables: stable.names } };
     return {
       kind: "judged",
       result: await this.judge({ ...args, ...monitorId, ...promptCache, droppedCategories }),

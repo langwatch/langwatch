@@ -1,3 +1,4 @@
+import type { Span } from "@langwatch/trace-contract";
 /**
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
@@ -5,8 +6,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   isStableSelection,
+  judgeStableContextOf,
   promptCacheTtlOf,
   stableVariablesOf,
+  traceSystemInstructionsOf,
 } from "../evaluation-prompt-cache.rules.ts";
 
 function planOf(variables: { name: string; text: string; appFunction?: string | null }[]) {
@@ -66,5 +69,71 @@ describe("promptCacheTtlOf", () => {
     expect(promptCacheTtlOf({ runsLastHour: 4 })).toBe("1h");
     expect(promptCacheTtlOf({ runsLastHour: 3 })).toBe("none");
     expect(promptCacheTtlOf({ runsLastHour: 0 })).toBe("none");
+  });
+});
+
+function spanWith({
+  id,
+  startedAt,
+  instructions,
+}: {
+  id: string;
+  startedAt: number;
+  instructions?: unknown;
+}) {
+  return {
+    span_id: id,
+    trace_id: "trace-1",
+    type: "llm",
+    timestamps: { started_at: startedAt, finished_at: startedAt + 1 },
+    params: instructions === undefined ? {} : { "gen_ai.system_instructions": instructions },
+  } as Span;
+}
+
+describe("traceSystemInstructionsOf", () => {
+  /** @scenario The trace's own system instructions join the stable context with no query change */
+  it("reads the earliest span that carries system instructions, content blocks included", () => {
+    const spans = [
+      spanWith({ id: "b", startedAt: 20, instructions: "The sub-agent's rules" }),
+      spanWith({ id: "c", startedAt: 5 }),
+      spanWith({
+        id: "a",
+        startedAt: 10,
+        instructions: [{ type: "text", content: "The agent's rules" }],
+      }),
+    ];
+
+    expect(traceSystemInstructionsOf(spans)).toBe("The agent's rules");
+    expect(traceSystemInstructionsOf([spanWith({ id: "c", startedAt: 5 })])).toBe("");
+    expect(traceSystemInstructionsOf(undefined)).toBe("");
+  });
+});
+
+describe("judgeStableContextOf", () => {
+  const spans = [spanWith({ id: "a", startedAt: 1, instructions: "Never promise refunds." })];
+
+  /** @scenario The trace's own system instructions join the stable context with no query change */
+  it("adds the trace's system instructions after the selected stable variables", () => {
+    expect(
+      judgeStableContextOf({
+        variables: { policy: "Be kind.", input: "hi" },
+        stableVariables: ["policy"],
+        spans,
+      }),
+    ).toEqual({
+      values: { policy: "Be kind.", system_instructions: "Never promise refunds." },
+      names: ["policy", "system_instructions"],
+    });
+  });
+
+  /** @scenario The trace's own system instructions join the stable context with no query change */
+  it("sends them once when a selected stable variable already carries the same text", () => {
+    expect(
+      judgeStableContextOf({
+        variables: { system_prompt: "Never promise refunds." },
+        stableVariables: ["system_prompt"],
+        spans,
+      }),
+    ).toEqual({ values: { system_prompt: "Never promise refunds." }, names: ["system_prompt"] });
   });
 });

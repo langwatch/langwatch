@@ -247,6 +247,15 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the task names "system_prompt" in the stable context instead of repeating its value
 
   @unit
+  Scenario: The trace's own system instructions join the stable context with no query change
+    Given a matched trace whose agent span carries gen_ai.system_instructions
+    And a query that selects only the captured input and output
+    When the LLM judge builds its request
+    Then the instructions of the earliest span carrying any are sent as "system_instructions" in the marked stable block
+    And they are read from the trace's spans, so the LangWatchQL content gating is unchanged
+    And a selected stable variable carrying the same text sends them only once
+
+  @unit
   Scenario: A stable variable a built-in judge does not declare still reaches the stable block
     Given a built-in LLM judge that declares only input, output and contexts
     And its query selects the agent's system prompt as system_prompt, a stable variable

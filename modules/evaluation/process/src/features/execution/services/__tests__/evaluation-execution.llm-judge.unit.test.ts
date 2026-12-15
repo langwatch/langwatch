@@ -427,6 +427,39 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
     });
   });
 
+  describe("given a trace whose agent span carries its system instructions", () => {
+    const INSTRUCTIONS = "You are the support agent of ACME. Never promise refunds.";
+    const agentSpan = {
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": INSTRUCTIONS },
+    };
+
+    /** @scenario The trace's own system instructions join the stable context with no query change */
+    it("sends them as the marked stable block though the query selects only input and output", async () => {
+      const { service, calls } = buildService({
+        trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
+      });
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: [], ttl: "1h" as const },
+      };
+
+      await service.execute({ ...judgeRun, monitor });
+
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        `## system_instructions\n${INSTRUCTIONS}`,
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).not.toContain(INSTRUCTIONS);
+      expect(calls[0]?.promptCache).toEqual({ key: "proj-1:monitor-1", ttl: "1h" });
+    });
+  });
+
   describe("given a monitor with nothing stable and too few runs for a cache marker", () => {
     /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
     it("still sends its key, with no lifetime and one unmarked user part", async () => {

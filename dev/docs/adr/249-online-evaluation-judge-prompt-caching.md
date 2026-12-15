@@ -47,6 +47,11 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    keys ending in `system_prompt`, `system_instructions`, `system_message` or `system`, such as
    `Attributes['app.system_prompt'] AS system_prompt`. It is not stable when it also reads a
    per-trace column, another attribute or an app function.
+   The judge also adds the trace's own system instructions, from the matched trace's spans, as
+   the stable variable `system_instructions`: the `gen_ai.system_instructions` of the earliest
+   span that carries any. They are read at match time like the input and output, so LangWatchQL
+   keeps removing content keys from `Attributes` and no column is added. A selected stable value
+   with the same text sends them once. They take the same truncation rule.
 3. **How long the cache lasts.** A rules function picks the lifetime from the monitor's settled
    runs in the last hour. The count comes from the Redis buckets the error rate already keeps
    (`MonitorErrorRateRepository.countRuns`), so it costs one `HMGET`. A read that fails or takes
@@ -107,9 +112,9 @@ which is correct, only less cached.
   judge. Vertex Claude and other providers are unchanged.
 - A decision-model judge (OpenAI Decisions API), the langevals fallback and monitors on the legacy
   field mappings (no match plan) get the key and the lifetime but no stable block.
-- LangWatchQL removes captured-content keys from `Attributes`, and `gen_ai.system_instructions` is
-  one, so a query cannot select it today. Only system prompts kept under a non-content key are
-  cached as stable context until LangWatchQL exposes the system instructions as their own column.
+- Every TypeScript LLM judge run now reads the agent's system instructions when the trace carries
+  them. The verdict can take them into account, and a monitor under four runs an hour pays for
+  those tokens with no cache to offset them. The editor's cost estimate does not count them yet.
 - A monitor's first runs after an edit start a new count, so they run without a marker until the
   rate builds up again. The edit changes the prefix anyway.
 - Clients of the gateway chat route that put markers on messages now get them honoured, and no
