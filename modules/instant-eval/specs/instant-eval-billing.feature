@@ -543,13 +543,35 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
   Rule: An organization can read what is left of its free allowance
 
     The Models Overview shows the figure to organization members, as the estimate already shows
-    it to project members. It says nothing where no allowance bounds the organization.
+    it to project members. It says nothing where no allowance bounds the organization. It counts
+    what admission counts, the judge's spend total and every open hold, so it never shows money
+    that other work already holds (ADR-174 decision 8).
 
     @unit
     Scenario: A free organization reads what is left of the allowance
       Given an organization with no paid plan that has spent 0.38 dollars
       When its free allowance is read
       Then the allowance is one dollar with 0.62 dollars remaining
+
+    @unit
+    Scenario: The allowance leaves out what open holds keep, as admission does
+      Given a free organization that has spent 0.38 dollars while a run holds 0.50
+      When its free allowance is read
+      Then the allowance has 0.12 dollars remaining
+      And a hold for more than that is refused and a hold for exactly that is taken
+      And a hold released unspent is back in the allowance
+
+    @unit
+    Scenario: The allowance is read afresh
+      Given a free organization whose spend was read a moment ago
+      When a charge lands and its allowance is read
+      Then the charge is counted, also when its row lands while the allowance is read
+
+    @unit
+    Scenario: The allowance fails when the holds cannot be read
+      Given a free organization whose holds cannot be read
+      When its free allowance is read
+      Then the read fails, rather than answering a figure that leaves the holds out
 
     @unit
     Scenario: A paid organization has no allowance to read

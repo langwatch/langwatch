@@ -378,6 +378,90 @@ describe("given an organization asking what is left of its free allowance", () =
     });
   });
 
+  describe("when it has spent 0.38 dollars and work under way holds 0.50", () => {
+    /** @scenario The allowance leaves out what open holds keep, as admission does */
+    it("is told 0.12 remaining, and a call for more than that is refused", async () => {
+      const { service, reservations } = serviceWith({ spentNanoUsd: 0.38 * NANO });
+      await service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.5 });
+
+      const { allowance } = await service.standingOfOrganization({ organizationId: "org_1" });
+
+      expect(allowance?.remainingUsd).toBeCloseTo(0.12, 9);
+      expect(
+        await codeOf(() =>
+          service.reserve({ projectId: "proj_2", reservationId: "run_b", priceUsd: 0.13 }),
+        ),
+      ).toBe("instant_eval_free_budget_exhausted");
+      await service.reserve({ projectId: "proj_2", reservationId: "run_c", priceUsd: 0.12 });
+      expect(await reservations.heldNanoUsd({ organizationId: "org_1" })).toBe(0.62 * NANO);
+    });
+
+    /** @scenario The allowance leaves out what open holds keep, as admission does */
+    it("gets back what a hold released unspent", async () => {
+      const { service } = serviceWith({ spentNanoUsd: 0.38 * NANO });
+      await service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.5 });
+      await service.release({ projectId: "proj_1", reservationId: "run_a" });
+
+      const { allowance } = await service.standingOfOrganization({ organizationId: "org_1" });
+
+      expect(allowance?.remainingUsd).toBeCloseTo(0.62, 9);
+    });
+  });
+
+  describe("when a charge lands within a minute of the last read", () => {
+    /** @scenario The allowance is read afresh */
+    it("counts it, though the estimate's standing is still cached", async () => {
+      const { service, getSpendTotal } = serviceWith({ spentNanoUsd: 0.38 * NANO });
+      await service.standing({ projectId: "proj_1" });
+      getSpendTotal.mockResolvedValue({ spendNanoUsd: 0.99 * NANO });
+
+      const { allowance } = await service.standingOfOrganization({ organizationId: "org_1" });
+
+      expect(allowance?.remainingUsd).toBeCloseTo(0.01, 9);
+    });
+
+    /** @scenario The allowance is read afresh */
+    it("counts a row that lands and drops its hold while the allowance is read", async () => {
+      const { service, getSpendTotal, reservations } = serviceWith({ spentNanoUsd: 0 });
+      await service.reserve({ projectId: "proj_1", reservationId: "call", priceUsd: 0.4 });
+      const heldNanoUsd = reservations.heldNanoUsd.bind(reservations);
+      let rowsLanded = 0;
+      // The row lands right after whichever read goes first: it counts, then drops its hold.
+      const landAfterFirstRead = async () => {
+        rowsLanded += 1;
+        if (rowsLanded === 1)
+          await reservations.release({ organizationId: "org_1", reservationId: "call" });
+      };
+      vi.spyOn(reservations, "heldNanoUsd").mockImplementation(async (input) => {
+        const held = await heldNanoUsd(input);
+        await landAfterFirstRead();
+        return held;
+      });
+      getSpendTotal.mockImplementation(async () => {
+        const spendNanoUsd = rowsLanded === 0 ? 0 : 0.4 * NANO;
+        await landAfterFirstRead();
+        return { spendNanoUsd };
+      });
+
+      const { allowance } = await service.standingOfOrganization({ organizationId: "org_1" });
+
+      // Counted twice for this one read, never left out: the page may not promise spent money.
+      expect(allowance?.remainingUsd).toBeLessThanOrEqual(0.6);
+    });
+  });
+
+  describe("when the holds cannot be read", () => {
+    /** @scenario The allowance fails when the holds cannot be read */
+    it("raises the failure rather than a figure without them", async () => {
+      const { service, reservations } = serviceWith({ spentNanoUsd: 0.38 * NANO });
+      vi.spyOn(reservations, "heldNanoUsd").mockRejectedValue(new Error("store down"));
+
+      await expect(service.standingOfOrganization({ organizationId: "org_1" })).rejects.toThrow(
+        "store down",
+      );
+    });
+  });
+
   describe("when it is on a paid plan", () => {
     /** @scenario A paid organization has no allowance to read */
     it("has none, and the spend is not read", async () => {

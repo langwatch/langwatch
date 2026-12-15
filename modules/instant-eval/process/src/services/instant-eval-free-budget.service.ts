@@ -100,7 +100,8 @@ export class InstantEvalFreeBudgetService {
 
   /**
    * What an organization has left of the free budget; no allowance where nothing bounds it: a
-   * paid plan, or a deployment that does not bill Instant Evals.
+   * paid plan, or a deployment that does not bill Instant Evals. Open holds count as spent and
+   * nothing is cached, as at admission, so it never shows money a call would be refused for.
    */
   async standingOfOrganization({
     organizationId,
@@ -110,8 +111,10 @@ export class InstantEvalFreeBudgetService {
     if (!this.isBounded) return { allowance: null };
     if (!(await this.peers.isFreePlan({ organizationId }))) return { allowance: null };
 
+    // Holds before the spend: a charge's row lands before its hold goes, so one read sees it.
+    const heldNanoUsd = await this.reservations.heldNanoUsd({ organizationId });
     const standing = freeInstantEvalStanding({
-      spentNanoUsd: await this.#spentNanoUsd(organizationId),
+      spentNanoUsd: (await this.#readSpentNanoUsd(organizationId)) + heldNanoUsd,
     });
     return {
       allowance: { budgetUsd: standing.budgetUsd, remainingUsd: standing.remainingUsd ?? 0 },
