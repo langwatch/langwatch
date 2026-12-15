@@ -217,6 +217,12 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     And reading it records no run
 
   @unit
+  Scenario: A match rate that does not arrive in time reads as no runs
+    Given the Redis read of a monitor's runs in the last hour hangs or fails
+    When the judge asks for it
+    Then it reads 0 runs within half a second and the judge runs with no cache marker
+
+  @unit
   Scenario: The judge call asks for prompt caching under the online evaluation's own key
     Given a monitor whose output is stable and whose last hour earns an hour-long cache
     When it judges a trace
@@ -240,10 +246,25 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the task names "system_prompt" in the stable context instead of repeating its value
 
   @unit
+  Scenario: A stable variable a built-in judge does not declare still reaches the stable block
+    Given a built-in LLM judge that declares only input, output and contexts
+    And its query selects the agent's system prompt as system_prompt, a stable variable
+    When it judges a trace
+    Then the system prompt is sent as the marked stable block, ahead of the input and output
+
+  @unit
   Scenario: A stable variable the run does not carry sends no stable block
     Given system_prompt is stable
     When a trace has no system prompt, or an empty one
     Then the call carries one unmarked user part, as a judge with nothing stable does
+
+  @unit
+  Scenario: A stable value too large for the budget is cut, and the judge still asks
+    Given a stable system prompt larger than the judge's token budget
+    When it judges a trace
+    Then the stable value is cut to half of what the system turn leaves, keeping both ends
+    And the per-trace content keeps the other half and the judge asks
+    And two traces with that same value still send a byte-identical prefix
 
   @unit
   Scenario: A judge whose only content is stable still asks

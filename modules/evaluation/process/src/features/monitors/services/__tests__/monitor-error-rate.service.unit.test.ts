@@ -4,7 +4,7 @@
  */
 import type { EvaluationExecutionResult } from "@langwatch/evaluation-contract";
 import type { EventingCommandSender } from "@langwatch/eventing";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildExecuteCommand,
@@ -206,6 +206,49 @@ describe("MonitorErrorRateService", () => {
         }),
       ]);
       expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when the judge reads the runs in the last hour", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const key = { projectId: "project-1", monitorId: "monitor-1", monitorRevision: 1 };
+
+    function serviceOver(countRuns: MemoryMonitorErrorRateRepository["countRuns"]) {
+      const counts = MemoryMonitorErrorRateRepository.create();
+      counts.countRuns = countRuns;
+      return MonitorErrorRateService.create({
+        counts,
+        lifecycle: EvaluationLifecycleService.create(),
+      });
+    }
+
+    /** @scenario "A match rate that does not arrive in time reads as no runs" */
+    it("reads 0 when the store never answers", async () => {
+      vi.useFakeTimers();
+      const service = serviceOver(() => new Promise<number>(() => {}));
+
+      const read = service.runsLastHour(key);
+      await vi.advanceTimersByTimeAsync(500);
+
+      await expect(read).resolves.toBe(0);
+    });
+
+    /** @scenario "A match rate that does not arrive in time reads as no runs" */
+    it("reads 0 when the store refuses", async () => {
+      const service = serviceOver(async () => {
+        throw new Error("connection lost");
+      });
+
+      await expect(service.runsLastHour(key)).resolves.toBe(0);
+    });
+
+    it("reads the store's count when it answers", async () => {
+      const service = serviceOver(async () => 14);
+
+      await expect(service.runsLastHour(key)).resolves.toBe(14);
     });
   });
 });

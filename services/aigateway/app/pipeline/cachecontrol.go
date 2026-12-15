@@ -69,13 +69,49 @@ func applyDefaultCacheControl(body []byte, action domain.CacheAction, reqType do
 	}
 	switch reqType {
 	case domain.RequestTypeChat, domain.RequestTypeMessages:
-		if bytes.Contains(body, []byte(`"cache_control"`)) {
+		if hasClientCacheMarker(body) {
 			return body, false
 		}
 		return applyCacheControl(body, action, reqType), true
 	default:
 		return body, false
 	}
+}
+
+// hasClientCacheMarker reports whether the body carries a cache_control marker
+// where a provider reads one: top level, a tool, a system block, a message or
+// a message's content block. A tool schema property that happens to be named
+// cache_control is not a marker.
+func hasClientCacheMarker(body []byte) bool {
+	if !bytes.Contains(body, []byte(`"cache_control"`)) {
+		return false
+	}
+	if gjson.GetBytes(body, "cache_control").Exists() {
+		return true
+	}
+	if anyHasCacheControl(gjson.GetBytes(body, "tools")) || anyHasCacheControl(gjson.GetBytes(body, "system")) {
+		return true
+	}
+	found := false
+	gjson.GetBytes(body, "messages").ForEach(func(_, message gjson.Result) bool {
+		found = message.Get("cache_control").Exists() || anyHasCacheControl(message.Get("content"))
+		return !found
+	})
+	return found
+}
+
+// anyHasCacheControl reports whether any element of a JSON array carries its
+// own cache_control field.
+func anyHasCacheControl(list gjson.Result) bool {
+	if !list.IsArray() {
+		return false
+	}
+	found := false
+	list.ForEach(func(_, item gjson.Result) bool {
+		found = item.Get("cache_control").Exists()
+		return !found
+	})
+	return found
 }
 
 // injectTopLevelEphemeral sets the request-level cache_control field on an

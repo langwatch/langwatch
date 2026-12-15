@@ -11,10 +11,11 @@ import (
 )
 
 // textPart is one text fragment of a chat message and the cache marker the
-// caller put on it, if any.
+// caller put on it, if any. tool marks a fragment of a tool result.
 type textPart struct {
 	text  string
 	cache *bfschemas.CacheControl
+	tool  bool
 }
 
 // messageTextParts returns the non-empty text fragments of a message content
@@ -81,59 +82,86 @@ func systemContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.System
 // restoreResponsesCacheControl puts the cache markers of a Responses request
 // back on the chat request built from it: bifrost's ToChatRequest drops them
 // from content blocks and tools. Blocks are matched by their text in order,
-// tools by name.
+// tools by name. Tool outputs take part in the order so a tool result only
+// matches a tool output, never a later user block of the same text.
 func restoreResponsesCacheControl(from *bfschemas.BifrostResponsesRequest, to *bfschemas.BifrostChatRequest) {
 	restoreToolCacheControl(from.Params, to.Params)
 	parts := responsesTextParts(from.Input)
 	if !slices.ContainsFunc(parts, func(p textPart) bool { return p.cache != nil }) {
 		return
 	}
-	next := 0
+	cursor := &partCursor{parts: parts}
 	for i := range to.Input {
-		if next >= len(parts) {
+		if cursor.next >= len(parts) {
 			return
 		}
 		if content := to.Input[i].Content; content != nil {
-			next = restoreContentCacheControl(content, parts, next)
+			cursor.restoreContent(content, to.Input[i].Role == bfschemas.ChatMessageRoleTool)
 		}
 	}
 }
 
-// restoreContentCacheControl matches one chat message's text blocks, string
-// content turned into one block first, and returns the position after them.
-func restoreContentCacheControl(content *bfschemas.ChatMessageContent, parts []textPart, next int) int {
+// partCursor walks the Responses text fragments in order while the chat
+// blocks built from them are matched.
+type partCursor struct {
+	parts []textPart
+	next  int
+}
+
+// restoreContent matches one chat message's text blocks, string content
+// turned into one block first.
+func (c *partCursor) restoreContent(content *bfschemas.ChatMessageContent, tool bool) {
 	if content.ContentStr != nil && *content.ContentStr != "" {
 		content.ContentBlocks = []bfschemas.ChatContentBlock{{Type: bfschemas.ChatContentBlockTypeText, Text: content.ContentStr}}
 		content.ContentStr = nil
 	}
 	for j := range content.ContentBlocks {
-		next = restoreBlockCacheControl(&content.ContentBlocks[j], parts, next)
+		c.restoreBlock(&content.ContentBlocks[j], tool)
 	}
-	return next
 }
 
-// restoreBlockCacheControl matches one chat block against the Responses text
-// fragments from position next on and returns the position after the match.
-func restoreBlockCacheControl(block *bfschemas.ChatContentBlock, parts []textPart, next int) int {
+// restoreBlock matches one chat block against the fragments of the same kind
+// (tool result or not) from the cursor on, and moves past the match.
+func (c *partCursor) restoreBlock(block *bfschemas.ChatContentBlock, tool bool) {
 	if block.Text == nil || *block.Text == "" {
-		return next
+		return
 	}
-	for k := next; k < len(parts); k++ {
-		if parts[k].text == *block.Text {
+	for k := c.next; k < len(c.parts); k++ {
+		if c.parts[k].tool == tool && c.parts[k].text == *block.Text {
 			if block.CacheControl == nil {
-				block.CacheControl = parts[k].cache
+				block.CacheControl = c.parts[k].cache
 			}
-			return k + 1
+			c.next = k + 1
+			return
 		}
 	}
-	return next
 }
 
-// responsesTextParts lists the text fragments of a Responses input in order.
+// responsesTextParts lists the text fragments of a Responses input in order,
+// tool outputs included.
 func responsesTextParts(input []bfschemas.ResponsesMessage) []textPart {
 	var out []textPart
 	for i := range input {
 		out = append(out, responsesContentParts(input[i].Content)...)
+		out = append(out, responsesToolOutputParts(input[i])...)
+	}
+	return out
+}
+
+// responsesToolOutputParts lists the text fragments of a tool output item,
+// each carrying the item's own marker.
+func responsesToolOutputParts(item bfschemas.ResponsesMessage) []textPart {
+	if item.ResponsesToolMessage == nil || item.Output == nil {
+		return nil
+	}
+	if s := item.Output.ResponsesToolCallOutputStr; s != nil {
+		return []textPart{{text: *s, cache: item.CacheControl, tool: true}}
+	}
+	var out []textPart
+	for _, b := range item.Output.ResponsesFunctionToolCallOutputBlocks {
+		if b.Text != nil && *b.Text != "" {
+			out = append(out, textPart{text: *b.Text, cache: b.CacheControl, tool: true})
+		}
 	}
 	return out
 }

@@ -48,3 +48,22 @@ export function promptCacheTtlOf({ runsLastHour }: { runsLastHour: number }): Pr
   if (runsLastHour >= HOUR_CACHE_MIN_RUNS_PER_HOUR) return "1h";
   return "none";
 }
+
+/**
+ * The stable variables' values from the statement's selection. A built-in evaluator's data keeps
+ * only its own fields, so the judge takes these from the variables themselves.
+ */
+export function stableValuesOf({
+  variables,
+  stableVariables = [],
+}: {
+  variables?: Readonly<Record<string, unknown>> | undefined;
+  stableVariables?: readonly string[] | undefined;
+}): Record<string, unknown> {
+  if (!variables) return {};
+  return Object.fromEntries(
+    stableVariables
+      .filter((name) => Object.hasOwn(variables, name))
+      .map((name) => [name, variables[name]]),
+  );
+}

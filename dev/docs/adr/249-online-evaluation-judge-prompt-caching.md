@@ -37,7 +37,10 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
 
    Nothing that changes per trace comes before the stable part. A prompt placeholder naming a
    stable variable is filled with a pointer to its section, so the value is sent once. Two traces
-   with the same stable values send a byte-identical prefix.
+   with the same stable values send a byte-identical prefix. A stable value over half of what the
+   system turn leaves of the token budget is cut keeping both ends; the cut reads only the value
+   and the system turn, so it is the same on every trace. The judge reads stable values from the
+   statement's variables, since a built-in evaluator's data keeps only its declared fields.
 
 2. **Which variables are stable.** A rules function reads the monitor's match plan. A selected
    variable is stable when its expression reads only system-category attributes, such as
@@ -45,7 +48,8 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    when it also reads a per-trace column, another attribute or an app function.
 3. **How long the cache lasts.** A rules function picks the lifetime from the monitor's settled
    runs in the last hour. The count comes from the Redis buckets the error rate already keeps
-   (`MonitorErrorRateRepository.countRuns`), so it costs one `HMGET`:
+   (`MonitorErrorRateRepository.countRuns`), so it costs one `HMGET`. A read that fails or takes
+   over 500 ms counts as zero runs, so a lost Redis connection never holds the judge back:
    - 12 or more runs, one every five minutes: a five-minute marker (write at 1.25x the input
      rate);
    - 4 to 11 runs: an hour-long marker (write at 2x);
@@ -67,7 +71,10 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    on its own. A key over 64 characters is sent as its SHA-256 digest.
 7. **Cost.** The Anthropic SDK reports cache writes. `judgeUsageOf` splits uncached input, cache
    reads and cache writes. Hour-long writes are priced at the hour-long write rate, five-minute
-   writes at the default write rate. The editor's cost strip shows the share of the monitor's
+   writes at the default write rate. The lifetime priced is the one the provider granted: the
+   `cache_creation` breakdown in its usage when present, else the one asked for when the route
+   grants it (Bedrock only from Claude 4.5). The spend ledger records the reported hour-long
+   writes as `cache_creation_1h_tokens`. The editor's cost strip shows the share of the monitor's
    judge input served from the cache, from real usage only.
 8. **The chat dialect.** Before translation, the gateway lifts a message-level `cache_control`
    onto that message's last content block. Markers that OpenAI-dialect clients send therefore

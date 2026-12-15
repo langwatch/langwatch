@@ -63,6 +63,13 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     And the provider's response id keys the row
 
   @unit
+  Scenario: A platform call's hour-long cache writes land on the ledger apart
+    Given a Claude call whose usage breakdown reports hour-long cache writes
+    When its usage lands on the ledger
+    Then the hour-long writes are counted as cache_creation_1h_tokens, inside the cache writes
+    And a call with only five-minute writes, or no breakdown, counts none
+
+  @unit
   Scenario: A studio workflow's LLM nodes on stored credentials land on the ledger
     Given a studio workflow whose LLM node runs on the project's stored provider credentials
     When the engine reports the node's token usage on a streamed run, an evaluated row or a synchronous answer

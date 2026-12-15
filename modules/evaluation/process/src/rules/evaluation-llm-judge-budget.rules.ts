@@ -183,3 +183,27 @@ export function llmJudgeOmissionNoteOf({
 }): string {
   return `${omittedTokens} tokens were omitted from the middle of the content to fit the maximum of ${budget} tokens.`;
 }
+
+/**
+ * The stable values cut to at most half of what the system turn leaves (ADR-249), keeping both
+ * ends. The cut reads only the values and the system turn, so traces sharing them keep a
+ * byte-identical prefix, and the per-trace content always keeps the other half.
+ */
+export function llmJudgeFittedStableOf<Section extends { text: string }>({
+  sections,
+  budget,
+  system,
+}: {
+  sections: readonly Section[];
+  budget: number;
+  system: string;
+}): Section[] {
+  if (sections.length === 0) return [];
+  const half = Math.floor((budget - estimateTokensFromBytes(system)) / 2);
+  const share = Math.floor(half / sections.length) - FIELD_OVERHEAD_TOKENS;
+  return sections.map((section) =>
+    estimateTokensFromBytes(section.text) <= share
+      ? section
+      : { ...section, text: cutKeepingEnds({ text: section.text, maxTokens: share }).text },
+  );
+}

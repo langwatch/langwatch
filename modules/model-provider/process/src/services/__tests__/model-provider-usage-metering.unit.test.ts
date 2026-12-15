@@ -73,6 +73,7 @@ describe("ModelProviderUsageMeteringService", () => {
           output_tokens: 80,
           cache_read_input_tokens: 200,
           cache_creation_input_tokens: 0,
+          cache_creation_1h_tokens: 0,
           reasoning_tokens: 10,
         },
       }),
@@ -125,5 +126,70 @@ describe("ModelProviderUsageMeteringService", () => {
         handOff: ModelProviderPlatformSpendHandOffService.create(),
       }).metered(model, CALL),
     ).toBe(model);
+  });
+
+  describe("when a Claude call reports its cache writes by lifetime", () => {
+    function cachingClaude(cacheCreation: Record<string, number> | undefined) {
+      const raw = {
+        input_tokens: 100,
+        output_tokens: 20,
+        cache_creation_input_tokens: 1_000,
+        ...(cacheCreation ? { cache_creation: cacheCreation } : {}),
+      };
+      return new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: "text", text: "hello" }],
+          finishReason: { unified: "stop", raw: "stop" },
+          usage: {
+            inputTokens: { total: 1_100, noCache: 100, cacheRead: 0, cacheWrite: 1_000 },
+            outputTokens: { total: 20, text: 20, reasoning: 0 },
+            raw,
+          },
+          warnings: [],
+          response: { id: "msg-1" },
+        }),
+      });
+    }
+
+    async function recordedUsage(cacheCreation: Record<string, number> | undefined) {
+      const ledger = MemoryModelProviderSpendChannel.create();
+      const metering = ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      });
+      await generateText({
+        model: metering.metered(cachingClaude(cacheCreation), {
+          ...CALL,
+          model: "anthropic/claude-sonnet-4-5",
+        }),
+        prompt: "hi",
+      });
+      return ledger.recorded[0]?.usage;
+    }
+
+    /** @scenario A platform call's hour-long cache writes land on the ledger apart */
+    it("counts the hour-long writes inside the cache writes", async () => {
+      const usage = await recordedUsage({
+        ephemeral_5m_input_tokens: 0,
+        ephemeral_1h_input_tokens: 1_000,
+      });
+
+      expect(usage).toMatchObject({
+        cache_creation_input_tokens: 1_000,
+        cache_creation_1h_tokens: 1_000,
+      });
+    });
+
+    /** @scenario A platform call's hour-long cache writes land on the ledger apart */
+    it("counts none for five-minute writes or a usage with no breakdown", async () => {
+      const fiveMinutes = await recordedUsage({
+        ephemeral_5m_input_tokens: 1_000,
+        ephemeral_1h_input_tokens: 0,
+      });
+      const noBreakdown = await recordedUsage(undefined);
+
+      expect(fiveMinutes).toMatchObject({ cache_creation_1h_tokens: 0 });
+      expect(noBreakdown).toMatchObject({ cache_creation_1h_tokens: 0 });
+    });
   });
 });

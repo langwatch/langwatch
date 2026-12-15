@@ -401,6 +401,32 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
     });
   });
 
+  describe("given a built-in judge whose statement selects the agent's system prompt", () => {
+    /** @scenario A stable variable a built-in judge does not declare still reaches the stable block */
+    it("sends the selected system prompt as the marked stable block", async () => {
+      const { service, calls } = buildService();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["system_prompt"], ttl: "5m" as const },
+      };
+      const variables = {
+        input: "Where is my order?",
+        output: "It ships tomorrow.",
+        system_prompt: "You are the support agent of ACME.",
+      };
+
+      await service.execute({ ...judgeRun, monitor, variables });
+
+      const [turn] = calls[0]?.messages ?? [];
+      const parts = turn?.role === "user" ? turn.content : [];
+      expect(parts[0]).toMatchObject({ type: "text", cacheBreakpoint: true });
+      expect(parts[0]?.type === "text" && parts[0].text).toContain(
+        "You are the support agent of ACME.",
+      );
+      expect(parts[1]?.type === "text" && parts[1].text).toContain("It ships tomorrow.");
+    });
+  });
+
   describe("given a monitor with nothing stable and too few runs for a cache marker", () => {
     /** @scenario The judge call asks for prompt caching under the online evaluation's own key */
     it("still sends its key, with no lifetime and one unmarked user part", async () => {

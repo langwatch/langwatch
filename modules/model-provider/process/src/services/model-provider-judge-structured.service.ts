@@ -22,12 +22,14 @@ import { z } from "zod";
 import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
+  judgeHourCacheWritesOf,
   judgePromptOf,
   type JudgePromptCache,
   judgeUsageOf,
   unreadableMediaKindsOf,
   unsendableAudioMediaTypesOf,
 } from "../rules/judge-structured.rules.ts";
+import { hourCacheWritesOf } from "../rules/vercel-provider-usage.rules.ts";
 import type { AiCallFailureService } from "./ai-call-failure.service.ts";
 import type { ModelProviderExecutionHandleService } from "./model-provider-execution-handle.service.ts";
 
@@ -168,9 +170,10 @@ export class ModelProviderJudgeStructuredService {
       if (verdict.invalid) throw verdict.error;
       // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
       const object = verdict.input as z.infer<Schema>;
-      const writesLastAnHour =
+      const requestedHour =
         cacheOption.cache?.dialect === "anthropic_messages" && cacheOption.cache.ttl === "1h";
-      return { model, object, usage: result.usage, writesLastAnHour };
+      const reported = hourCacheWritesOf(result.usage.raw);
+      return { model, object, usage: result.usage, requestedHour, reported };
     });
 
     const usage = judgeUsageOf(answered.usage);
@@ -179,7 +182,12 @@ export class ModelProviderJudgeStructuredService {
       ? judgeCostOf({
           model: answered.model,
           usage,
-          writesLastAnHour: answered.writesLastAnHour,
+          cacheWrite1hTokens: judgeHourCacheWritesOf({
+            reported: answered.reported,
+            requestedHour: answered.requestedHour,
+            model: answered.model,
+            cacheWriteTokens: usage.cacheWriteInputTokens,
+          }),
           projectRates: projectRates.rates,
           catalogueRates: getStaticModelCostRates(),
         })

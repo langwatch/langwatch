@@ -158,3 +158,45 @@ func TestBedrockUsage_StreamChunkRoundTripKeepsCacheCounts(t *testing.T) {
 	}
 	assert.Equal(t, bedrockLLMUsage(usage), bedrockLLMUsage(usagePtr(bedrockUsage(usage))))
 }
+
+// @scenario "An hour-long cache breakpoint keeps its lifetime on Bedrock"
+func TestMessagesTranslated_BedrockVPCE_ToolResultNeverTakesALaterBlocksMarker(t *testing.T) {
+	body := `{"model":"claude-sonnet-4-5","max_tokens":64,"messages":[` +
+		`{"role":"user","content":"look it up"},` +
+		`{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"lookup","input":{}}]},` +
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"same text"},` +
+		`{"type":"text","text":"same text","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	dispatchVPCEMessages(t, rec, bedrockSonnet, body)
+	sent := rec.sent()
+
+	kinds := converseBlockKinds(sent)
+	require.Contains(t, kinds, "toolResult", "%s", sent.Get("messages").Raw)
+	require.GreaterOrEqual(t, len(kinds), 2)
+	assert.Equal(t, "cachePoint", kinds[len(kinds)-1], "the marker stays after the user text: %v", kinds)
+	assert.Equal(t, "text:same text", kinds[len(kinds)-2], "%v", kinds)
+	for i, kind := range kinds {
+		if kind == "toolResult" && i+1 < len(kinds) {
+			assert.NotEqual(t, "cachePoint", kinds[i+1], "no cache point after the unmarked tool result: %v", kinds)
+		}
+	}
+}
+
+// converseBlockKinds lists the message content blocks of a Converse request in
+// order: toolResult, cachePoint or text:<text>.
+func converseBlockKinds(sent gjson.Result) []string {
+	var kinds []string
+	for _, message := range sent.Get("messages").Array() {
+		for _, block := range message.Get("content").Array() {
+			switch {
+			case block.Get("toolResult").Exists():
+				kinds = append(kinds, "toolResult")
+			case block.Get("cachePoint").Exists():
+				kinds = append(kinds, "cachePoint")
+			case block.Get("text").Exists():
+				kinds = append(kinds, "text:"+block.Get("text").String())
+			}
+		}
+	}
+	return kinds
+}

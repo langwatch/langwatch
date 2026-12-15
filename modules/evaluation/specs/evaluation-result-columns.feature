@@ -8,8 +8,9 @@ Feature: An online evaluation run records its result columns
   An LLM judge run also records the input tokens its judge call sent (JudgeInputTokens, cached
   ones included) and how many of them the prompt cache served (JudgeCacheReadTokens), ADR-249.
   A project records them while release_online_evaluations_foundations is on. They are stored on
-  evaluation_runs and queryable on the LangWatchQL evaluations view. Trace views leave out audit
-  runs. A run that did not record a column reads it as null.
+  evaluation_runs. Every column but the two judge token counts is queryable on the LangWatchQL
+  evaluations view. Trace views leave out audit runs. A run that did not record a column reads it
+  as null.
 
   @unit
   Scenario: A judged online run records its origin, engine, what it read, conversation and cost

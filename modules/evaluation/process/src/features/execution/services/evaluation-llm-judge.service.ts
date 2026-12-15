@@ -27,6 +27,7 @@ import {
   llmJudgeSettingsOf,
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { stableValuesOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 
@@ -86,10 +87,13 @@ export class EvaluationLlmJudgeService {
     monitor,
     droppedCategories,
     signal,
+    variables,
   }: {
     projectId: string;
     evaluatorType: string;
     data: LlmJudgeRunData;
+    /** The statement's variables; a built-in evaluator's data drops all but its own fields. */
+    variables?: Readonly<Record<string, unknown>> | undefined;
     settings?: Record<string, unknown> | undefined;
     monitor?:
       | {
@@ -104,7 +108,12 @@ export class EvaluationLlmJudgeService {
     const engine = monitor?.engine;
     if (engine?.kind !== "llm_judge" || data.type !== "default") return ELSEWHERE;
     if (!(await this.isOn({ projectId }))) return ELSEWHERE;
-    const args = { projectId, evaluatorType, engine, settings, data: data.data, signal };
+    const stable = stableValuesOf({
+      variables,
+      stableVariables: monitor?.promptCache?.stableVariables,
+    });
+    const judged = { ...stable, ...data.data };
+    const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
     const promptCache = monitor?.promptCache ? { promptCache: monitor.promptCache } : {};
     return {

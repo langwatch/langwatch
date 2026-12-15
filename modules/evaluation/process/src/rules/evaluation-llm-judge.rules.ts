@@ -20,6 +20,7 @@ import { z } from "zod";
 import {
   type LlmJudgeContent,
   llmJudgeFittedContentOf,
+  llmJudgeFittedStableOf,
   llmJudgeOmissionNoteOf,
   llmJudgeTokenBudgetOf,
 } from "./evaluation-llm-judge-budget.rules.ts";
@@ -303,7 +304,14 @@ export function llmJudgeRequestOf({
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
   }
-  const stable = stableOf({ data, stableVariables });
+  const instructions = taskOf({ resultType, settings });
+  const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
+  const budget = llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model });
+  const stable = llmJudgeFittedStableOf({
+    sections: stableOf({ data, stableVariables }),
+    budget,
+    system,
+  });
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
@@ -312,8 +320,6 @@ export function llmJudgeRequestOf({
   if (!content.input && !content.output && content.contexts.length === 0 && !stable.length) {
     return { kind: "skip", details: "No content to evaluate" };
   }
-  const instructions = taskOf({ resultType, settings });
-  const system = resultType === "pass_fail" ? `${instructions}\n\n${RESULT_FRAMING}` : instructions;
   const named = namedContentOf(settings.prompt);
   const stableText = stable.length > 0 ? stableContextTextOf(stable) : "";
   const pointers = Object.fromEntries(
@@ -327,7 +333,7 @@ export function llmJudgeRequestOf({
   });
   const fitted = llmJudgeFittedContentOf({
     content,
-    budget: llmJudgeTokenBudgetOf({ maxTokens: settings.maxTokens, model: settings.model }),
+    budget,
     reservedTexts: [system, stableText, unfilled],
   });
   if (fitted.kind === "skip") return fitted;

@@ -423,4 +423,44 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(request.kind).toBe("ask");
     });
   });
+
+  describe("given a stable value larger than the judge's whole budget", () => {
+    const small = llmJudgeSettingsOf({
+      resultType: "pass_fail",
+      settings: {
+        model: "anthropic/claude-sonnet-4-5",
+        prompt: "Judge {{output}}",
+        max_tokens: 2000,
+      },
+    });
+    const huge = `start ${"policy line. ".repeat(4000)} end`;
+
+    function oversizedFor(output: string) {
+      return llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: small,
+        data: { system_prompt: huge, input: "hi", output },
+        stableVariables: ["system_prompt"],
+      });
+    }
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts the stable value keeping both ends and still asks", () => {
+      const request = askOf(oversizedFor("Refund done"));
+
+      const [stable, trace] = partsOf(request);
+      expect(stable?.text.length).toBeLessThan(huge.length);
+      expect(stable?.text).toContain("start");
+      expect(stable?.text).toContain("end");
+      expect(trace?.text).toContain("Refund done");
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for every trace, so the prefix stays byte-identical", () => {
+      const [stableA] = partsOf(askOf(oversizedFor("Refund done")));
+      const [stableB] = partsOf(askOf(oversizedFor("No refund")));
+
+      expect(stableA).toEqual(stableB);
+    });
+  });
 });

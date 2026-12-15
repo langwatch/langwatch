@@ -48,6 +48,8 @@ const CREATE_TABLE = `
     Reason Nullable(String) DEFAULT NULL,
     ConversationId Nullable(String) DEFAULT NULL,
     CostUsd Nullable(Float64) DEFAULT NULL,
+    JudgeInputTokens Nullable(UInt64) DEFAULT NULL,
+    JudgeCacheReadTokens Nullable(UInt64) DEFAULT NULL,
     _retention_days UInt16 DEFAULT 49
   ) ENGINE = ReplacingMergeTree(UpdatedAt)
   PARTITION BY toYearWeek(ScheduledAt)

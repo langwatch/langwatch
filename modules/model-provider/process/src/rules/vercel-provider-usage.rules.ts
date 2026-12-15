@@ -19,6 +19,7 @@ type ChatCallQuantities = Required<
     | "output_tokens"
     | "cache_read_input_tokens"
     | "cache_creation_input_tokens"
+    | "cache_creation_1h_tokens"
     | "reasoning_tokens"
   >
 >;
@@ -41,6 +42,23 @@ export function disjointInputTokensOf(input: {
   return { uncached, cacheRead, cacheWrite };
 }
 
+/** Hour-long cache writes as the provider reported them, or that it reported no breakdown. */
+export type HourCacheWrites = { reported: true; tokens: number } | { reported: false };
+
+/**
+ * The hour-long share of a call's cache writes, from the Anthropic usage breakdown
+ * (`cache_creation.ephemeral_1h_input_tokens`) the SDK keeps as the raw usage (ADR-249).
+ */
+export function hourCacheWritesOf(raw: unknown): HourCacheWrites {
+  if (typeof raw !== "object" || raw === null || !("cache_creation" in raw)) {
+    return { reported: false };
+  }
+  const breakdown = raw.cache_creation;
+  if (typeof breakdown !== "object" || breakdown === null) return { reported: false };
+  const hour = "ephemeral_1h_input_tokens" in breakdown ? breakdown.ephemeral_1h_input_tokens : 0;
+  return { reported: true, tokens: typeof hour === "number" && hour > 0 ? hour : 0 };
+}
+
 /** The ledger quantities of one answered call: input counts only the uncached prompt (ADR-193). */
 export function vercelSpendUsageOf(usage: ProviderCallUsage | undefined): ChatCallQuantities {
   if (!usage) return NO_QUANTITIES;
@@ -50,6 +68,7 @@ export function vercelSpendUsageOf(usage: ProviderCallUsage | undefined): ChatCa
     output_tokens: usage.outputTokens.total ?? 0,
     cache_read_input_tokens: input.cacheRead,
     cache_creation_input_tokens: input.cacheWrite,
+    cache_creation_1h_tokens: Math.min(input.cacheWrite, hourWritesOf(usage.raw)),
     reasoning_tokens: usage.outputTokens.reasoning ?? 0,
   };
 }
@@ -64,5 +83,11 @@ const NO_QUANTITIES: ChatCallQuantities = {
   output_tokens: 0,
   cache_read_input_tokens: 0,
   cache_creation_input_tokens: 0,
+  cache_creation_1h_tokens: 0,
   reasoning_tokens: 0,
 };
+
+function hourWritesOf(raw: unknown): number {
+  const writes = hourCacheWritesOf(raw);
+  return writes.reported ? writes.tokens : 0;
+}

@@ -51,29 +51,36 @@ func TestParseOpenAIChatRequest_LiftsMessageCacheControlOntoLastBlock(t *testing
 			messages, _, err := parseOpenAIChatRequest([]byte(`{"model":"m","messages":[` + tc.message + `]}`))
 			require.NoError(t, err)
 			require.Len(t, messages, 1)
-			content := messages[0].Content
-			require.NotNil(t, content)
-			if tc.wantBlocks == nil {
-				require.NotNil(t, content.ContentStr)
-				assert.Nil(t, content.ContentBlocks)
-				return
-			}
-			assert.Nil(t, content.ContentStr)
-			require.Len(t, content.ContentBlocks, len(tc.wantBlocks))
-			for i, want := range tc.wantBlocks {
-				block := content.ContentBlocks[i]
-				require.NotNil(t, block.Text)
-				assert.Equal(t, tc.wantText[i], *block.Text)
-				if want == "-" {
-					assert.Nil(t, block.CacheControl, "block %d", i)
-					continue
-				}
-				require.NotNil(t, block.CacheControl, "block %d", i)
-				assert.Equal(t, bfschemas.CacheControlTypeEphemeral, block.CacheControl.Type)
-				require.NotNil(t, block.CacheControl.TTL)
-				assert.Equal(t, want, *block.CacheControl.TTL)
-			}
+			assertLiftedBlocks(t, messages[0].Content, tc.wantBlocks, tc.wantText)
 		})
+	}
+}
+
+// assertLiftedBlocks checks a parsed message content against the expected
+// block texts and cache TTLs ("-" for no marker); nil wantBlocks means the
+// content stays a string.
+func assertLiftedBlocks(t *testing.T, content *bfschemas.ChatMessageContent, wantBlocks, wantText []string) {
+	t.Helper()
+	require.NotNil(t, content)
+	if wantBlocks == nil {
+		require.NotNil(t, content.ContentStr)
+		assert.Nil(t, content.ContentBlocks)
+		return
+	}
+	assert.Nil(t, content.ContentStr)
+	require.Len(t, content.ContentBlocks, len(wantBlocks))
+	for i, want := range wantBlocks {
+		block := content.ContentBlocks[i]
+		require.NotNil(t, block.Text)
+		assert.Equal(t, wantText[i], *block.Text)
+		if want == "-" {
+			assert.Nil(t, block.CacheControl, "block %d", i)
+			continue
+		}
+		require.NotNil(t, block.CacheControl, "block %d", i)
+		assert.Equal(t, bfschemas.CacheControlTypeEphemeral, block.CacheControl.Type)
+		require.NotNil(t, block.CacheControl.TTL)
+		assert.Equal(t, want, *block.CacheControl.TTL)
 	}
 }
 

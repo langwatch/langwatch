@@ -12,6 +12,8 @@ import {
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 
 const logger = createLogger("langwatch:evaluation:monitor-error-rate");
+/** How long a judge waits for its match rate before it runs with no cache marker. */
+const RUNS_LAST_HOUR_DEADLINE_MS = 500;
 
 /** The settled run, as the execution outcome knows it. */
 type ObservedMonitorRun = Readonly<{
@@ -59,18 +61,28 @@ export class MonitorErrorRateService {
 
   /**
    * The monitor revision's settled runs in the last hour, counting nothing: a judge reads it to
-   * pick how long its prompt cache lasts (ADR-249). Never throws; an unreadable count is zero.
+   * pick how long its prompt cache lasts (ADR-249). Never throws; an unreadable or slow count is 0.
    */
   async runsLastHour(key: {
     projectId: string;
     monitorId: string;
     monitorRevision: number;
   }): Promise<number> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<number>((resolve) => {
+      timer = setTimeout(() => {
+        logger.warn(key, "the monitor's recent runs were not read in time");
+        resolve(0);
+      }, RUNS_LAST_HOUR_DEADLINE_MS);
+    });
     try {
-      return await this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds });
+      const read = this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds });
+      return await Promise.race([read, deadline]);
     } catch (error) {
       logger.warn({ error, ...key }, "the monitor's recent runs were not read");
       return 0;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

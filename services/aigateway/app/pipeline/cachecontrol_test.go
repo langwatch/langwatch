@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -189,6 +190,34 @@ func TestApplyDefaultCacheControl(t *testing.T) {
 		input := []byte(`{"system":[{"type":"text","text":"` + string(system) + `","cache_control":{"type":"ephemeral"}}],"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`)
 		got, applied := applyDefaultCacheControl(input, domain.CacheActionForce, domain.RequestTypeMessages)
 		assert.False(t, applied, "native-dialect clients manage their own breakpoints")
+		assert.Equal(t, input, got)
+	})
+
+	t.Run("a tool schema property named cache_control is not a marker", func(t *testing.T) {
+		system := make([]byte, defaultCacheMinBodyBytes)
+		for i := range system {
+			system[i] = 'a'
+		}
+		tools := `"tools":[{"type":"function","function":{"name":"set_cache","parameters":{"type":"object","properties":{"cache_control":{"type":"string"}}}}}]`
+		chat := []byte(`{"model":"claude-haiku-4-5",` + tools + `,"messages":[{"role":"system","content":"` + string(system) + `"},{"role":"user","content":"hi"}]}`)
+		got, applied := applyDefaultCacheControl(chat, domain.CacheActionForce, domain.RequestTypeChat)
+		require.True(t, applied, "no real marker, so the default still applies")
+		assert.Equal(t, "ephemeral", gjson.GetBytes(got, "cache_control.type").String())
+
+		messagesTools := `"tools":[{"name":"set_cache","input_schema":{"type":"object","properties":{"cache_control":{"type":"string"}}}}]`
+		messages := []byte(`{` + messagesTools + `,"system":[{"type":"text","text":"` + string(system) + `"}],"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}]}`)
+		_, applied = applyDefaultCacheControl(messages, domain.CacheActionForce, domain.RequestTypeMessages)
+		assert.True(t, applied, "no real marker on the messages dialect either")
+	})
+
+	t.Run("a marker on a tool disables the default", func(t *testing.T) {
+		system := make([]byte, defaultCacheMinBodyBytes)
+		for i := range system {
+			system[i] = 'a'
+		}
+		input := []byte(`{"tools":[{"name":"grade","input_schema":{"type":"object"},"cache_control":{"type":"ephemeral"}}],"system":[{"type":"text","text":"` + string(system) + `"}],"messages":[{"role":"user","content":"hi"}]}`)
+		got, applied := applyDefaultCacheControl(input, domain.CacheActionForce, domain.RequestTypeMessages)
+		assert.False(t, applied)
 		assert.Equal(t, input, got)
 	})
 
