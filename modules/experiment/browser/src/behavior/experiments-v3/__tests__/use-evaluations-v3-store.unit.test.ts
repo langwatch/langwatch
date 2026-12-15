@@ -844,6 +844,16 @@ describe("useEvaluationsV3Store", () => {
       expect(state.datasets).toHaveLength(1);
       expect(state.activeDatasetId).toBe(DEFAULT_TEST_DATA_ID);
     });
+
+    it("forgets the runs started on the previous page", () => {
+      const store = useEvaluationsV3Store.getState();
+      store.rememberRunStartedHere("run-1");
+      expect(useEvaluationsV3Store.getState().runsStartedHere).toEqual(["run-1"]);
+
+      store.reset();
+
+      expect(useEvaluationsV3Store.getState().runsStartedHere).toBeUndefined();
+    });
   });
 
   describe("when performing undo/redo (temporal) operations", () => {

@@ -105,6 +105,110 @@
       ]
     },
     {
+      "name": "coding_agent_session_declarations",
+      "engine": "ReplacingMergeTree",
+      "sortingKey": "TenantId, SessionId, TimeUnixMs, RecordId",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "SessionId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TimeUnixMs",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RecordId",
+          "type": "FixedString(64)",
+          "comment": ""
+        },
+        {
+          "name": "EventKind",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Attributes",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
+      "name": "coding_agent_session_declarations_mv",
+      "engine": "MaterializedView",
+      "sortingKey": "",
+      "columns": [
+        {
+          "name": "TenantId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "SessionId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "TimeUnixMs",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "RecordId",
+          "type": "FixedString(64)",
+          "comment": ""
+        },
+        {
+          "name": "EventKind",
+          "type": "LowCardinality(String)",
+          "comment": ""
+        },
+        {
+          "name": "TraceId",
+          "type": "String",
+          "comment": ""
+        },
+        {
+          "name": "Attributes",
+          "type": "Map(LowCardinality(String), String)",
+          "comment": ""
+        },
+        {
+          "name": "UpdatedAt",
+          "type": "DateTime64(3)",
+          "comment": ""
+        },
+        {
+          "name": "_retention_days",
+          "type": "UInt16",
+          "comment": ""
+        }
+      ]
+    },
+    {
       "name": "coding_agent_session_events",
       "engine": "ReplacingMergeTree",
       "sortingKey": "TenantId, SessionId, TimeUnixMs, RecordId",
