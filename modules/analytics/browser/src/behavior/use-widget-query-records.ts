@@ -4,7 +4,7 @@
  * the executor the frame calls; changes nothing it sends.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import {
   forgetMemoryRefusals,
@@ -29,13 +29,18 @@ export function useWidgetQueryRecords({
 }) {
   const [records, setRecords] = useState<WidgetQueryRecords>({});
   const [results, setResults] = useState<WidgetQueryResults>({});
+  // The latest run of each query: an older run that settles after it no longer speaks for it.
+  const runs = useRef({ count: 0, latest: new Map<string, number>() });
 
   const watchedExecuteQuery: ChartFrameExecuteQuery = useCallback(
     async (args) => {
+      const run = ++runs.current.count;
+      runs.current.latest.set(args.queryName, run);
+      const superseded = () =>
+        args.signal.aborted || runs.current.latest.get(args.queryName) !== run;
       try {
         const result = await executeQuery(args);
-        // A run the frame dropped for a newer one answers too late to speak for the widget.
-        if (args.signal.aborted) return result;
+        if (superseded()) return result;
         setRecords((previous) =>
           recordQueryResult({
             records: previous,
@@ -53,8 +58,8 @@ export function useWidgetQueryRecords({
         );
         return result;
       } catch (error) {
-        // An aborted query was dropped by the frame (a restart, a newer run), not refused.
-        if (!args.signal.aborted) {
+        // A dropped or superseded run was not refused: a newer run speaks for the query.
+        if (!superseded()) {
           setRecords((previous) =>
             recordQueryFailure({
               records: previous,
@@ -71,6 +76,7 @@ export function useWidgetQueryRecords({
 
   /** Forgets every answer, for a Retry that starts the widget over. */
   const reset = useCallback(() => {
+    runs.current.latest.clear();
     setRecords({});
     setResults({});
   }, []);

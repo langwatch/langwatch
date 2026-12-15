@@ -96,17 +96,15 @@ const summaryGraph: CustomGraphInput = {
   graphType: "summary",
 };
 
-/** Reports over a fixed period, as the address names it. */
-const reportsHost = () =>
-  new StubAnalyticsHost({
-    route: {
-      params: {},
-      query: { startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-01-02T00:00:00.000Z" },
-    },
-  });
+const FIRST_DAY = { startDate: "2026-01-01T00:00:00.000Z", endDate: "2026-01-02T00:00:00.000Z" };
+const SECOND_DAY = { startDate: "2026-01-02T00:00:00.000Z", endDate: "2026-01-03T00:00:00.000Z" };
 
-const graph = (input: CustomGraphInput = lineGraph) => (
-  <AnalyticsTestHarness host={reportsHost()}>
+/** Reports over a fixed period, as the address names it. */
+const reportsHost = (period = FIRST_DAY) =>
+  new StubAnalyticsHost({ route: { params: {}, query: period } });
+
+const graph = (input: CustomGraphInput = lineGraph, period = FIRST_DAY) => (
+  <AnalyticsTestHarness host={reportsHost(period)}>
     <DashboardRefetchIntervalContext.Provider value={MINUTE}>
       <CustomGraph input={input} />
     </DashboardRefetchIntervalContext.Provider>
@@ -213,6 +211,21 @@ describe("given a builder graph on Reports with auto-refresh on", () => {
         stateAfter([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }]),
       );
       rerender(graph(otherQuery));
+
+      expect(lastRefetchInterval()).toBe(MINUTE);
+      expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when the member picks another period whose cached read was refused", () => {
+    /** @scenario "Only memory refusals in a row pause a widget" */
+    it("counts that period's refusals from its own start, and keeps polling", () => {
+      const rerender = refreshThrough([{ error: MEMORY }, { error: MEMORY }]);
+
+      useQueryMock.mockReturnValue(
+        stateAfter([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }]),
+      );
+      rerender(graph(lineGraph, SECOND_DAY));
 
       expect(lastRefetchInterval()).toBe(MINUTE);
       expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();

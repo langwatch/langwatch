@@ -3,6 +3,9 @@
 import { Button, HStack, Text } from "@langwatch/design-system/primitives";
 import { RotateCcw } from "lucide-react";
 
+/** The row the notice takes, which a fixed-height card gives up from its chart. */
+export const WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT = 40;
+
 export function WidgetRefreshPausedNotice({
   message,
   onRetryNow,
@@ -16,7 +19,8 @@ export function WidgetRefreshPausedNotice({
       as="output"
       gap={2}
       paddingX={3}
-      paddingY={1.5}
+      paddingY={1}
+      height={`${WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT}px`}
       flexShrink={0}
       data-testid="widget-refresh-paused"
     >

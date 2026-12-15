@@ -89,7 +89,10 @@ import { resolveSeriesValueFormat } from "../../model/series-value-format.ts";
 import { ChartErrorIndicator, ChartErrorState } from "../elements/chart-error-state.tsx";
 import { ChartTooltip } from "../elements/chart-tooltip.tsx";
 import { SummaryMetric } from "../elements/summary-metric.tsx";
-import { WidgetRefreshPausedNotice } from "../elements/widget-refresh-paused-notice.tsx";
+import {
+  WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT,
+  WidgetRefreshPausedNotice,
+} from "../elements/widget-refresh-paused-notice.tsx";
 
 export type { CustomGraphInput };
 
@@ -281,6 +284,8 @@ function useGraphTimeseries({
   load: boolean;
 }) {
   const { filterParams, queryOpts } = useFilterParams();
+  const { period } = useAnalyticsPeriod();
+  const periodKey = `${period.startDate.epochMilliseconds}:${period.endDate.epochMilliseconds}`;
   const dashboardInterval = useDashboardRefetchInterval();
   const charted = useMemoryRefusalStreak();
   const headline = useMemoryRefusalStreak();
@@ -321,8 +326,10 @@ function useGraphTimeseries({
       trpc: { context: { background: refetchInterval !== false } },
     },
   );
-  // Which graph a streak belongs to, without the period, whose end moves with every render.
-  const graphKey = JSON.stringify({ queryInput, filters, timeScale });
+  // Which read a streak belongs to: the graph, its scope and the picked period (whose instants
+  // stay put between renders, unlike a relative read's moving end).
+  const scope = { ...filterParams, startDate: undefined, endDate: undefined };
+  const graphKey = JSON.stringify({ queryInput, filters, timeScale, scope, period: periodKey });
   charted.note({ queryKey: graphKey, outcome: timeseries });
   headline.note({ queryKey: `${graphKey}:headline`, outcome: monitorSummaryTimeseries });
   return { timeseries, monitorSummaryTimeseries, filterParams, freshness, refreshPaused };
@@ -1052,7 +1059,7 @@ const CustomGraph_ = React.memo(
     onDataPointClick,
     emptyState,
   }: CustomGraphProps) {
-    const height_ = input.height ?? 300;
+    const fullHeight = input.height ?? 300;
     const { daysDifference } = useAnalyticsPeriod();
     const project = useAnalyticsHost().project();
     const { hiddenSeries, toggleSeries } = useSeriesVisibility(
@@ -1082,6 +1089,8 @@ const CustomGraph_ = React.memo(
         filters,
         load,
       });
+    // A paused graph gives a row of its height to the notice, so its chart and Retry stay in view.
+    const height_ = refreshPaused ? fullHeight - WIDGET_REFRESH_PAUSED_NOTICE_HEIGHT : fullHeight;
     // The query that was sent, not the input, so the keys match its answer.
     const graphRows = graphRowsOf({ input, queryInput, timeseries });
     const { seriesByKey, nameForSeries } = useSeriesNaming({ input, queryInput, hideGroupLabel });

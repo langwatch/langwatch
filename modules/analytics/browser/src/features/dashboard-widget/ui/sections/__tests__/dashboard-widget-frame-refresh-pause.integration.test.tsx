@@ -290,6 +290,32 @@ describe("given a board widget on auto-refresh", () => {
 });
 
 describe("given a board widget paused after three memory refusals", () => {
+  describe("when an older run of its query answers after a newer one was refused", () => {
+    /** @scenario "A widget refused for memory three times in a row stops following auto-refresh" */
+    it("stays paused", async () => {
+      let answerOlderRun: (answer: unknown) => void = () => undefined;
+      const olderRun = () =>
+        new Promise((resolve) => {
+          answerOlderRun = resolve;
+        });
+      executorAnswers({ main: [refused, refused, olderRun, refused] });
+      await refreshThrough({ ticks: 2 });
+      const older = lastFrameProps().executeQuery({
+        queryName: "main",
+        params: {},
+        signal: new AbortController().signal,
+      });
+      await frameRuns();
+
+      await act(async () => {
+        answerOlderRun(ANSWER);
+        await older;
+      });
+
+      expect(screen.getByText(PAUSED)).toBeTruthy();
+    });
+  });
+
   describe("when a run the frame dropped for a newer one answers late", () => {
     /** @scenario "A widget refused for memory three times in a row stops following auto-refresh" */
     it("stays paused", async () => {
