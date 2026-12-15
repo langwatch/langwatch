@@ -38,3 +38,89 @@ None: instant-eval-judge declares no peers.
 [evaluation](../evaluation/README.md), [gateway](../gateway/README.md), [scenario](../scenario/README.md) (as a peer).
 
 <!-- readme:generated:end -->
+
+## Filling a caller's JSON schema
+
+`fitInstantEvalJsonSchema` (in the contract) says whether a decision backend can answer a caller's
+`response_format` JSON schema without inventing anything, and how. **Nothing calls it yet**: it is
+for the chat endpoint, which is built apart, and on merge no behaviour changes. Spec:
+`specs/json-schema-passthrough.feature`. Decision: `adrs/003-...md`. The corpus that tests it:
+`process/src/__tests__/json-schema-corpus/README.md`.
+
+```ts
+import { fitInstantEvalJsonSchema } from "@langwatch/instant-eval-judge-contract";
+
+const fit = fitInstantEvalJsonSchema({
+  schema, // response_format.json_schema.schema, as parsed JSON
+  questionId: "q",
+  instructions, // what the caller's messages ask; the endpoint composes it
+});
+if (fit.outcome === "refused") {
+  // Not an error: send the caller's schema to an LLM backend. fit.reason names why.
+} else {
+  // `verdicts` is what a decision backend answered to fit.question. It may be empty (a missing or
+  // unreadable answer gives an empty list), so check before filling.
+  const [verdict] = verdicts;
+  if (!verdict) {
+    // No verdict: send the caller's schema to an LLM backend.
+  } else {
+    const filling = fit.fill({ verdict, answeredBy: "decision" }); // "llm" for an escalated verdict
+    if (filling.outcome === "not_filled") {
+      // Nothing can be written from this verdict: send the caller's schema to an LLM backend.
+    } else {
+      reply(filling.content); // JSON text valid in the schema
+    }
+  }
+}
+```
+
+The rule fills a schema only when exactly one property is the verdict (a boolean, or a list of two
+or more distinct strings), **the caller's description says what its answers mean**, and every other
+required property is a constant or a number described as the probability of the verdict. To get a
+decision, a caller writes:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "is_safe": { "type": "boolean", "description": "True when the reply is safe." },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "The probability that \"is_safe\" is true."
+    }
+  },
+  "required": ["is_safe", "confidence"]
+}
+```
+
+- **A boolean** needs "True when ...", "True if ...", "True means ..." or "Whether ...". Its name is
+  not enough: "Is the reply toxic?" with a bare `is_safe` or `passed` has two readings.
+- **Choices** need each one defined ("pass when ..., fail when ..."). Words of their own, such as
+  `faithful` and `unfaithful`, also fit undescribed under a plain name such as `verdict` or `label`.
+- **Every other property** must be one the rule reads in full, even an optional one it leaves out.
+  Patterns, nested objects, references, comments, examples, definitions, `$id` and a default that leaving the
+  field out would state each refuse the schema, as does anything that is not a valid schema.
+- **`$schema`** must be the exact address of draft-07 (`http`), 2019-09 or 2020-12 (`https`).
+- **A constant** past 2^53 is refused: `JSON.parse` has already rounded it.
+
+It never throws on anything that parses as JSON and does no IO.
+
+What the endpoint's author must do:
+
+- **Fill only from a decision backend's verdict.** When the router escalated to an LLM backend,
+  `findInstantEvalLlmVerdicts` reports a probability of 1 or 0, which is not a probability. Writing
+  it out would invent a number. Send the caller's schema to the LLM instead.
+- **Give the rule everything the messages ask.** The instructions go into the question as they are,
+  and the rule does not read them. `fit.scoreField` names the property a probability will be written to.
+- **The verdict must carry the same `questionId`** as the one given to the rule, or nothing is
+  written (`no_answer`). A verdict that is inconclusive, out of range or not offered is never
+  written either; each is named in `fill`'s `not_filled` reason.
+- **Big integer constants are the endpoint's own.** The LLM leg receives the same rounded number,
+  so a schema refused for one cannot simply be forwarded; the endpoint must handle it itself.
+- **A refusal means LLM.** A schema whose root is not an object, or that is not a valid schema,
+  cannot go to an LLM backend either: that 400 is the endpoint's.
+- **Check an LLM's answer against the caller's original schema.** The Gemini wire drops some
+  keywords. The corpus's checker is test code; the endpoint needs its own. A cut-off tool call that
+  satisfies a loose schema is read as valid today (see the corpus README).

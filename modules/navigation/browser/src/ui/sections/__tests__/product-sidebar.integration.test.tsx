@@ -691,9 +691,9 @@ describe("the product sidebar", () => {
   describe("when the experiments workbench renders its column", () => {
     /** @scenario The workbench lays out beside the full navigation menu, not under the compact overlay rail */
     it("keeps the menu in flow instead of the hover-expanded overlay rail", () => {
-      // `isCompact` has no per-page override any more (viewport-only), so the
-      // workbench cannot ask for the compact rail that used to cover its
-      // grid's leftmost columns — desktop width always resolves in-flow.
+      // `isCompact` has no per-page override any more (the viewport's or the
+      // reader's own choice), so the workbench cannot ask for the compact rail
+      // that used to cover its grid's leftmost columns.
       renderSidebar({
         surface: "llm-ops",
         pathname: "/[project]/experiments/exp-1",
