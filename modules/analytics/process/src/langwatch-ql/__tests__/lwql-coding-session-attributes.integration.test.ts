@@ -27,7 +27,7 @@ import {
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
 } from "./lwql-clickhouse-harness.ts";
-import { provisionArrayDeclarationsView } from "./lwql-session-declarations-array-reference.ts";
+import { provisionDeclarationsView } from "./lwql-session-declarations-array-reference.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
@@ -266,7 +266,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       }),
     );
     await harness.applyAccessModel({ views: LWQL_VIEW_CATALOG, sourceDatabase: facts });
-    arrayReference = await provisionArrayDeclarationsView({ harness });
+    arrayReference = await provisionDeclarationsView({ harness, form: "arrays", readsCopy: false });
     tenantA = await harness.restrictedClient({ keyHash: harness.tenantA.keyHash });
   }, 600_000);
 
@@ -322,55 +322,88 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     ]);
   });
 
-  /** @scenario Every row carries the set of the newest declaration that took effect at or before it */
-  it("gives every row, whole and windowed, the set the per-session array form gave it", async () => {
-    // Row by row, the history sessions one digest each: a read returns 10,000 rows at most.
-    const read = (from: string) =>
-      Promise.all([
-        selectRows(
-          tenantA,
-          `SELECT SessionId, trimRight(RecordId, '0') AS RecordId, EventKind, Attributes ` +
-            `FROM ${from}.coding_session_events WHERE SessionId NOT LIKE 'history-%' ` +
-            `ORDER BY SessionId, TimeUnixMs, RecordId`,
-        ),
-        selectRows(
-          tenantA,
-          `SELECT SessionId, count() AS n, toString(sum(cityHash64(RecordId, toString(Attributes)))) AS digest ` +
-            `FROM ${from}.coding_session_events WHERE SessionId LIKE 'history-%' ` +
-            `GROUP BY SessionId ORDER BY SessionId`,
-        ),
-        selectScalar<string>(tenantA, `SELECT count() AS value FROM ${from}.coding_session_events`),
-      ]);
-    const floored = (from: string, bound: number) =>
-      floorLangWatchQLDedup({
-        sql: everyRowFrom(from, bound),
-        database: from,
-        views: LWQL_VIEW_CATALOG,
-      });
-    const [[rows, history, count], [mainRows, mainHistory, mainCount]] = await Promise.all([
-      read(database),
-      read(arrayReference),
+  const flooredEveryRow = (from: string, bound: number) =>
+    floorLangWatchQLDedup({
+      sql: everyRowFrom(from, bound),
+      database: from,
+      views: LWQL_VIEW_CATALOG,
+    });
+
+  /** Every row of `from`, the history sessions one digest each, and its twin's rows per bound. */
+  const everyRowOf = async (from: string) => {
+    // A read returns 10,000 rows at most.
+    const [rows, history, count] = await Promise.all([
+      selectRows(
+        tenantA,
+        `SELECT SessionId, trimRight(RecordId, '0') AS RecordId, EventKind, Attributes ` +
+          `FROM ${from}.coding_session_events WHERE SessionId NOT LIKE 'history-%' ` +
+          `ORDER BY SessionId, TimeUnixMs, RecordId`,
+      ),
+      selectRows(
+        tenantA,
+        `SELECT SessionId, count() AS n, toString(sum(cityHash64(RecordId, toString(Attributes)))) AS digest ` +
+          `FROM ${from}.coding_session_events WHERE SessionId LIKE 'history-%' ` +
+          `GROUP BY SessionId ORDER BY SessionId`,
+      ),
+      selectScalar<string>(tenantA, `SELECT count() AS value FROM ${from}.coding_session_events`),
     ]);
+    const twins = await Promise.all(
+      FLOOR_BOUNDS.map((bound) => selectRows(tenantA, flooredEveryRow(from, bound))),
+    );
+    return { rows, history, count, twins };
+  };
+
+  /** `from` holds every row once with the set `reference` gives it, whole and floored. */
+  const expectEveryRowAsIn = async ({ from, reference }: { from: string; reference: string }) => {
+    const [read, expected] = await Promise.all([everyRowOf(from), everyRowOf(reference)]);
     const sourceCount = await selectScalar<string>(
       harness.admin,
       `SELECT count() AS value FROM ${harness.factDatabase}.coding_agent_session_events FINAL ` +
         `WHERE TenantId = '${harness.tenantA.tenantId}'`,
     );
 
-    expect(floored(arrayReference, WINDOW_START)).toContain(
+    expect(flooredEveryRow(reference, WINDOW_START)).toContain(
       `${flooredViewName("coding_session_events")}(`,
     );
-    expect(rows).toEqual(mainRows);
-    expect(history).toHaveLength(HISTORY_SESSIONS);
-    expect(history).toEqual(mainHistory);
-    expect(count).toBe(mainCount);
-    expect(count).toBe(sourceCount);
-    for (const bound of FLOOR_BOUNDS) {
-      const twin = await selectRows(tenantA, floored(database, bound));
+    expect(read.rows).toEqual(expected.rows);
+    expect(read.history).toHaveLength(HISTORY_SESSIONS);
+    expect(read.history).toEqual(expected.history);
+    expect(read.count).toBe(expected.count);
+    expect(read.count).toBe(sourceCount);
+    for (const [index, bound] of FLOOR_BOUNDS.entries()) {
+      const twin = read.twins[index]!;
       expect(twin.length).toBeGreaterThan(0);
-      expect(twin).toEqual(await selectRows(tenantA, floored(arrayReference, bound)));
-      expect(twin).toEqual(await selectRows(tenantA, everyRowFrom(database, bound)));
+      expect(twin).toEqual(expected.twins[index]);
+      expect(twin).toEqual(await selectRows(tenantA, everyRowFrom(from, bound)));
     }
+  };
+
+  /** @scenario Every row carries the set of the newest declaration that took effect at or before it */
+  it("gives every row, whole and windowed, the set the per-session array form gave it", async () => {
+    // A database of its own: the filled-copy case below re-provisions the suite's views.
+    const events = await provisionDeclarationsView({ harness, form: "shipped", readsCopy: false });
+    await expectEveryRowAsIn({ from: events, reference: arrayReference });
+  });
+
+  /** @scenario Every row carries the set of the newest declaration that took effect at or before it */
+  it("gives every row the same set when both forms read coding-agent's filled copy", async () => {
+    const [copy, arrayCopy] = await Promise.all([
+      provisionDeclarationsView({ harness, form: "shipped", readsCopy: true }),
+      provisionDeclarationsView({ harness, form: "arrays", readsCopy: true }),
+    ]);
+    const bodies = await selectRows<{ body: string }>(
+      harness.admin,
+      `SELECT create_table_query AS body FROM system.tables ` +
+        `WHERE database IN ('${copy}', '${arrayCopy}') ` +
+        `AND name IN ('coding_session_events', '${flooredViewName("coding_session_events")}')`,
+    );
+
+    expect(bodies).toHaveLength(4);
+    for (const { body } of bodies) {
+      expect(body).toContain(`${CODING_AGENT_SESSION_DECLARATIONS_TABLE} FINAL`);
+    }
+    await expectEveryRowAsIn({ from: copy, reference: arrayCopy });
+    await expectEveryRowAsIn({ from: copy, reference: arrayReference });
   });
 
   /** @scenario A declaration written twice governs once */

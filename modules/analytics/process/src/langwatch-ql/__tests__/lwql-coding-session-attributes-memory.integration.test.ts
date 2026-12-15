@@ -6,6 +6,7 @@
  * @see specs/coding-agent/session-attributes.feature
  */
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
+import { CODING_AGENT_SESSION_DECLARATIONS_TABLE } from "@langwatch/clickhouse-markers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
@@ -117,134 +118,146 @@ const PARAMETERS = {
 
 type Measured = Run & { rows: Record<string, unknown>[] };
 
-describe("given tenants whose one long session declares attributes on its prompts", () => {
-  let harness: LangWatchQLClickHouseHarness;
-  let executor: ClickHouseLangWatchQLExecutorRepository;
-  const runs = new Map<string, Promise<Measured>>();
-  let runCount = 0;
+/** Both relations the view joins: the session events, and coding-agent's copy once filled. */
+const RELATIONS = [
+  { relation: "the session events", suffix: "", readsCopy: false },
+  { relation: "coding-agent's filled copy", suffix: "-copy", readsCopy: true },
+];
 
-  /** One run as the service sends it, its cost from the query log, once per tenant and query. */
-  function measured({ tenant, sql }: { tenant: Tenant; sql: string }): Promise<Measured> {
-    const key = `${tenant.name}:${sql === WIDGET_SQL ? "widget" : "session"}`;
-    const known = runs.get(key);
-    if (known) return known;
-    runCount += 1;
-    const projectIds = [`${tenant.tenantId}-${WINDOW_END}-run-${runCount}`];
-    const pending = (async () => {
-      let rows: Record<string, unknown>[] = [];
-      let refusal: string | undefined;
-      try {
-        const result = await flooredRead.execute({
-          executor,
-          request: { sql, parameters: PARAMETERS, tenantCapability: tenant.keyHash, projectIds },
-          database: harness.names.database,
-          views: VIEWS,
-        });
-        rows = result.rows as Record<string, unknown>[];
-      } catch (error) {
-        refusal = String((error as { code?: unknown } | null)?.code ?? error);
-      }
-      const run = await readQueryLogRun({ harness, comment: lwqlLogComment({ projectIds }) });
-      return { ...run, rows, ...(refusal === undefined ? {} : { refusal }) };
-    })();
-    runs.set(key, pending);
-    return pending;
-  }
+describe.each(RELATIONS)(
+  "given tenants whose one long session declares attributes on its prompts, joined from $relation",
+  ({ suffix, readsCopy }) => {
+    let harness: LangWatchQLClickHouseHarness;
+    let executor: ClickHouseLangWatchQLExecutorRepository;
+    const runs = new Map<string, Promise<Measured>>();
+    let runCount = 0;
 
-  beforeAll(async () => {
-    harness = await startLangWatchQLClickHouse({
-      suite: "coding-session-attributes-memory",
-      facts: "migrated",
-    });
-    const { names, factDatabase: facts } = harness;
-    await harness.applyAsAdmin(
-      viewProvisioning.setupStatements({
-        names,
-        sourceDatabase: facts,
-        views: VIEWS,
-        dedup: SHIPPED_LWQL_DEDUP,
-      }),
-    );
-    await harness.applyAccessModel({ views: VIEWS, sourceDatabase: facts });
-    await harness.admin.insert({
-      table: `${facts}.${names.keyMapTable}`,
-      format: "JSONEachRow",
-      values: TENANTS.map(({ keyHash, tenantId }) => ({ KeyHash: keyHash, TenantId: tenantId })),
-    });
-    await harness.applyAsAdmin([
-      ...TENANTS.map((tenant) => seedSession({ facts, tenant })),
-      seedCrowd({ facts, tenant: SPARSE }),
-    ]);
-    executor = ClickHouseLangWatchQLExecutorRepository.create({
-      connection: {
-        ...harness.restrictedConnection(),
-        database: names.database,
-        tenantSetting: names.tenantSetting,
-      },
-    });
-  }, 600_000);
-
-  afterAll(async () => {
-    const settled = await Promise.all(
-      [...runs.entries()].map(async ([key, pending]) => [key, await pending] as const),
-    );
-    console.table(
-      settled.map(([key, run]) => ({
-        key,
-        peakMiB: mib(run.peakBytes),
-        code: run.exceptionCode,
-        ms: run.durationMs,
-        rowsRead: run.rowsRead,
-        refusal: run.refusal ?? "-",
-      })),
-    );
-    await executor?.close();
-    await harness?.stop();
-  }, 120_000);
-
-  /** @scenario "A long session's attributes are read within the memory cap" */
-  it.each(TENANTS)(
-    "answers a day of the $name session's cost by conversation within the budget",
-    async (tenant) => {
-      const run = await measured({ tenant, sql: WIDGET_SQL });
-      const context = `code ${run.exceptionCode} at ${mib(run.peakBytes)} MiB`;
-
-      expect(run.exceptionCode, context).toBe(0);
-      expect(run.refusal, context).toBeUndefined();
-      expect(run.peakBytes, context).toBeLessThan(MEMORY_BUDGET_BYTES);
-      expect(run.peakBytes).toBeLessThan(DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes);
-      // Seven conversations, two calls a declared turn.
-      expect(run.rows).toHaveLength(7);
-    },
-    300_000,
-  );
-
-  /** @scenario "A long session's attributes are read within the memory cap" */
-  it("peaks no more than about twice as high when the session doubles", async () => {
-    const peaks = await Promise.all(
-      GROWTH.map(async (tenant) => (await measured({ tenant, sql: WIDGET_SQL })).peakBytes),
-    );
-
-    for (const [index, peak] of peaks.slice(1).entries()) {
-      const previous = peaks[index]!;
-      expect(
-        peak,
-        `peaks ${peaks.map((bytes) => mib(bytes)).join(" / ")} MiB over ${GROWTH.map((t) => t.turns).join(" / ")} turns`,
-      ).toBeLessThan(previous * DOUBLING_GROWTH);
+    /** One run as the service sends it, its cost from the query log, once per tenant and query. */
+    function measured({ tenant, sql }: { tenant: Tenant; sql: string }): Promise<Measured> {
+      const key = `${tenant.name}:${sql === WIDGET_SQL ? "widget" : "session"}`;
+      const known = runs.get(key);
+      if (known) return known;
+      runCount += 1;
+      const projectIds = [`${tenant.tenantId}${suffix}-${WINDOW_END}-run-${runCount}`];
+      const pending = (async () => {
+        let rows: Record<string, unknown>[] = [];
+        let refusal: string | undefined;
+        try {
+          const result = await flooredRead.execute({
+            executor,
+            request: { sql, parameters: PARAMETERS, tenantCapability: tenant.keyHash, projectIds },
+            database: harness.names.database,
+            views: VIEWS,
+          });
+          rows = result.rows as Record<string, unknown>[];
+        } catch (error) {
+          refusal = String((error as { code?: unknown } | null)?.code ?? error);
+        }
+        const run = await readQueryLogRun({ harness, comment: lwqlLogComment({ projectIds }) });
+        return { ...run, rows, ...(refusal === undefined ? {} : { refusal }) };
+      })();
+      runs.set(key, pending);
+      return pending;
     }
-  }, 300_000);
 
-  /** @scenario "A read of one session reaches only that session's declarations" */
-  it("reads one session's declarations, not the other sessions'", async () => {
-    const run = await measured({ tenant: SPARSE, sql: SESSION_SQL });
+    beforeAll(async () => {
+      harness = await startLangWatchQLClickHouse({
+        suite: `coding-session-attributes-memory${suffix}`,
+        facts: "migrated",
+      });
+      const { names, factDatabase: facts } = harness;
+      await harness.applyAsAdmin(
+        viewProvisioning.setupStatements({
+          names,
+          sourceDatabase: facts,
+          views: VIEWS,
+          dedup: SHIPPED_LWQL_DEDUP,
+          ...(readsCopy
+            ? { filledTables: new Set([CODING_AGENT_SESSION_DECLARATIONS_TABLE]) }
+            : {}),
+        }),
+      );
+      await harness.applyAccessModel({ views: VIEWS, sourceDatabase: facts });
+      await harness.admin.insert({
+        table: `${facts}.${names.keyMapTable}`,
+        format: "JSONEachRow",
+        values: TENANTS.map(({ keyHash, tenantId }) => ({ KeyHash: keyHash, TenantId: tenantId })),
+      });
+      await harness.applyAsAdmin([
+        ...TENANTS.map((tenant) => seedSession({ facts, tenant })),
+        seedCrowd({ facts, tenant: SPARSE }),
+      ]);
+      executor = ClickHouseLangWatchQLExecutorRepository.create({
+        connection: {
+          ...harness.restrictedConnection(),
+          database: names.database,
+          tenantSetting: names.tenantSetting,
+        },
+      });
+    }, 600_000);
 
-    expect(run.exceptionCode).toBe(0);
-    expect(run.rows).toHaveLength(7);
-    // The session's rows for the events and again for the declarations, at most two edge granules
-    // each: reading the other sessions' declarations would add their 60,000 rows.
-    expect(
-      run.rowsRead,
-      `read ${run.rowsRead} rows; the session holds ${SPARSE_SESSION_ROWS}, the others ${CROWD_ROWS}`,
-    ).toBeLessThan(2 * (SPARSE_SESSION_ROWS + 2 * GRANULE_ROWS));
-  }, 300_000);
-});
+    afterAll(async () => {
+      const settled = await Promise.all(
+        [...runs.entries()].map(async ([key, pending]) => [key, await pending] as const),
+      );
+      console.table(
+        settled.map(([key, run]) => ({
+          key,
+          peakMiB: mib(run.peakBytes),
+          code: run.exceptionCode,
+          ms: run.durationMs,
+          rowsRead: run.rowsRead,
+          refusal: run.refusal ?? "-",
+        })),
+      );
+      await executor?.close();
+      await harness?.stop();
+    }, 120_000);
+
+    /** @scenario "A long session's attributes are read within the memory cap" */
+    it.each(TENANTS)(
+      "answers a day of the $name session's cost by conversation within the budget",
+      async (tenant) => {
+        const run = await measured({ tenant, sql: WIDGET_SQL });
+        const context = `code ${run.exceptionCode} at ${mib(run.peakBytes)} MiB`;
+
+        expect(run.exceptionCode, context).toBe(0);
+        expect(run.refusal, context).toBeUndefined();
+        expect(run.peakBytes, context).toBeLessThan(MEMORY_BUDGET_BYTES);
+        expect(run.peakBytes).toBeLessThan(DEFAULT_LWQL_RESOURCE_LIMITS.maxMemoryUsageBytes);
+        // Seven conversations, two calls a declared turn.
+        expect(run.rows).toHaveLength(7);
+      },
+      300_000,
+    );
+
+    /** @scenario "A long session's attributes are read within the memory cap" */
+    it("peaks no more than about twice as high when the session doubles", async () => {
+      const peaks = await Promise.all(
+        GROWTH.map(async (tenant) => (await measured({ tenant, sql: WIDGET_SQL })).peakBytes),
+      );
+
+      for (const [index, peak] of peaks.slice(1).entries()) {
+        const previous = peaks[index]!;
+        expect(
+          peak,
+          `peaks ${peaks.map((bytes) => mib(bytes)).join(" / ")} MiB over ${GROWTH.map((t) => t.turns).join(" / ")} turns`,
+        ).toBeLessThan(previous * DOUBLING_GROWTH);
+      }
+    }, 300_000);
+
+    /** @scenario "A read of one session reaches only that session's declarations" */
+    it("reads one session's declarations, not the other sessions'", async () => {
+      const run = await measured({ tenant: SPARSE, sql: SESSION_SQL });
+
+      expect(run.exceptionCode).toBe(0);
+      expect(run.rows).toHaveLength(7);
+      // The session's rows for the events and again for the declarations, at most two edge granules
+      // each: reading the other sessions' declarations would add their 60,000 rows.
+      expect(
+        run.rowsRead,
+        `read ${run.rowsRead} rows; the session holds ${SPARSE_SESSION_ROWS}, the others ${CROWD_ROWS}`,
+      ).toBeLessThan(2 * (SPARSE_SESSION_ROWS + 2 * GRANULE_ROWS));
+    }, 300_000);
+  },
+);

@@ -95,6 +95,7 @@ Feature: Custom session attributes on coding agent cost
     Then every row carries the set of the newest declaration that took effect at or before it
     And a row before every declaration keeps the set stored on it
     And no row is repeated or left out
+    And the same holds when it joins coding-agent's filled declarations copy
 
   @integration
   Scenario: A declaration written twice governs once
@@ -109,6 +110,7 @@ Feature: Custom session attributes on coding agent cost
     When a dashboard widget reads a day of cost by Attributes under the shipped 1 GB cap
     Then every read answers and peaks under 64 MiB
     And the peak grows no faster than the session does
+    And the same holds when it joins coding-agent's filled declarations copy
 
   @integration @regression
   Scenario: A read of one session reaches only that session's declarations
