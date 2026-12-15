@@ -251,7 +251,7 @@ describe("given a dated trace_metrics widget read through the shipped executor",
   });
 });
 
-describe("given a bounded traces read while release_lwql_keyed_floor is on", () => {
+describe("given a bounded traces read, whose keyed floor needs no release flag", () => {
   const TRACES = LWQL_VIEW_CATALOG.filter((view) => view.name === "traces");
   const KEYED_TWIN = flooredViewName("traces");
   const FALLBACK = "LangWatchQL floored view not readable yet; sent the statement as written";
@@ -273,7 +273,6 @@ describe("given a bounded traces read while release_lwql_keyed_floor is on", () 
       executor,
       database: harness.names.database,
       views: TRACES,
-      releaseFlags: ({ flag }) => Promise.resolve(flag === "release_lwql_keyed_floor"),
     });
     const result = await service.executeForProjects({
       projects: [{ id: TENANT, lwqlKey: TENANT_A.rawSecret }],

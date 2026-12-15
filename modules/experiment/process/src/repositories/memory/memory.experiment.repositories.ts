@@ -7,6 +7,7 @@ import { ExperimentWorkflowVersionRepository } from "../experiment-workflow-vers
 import type { ExperimentRepositories } from "../experiment.repositories.ts";
 import { MemoryExperimentDspyRepository } from "./memory.experiment-dspy.repository.ts";
 import { MemoryExperimentIdLookupRepository } from "./memory.experiment-id-lookup.repository.ts";
+import { MemoryExperimentResultFeedbackRepository } from "./memory.experiment-result-feedback.repository.ts";
 import { MemoryExperimentRunActivityRepository } from "./memory.experiment-run-activity.repository.ts";
 import { MemoryExperimentRunEventStreamRepository } from "./memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "./memory.experiment-run-fold.repository.ts";
@@ -91,6 +92,7 @@ export class MemoryExperimentRepositories {
       runSizes: MemoryExperimentRunSizeRepository.create(),
       dspySteps: MemoryExperimentDspyRepository.create(),
       people: MemoryExperimentPeopleRepository.create(),
+      resultFeedback: MemoryExperimentResultFeedbackRepository.create(),
       runProcessing: {
         open: () => ({
           folds,

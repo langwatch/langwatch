@@ -32,6 +32,9 @@ import { LWQL_KEY_MAP_INSERT_SETTINGS } from "./clickhouse.langwatch-ql-key-map.
 
 const logger = createLogger("langwatch:analytics:lwql:clickhouseRunner");
 
+/** A fill mark belongs to no tenant: its row is written with an empty TenantId. */
+const FILL_MARK_TENANT_ID = "";
+
 /** At warn the check logs its own alert, so a text-only alert must not match this line too. */
 const FAILED_STATEMENT_MESSAGES: Record<ProvisioningFailureLevel, string> = {
   error: "lwql provisioning failed creating ClickHouse objects",
@@ -460,6 +463,23 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
       { user, database, table, columns: [...columns] },
     );
     return Number(row?.granted) > 0;
+  }
+
+  async holdsFillMark({
+    table,
+    column,
+    value,
+  }: {
+    table: string;
+    column: string;
+    value: string;
+  }): Promise<boolean> {
+    const [row] = await this.client.rows(
+      `SELECT count() > 0 AS marked FROM ${table} ` +
+        `WHERE TenantId = {tenantId:String} AND ${column} = {value:String}`,
+      { tenantId: FILL_MARK_TENANT_ID, value },
+    );
+    return Number(row?.marked) > 0;
   }
 
   async findViewsNaming({

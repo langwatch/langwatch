@@ -12,7 +12,12 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
     grain: "one row per (TenantId, TraceId, TimeUnixMs, RecordId)",
     timeColumn: "TimeUnixMs",
     joinKeys: ["TraceId", "SpanId"],
-    dedup: { versionColumn: "DedupVersion" },
+    dedup: {
+      versionColumn: "DedupVersion",
+      // Stable: TimeUnixMs is in the dedup key
+      // (clickhouse.canonical-log-record-append.repository.ts, toLogRecordRow).
+      floorKind: "stable",
+    },
     descriptions: {
       TraceId: "Trace this log record correlates to.",
       SpanId: "Span this log record correlates to.",
@@ -25,6 +30,10 @@ export const OBSERVABILITY_OVERRIDES: Record<string, Partial<DatasetOverride>> =
   log_usage_estimates: {
     description: "Per-tenant log ingestion usage estimates.",
     timeColumn: "AcceptedAt",
-    dedup: { versionColumn: "DedupVersion" },
+    dedup: {
+      // Keyed (the default): DedupVersion is MAX - AcceptedAt, so the winner holds the earliest
+      // AcceptedAt (clickhouse.canonical-log-record-append.repository.ts, toUsageEstimateRow).
+      versionColumn: "DedupVersion",
+    },
   },
 };

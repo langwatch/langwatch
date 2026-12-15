@@ -80,3 +80,17 @@ A statement with no such bound runs, and on a large tenant ends in "This search 
   widgets (`ship-verdict/costs`, `ship-rollout/traffic`, `ship-rollout/checks`) and the
   coding-agent-cost skill's newest-event statement.
 - Rollback: turn the flag off per project.
+
+## Amendment 2026-12-15: an after-dedup bound needs a window too
+
+Reason: a bound the floor rewrite does not carry reads the whole history before it filters, so
+counting it as a window let the costliest reads through.
+
+- **Decision 2.** The rule covers every view with a floored twin (`hasHistoryFloor`), not only
+  latest-in-order dedup and derived joins: `spans`, the rollups and the derived views included.
+- **Decision 9.** An `after-dedup` bound (in `PREWHERE`, on the right side of a `LEFT JOIN`, as
+  `database.view.column`, on a qualifier a SELECT alias shares, or on a name a `WITH` also
+  spells) no longer counts for the required window: the read is refused with
+  `TIME_RANGE_REQUIRED`, as an unbounded one is.
+- `release_lwql_require_time_bound` stays off; with it off these reads run as before and earn the
+  note.
