@@ -21,8 +21,9 @@ class EstimateInstantEvalRunResponse200:
         requests (int): Classifications the run would make, one per judged row.
         price_usd (float): What the run would cost you, in United States dollars, or the most it can cost when
             isPriceMaximum is true.
-        is_price_maximum (bool | Unset): Present, and true, when priceUsd is the most the run can cost rather than a
-            typical price. The run is then never charged more than priceUsd.
+        is_price_maximum (bool | Unset): True when priceUsd is the most the run can cost rather than a typical price,
+            for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold
+            the run to it when the data may change in between.
         free_budget_remaining_usd (float | Unset): What is left of the free Instant Evals budget, in United States
             dollars. Only present for an organization without a paid plan.
     """

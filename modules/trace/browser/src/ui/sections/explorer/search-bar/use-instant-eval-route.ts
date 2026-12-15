@@ -85,6 +85,8 @@ interface InstantEvalRouteState {
 interface PendingRoute {
   payload: InstantEvalRoutePayload;
   key: string;
+  /** The maximum the estimate showed, which the run is then held to; absent where it showed none. */
+  confirmedMaxPriceUsd?: number;
 }
 
 /**
@@ -321,19 +323,23 @@ function useInstantEvalStarter({
   );
 
   const startRun = useCallback(
-    ({ payload, key, seq }: PendingRoute & { seq: number }) => {
-      start.mutate(runInput(payload), {
-        onSuccess: (run) => {
-          if (seq !== seqRef.current) return;
-          pendingRef.current = null;
-          setConfirmation(null);
-          applyChip({ payload, key, runId: run.id });
+    ({ payload, key, seq, confirmedMaxPriceUsd }: PendingRoute & { seq: number }) => {
+      const confirmed = confirmedMaxPriceUsd === undefined ? {} : { confirmedMaxPriceUsd };
+      start.mutate(
+        { ...runInput(payload), ...confirmed },
+        {
+          onSuccess: (run) => {
+            if (seq !== seqRef.current) return;
+            pendingRef.current = null;
+            setConfirmation(null);
+            applyChip({ payload, key, runId: run.id });
+          },
+          onError: (error) => {
+            if (seq !== seqRef.current) return;
+            refuse({ error });
+          },
         },
-        onError: (error) => {
-          if (seq !== seqRef.current) return;
-          refuse({ error });
-        },
-      });
+      );
     },
     [applyChip, pendingRef, refuse, seqRef, setConfirmation, start],
   );
@@ -563,13 +569,19 @@ export function useInstantEvalRoute({
       estimate: result,
     }: PendingRoute & { seq: number; estimate: ExplorerInstantEvalEstimate }) => {
       if (seq !== seqRef.current) return;
+      const pending: PendingRoute = {
+        payload,
+        key,
+        ...(result.isPriceMaximum ? { confirmedMaxPriceUsd: result.priceUsd } : {}),
+      };
+      pendingRef.current = pending;
       if (result.priceUsd < INSTANT_EVAL_AUTO_RUN_USD) {
-        startRun({ payload, key, seq });
+        startRun({ ...pending, seq });
         return;
       }
       setConfirmation(confirmationOf({ payload, estimate: result }));
     },
-    [setConfirmation, startRun],
+    [pendingRef, setConfirmation, startRun],
   );
 
   const askForEstimate = useCallback(

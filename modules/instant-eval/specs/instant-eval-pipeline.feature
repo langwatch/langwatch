@@ -633,6 +633,33 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And a page judged late is given the ceiling less the run's spend, so the run and the page stay within it
 
   @unit
+  Scenario: A send with no usage back uses up the run's ceiling on every later page
+    Given a routed run whose send went out and came back with no usage, so nobody knows what it cost
+    When its page is recorded and the next page is judged
+    Then the next page is given the ceiling less what was billed and less that send's whole hold
+    And what the send used up is kept apart from the spend, so the run is never billed for it
+
+  @unit
+  Scenario: A fallback page holds a long text at the size the classifier cuts it to
+    Given a routed run's page that judges unrouted, and a text longer than the classifier takes
+    When what is left of the ceiling covers the text as it is cut, but not its full size
+    Then the row is judged, not skipped as the query cost ceiling
+
+  @unit
+  Scenario: A run is never charged more than the maximum its caller confirmed
+    Given an estimate that showed a maximum price, which the caller sends back with the run
+    When the selection has grown by the time the run is created
+    Then the run's ceiling is the smaller of the fresh one and the one the confirmed maximum pays for
+    And rows past it are skipped as "query_cost_ceiling"
+    And a run sent with no confirmed maximum takes the fresh ceiling
+
+  @unit
+  Scenario: A confirmed run that can no longer be held to a maximum is refused
+    Given a caller that sends a confirmed maximum
+    When the run no longer routes, or its ceiling no longer fits a free dollar
+    Then it is refused, never run unrouted with no ceiling
+
+  @unit
   Scenario: A routed page retried after a failure bills once
     Given a routed page that failed before it was written
     When the page is delivered again

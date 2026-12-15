@@ -40,6 +40,7 @@ describe("process state stored by the main release", () => {
       costNanoUsd: 0,
       routedInputTokens: 0,
       routedCeilingNanoUsd: null,
+      unbilledNanoUsd: 0,
       lastActivityAtMs: 1,
       cancelRequestedAtMs: null,
       isFinishRecorded: false,

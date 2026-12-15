@@ -7,9 +7,9 @@
 import {
   INSTANT_EVAL_ROUTING_PROBE_TEXT,
   type InstantEvalJudgeApi,
-  type InstantEvalJudgeCostCeiling,
   type InstantEvalQuestion,
   instantEvalPriceUsd,
+  instantEvalSpentCostUsd,
   instantEvalSpentPriceUsd,
   isInstantEvalSpendBillable,
   NANO_USD_PER_USD,
@@ -18,6 +18,7 @@ import {
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
 import type { InstantEvalRunExecutor } from "../eventing/instant-eval-processing.intent.ts";
+import type { InstantEvalJudgeUsage } from "./instant-eval-judge-rows.service.ts";
 import { InstantEvalQueryCostCeilingService } from "./instant-eval-query-cost-ceiling.service.ts";
 
 /** What a routed run's earlier pages spent and the ceiling it may spend up to, in nano USD. */
@@ -66,11 +67,12 @@ export class InstantEvalJudgePageRoutingService {
     questions: readonly { question: InstantEvalQuestion }[];
   }): Promise<{
     route?: typeof SEARCH_ROUTE;
-    costCeiling?: InstantEvalJudgeCostCeiling;
+    costCeiling?: InstantEvalQueryCostCeilingService;
   }> {
     if (!routed) return {};
+    const usedNanoUsd = routed.spentNanoUsd + (routed.unbilledNanoUsd ?? 0);
     const costCeiling = InstantEvalQueryCostCeilingService.create({
-      ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - routed.spentNanoUsd),
+      ceilingNanoUsd: Math.max(0, routed.ceilingNanoUsd - usedNanoUsd),
     });
     if (await this.deps.ownModels.isOwnDecisionModel({ projectId })) return { costCeiling };
     const call = await this.deps.routing.routedSearchCall({
@@ -78,6 +80,23 @@ export class InstantEvalJudgePageRoutingService {
       questions: questions.map(({ question }) => question),
     });
     return call.outcome === "routed" ? { route: SEARCH_ROUTE, costCeiling } : { costCeiling };
+  }
+
+  /**
+   * What the page used up on its ceiling past what it bills: the holds of sends whose usage never
+   * came back. The next pages count it, so the run's ceiling bounds them too (decision 13).
+   */
+  unbilledNanoUsd({
+    costCeiling,
+    usage,
+  }: {
+    costCeiling: InstantEvalQueryCostCeilingService | undefined;
+    usage: Pick<InstantEvalJudgeUsage, "inputTokens" | "costNanoUsd" | "routedInputTokens">;
+  }): number {
+    if (!costCeiling) return 0;
+    const { pricing } = this.deps.judge;
+    const billedNanoUsd = instantEvalSpentCostUsd({ ...usage, pricing }) * NANO_USD_PER_USD;
+    return Math.max(0, Math.ceil(costCeiling.usedNanoUsd - billedNanoUsd));
   }
 
   /**

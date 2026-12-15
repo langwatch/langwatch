@@ -18,6 +18,7 @@ import {
   NANO_USD_PER_USD,
   pickInstantEvalRoutedSpend,
 } from "@langwatch/instant-eval-judge-contract";
+import type { z } from "zod";
 
 import {
   INSTANT_EVAL_CANCEL_GRACE_MS,
@@ -173,12 +174,13 @@ function instantEvalUnchanged(
 }
 
 /**
- * A routed run's part of a judgePage intent: its frozen ceiling and what it has spent, from the
- * pages counted so far. Nothing, not a null, for an unrouted run, so its intent is today's.
+ * A routed run's part of a judgePage intent: its frozen ceiling, what it has spent and what sends
+ * with no usage back used up, from the pages counted so far. Nothing, not a null, for an unrouted
+ * run, so its intent is today's.
  */
 function instantEvalRoutedPartOf(
   state: InstantEvalProcessState,
-): { routed: { ceilingNanoUsd: number; spentNanoUsd: number } } | Record<string, never> {
+): Pick<z.infer<typeof instantEvalJudgePageIntentSchema>, "routed"> {
   if (state.routedCeilingNanoUsd === null) return {};
   const spentUsd = instantEvalSpentCostUsd({
     inputTokens: state.inputTokens,
@@ -189,6 +191,7 @@ function instantEvalRoutedPartOf(
     routed: {
       ceilingNanoUsd: state.routedCeilingNanoUsd,
       spentNanoUsd: Math.round(spentUsd * NANO_USD_PER_USD),
+      ...(state.unbilledNanoUsd > 0 ? { unbilledNanoUsd: state.unbilledNanoUsd } : {}),
     },
   };
 }
@@ -323,6 +326,7 @@ export const handleInstantEvalPageJudged: EventHandler<
     requests: state.requests + data.requests,
     costNanoUsd: state.costNanoUsd + data.costNanoUsd,
     routedInputTokens: state.routedInputTokens + data.routedInputTokens,
+    unbilledNanoUsd: state.unbilledNanoUsd + data.unbilledNanoUsd,
   };
 
   const isCancelling = state.phase === "cancelling";
@@ -567,6 +571,7 @@ export function buildInstantEvalProcessEventView(
     requests: number("requests"),
     costNanoUsd: number("costNanoUsd"),
     routedInputTokens: number("routedInputTokens"),
+    unbilledNanoUsd: number("unbilledNanoUsd"),
     routedCeilingNanoUsd:
       typeof data.routedCeilingNanoUsd === "number" ? data.routedCeilingNanoUsd : null,
     cursor: typeof data.cursor === "string" ? data.cursor : null,

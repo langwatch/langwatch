@@ -230,6 +230,13 @@ const instantEvalRunInputSchemaDefinition = z.object({
     .describe(
       "Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand on a plan that lifts the cap.",
     ),
+  confirmedMaxPriceUsd: z
+    .number()
+    .positive()
+    .optional()
+    .describe(
+      "The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.",
+    ),
 });
 export interface InstantEvalRunInputSchema extends Named<
   typeof instantEvalRunInputSchemaDefinition
@@ -435,10 +442,10 @@ const instantEvalEstimateSchemaDefinition = z.object({
       "What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.",
     ),
   isPriceMaximum: z
-    .literal(true)
+    .boolean()
     .optional()
     .describe(
-      "Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.",
+      "True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.",
     ),
   freeBudgetRemainingUsd: z
     .number()

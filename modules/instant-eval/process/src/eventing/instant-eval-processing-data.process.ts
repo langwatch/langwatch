@@ -68,6 +68,8 @@ export const instantEvalJudgePageIntentSchema = z.object({
     .object({
       ceilingNanoUsd: z.number().int().positive(),
       spentNanoUsd: z.number().int().nonnegative(),
+      /** Used up on the ceiling by sends with no usage back, beside what was spent. */
+      unbilledNanoUsd: z.number().int().nonnegative().optional(),
     })
     .optional(),
 });
@@ -130,6 +132,8 @@ export const instantEvalProcessStateSchema = z.object({
   routedInputTokens: z.number().default(0),
   /** The frozen cost ceiling a routed run was created with; null when it is not routed. */
   routedCeilingNanoUsd: z.number().nullable().default(null),
+  /** What sends with no usage back used up on that ceiling; never billed. Older states read zero. */
+  unbilledNanoUsd: z.number().default(0),
   /** When the run last did something, which is what the stall wake measures. */
   lastActivityAtMs: z.number(),
   cancelRequestedAtMs: z.number().nullable(),
@@ -155,6 +159,7 @@ export const INITIAL_INSTANT_EVAL_STATE: InstantEvalProcessState = {
   costNanoUsd: 0,
   routedInputTokens: 0,
   routedCeilingNanoUsd: null,
+  unbilledNanoUsd: 0,
   lastActivityAtMs: 0,
   cancelRequestedAtMs: null,
   isFinishRecorded: false,
@@ -183,6 +188,7 @@ export const instantEvalProcessEventViewSchema = z.object({
   routedInputTokens: z.number().default(0),
   /** The `requested` event's ceiling; null on every other event and on an unrouted run. */
   routedCeilingNanoUsd: z.number().nullable().default(null),
+  unbilledNanoUsd: z.number().default(0),
   cursor: z.string().nullable().default(null),
   cursorSpanId: z.string().nullable().default(null),
   hasNextPage: z.boolean().default(false),

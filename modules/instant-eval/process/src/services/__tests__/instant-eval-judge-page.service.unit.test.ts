@@ -8,6 +8,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalDecisionModelKeyInvalidError,
   InstantEvalGatewayBudgetExceededError,
+  instantEvalPageJudgedEventDataSchema,
 } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_PRICING,
@@ -27,6 +28,12 @@ import type {
   InstantEvalClassifyRequest,
   InstantEvalJudgeChannel,
 } from "../../channels/instant-eval-judging.channel.ts";
+import { context, running } from "../../eventing/__tests__/instant-eval-process.fixtures.ts";
+import {
+  instantEvalJudgePageIntentSchema,
+  instantEvalProcessEventViewSchema,
+} from "../../eventing/instant-eval-processing-data.process.ts";
+import { handleInstantEvalPageJudged } from "../../eventing/instant-eval-processing-evolution.process.ts";
 import type { InstantEvalCancellationRepository } from "../../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentRecord } from "../../repositories/instant-eval-judgments.repository.ts";
 import { MemoryEvalResultsRepository } from "../../repositories/memory/memory.eval-results.repository.ts";
@@ -107,10 +114,10 @@ class PagedKeys implements Pick<InstantEvalRowSourceService, "keys"> {
     after?: { traceId: string; spanId: string | null };
   }): Promise<InstantEvalKeyPage> {
     const { after } = input;
-    const start = after
-      ? this.all.findIndex((key) => key.traceId === after.traceId && key.spanId === after.spanId) +
-        1
-      : 0;
+    // A page's cursor names no span for a row that has none; the key holds an empty one.
+    const isAfter = (key: InstantEvalRowKey) =>
+      key.traceId === after?.traceId && key.spanId === (after.spanId ?? "");
+    const start = after ? this.all.findIndex(isAfter) + 1 : 0;
     const end = start + input.limit;
 
     return { keys: this.all.slice(start, end), hasMore: end < this.all.length };
@@ -1031,6 +1038,29 @@ describe("given a page of a routed run", () => {
     expect(billedNanoUsd).toBeLessThanOrEqual(REMAINING_NANO_USD);
   });
 
+  /** @scenario "A fallback page holds a long text at the size the classifier cuts it to" */
+  it("judges a long text whose cut size fits what is left, though its full size would not", async () => {
+    const text = "x".repeat(128_000);
+    const left = 4_300_000;
+    const { service, judge } = await judging({
+      keyPage: { keys: [rowKey("t1")], hasMore: false },
+      rows: [{ TraceId: "t1", annoyed: text }],
+      isOwnDecisionModel: true,
+    });
+    const fullNanoUsd =
+      instantEvalCostUsd({ inputTokens: text.length, pricing: INSTANT_EVAL_PRICING }) *
+      NANO_USD_PER_USD;
+
+    const outcome = await service.judgePage({
+      ...routedInput,
+      routed: { ceilingNanoUsd: left, spentNanoUsd: 0 },
+    });
+
+    expect(fullNanoUsd).toBeGreaterThan(left);
+    expect(judge.requests).toHaveLength(1);
+    expect(outcome).toMatchObject({ skipped: 0, failed: 0 });
+  });
+
   /** @scenario "A routed run's budget check is its exact spend at the markup" */
   it("checks both budgets with the run's spend at the markup, not its tokens priced again", async () => {
     const free: number[] = [];
@@ -1088,7 +1118,7 @@ describe("given a whole routed run driven page by page against its ceiling", () 
   const PAID_NANO_USD = 50_000_000;
   const HOLD_NANO_USD = Math.ceil(CEILING_NANO_USD * 1.3);
   const keys = Array.from({ length: 12 }, (_, at) => rowKey(`t${at}`));
-  const rows = keys.map((key) => ({ TraceId: key.traceId, annoyed: "text" }));
+  const rows = keys.map((key) => ({ TraceId: key.traceId, annoyed: `text of ${key.traceId}` }));
   const routedRead = async () => ({ outcome: "routed", ceilingNanoUsd: 1 }) as const;
   /** A leg that holds its worst case on the ceiling it was given, then bills what it paid. */
   const payingAnswer: Answer = async ({ request }) => {
@@ -1117,6 +1147,7 @@ describe("given a whole routed run driven page by page against its ceiling", () 
     let spentNanoUsd = 0;
     let after: { traceId: string | null; spanId: string | null } = { traceId: null, spanId: null };
     let skipped = 0;
+    let isLastPage = false;
     for (let page = 0; page < 6; page += 1) {
       const outcome = await service.judgePage({
         ...INPUT,
@@ -1128,15 +1159,75 @@ describe("given a whole routed run driven page by page against its ceiling", () 
       });
       spentNanoUsd += outcome.costNanoUsd;
       skipped += outcome.skipped;
-      if (!outcome.hasNextPage) break;
+      isLastPage = !outcome.hasNextPage;
+      if (isLastPage) break;
       after = { traceId: outcome.cursor, spanId: outcome.cursorSpanId };
     }
 
+    expect(isLastPage).toBe(true);
+    expect(judge.requests.map(({ text }) => text)).toEqual(rows.map(({ annoyed }) => annoyed));
     expect(spentNanoUsd).toBeGreaterThan(0);
     expect(spentNanoUsd).toBeLessThanOrEqual(CEILING_NANO_USD);
     expect(Math.ceil(spentNanoUsd * 1.3)).toBeLessThanOrEqual(HOLD_NANO_USD);
     expect(skipped).toBeGreaterThan(0);
     expect(judge.requests.every((request) => request.route?.job === "search")).toBe(true);
+  });
+
+  /** @scenario "A send with no usage back uses up the run's ceiling on every later page" */
+  it("sends nothing on page two that the ceiling used up on page one has no room for", async () => {
+    const ceilingNanoUsd = 2 * WORST_NANO_USD - 1;
+    const sent: string[] = [];
+    const { service } = await judging({
+      keySource: new PagedKeys(keys.slice(0, 2)),
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: routedRead },
+      // The escalation went out and timed out: its whole hold is used up and nothing is billed.
+      answer: async ({ request }) => {
+        if (!(await request.costCeiling?.hold(WORST_NANO_USD))) {
+          return instantEvalSkipped("query_cost_ceiling");
+        }
+        sent.push(request.text);
+        request.costCeiling?.settle({ heldNanoUsd: WORST_NANO_USD, costNanoUsd: WORST_NANO_USD });
+        return { ...judged(0.9), costNanoUsd: 0 };
+      },
+    });
+    const { ctx, emitted } = context();
+    const first = { ...INPUT, page: 1, pageSize: 1, keyColumns: [] };
+    const routed = { ceilingNanoUsd, spentNanoUsd: 0 };
+
+    const outcome = await service.judgePage({ ...first, routed });
+    const recorded = instantEvalPageJudgedEventDataSchema.parse({
+      ...outcome,
+      runId: RUN_ID,
+      page: 1,
+    });
+    handleInstantEvalPageJudged(
+      { ...running, page: 0, pageSize: 1, remaining: 2, routedCeilingNanoUsd: ceilingNanoUsd },
+      instantEvalProcessEventViewSchema.parse(recorded),
+      ctx,
+    );
+    const next = instantEvalJudgePageIntentSchema.parse(emitted[0]?.payload);
+    const second = await service.judgePage({ ...next, projectId: PROJECT_ID, deadlineAt: null });
+
+    expect(outcome).toMatchObject({ costNanoUsd: 0, unbilledNanoUsd: expect.any(Number) });
+    expect(next.page).toBe(2);
+    expect(sent).toEqual(["text of t0"]);
+    expect(second).toMatchObject({ skipped: 1, costNanoUsd: 0 });
+  });
+
+  /** @scenario "A send with no usage back uses up the run's ceiling on every later page" */
+  it("reports nothing used up when every send was billed what it cost", async () => {
+    const { service } = await drive();
+
+    const outcome = await service.judgePage({
+      ...INPUT,
+      pageSize: 2,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+    });
+
+    expect(outcome.costNanoUsd).toBe(2 * PAID_NANO_USD);
+    expect(outcome).not.toHaveProperty("unbilledNanoUsd");
   });
 
   /** @scenario "A routed run never charges more than its hold, whatever the judge would spend" */

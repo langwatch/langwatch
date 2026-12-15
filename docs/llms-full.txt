@@ -24174,7 +24174,7 @@ GROUP BY TraceId, ConversationId
 
 `priceUsd` is what the run costs you and `costUsd` is what it costs us. One classification is made per row, carrying every question the statement asks, so a statement with four eval columns still sends one request per row.
 
-Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can be charged, and a row may be checked more than once.
+Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on and takes the run, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can cost on the data at that moment, and a row may be checked more than once. Send it back as `confirmedMaxPriceUsd` when you create the run, and the run is never charged more, even if new rows match by then: rows past the maximum are skipped as `query_cost_ceiling`. If the run can no longer be held to a maximum it is refused with `instant_eval_query_invalid`, so estimate it again. An estimate without `isPriceMaximum` is a typical price, also where routed Instant is on: a run that does not route, or whose maximum does not fit the free budget, has none.
 
 An organization without a paid plan also gets `freeBudgetRemainingUsd`, what is left of its $1 free budget. Once that is spent, a new run and a judged query answer `402` with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd` in `meta`, until the organization upgrades. The rate is on [Pricing](/pricing#instant-evals).
 
@@ -43801,9 +43801,11 @@ Each routed query is held at 0.78 USD before it starts, the most it can be charg
 
 LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
 
-Only calls whose questions are all yes or no, at most 20 of them, are routed. A score, a category, a mix of kinds, a guardrail check, or a call on your own decision model keeps the single call and the rate above.
+Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category, a mix of kinds or a guardrail check keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
 
-A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more. Most runs cost less.
+A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
 
 When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them.
 
@@ -74469,7 +74471,7 @@ Instant Evals are priced separately from events. A judged query or run is charge
 
 Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default.
 
-Routed Instant, which LangWatch also turns on per organization, does the same for runs and for yes or no judges and API calls, and a routed run's price is a maximum set when it is created. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-search).
+Routed Instant, which LangWatch also turns on per organization, does the same for runs and for yes or no judges and API calls, and a routed run's price is a maximum set when it is created. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-instant).
 
 Input tokens are the text the judge reads, the questions asked about it and a small fixed part of every request. One request carries every question about one text, so a statement with three eval columns costs about the same as one with a single column.
 

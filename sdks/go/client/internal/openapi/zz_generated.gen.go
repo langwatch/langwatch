@@ -23724,21 +23724,6 @@ func (e EstimateInstantEvalRunJSONBodyTarget) Valid() bool {
 	}
 }
 
-// Defines values for EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum.
-const (
-	EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximumTrue EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum = true
-)
-
-// Valid indicates whether the value is a known member of the EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum enum.
-func (e EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum) Valid() bool {
-	switch e {
-	case EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximumTrue:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GetInstantEvalRun200JSONResponseBodyQuestionsKind.
 const (
 	GetInstantEvalRun200JSONResponseBodyQuestionsKindBoolean  GetInstantEvalRun200JSONResponseBodyQuestionsKind = "boolean"
@@ -44918,13 +44903,13 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0Operator) Valid()
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0.
 const (
-	N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
+	PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1 PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 = 1
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0 enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0) Valid() bool {
 	switch e {
-	case N1:
+	case PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod0N1:
 		return true
 	default:
 		return false
@@ -59284,6 +59269,9 @@ type ListInstantEvalRuns200JSONResponseBody_Runs_Total struct {
 
 // CreateInstantEvalRunJSONBody defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -59411,6 +59399,9 @@ type CreateInstantEvalRun202JSONResponseBody_Total struct {
 
 // EstimateInstantEvalRunJSONBody defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -59491,9 +59482,6 @@ type EstimateInstantEvalRunJSONBodyQuestionsKind string
 
 // EstimateInstantEvalRunJSONBodyTarget defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBodyTarget string
-
-// EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum defines parameters for EstimateInstantEvalRun.
-type EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum bool
 
 // GetInstantEvalRun200JSONResponseBodyMatched0 defines parameters for GetInstantEvalRun.
 type GetInstantEvalRun200JSONResponseBodyMatched0 = int
@@ -202229,8 +202217,8 @@ type EstimateInstantEvalRunResponse struct {
 		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
-		// IsPriceMaximum Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.
-		IsPriceMaximum *EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum `json:"isPriceMaximum,omitempty"`
+		// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+		IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
 
 		// IsRowsCapped Whether the statement matches more rows than the run may judge.
 		IsRowsCapped bool `json:"isRowsCapped"`
@@ -242314,8 +242302,8 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
-			// IsPriceMaximum Present, and true, when priceUsd is the most the run can cost rather than a typical price. The run is then never charged more than priceUsd.
-			IsPriceMaximum *EstimateInstantEvalRun200JSONResponseBodyIsPriceMaximum `json:"isPriceMaximum,omitempty"`
+			// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+			IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
 
 			// IsRowsCapped Whether the statement matches more rows than the run may judge.
 			IsRowsCapped bool `json:"isRowsCapped"`

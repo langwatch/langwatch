@@ -11,6 +11,7 @@ import {
   InstantEvalJudgeStoppedError,
   instantEvalClassifierSendWorstCaseTokens,
   instantEvalCostUsd,
+  instantEvalFittedTextMaxBytes,
   instantEvalSkipped,
   NANO_USD_PER_USD,
   pickInstantEvalJudgementRoutedSpend,
@@ -254,7 +255,7 @@ export class InstantEvalJudgeRowsService {
     }
   }
 
-  /** What one classifier send can cost us: the leaf's own bound, one token per byte plus slack. */
+  /** What one classifier send can cost us: a token per byte of the text as it is cut, plus slack. */
   #classifierWorstCaseNanoUsd({
     unit,
     questions,
@@ -264,7 +265,11 @@ export class InstantEvalJudgeRowsService {
   }): number {
     return this.#classifierCostNanoUsd(
       instantEvalClassifierSendWorstCaseTokens({
-        textBytes: UTF8.encode(unit.text).length,
+        textBytes: instantEvalFittedTextMaxBytes({
+          text: unit.text,
+          questions,
+          limits: this.judge.limits,
+        }),
         questionsBytes: UTF8.encode(JSON.stringify(questions)).length,
       }),
     );

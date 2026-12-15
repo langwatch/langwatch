@@ -19,6 +19,7 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import type { InstantEvalJudgmentPage } from "../repositories/instant-eval-judgments.repository.ts";
 import type { InstantEvalRunRow } from "../repositories/instant-eval-run.repository.ts";
 import { instantEvalRowLimitOrRefuse } from "../rules/instant-eval-caps.rules.ts";
+import { instantEvalHeldToConfirmedMaximum } from "../rules/instant-eval-confirmed-maximum.rules.ts";
 import { getInstantEvalQueryCapability } from "../rules/instant-eval-query-capability.rules.ts";
 import type { InstantEvalCancelService } from "./instant-eval-cancel.service.ts";
 import type { InstantEvalCreateService } from "./instant-eval-create.service.ts";
@@ -144,12 +145,19 @@ export class InstantEvalRunService {
     await this.units.gatewayBudget.assertWithinGatewayBudget({ projectId });
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
     const runId = this.units.creates.nextRunId();
-    let routed = await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit });
+    const { confirmedMaxPriceUsd } = input;
+    let routed = instantEvalHeldToConfirmedMaximum({
+      estimate: await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit }),
+      confirmedMaxPriceUsd,
+    });
     try {
       await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
     } catch (error) {
-      // A free run whose ceiling does not fit may still fit unrouted: create it as today's run.
-      if (!routed || !(error instanceof InstantEvalFreeBudgetExhaustedError)) throw error;
+      // A free run whose ceiling does not fit may still fit unrouted: create it as today's run. One
+      // confirmed at a maximum never does: an unrouted run has no ceiling to hold it to.
+      const isConfirmed = confirmedMaxPriceUsd !== undefined;
+      const isExhausted = error instanceof InstantEvalFreeBudgetExhaustedError;
+      if (!routed || isConfirmed || !isExhausted) throw error;
       routed = undefined;
       await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
     }

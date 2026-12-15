@@ -17,6 +17,7 @@ import {
   INITIAL_INSTANT_EVAL_STATE,
   instantEvalJudgePageIntentSchema,
   instantEvalProcessEventViewSchema,
+  instantEvalProcessStateSchema,
 } from "../instant-eval-processing-data.process.ts";
 import {
   buildInstantEvalProcessEventView,
@@ -59,6 +60,51 @@ function requestedEvent(extra: Record<string, unknown>): InstantEvalProcessingEv
     data: { ...REQUESTED_DATA, ...extra },
   });
 }
+
+describe("a routed run whose sends used up more than they billed", () => {
+  const page = { page: 1, rows: 1, cursor: "t1", hasNextPage: true, costNanoUsd: 1_000 };
+  const state = {
+    ...running,
+    page: 0,
+    inputTokens: 0,
+    routedCeilingNanoUsd: CEILING_NANO_USD,
+  };
+
+  /** @scenario "A send with no usage back uses up the run's ceiling on every later page" */
+  it("adds each page's up and carries it apart from the spend the finish bills", () => {
+    const first = context();
+    const second = context();
+
+    const after = handleInstantEvalPageJudged(
+      state,
+      view({ ...page, unbilledNanoUsd: 700 }),
+      first.ctx,
+    );
+    handleInstantEvalPageJudged(
+      after.state,
+      view({ ...page, page: 2, unbilledNanoUsd: 300 }),
+      second.ctx,
+    );
+
+    expect(first.emitted[0]?.payload).toMatchObject({
+      routed: { spentNanoUsd: 1_000, unbilledNanoUsd: 700 },
+    });
+    expect(second.emitted[0]?.payload).toMatchObject({
+      routed: { spentNanoUsd: 2_000, unbilledNanoUsd: 1_000 },
+    });
+  });
+
+  /** @scenario "An old requested event, state or intent reads as unrouted on the new code" */
+  it("reads a state and a page written before the field as nothing used up", () => {
+    const { unbilledNanoUsd: _, ...older } = state;
+    const { ctx, emitted } = context();
+
+    handleInstantEvalPageJudged(instantEvalProcessStateSchema.parse(older), view(page), ctx);
+
+    const { routed } = instantEvalJudgePageIntentSchema.parse(emitted[0]?.payload);
+    expect(routed).toEqual({ ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 1_000 });
+  });
+});
 
 describe("a run requested with a cost ceiling", () => {
   /** @scenario "A run keeps the ceiling it was created with, page after page" */

@@ -31,6 +31,11 @@ export class InstantEvalQueryCostCeilingService implements InstantEvalJudgeCostC
     return new InstantEvalQueryCostCeilingService(ceilingNanoUsd);
   }
 
+  /** What settled sends used up: their bills, and the whole hold of any with no usage back. */
+  get usedNanoUsd(): number {
+    return this.#billedNanoUsd;
+  }
+
   /** A worst case that is not a finite cost (an unpriced backend) is never held. */
   hold(nanoUsd: number, signal?: AbortSignal): Promise<boolean> {
     if (!Number.isFinite(nanoUsd) || nanoUsd < 0) return Promise.resolve(false);

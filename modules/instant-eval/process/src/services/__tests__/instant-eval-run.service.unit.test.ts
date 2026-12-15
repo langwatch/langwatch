@@ -9,7 +9,10 @@ import {
   InstantEvalGatewayBudgetExceededError,
   InstantEvalNotEnabledError,
 } from "@langwatch/instant-eval-contract";
-import { InstantEvalFreeBudgetExhaustedError } from "@langwatch/instant-eval-judge-contract";
+import {
+  InstantEvalFreeBudgetExhaustedError,
+  instantEvalPriceUsd,
+} from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 import { FilterParseError, type LangWatchQLTraceFilter } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -897,5 +900,88 @@ describe("creating a run behind the routed Instant flag", () => {
         input: { sql: "SELECT 1" },
       }),
     ).toMatchObject({ priceUsd: 0.26, isPriceMaximum: true });
+  });
+});
+
+describe("creating a run at a maximum its caller confirmed", () => {
+  const createAt = (
+    service: ReturnType<typeof harness>["service"],
+    confirmedMaxPriceUsd: number | undefined,
+  ) =>
+    service.createRun({
+      projectId: "project-1",
+      actor: ACTOR,
+      input: {
+        sql: "SELECT 1",
+        ...(confirmedMaxPriceUsd === undefined ? {} : { confirmedMaxPriceUsd }),
+      },
+    });
+  /** The estimate taken at creation, after the selection grew since the one that was confirmed. */
+  const grown = (standing: InstantEvalFreeBudgetStanding) =>
+    harness({ standing, isRunRouted: true, routedEstimate: ROUTED_ESTIMATE });
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("freezes the ceiling the confirmed maximum pays for when the data grew, and holds that", async () => {
+    const paid = grown(PAID);
+    const free = grown(FREE);
+
+    await createAt(paid.service, 0.13);
+    await createAt(free.service, 0.13);
+
+    expect(paid.creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 100_000_000 });
+    expect(free.creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 100_000_000 });
+    expect(free.budget.reserved).toEqual([{ reservationId: "instanteval_new", priceUsd: 0.13 }]);
+  });
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it.each([0.0100001, 0.137, 0.2599999, 0.26])(
+    "never prices its ceiling above a confirmed %s USD",
+    async (confirmed) => {
+      const { service, creates } = grown(PAID);
+
+      await createAt(service, confirmed);
+
+      const ceilingNanoUsd = Number(creates.calls[0]?.routedCeilingNanoUsd);
+      expect(ceilingNanoUsd).toBeGreaterThan(0);
+      expect(instantEvalPriceUsd({ costUsd: ceilingNanoUsd / 1e9 })).toBeLessThanOrEqual(confirmed);
+    },
+  );
+
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("keeps the fresh ceiling when it is the smaller, and when nothing was confirmed", async () => {
+    for (const confirmed of [5, undefined]) {
+      const { service, creates } = grown(PAID);
+
+      await createAt(service, confirmed);
+
+      expect(creates.calls[0]).toMatchObject({ routedCeilingNanoUsd: 200_000_000 });
+    }
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("refuses a confirmed run that no longer routes, creating and holding nothing", async () => {
+    const { service, creates, budget } = harness({ standing: FREE });
+
+    await expect(createAt(service, 0.13)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
+    expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
+  });
+
+  /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
+  it("refuses a confirmed free run whose ceiling no longer fits, never running it unrouted", async () => {
+    const { service, creates } = harness({
+      standing: FREE,
+      isRunRouted: true,
+      routedEstimate: ROUTED_ESTIMATE,
+      holdLimitUsd: 0.1,
+    });
+
+    await expect(createAt(service, 0.26)).rejects.toBeInstanceOf(
+      InstantEvalFreeBudgetExhaustedError,
+    );
+    expect(creates.calls).toEqual([]);
   });
 });

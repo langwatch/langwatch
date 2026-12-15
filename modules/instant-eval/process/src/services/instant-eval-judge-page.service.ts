@@ -227,7 +227,7 @@ export class InstantEvalJudgePageService {
     const { keyPage, rows, isReadAhead } = await this.#takePageAndReadAhead({ loaded, input });
     if (keyPage.keys.length === 0) return EMPTY_INSTANT_EVAL_PAGE;
 
-    const { judged, stop } = await this.#judgeKeys({ loaded, rows, input });
+    const { judged, stop, unbilledNanoUsd } = await this.#judgeKeys({ loaded, rows, input });
     // Every row refused for the own model's key is a run that cannot judge anything; skips
     // would read as "nothing matched". Runs only: a judged query keeps them as skips.
     // A stopped page is cut instead: its unjudged rows were never refused.
@@ -270,7 +270,8 @@ export class InstantEvalJudgePageService {
       "Instant Eval page profile",
     );
 
-    return pageOutcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
+    const outcome = pageOutcomeFor({ input, cut, keyPage, counters, usage: judged.usage, stop });
+    return unbilledNanoUsd > 0 ? { ...outcome, unbilledNanoUsd } : outcome;
   }
 
   /**
@@ -354,7 +355,11 @@ export class InstantEvalJudgePageService {
     loaded: InstantEvalLoadedRun;
     rows: readonly Record<string, unknown>[];
     input: InstantEvalJudgePageInput;
-  }): Promise<{ judged: InstantEvalRowsJudgement; stop: InstantEvalPageStop | null }> {
+  }): Promise<{
+    judged: InstantEvalRowsJudgement;
+    stop: InstantEvalPageStop | null;
+    unbilledNanoUsd: number;
+  }> {
     // Measured again after the reads, which spent part of the same lease.
     const deadlineMs = this.#leaseMsLeft(input);
     const deadline = Number.isFinite(deadlineMs) ? AbortSignal.timeout(deadlineMs) : null;
@@ -377,7 +382,12 @@ export class InstantEvalJudgePageService {
         ...routing,
       });
 
-      return { judged, ...pageStopFor({ watch: watch.signal, deadline }) };
+      const { costCeiling } = routing;
+      const unbilledNanoUsd = this.pageRouting.unbilledNanoUsd({
+        costCeiling,
+        usage: judged.usage,
+      });
+      return { judged, unbilledNanoUsd, ...pageStopFor({ watch: watch.signal, deadline }) };
     } finally {
       watch.stop();
     }
