@@ -45,6 +45,7 @@ import {
   redactBody,
   shortUrl,
   summariseTrace,
+  waitForStage,
   type ConsoleEntry,
   type NetEntry,
   type TraceEvent,
@@ -1012,10 +1013,12 @@ async function perform({
   const before = diffed ? await ariaText({ lane, timeout }) : "";
   const blank = lane.page.url() === "about:blank";
   const url = body.url || (blank ? "/" : "");
-  await visit({ lane, url, waitFor: body.waitFor ?? "", timeout });
+  const waitsAfter = waitForStage({ verb }) === "after";
+  await visit({ lane, url, waitFor: waitsAfter ? "" : (body.waitFor ?? ""), timeout });
   const describing = { page: lane.page, app: lane.stack.app, verb, body, url };
   const step = await stepOf({ lane, describing, walking });
   const result = await act({ lane, page: lane.page, body, timeout });
+  if (waitsAfter && body.waitFor) await settle({ page: lane.page, waitFor: body.waitFor, timeout });
   if (observe || lane.recording) await quiet({ lane, timeout });
   if (step) keepStep({ lane, step, walking });
   if (!diffed) return result;

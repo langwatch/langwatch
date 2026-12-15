@@ -139,6 +139,23 @@ function unmatched({ left, right }: { left: string[]; right: string[] }) {
   return { added, removed };
 }
 
+/** The verbs that act on the page; their `--wait-for` names what the action brings about. */
+const ACTING_VERBS = new Set([
+  "click",
+  "hover",
+  "drag",
+  "upload",
+  "fill",
+  "select",
+  "type",
+  "press",
+]);
+
+/** When a verb's `--wait-for` is awaited: after an action, before any other verb runs. */
+export function waitForStage({ verb }: { verb: string }): "before" | "after" {
+  return ACTING_VERBS.has(verb) ? "after" : "before";
+}
+
 /**
  * What an action changed in an ai-mode snapshot: `~` a node whose ref kept but text
  * changed, `+` added, `-` removed, trimmed to maxLines with a footer.

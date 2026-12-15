@@ -10,6 +10,7 @@ import {
   pushRing,
   redactBody,
   summariseTrace,
+  waitForStage,
   type NetEntry,
   type TraceEvent,
 } from "./browser-observe.ts";
@@ -166,4 +167,11 @@ void test("a ring keeps the newest", () => {
   const list = [1, 2, 3];
   pushRing({ list, item: 4, cap: 3 });
   assert.deepEqual(list, [2, 3, 4]);
+});
+
+void test("an action waits for what it brings about, other verbs wait first", () => {
+  for (const verb of ["click", "fill", "press", "type", "select", "hover", "drag", "upload"])
+    assert.equal(waitForStage({ verb }), "after", verb);
+  for (const verb of ["open", "goto", "snapshot", "screenshot"])
+    assert.equal(waitForStage({ verb }), "before", verb);
 });
