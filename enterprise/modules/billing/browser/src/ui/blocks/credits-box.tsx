@@ -13,6 +13,8 @@ import {
   CREDITS_ADMIN_ONLY,
   CREDITS_LAG_NOTE,
   type CreditPurchaseRow,
+  type CreditUses,
+  creditsPromiseOf,
   formatCreditUsd,
 } from "../../model/credits-box.ts";
 
@@ -76,6 +78,7 @@ export function CreditsBox({
   purchases,
   canBuy,
   onAddCredits,
+  uses,
 }: {
   balanceUsd: number;
   runningLow: boolean;
@@ -87,6 +90,8 @@ export function CreditsBox({
   /** Holds subscription:manage; anyone else sees the balance and cannot buy. */
   canBuy: boolean;
   onAddCredits: () => void;
+  /** The released uses: the box promises only those. */
+  uses: CreditUses;
 }) {
   return (
     <VStack as="section" align="stretch" gap={3} data-testid="credits-box" aria-label="Credits">
@@ -96,9 +101,8 @@ export function CreditsBox({
           Credits
         </Heading>
       </HStack>
-      <Text color="fg.muted" textStyle="bodySm">
-        Prepaid credits pay for Strict PII checks and LangWatch models API calls first. From $10,
-        charged once with a VAT receipt.
+      <Text color="fg.muted" textStyle="bodySm" data-testid="credits-promise">
+        {creditsPromiseOf(uses)}
       </Text>
       <SettingList variant="boxed" data-testid="credits-rows">
         <SettingRow label="Current balance" hint={CREDITS_LAG_NOTE} data-testid="credits-balance">

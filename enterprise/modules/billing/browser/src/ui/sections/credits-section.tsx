@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import {
   useBuyCredits,
+  useCreditUses,
   useCreditsReleased,
   useCreditsSummary,
   useCreditsWaitEnded,
@@ -112,6 +113,7 @@ function ReleasedCreditsSection({
     since: address.outcome === "paid" ? openedAt : undefined,
   });
   const buy = useBuyCredits({ organizationId });
+  const uses = useCreditUses();
   if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
 
@@ -147,6 +149,7 @@ function ReleasedCreditsSection({
         purchases={creditPurchaseRows(summary.purchases)}
         canBuy={canBuy}
         onAddCredits={() => setIsDialogOpen(true)}
+        uses={uses}
       />
       <AddCreditsDialog
         open={isDialogOpen && canBuy}

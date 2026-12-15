@@ -59,6 +59,13 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       When an admin opens Plan & billing
       Then the Credits box is shown with Add credits
 
+    @integration
+    Scenario: The box promises only what released credits pay for
+      Given only release_strict_credits is on, then only release_model_credits, then both
+      When an admin opens Plan & billing
+      Then the box says credits pay for Strict PII checks, then for LangWatch models API calls, then for both
+      And it never promises a use whose release flag is off
+
   Rule: The Add credits dialog charges in the page's currency
 
     @integration

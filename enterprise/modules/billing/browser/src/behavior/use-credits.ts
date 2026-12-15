@@ -17,18 +17,25 @@ import { useBillingHost } from "../model/billing-host.ts";
 import {
   CREDITS_POLL_INTERVAL_MS,
   CREDITS_POLL_WINDOW_MS,
+  type CreditUses,
   paidCreditsLanded,
 } from "../model/credits-box.ts";
 import { billingApi } from "./billing-api.ts";
 
+/** Which credits releases are on: each names a use the Credits box may promise. */
+export function useCreditUses(): CreditUses {
+  const flags = useUiFlags();
+  return {
+    strict: flags.flag(FrontendFlags.release_strict_credits) === true,
+    models: flags.flag(FrontendFlags.release_model_credits) === true,
+  };
+}
+
 /** Credits show on Cloud with either credits release flag on (ADR-252); reads render only then. */
 export function useCreditsReleased(): boolean {
   const host = useBillingHost();
-  const flags = useUiFlags();
-  const released =
-    flags.flag(FrontendFlags.release_strict_credits) === true ||
-    flags.flag(FrontendFlags.release_model_credits) === true;
-  return released && host.isSaaS();
+  const { strict, models } = useCreditUses();
+  return (strict || models) && host.isSaaS();
 }
 
 /** The summary once billing says credits are available; a failed read is said, never hidden. */

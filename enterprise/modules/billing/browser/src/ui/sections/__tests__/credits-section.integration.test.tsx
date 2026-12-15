@@ -124,6 +124,23 @@ describe("the Credits box on Plan & billing", () => {
     });
   });
 
+  describe("given which credits release flags are on", () => {
+    /** @scenario "The box promises only what released credits pay for" */
+    it.each([
+      [true, false, "Prepaid credits pay for Strict PII checks first."],
+      [false, true, "Prepaid credits pay for LangWatch models API calls first."],
+      [
+        true,
+        true,
+        "Prepaid credits pay for Strict PII checks and LangWatch models API calls first.",
+      ],
+    ])("with Strict %s and model calls %s says %s", (flagOn, modelFlagOn, promise) => {
+      render_({ flagOn, modelFlagOn });
+
+      expect(within(box()).getByTestId("credits-promise").textContent).toContain(promise);
+    });
+  });
+
   describe("given a purchase that expired with money left", () => {
     /** @scenario An expired purchase is struck through with what was left unused */
     it("strikes the row through and says what was unused", () => {
