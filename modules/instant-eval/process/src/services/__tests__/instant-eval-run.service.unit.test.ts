@@ -983,17 +983,20 @@ describe("creating a run at a maximum its caller confirmed", () => {
   });
 
   /** @scenario "A confirmed run that can no longer be held to a maximum is refused" */
-  it("refuses a confirmed free run whose ceiling no longer fits, never running it unrouted", async () => {
-    const { service, creates } = harness({
+  it("asks for a new estimate when a confirmed free run no longer fits, never running it unrouted", async () => {
+    const { service, creates, budget } = harness({
       standing: FREE,
       isRunRouted: true,
       routedEstimate: ROUTED_ESTIMATE,
       holdLimitUsd: 0.1,
     });
 
-    await expect(createAt(service, 0.26)).rejects.toBeInstanceOf(
-      InstantEvalFreeBudgetExhaustedError,
-    );
+    await expect(createAt(service, 0.26)).rejects.toMatchObject({
+      code: "instant_eval_query_invalid",
+      message: expect.stringContaining("Estimate it again"),
+      meta: { fields: ["confirmedMaxPriceUsd"] },
+    });
     expect(creates.calls).toEqual([]);
+    expect(budget.reserved).toEqual([]);
   });
 });

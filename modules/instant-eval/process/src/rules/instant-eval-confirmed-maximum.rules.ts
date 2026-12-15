@@ -12,6 +12,18 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 
 /**
+ * Refuses a run that has no ceiling, or no room left for it: estimated again, it shows what it
+ * costs now. The free budget itself may have room, so this never says it is used up.
+ */
+export function refuseUnheldMaximum(): never {
+  throw new InstantEvalQueryInvalidError({
+    reason:
+      "This run can no longer be held to the maximum you confirmed, so it was not started. Estimate it again to see what it costs now.",
+    fields: ["confirmedMaxPriceUsd"],
+  });
+}
+
+/**
  * The estimate a confirmed run is created with, at the smaller ceiling. One with no ceiling to
  * lower, or confirmed at less than any call costs, is refused, never run past what was confirmed.
  */
@@ -25,11 +37,7 @@ export function instantEvalHeldToConfirmedMaximum<
   confirmedMaxPriceUsd: number;
 }): Estimate {
   if (estimate?.routedCeilingNanoUsd === undefined) {
-    throw new InstantEvalQueryInvalidError({
-      reason:
-        "This run can no longer be held to the maximum you confirmed, so it was not started. Estimate it again to see what it costs now.",
-      fields: ["confirmedMaxPriceUsd"],
-    });
+    refuseUnheldMaximum();
   }
   const confirmedNanoUsd = Math.floor(
     (confirmedMaxPriceUsd * NANO_USD_PER_USD) / INSTANT_EVAL_PRICING.markup,
