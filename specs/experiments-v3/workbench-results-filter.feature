@@ -331,6 +331,19 @@ Feature: Workbench results filter, sort and rerun failed
     Then all rows show again
 
   @integration
+  Scenario: A rerun left behind on another experiment holds nothing up
+    Given a rerun of failed rows in two runs is in its first run
+    When I open another experiment and rerun its failed rows
+    Then they run at once
+    And the rerun left behind starts no second run, even when I come back
+
+  @integration
+  Scenario: Opening another experiment resets the filter
+    Given a failed filter is active
+    When I open another experiment whose dataset has the same id
+    Then all rows show again
+
+  @integration
   Scenario: Changing the filter does not change the persisted workbench state
     Given a saved workbench state
     When I change the filter and sort

@@ -24,6 +24,8 @@ import { EvaluationsV3Table } from "../evaluations-v3-table.tsx";
 const sse = vi.hoisted(() => ({
   requests: [] as ExecutionRequest[],
   respond: undefined as undefined | ((payload: ExecutionRequest) => unknown[]),
+  /** Keeps the requests made meanwhile open until it resolves. */
+  hold: undefined as undefined | Promise<void>,
 }));
 const errors = vi.hoisted(() => ({ showErrorToast: vi.fn() }));
 
@@ -42,6 +44,7 @@ vi.mock("@langwatch/browser-host/fetch-sse", async (importOriginal) => ({
     onError?: (error: unknown) => void;
   }) => {
     sse.requests.push(payload);
+    await sse.hold;
     try {
       for (const event of sse.respond?.(payload) ?? [STARTED, DONE]) {
         onEvent(event);
@@ -308,6 +311,12 @@ const renderTable = () =>
     </>,
   );
 
+/** What a load of another experiment puts in the store: its id and its own results. */
+const openedAnother = (experimentId: string) => ({
+  experimentId,
+  results: resultsWith({ failedOnA: [3, 7], failedOnB: [7] }),
+});
+
 const lastScope = () => sse.requests.at(-1)?.scope;
 
 /** Waits for the run's cells to be released, then lets the report step run. */
@@ -324,6 +333,7 @@ describe("Workbench results filter", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sse.requests = [];
+    sse.hold = undefined;
     sse.respond = undefined;
     toaster.remove();
     useEvaluationsV3Store.getState().reset();
@@ -496,7 +506,7 @@ describe("Workbench results filter", () => {
     /** @scenario "A rerun reports nothing when the board changed while it ran" */
     it.each([
       ["dataset", { activeDatasetId: "other-data" }],
-      ["experiment", { experimentId: "another-experiment" }],
+      ["experiment", openedAnother("another-experiment")],
     ])("stays silent when the %s changed while the rerun went", async (_name, change) => {
       const user = userEvent.setup();
       sse.respond = () => {
@@ -514,7 +524,7 @@ describe("Workbench results filter", () => {
 
     /** @scenario "A chain of reruns stops when the board changes between two runs" */
     it.each([
-      ["experiment", () => useEvaluationsV3Store.setState({ experimentId: "another" })],
+      ["experiment", () => useEvaluationsV3Store.setState(openedAnother("another"))],
       ["dataset", () => useEvaluationsV3Store.setState({ activeDatasetId: "other-data" })],
       [
         "target set",
@@ -547,6 +557,30 @@ describe("Workbench results filter", () => {
 
       expect(sse.requests).toHaveLength(1);
       expect(screen.queryByText(/rerun rows? now/)).toBeNull();
+    });
+
+    /** @scenario "A rerun left behind on another experiment holds nothing up" */
+    it("reruns on the opened experiment while the first one's rerun still goes", async () => {
+      seed(resultsWith({ failedOnA: [3, 7], failedOnB: [7] }));
+      const user = userEvent.setup();
+      let endFirst = (): void => undefined;
+      sse.hold = new Promise<void>((resolve) => {
+        endFirst = resolve;
+      });
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+
+      act(() => useEvaluationsV3Store.setState(openedAnother("another")));
+      sse.hold = undefined;
+      await choose(user, "results-view-rerun-failed");
+      await waitFor(() => expect(sse.requests).toHaveLength(3));
+
+      // Back on the first experiment, its rerun must not go on to its second run.
+      act(() => useEvaluationsV3Store.setState({ experimentId: undefined }));
+      await act(async () => endFirst());
+      await runEnded();
+      expect(sse.requests).toHaveLength(3);
     });
 
     /** @scenario "A later run of a chain sends what the board holds then" */
@@ -801,6 +835,19 @@ describe("Workbench results filter", () => {
       await user.click(within(screen.getByTestId("results-view-empty")).getByRole("button"));
       expect(screen.queryByTestId("results-view-empty")).toBeNull();
       expect(shownRowIndices()).toContain(0);
+    });
+
+    /** @scenario "Opening another experiment resets the filter" */
+    it("shows every row of another experiment whose dataset has the same id", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      expect(shownRowIndices()).toEqual(FAILED_ON_A);
+
+      act(() => useEvaluationsV3Store.setState({ experimentId: "another" }));
+
+      expect(shownRowIndices()).toContain(0);
+      expect(screen.queryByTestId("results-view-clear")).toBeNull();
     });
 
     /** @scenario "Switching dataset resets the filter" */
