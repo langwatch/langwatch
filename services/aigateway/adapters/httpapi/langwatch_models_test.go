@@ -39,8 +39,8 @@ func langWatchKeyBundle() *domain.Bundle {
 		{ID: "langwatch/instant-preview", Aliases: []string{"langwatch/instant-evals"}, OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.0546), OutputPer1MTokensUSD: usd(0)}},
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
-			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65),
-				IsAverage: true, PricingVersion: "2026-12-02"}},
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.37), OutputPer1MTokensUSD: usd(0),
+				IsAverage: true, PricingVersion: "2026-11-27.prod-1"}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -169,8 +169,8 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 	}
 	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.0546, "output_per_1m_tokens_usd": 0.0, "is_average": false},
 		listed["langwatch/instant-preview"].Pricing)
-	assert.InDelta(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
-	assert.InDelta(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
+	assert.InDelta(t, 0.37, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
+	assert.InDelta(t, 0.0, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
 	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
 }
 
@@ -180,7 +180,7 @@ func TestModelsList_LangWatchKey_MarksTheEvalsPriceAsAnAverage(t *testing.T) {
 
 	evals := listed["langwatch/evals-preview"].Pricing
 	assert.Equal(t, true, evals["is_average"])
-	assert.Equal(t, "2026-12-02", evals["pricing_version"])
+	assert.Equal(t, "2026-11-27.prod-1", evals["pricing_version"])
 	assert.Equal(t, false, listed["langwatch/instant-preview"].Pricing["is_average"])
 }
 
