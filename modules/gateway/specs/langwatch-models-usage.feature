@@ -157,6 +157,13 @@ Feature: LangWatch Models usage
       And the usage for those 7 days is read
 
     @unit
+    Scenario: Changing the range keeps the organization still to be applied
+      Given the address names an organization the shell has yet to select
+      When an administrator picks "Last 7 days"
+      Then the address keeps the organization and its other parameters and names the range
+      And no figure of the organization left behind is shown
+
+    @unit
     Scenario: A range the address does not know reads as the default
       When an administrator opens Models usage with an unknown range in the address
       Then the last 30 days are read

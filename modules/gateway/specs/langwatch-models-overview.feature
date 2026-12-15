@@ -113,6 +113,18 @@ Feature: LangWatch Models overview
       Then "Spent this month" is left out with one short line, not shown as 0
 
     @unit
+    Scenario: A failed month spend read can be retried in place
+      Given the spend read fails
+      When an administrator opens the Models overview and picks "Retry" beside the short line
+      Then the spend is read again and the figure replaces the line
+
+    @unit
+    Scenario: A failed free allowance read can be retried in place
+      Given the allowance read fails
+      When an administrator opens the Models overview and picks "Retry" beside the short line
+      Then the allowance is read again and the figure replaces the line
+
+    @unit
     Scenario: A failed refetch hides the month's old figure
       Given "Spent this month" is shown
       When a later read of the spend fails
