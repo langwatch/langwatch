@@ -49,7 +49,11 @@ GROUP BY TraceId, ConversationId
 
 `priceUsd` is what the run costs you and `costUsd` is what it costs us. One classification is made per row, carrying every question the statement asks, so a statement with four eval columns still sends one request per row.
 
-Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on and takes the run, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can cost on the data at that moment, and a row may be checked more than once. Send it back as `confirmedMaxPriceUsd` when you create the run, and the run is never charged more, even if new rows match by then: rows past the maximum are skipped as `query_cost_ceiling`. If the run can no longer be held to a maximum it is refused with `instant_eval_query_invalid`, so estimate it again. An estimate without `isPriceMaximum` is a typical price, also where routed Instant is on: a run that does not route, or whose maximum does not fit the free budget, has none.
+Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on and takes the run, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can cost on the data at that moment, and a row may be checked more than once.
+
+Send that `priceUsd` back as `confirmedMaxPriceUsd` when you create the run, and the run is never charged more, even if new rows match by then: rows past the maximum are skipped as `query_cost_ceiling`.
+
+If the run can no longer be held to a maximum it is refused with `instant_eval_query_invalid`, so estimate it again. An estimate without `isPriceMaximum` is a typical price, also where routed Instant is on: a run that does not route, or whose maximum does not fit the free budget, has none.
 
 An organization without a paid plan also gets `freeBudgetRemainingUsd`, what is left of its $1 free budget. Once that is spent, a new run and a judged query answer `402` with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd` in `meta`, until the organization upgrades. The rate is on [Pricing](/pricing#instant-evals).
 
