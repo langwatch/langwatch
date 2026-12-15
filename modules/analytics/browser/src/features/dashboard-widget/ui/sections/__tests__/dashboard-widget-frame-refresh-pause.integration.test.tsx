@@ -71,29 +71,34 @@ const boardAt = ({
   graph = ONE_QUERY,
   periodKey = "24h:auto",
   refreshNows = 0,
+  widgets = [{ id: "graph_1", graph }],
 }: {
   tick: number;
   graph?: unknown;
   periodKey?: string;
   /** How many times the member clicked Refresh now. */
   refreshNows?: number;
+  widgets?: { id: string; graph: unknown }[];
 }) => (
   <AnalyticsHostProvider value={new StubAnalyticsHost()}>
     <DesignSystemProvider forcedTheme="light">
       <DashboardRefetchIntervalContext.Provider value={MINUTE}>
         <DashboardRefreshedAtContext.Provider value={tick * MINUTE}>
           <DashboardRefreshNowsContext.Provider value={refreshNows}>
-            <DashboardWidgetFrameOverWindow
-              id="graph_1"
-              graph={graph}
-              projectId="project_1"
-              projectSlug="project"
-              maxHeight={300}
-              widgetName="Top asks"
-              timeWindow={{ start: tick * MINUTE - DAY, end: tick * MINUTE }}
-              granularitySeconds={3600}
-              periodKey={periodKey}
-            />
+            {widgets.map((widget) => (
+              <DashboardWidgetFrameOverWindow
+                key={widget.id}
+                id={widget.id}
+                graph={widget.graph}
+                projectId="project_1"
+                projectSlug="project"
+                maxHeight={300}
+                widgetName="Top asks"
+                timeWindow={{ start: tick * MINUTE - DAY, end: tick * MINUTE }}
+                granularitySeconds={3600}
+                periodKey={periodKey}
+              />
+            ))}
           </DashboardRefreshNowsContext.Provider>
         </DashboardRefreshedAtContext.Provider>
       </DashboardRefetchIntervalContext.Provider>
@@ -101,8 +106,10 @@ const boardAt = ({
   </AnalyticsHostProvider>
 );
 
-function lastFrameProps(): SandboxedChartFrameProps {
-  const props = frameProps.mock.calls.at(-1)?.[0];
+function lastFrameProps(widgetId = "graph_1"): SandboxedChartFrameProps {
+  const props = frameProps.mock.calls
+    .map(([call]) => call)
+    .findLast((call) => call.dashboardContext.widgetId === widgetId);
   if (!props) throw new Error("the frame never rendered");
   return props;
 }
@@ -116,9 +123,9 @@ function lastExecutorWindow(): { start: number; end: number } {
 }
 
 /** The frame runs `queryName` once, as it does on a context change; the executor answers. */
-async function frameRuns(queryName = "main") {
+async function frameRuns(queryName = "main", widgetId = "graph_1") {
   await act(async () => {
-    await lastFrameProps()
+    await lastFrameProps(widgetId)
       .executeQuery({ queryName, params: {}, signal: new AbortController().signal })
       .catch(() => undefined);
   });
@@ -188,6 +195,29 @@ describe("given a board widget on auto-refresh", () => {
       await refreshThrough({ ticks: 3 });
 
       expect(screen.getByText(PAUSED)).toBeTruthy();
+    });
+  });
+
+  describe("when another widget on the board answers at every refresh", () => {
+    /** @scenario "A widget refused for memory three times in a row stops following auto-refresh" */
+    it("keeps that widget following the refresh while the refused one pauses", async () => {
+      const healthy = { ...ONE_QUERY, queries: [{ name: "other", sql: "SELECT 3" }] };
+      const widgets = [
+        { id: "graph_1", graph: ONE_QUERY },
+        { id: "graph_2", graph: healthy },
+      ];
+      executorAnswers({ main: [refused, refused, refused], other: [answered, answered, answered] });
+      const view = render(boardAt({ tick: 1, widgets }));
+      for (let tick = 1; tick <= 3; tick++) {
+        if (tick > 1) view.rerender(boardAt({ tick, widgets }));
+        await frameRuns("main", "graph_1");
+        await frameRuns("other", "graph_2");
+      }
+
+      view.rerender(boardAt({ tick: 4, widgets }));
+
+      expect(lastFrameProps("graph_1").dashboardContext.refreshedAt).toBe(3 * MINUTE);
+      expect(lastFrameProps("graph_2").dashboardContext.refreshedAt).toBe(4 * MINUTE);
     });
   });
 
@@ -271,10 +301,15 @@ describe("given a board widget paused after three memory refusals", () => {
       executorAnswers({ main: [refused, refused, refused] });
       const view = await refreshThrough({ ticks: 3 });
 
+      // The clock lands first, then the click is counted (`useDashboardAutoRefresh`).
+      view.rerender(boardAt({ tick: 4 }));
+      expect(lastFrameProps().dashboardContext.refreshedAt).toBe(3 * MINUTE);
       view.rerender(boardAt({ tick: 4, refreshNows: 1 }));
 
       expect(lastFrameProps().dashboardContext.refreshedAt).toBe(4 * MINUTE);
       expect(lastExecutorWindow()).toEqual({ start: 4 * MINUTE - DAY, end: 4 * MINUTE });
+      view.rerender(boardAt({ tick: 5, refreshNows: 1 }));
+      expect(lastFrameProps().dashboardContext.refreshedAt).toBe(5 * MINUTE);
     });
   });
 

@@ -113,12 +113,12 @@ export function useDashboardAutoRefresh({
 
   /** Moves `refreshedAt` now, so every widget re-runs, whatever the interval is. */
   const refreshNow = () => {
-    setRefreshNows((count) => count + 1);
     // With polling off the clock never ran, so seed it: the refetch then answers a time.
     if (queryClient.getQueryData(DASHBOARD_REFRESH_CLOCK_KEY) === undefined) {
       queryClient.setQueryData(DASHBOARD_REFRESH_CLOCK_KEY, 0);
     }
-    void clock.refetch();
+    // Counted once the new time has landed, so a paused widget resumes on it and runs once.
+    void clock.refetch().then(() => setRefreshNows((count) => count + 1));
   };
 
   return { option, setOption, refetchInterval, refreshedAt, refreshNow, refreshNows };

@@ -136,6 +136,16 @@ describe("given a builder graph on Reports with auto-refresh on", () => {
     });
   });
 
+  describe("when a paused graph is retried and answers", () => {
+    /** @scenario "Saved query charts and builder graphs on Reports pause the same way" */
+    it("polls again", () => {
+      refreshThrough([{ error: MEMORY }, { error: MEMORY }, { error: MEMORY }, ANSWER]);
+
+      expect(lastRefetchInterval()).toBe(MINUTE);
+      expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+    });
+  });
+
   describe("when another failure or an answer comes between its memory refusals", () => {
     /** @scenario "Only memory refusals in a row pause a widget" */
     it("keeps polling", () => {
