@@ -104,7 +104,12 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       purchasedByUserId: null,
       purchasedAt: recordedAt,
       expiresAt: at("2027-06-01T00:00:00Z"),
-      standing: { state: "refunded_by_stripe", disputedAt: null, refundedAt: recordedAt },
+      standing: {
+        state: "refunded_by_stripe",
+        disputedAt: null,
+        keptAt: null,
+        refundedAt: recordedAt,
+      },
     });
 
     expect(recorded).toBe(true);
@@ -113,6 +118,35 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       disputedAt: null,
       refundedAt: recordedAt,
     });
+  });
+
+  /** @scenario "A dispute won before the purchase is recorded keeps the credit when the opening comes late" */
+  it("writes a win Stripe reported first in the same row, so a late opening stamps nothing", async () => {
+    const recordedAt = at("2026-07-01T00:00:00Z");
+    const intent = `pi_${suffix}_won_before_record`;
+    const { purchase } = await purchases.recordPaid({
+      organizationId,
+      amountUsdCents: 1000,
+      chargedAmountMinor: 1000,
+      chargedCurrency: "USD",
+      stripeCheckoutSessionId: `cs_${suffix}_won_before_record`,
+      stripePaymentIntentId: intent,
+      stripeInvoiceId: null,
+      purchasedByUserId: null,
+      purchasedAt: recordedAt,
+      expiresAt: at("2027-07-01T00:00:00Z"),
+      standing: { state: "kept", disputedAt: recordedAt, keptAt: recordedAt, refundedAt: null },
+    });
+
+    expect(purchase).toMatchObject({ state: "kept", refundedAt: null });
+    expect(purchase.disputedAt?.toString()).toBe(recordedAt.toString());
+    expect(purchase.keptAt?.toString()).toBe(recordedAt.toString());
+    expect(
+      await purchases.markDisputed({
+        stripePaymentIntentId: intent,
+        at: at("2026-07-02T00:00:00Z"),
+      }),
+    ).toEqual([]);
   });
 
   /** @scenario "A dispute won before its opening event is seen keeps the credit paying" */

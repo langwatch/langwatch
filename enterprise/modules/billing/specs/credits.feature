@@ -227,6 +227,20 @@ Feature: Prepaid credits are bought once and spent first
       When charge.refunded is delivered before checkout.session.completed
       Then the purchase is recorded as refunded
 
+    @integration
+    Scenario: A dispute won before the purchase is recorded keeps the credit when the opening comes late
+      Given Stripe closed a credits payment's dispute as won before our webhook recorded the purchase
+      When the paid checkout is recorded, then charge.dispute.created arrives, each delivered twice
+      Then the purchase is recorded disputed and kept at the same moment
+      And the late opening stops nothing, so the purchase keeps paying
+
+    @integration
+    Scenario: A refund or chargeback that lands while the purchase is written still stops it
+      Given Stripe refunds or charges back a credits payment after billing read it and before the purchase is written
+      When charge.refunded or charge.dispute.created finds no purchase yet
+      Then billing reads the payment again after the write and stamps it at our clock then
+      And the same checkout delivered again stamps nothing more and tells ops nothing more
+
     @unit
     Scenario: Any refund stops a purchase's remaining credit
       Given a $10 purchase with $6 left

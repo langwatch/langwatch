@@ -18,6 +18,10 @@ export class MemoryStripePaymentsChannel extends StripePaymentsChannel {
   private refusal: Error | undefined;
   private standingRefusal: Error | undefined;
   private readonly standings = new Map<string, BillingPaymentStanding>();
+  private readonly afterRead = new Map<
+    string,
+    { standing: BillingPaymentStanding; land: () => Promise<unknown> }
+  >();
 
   private constructor() {
     super();
@@ -62,12 +66,35 @@ export class MemoryStripePaymentsChannel extends StripePaymentsChannel {
     this.standingRefusal = error;
   }
 
+  /**
+   * The payment's next read answers what it reads now; then it reads `standing` and `land` runs
+   * before that answer returns, as a refund or dispute Stripe makes just after our read would.
+   */
+  changeAfterNextRead({
+    paymentIntentId,
+    standing,
+    land,
+  }: {
+    paymentIntentId: string;
+    standing: BillingPaymentStanding;
+    land: () => Promise<unknown>;
+  }): void {
+    this.afterRead.set(paymentIntentId, { standing, land });
+  }
+
   async getPaymentStanding({
     paymentIntentId,
   }: {
     paymentIntentId: string;
   }): Promise<BillingPaymentStanding> {
     if (this.standingRefusal) throw this.standingRefusal;
-    return this.standings.get(paymentIntentId) ?? UNTOUCHED;
+    const read = this.standings.get(paymentIntentId) ?? UNTOUCHED;
+    const change = this.afterRead.get(paymentIntentId);
+    if (change) {
+      this.afterRead.delete(paymentIntentId);
+      this.standings.set(paymentIntentId, change.standing);
+      await change.land();
+    }
+    return read;
   }
 }

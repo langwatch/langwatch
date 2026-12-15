@@ -276,7 +276,8 @@ describe("given the Stripe callback with credits composed", () => {
       { statuses: ["needs_response"], state: "disputed" },
       { statuses: ["lost"], state: "disputed" },
       { statuses: ["warning_needs_response"], state: "paid" },
-      { statuses: ["won"], state: "paid" },
+      { statuses: ["won"], state: "kept" },
+      { statuses: ["won", "needs_response"], state: "disputed" },
     ])(
       "leaves the purchase $state when its dispute already reads $statuses",
       async ({ statuses, state }) => {
@@ -593,6 +594,107 @@ describe("given the Stripe callback with credits composed", () => {
       const [purchase] = store.creditPurchases;
       expect(purchase).toMatchObject({ state: "kept" });
       expect(purchase?.keptAt?.toString()).toBe("2026-12-15T10:05:00Z");
+    });
+
+    /** @scenario "A dispute won before the purchase is recorded keeps the credit when the opening comes late" */
+    it("records a win Stripe reported first as kept, so a late opening stops nothing", async () => {
+      const won = { id: "dp_1", payment_intent: "pi_credits_1", status: "won" };
+      await webhook().handleEvent(chargeEvent("charge.dispute.closed", won));
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputeStatuses: ["won"] },
+      });
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(checkoutEvent());
+      clock = RECORDED_AT.add({ hours: 24 });
+      const opening = chargeEvent("charge.dispute.created", { ...won, status: "needs_response" });
+      await webhook().handleEvent(opening);
+      await webhook().handleEvent(opening);
+
+      expect(store.creditPurchases).toHaveLength(1);
+      const [purchase] = store.creditPurchases;
+      expect(purchase).toMatchObject({ state: "kept", refundedAt: null });
+      expect(purchase?.disputedAt?.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(purchase?.keptAt?.toString()).toBe("2026-12-14T10:05:00Z");
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "dispute_won",
+      ]);
+    });
+
+    /** @scenario "A refund or chargeback that lands while the purchase is written still stops it" */
+    it.each([
+      {
+        type: "charge.refunded" as const,
+        object: { id: "ch_1", payment_intent: "pi_credits_1" },
+        standing: { refunded: true, disputeStatuses: [] },
+        state: "refunded_by_stripe",
+        stamp: "refundedAt" as const,
+        alert: "refunded",
+      },
+      {
+        type: "charge.dispute.created" as const,
+        object: { id: "dp_1", payment_intent: "pi_credits_1", status: "needs_response" },
+        standing: { refunded: false, disputeStatuses: ["needs_response"] },
+        state: "disputed",
+        stamp: "disputedAt" as const,
+        alert: "dispute_opened",
+      },
+    ])(
+      "stamps a $type that lands while the purchase is written, once",
+      async ({ type, object, standing, state, stamp, alert }) => {
+        const landed: unknown[] = [];
+        payments.changeAfterNextRead({
+          paymentIntentId: "pi_credits_1",
+          standing,
+          land: async () => {
+            clock = RECORDED_AT.add({ seconds: 1 });
+            landed.push(await webhook().handleEvent(chargeEvent(type, object)));
+          },
+        });
+
+        await webhook().handleEvent(checkoutEvent());
+        const stampAfterOneDelivery = store.creditPurchases[0]?.[stamp]?.toString();
+        clock = RECORDED_AT.add({ hours: 1 });
+        await webhook().handleEvent(checkoutEvent());
+
+        expect(landed).toEqual([{ status: "ok" }]);
+        expect(store.creditPurchases).toHaveLength(1);
+        const [purchase] = store.creditPurchases;
+        expect(purchase).toMatchObject({ state });
+        expect(purchase?.[stamp]?.toString()).toBe("2026-12-14T10:05:01Z");
+        expect(stampAfterOneDelivery).toBe("2026-12-14T10:05:01Z");
+        expect(host.creditsAlerts.map((each) => each.event)).toEqual(["purchase_recorded", alert]);
+      },
+    );
+
+    it("keeps a purchase whose dispute is won while it is written", async () => {
+      payments.standing({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputeStatuses: ["needs_response"] },
+      });
+      payments.changeAfterNextRead({
+        paymentIntentId: "pi_credits_1",
+        standing: { refunded: false, disputeStatuses: ["won"] },
+        land: () =>
+          webhook().handleEvent(
+            chargeEvent("charge.dispute.closed", {
+              id: "dp_1",
+              payment_intent: "pi_credits_1",
+              status: "won",
+            }),
+          ),
+      });
+
+      await webhook().handleEvent(checkoutEvent());
+      await webhook().handleEvent(checkoutEvent());
+
+      expect(store.creditPurchases).toMatchObject([{ state: "kept" }]);
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual([
+        "purchase_recorded",
+        "dispute_opened",
+        "dispute_won",
+      ]);
     });
 
     /** @scenario "A paid checkout whose standing cannot be read records no credit" */

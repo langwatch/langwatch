@@ -34,7 +34,7 @@ export class MemoryCreditPurchaseRepository extends CreditPurchaseRepository {
       ...input,
       state: standing?.state ?? "paid",
       disputedAt: standing?.disputedAt ?? null,
-      keptAt: null,
+      keptAt: standing?.keptAt ?? null,
       refundedAt: standing?.refundedAt ?? null,
       depletionNoticeSentAt: null,
     };

@@ -28,10 +28,11 @@ export type CreditPurchaseRecord = Readonly<{
   depletionNoticeSentAt: Instant | null;
 }>;
 
-/** Where Stripe said the payment stood when it was recorded: a refund or chargeback came first. */
+/** Where Stripe said the payment stood when it was recorded: a refund, chargeback or win came first. */
 export type CreditPurchaseStanding = Readonly<{
   state: CreditPurchaseState;
   disputedAt: Instant | null;
+  keptAt: Instant | null;
   refundedAt: Instant | null;
 }>;
 

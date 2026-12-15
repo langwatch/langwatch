@@ -6,7 +6,10 @@
  */
 import type { Instant } from "@langwatch/time";
 
-import type { CreditPurchaseStanding } from "../repositories/credit-purchase.repository.ts";
+import type {
+  CreditPurchaseStanding,
+  CreditPurchaseState,
+} from "../repositories/credit-purchase.repository.ts";
 
 const CHARGEBACK_STATUSES: ReadonlySet<string> = new Set([
   "needs_response",
@@ -19,9 +22,14 @@ export function disputeStopsCredit(status: string | undefined): boolean {
   return status !== undefined && CHARGEBACK_STATUSES.has(status);
 }
 
+/** Whether Stripe's word on a payment is a won dispute and no chargeback still open or lost. */
+export function disputeWasWon(disputeStatuses: readonly string[]): boolean {
+  return disputeStatuses.includes("won") && !disputeStatuses.some(disputeStopsCredit);
+}
+
 /**
- * The standing a purchase is recorded with, from Stripe's word on its payment (decision 16): a
- * refund or chargeback that came first is stamped at `at`, a refund over a chargeback.
+ * The standing a purchase is recorded with, from Stripe's word on its payment (decisions 13 and
+ * 16), stamped at `at`: a win is a dispute of no length, a refund wins over all.
  */
 export function creditStandingOf({
   standing,
@@ -31,10 +39,16 @@ export function creditStandingOf({
   at: Instant;
 }): CreditPurchaseStanding {
   const disputed = standing.disputeStatuses.some(disputeStopsCredit);
-  const unrefunded = disputed ? "disputed" : "paid";
+  const won = disputeWasWon(standing.disputeStatuses);
+  const states: [boolean, CreditPurchaseState][] = [
+    [standing.refunded, "refunded_by_stripe"],
+    [disputed, "disputed"],
+    [won, "kept"],
+  ];
   return {
-    state: standing.refunded ? "refunded_by_stripe" : unrefunded,
-    disputedAt: disputed ? at : null,
+    state: states.find(([applies]) => applies)?.[1] ?? "paid",
+    disputedAt: disputed || won ? at : null,
+    keptAt: won ? at : null,
     refundedAt: standing.refunded ? at : null,
   };
 }

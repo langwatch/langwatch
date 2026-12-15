@@ -65,6 +65,7 @@ export class PrismaCreditPurchaseRepository extends CreditPurchaseRepository {
             ? {
                 state: standing.state,
                 disputedAt: standing.disputedAt ? toDate(standing.disputedAt) : null,
+                keptAt: standing.keptAt ? toDate(standing.keptAt) : null,
                 refundedAt: standing.refundedAt ? toDate(standing.refundedAt) : null,
               }
             : {}),

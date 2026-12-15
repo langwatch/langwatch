@@ -17,7 +17,11 @@ import {
   creditCheckoutOf,
   creditExpiryOf,
 } from "../rules/credit-checkout.rules.ts";
-import { creditStandingOf, disputeStopsCredit } from "../rules/credit-dispute.rules.ts";
+import {
+  creditStandingOf,
+  disputeStopsCredit,
+  disputeWasWon,
+} from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
 
@@ -44,6 +48,12 @@ type CreditPurchaseWebhookOptions = Readonly<{
 }>;
 
 const HANDLED: CreditWebhookRouting = { outcome: "handled", result: { status: "ok" } };
+
+const STAMP_ALERTS = {
+  markDisputed: "dispute_opened",
+  markKept: "dispute_won",
+  markRefunded: "refunded",
+} as const satisfies Record<string, CreditsPaymentAlert["event"]>;
 
 /**
  * The Stripe events of a prepaid credits purchase (ADR-250): a paid one-off checkout is
@@ -206,11 +216,14 @@ export class CreditPurchaseWebhookService {
       });
       await this.alertStanding({ eventId, purchase });
     }
-    if (standing && purchase.stripePaymentIntentId) {
+    // Read again after the write: a refund, dispute or win that found no row meanwhile is here.
+    if (purchase.stripePaymentIntentId) {
       await this.stampStanding({
         eventId,
         stripePaymentIntentId: purchase.stripePaymentIntentId,
-        standing,
+        standing: await this.options.payments.getPaymentStanding({
+          paymentIntentId: purchase.stripePaymentIntentId,
+        }),
       });
     }
     // Restated on a replay from the stored row, so a fact lost before is sent again, as one.
@@ -307,8 +320,9 @@ export class CreditPurchaseWebhookService {
     eventId: string;
     purchase: CreditPurchaseRecord;
   }): Promise<void> {
+    const dispute = purchase.keptAt ? ("dispute_won" as const) : ("dispute_opened" as const);
     const events = [
-      ...(purchase.disputedAt ? ["dispute_opened" as const] : []),
+      ...(purchase.disputedAt ? [dispute] : []),
       ...(purchase.refundedAt ? ["refunded" as const] : []),
     ];
     for (const event of events) {
@@ -321,8 +335,8 @@ export class CreditPurchaseWebhookService {
   }
 
   /**
-   * A refund or chargeback Stripe reported after a first delivery recorded the purchase: stamped
-   * at our clock on a replay. Each stamp is set once, so a fresh record's own stamps change nothing.
+   * What Stripe reports once the purchase is written, stamped at our clock: a reversal that landed
+   * during the write, or one after a first delivery. Each stamp is set once (ADR-250 decision 16).
    */
   private async stampStanding({
     eventId,
@@ -336,6 +350,7 @@ export class CreditPurchaseWebhookService {
     const at = this.now();
     const marks = [
       ...(standing.disputeStatuses.some(disputeStopsCredit) ? ["markDisputed" as const] : []),
+      ...(disputeWasWon(standing.disputeStatuses) ? ["markKept" as const] : []),
       ...(standing.refunded ? ["markRefunded" as const] : []),
     ];
     for (const mark of marks) {
@@ -346,10 +361,7 @@ export class CreditPurchaseWebhookService {
           `Credits purchase ${purchase.id} was already ${purchase.state} at Stripe when recorded`,
         );
       }
-      await this.alertEach({
-        purchases: stamped,
-        event: mark === "markRefunded" ? "refunded" : "dispute_opened",
-      });
+      await this.alertEach({ purchases: stamped, event: STAMP_ALERTS[mark] });
     }
   }
 
