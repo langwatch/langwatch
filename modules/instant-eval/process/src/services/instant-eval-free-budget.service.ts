@@ -177,7 +177,7 @@ export class InstantEvalFreeBudgetService {
     if (nanoUsd <= instantEvalBudgetRoomNanoUsd({ spentNanoUsd: settledNanoUsd + othersNanoUsd })) {
       return;
     }
-    await this.reservations.release({ organizationId, reservationId });
+    await this.#releaseWithin({ organizationId, reservationId });
     throw new InstantEvalFreeBudgetExhaustedError({
       spentUsd: (settledNanoUsd + othersNanoUsd) / NANO_USD_PER_USD,
       budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,

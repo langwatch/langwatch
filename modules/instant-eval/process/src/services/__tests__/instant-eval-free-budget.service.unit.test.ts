@@ -481,3 +481,61 @@ describe("given a free organization whose spend cannot be read again once a run 
     });
   });
 });
+
+describe("given a free organization whose spend lands between the hold and the second read", () => {
+  function overBudgetAfterHold() {
+    const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+    let reads = 0;
+    const service = InstantEvalFreeBudgetService.create({
+      peers: createApiFixture<InstantEvalBudgetPeers>({
+        findOrganizationId: async () => "org_1",
+        isFreePlan: async () => true,
+        isOwnDecisionModel: async () => false,
+        getSpendTotal: async () => {
+          reads += 1;
+          return { spendNanoUsd: (reads > 1 ? 0.95 : 0.5) * NANO };
+        },
+      }),
+      reservations,
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+
+    return { service, reservations };
+  }
+
+  describe("when giving the refused hold back fails", () => {
+    /** @scenario "A hold whose second spend read fails is given back" */
+    it("still refuses as exhausted", async () => {
+      const { service, reservations } = overBudgetAfterHold();
+      vi.spyOn(reservations, "release").mockRejectedValue(new Error("store down"));
+
+      expect(
+        await codeOf(() =>
+          service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 }),
+        ),
+      ).toBe("instant_eval_free_budget_exhausted");
+    });
+  });
+
+  describe("when giving the refused hold back never answers", () => {
+    /** @scenario "A hold whose second spend read fails is given back" */
+    it("refuses as exhausted once the store's wait of five seconds has passed", async () => {
+      vi.useFakeTimers();
+      try {
+        const { service, reservations } = overBudgetAfterHold();
+        vi.spyOn(reservations, "release").mockReturnValue(new Promise<void>(() => {}));
+
+        const settled = codeOf(() =>
+          service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 }),
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        expect(await settled).toBe("instant_eval_free_budget_exhausted");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+});
