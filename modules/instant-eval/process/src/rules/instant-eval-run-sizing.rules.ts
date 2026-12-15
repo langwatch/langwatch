@@ -69,6 +69,25 @@ export function instantEvalAverageTextBytes({
   return texts === 0 ? 0 : Math.round(bytes / texts);
 }
 
+/** The byte length of the longest judged text in a sample of rows. */
+export function instantEvalLongestTextBytes({
+  rows,
+  questionIds,
+}: {
+  rows: readonly Record<string, unknown>[];
+  questionIds: readonly string[];
+}): number {
+  let longest = 0;
+  for (const row of rows) {
+    for (const id of questionIds) {
+      const value = row[id];
+      if (typeof value === "string") longest = Math.max(longest, Buffer.byteLength(value, "utf8"));
+    }
+  }
+
+  return longest;
+}
+
 /**
  * The hydration plan stored on a run, read back as the calls the validator
  * recorded. Stored as JSON, so an entry that is not a call is dropped rather

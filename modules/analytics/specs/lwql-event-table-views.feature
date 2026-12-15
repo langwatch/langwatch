@@ -38,3 +38,10 @@ Feature: LangWatchQL serves eventing's event tables from eventing's own declarat
       When analytics composes its LangWatchQL catalogue from the declarations
       Then each view's columns, join keys, description, grain and gates are unchanged
       And each view keeps its place in the published catalogue order
+
+    @unit
+    Scenario: The event log's history debt names the one clause it is let off
+      Given legacy_event_log, whose time column is UInt64 epoch milliseconds
+      When analytics composes its LangWatchQL catalogue from the declarations
+      Then its dedup carries a history debt that excuses only the time column type, with a reason
+      And its other definitions are as published before the move

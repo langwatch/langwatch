@@ -19,6 +19,7 @@ import {
   type InstantEvalJudgeSpendPipeline,
 } from "../../eventing/instant-eval-judge-spend.pipeline.ts";
 import type { InstantEvalJudgeSpendRow } from "../../repositories/instant-eval-judge-spend.repository.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeSpendRepository,
@@ -65,6 +66,7 @@ export function instantEvalJudgeOverMemory({
     projects: MemoryInstantEvalJudgeProjectRepository.create({ rows: projectRows }),
     usageBilling: MemoryInstantEvalJudgeUsageBillingRepository.create({ rows: usageBillingRows }),
     spend: MemoryInstantEvalJudgeSpendRepository.create({ rows: spendRows }),
+    holds: MemoryInstantEvalJudgeHoldRepository.create(),
   };
   const facts = InstantEvalJudgeFactsService.create({ repositories });
   let sendPriced: ((fact: InstantEvalJudgeSpendPricedEventData) => Promise<void>) | undefined;

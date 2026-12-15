@@ -46,41 +46,41 @@ setHostedBudgetCap(input: { caller: HostedCaller; payload: unknown }): Promise<H
 
 |             |                                           |
 | ----------- | ----------------------------------------- |
-| Declared at | `src/transport/connect-hosted.rest.ts:63` |
+| Declared at | `src/transport/connect-hosted.rest.ts:70` |
 | Base URL    | none: each route's path is its address    |
 | Addressing  | literal                                   |
 | Credential  | internal_secret                           |
 
 #### `POST /api/internal/gateway/connect/instant-evals-classify` · `classifyForHostedCaller`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:69`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:76`.
 
 Answers at `/api/internal/gateway/connect/instant-evals-classify`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:73)
+// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:80)
 type Response = z.infer<typeof hostedClassifyAnswerSchema>; // ../contract/src/connect-hosted.ts:65
 ```
 
 #### `POST /api/internal/gateway/connect/usage` · `getHostedUsage`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:87`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:95`.
 
 Answers at `/api/internal/gateway/connect/usage`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:90)
+// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:98)
 type Response = z.infer<typeof hostedUsageAnswerSchema>; // ../contract/src/connect-hosted.ts:104
 ```
 
 #### `POST /api/internal/gateway/connect/budget` · `setHostedBudgetCap`
 
-Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:97`.
+Authenticated: the Go data plane signs every call with the deployment's own gateway secret, and the hosted Connect door verifies it under this family's paths before any route runs. Hidden from the OpenAPI document. Declared at `src/transport/connect-hosted.rest.ts:105`.
 
 Answers at `/api/internal/gateway/connect/budget`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:100)
+// Rawbody: "text" (inline, src/transport/connect-hosted.rest.ts:108)
 // Response: hostedCapAnswerSchema, ../contract/src/connect-hosted.ts:72
 interface Response {
   cap_usd: number;

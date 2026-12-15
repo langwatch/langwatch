@@ -403,7 +403,7 @@ const timer = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** A memory limit (241) or a timeout (159, or the driver's own): a smaller batch may pass. */
-function isBatchTooLarge(error: unknown): boolean {
+export function isBatchTooLarge(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const code = String(Reflect.get(error, "code"));
   const message = messageOf(error);
