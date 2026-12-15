@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { selectingNewOrganization } from "../use-new-organization-request.ts";
 
@@ -37,13 +37,15 @@ describe("selectingNewOrganization", () => {
   });
 
   it("keeps a landing that already names the project", async () => {
+    const fetchScopeGraph = vi.fn(() => Promise.resolve(graph));
     await expect(
       selectingNewOrganization({
         landing: "/onboarding/product?projectSlug=demo",
         organizationId: "organization_new",
-        fetchScopeGraph: () => Promise.reject(new Error("not asked")),
+        fetchScopeGraph,
       }),
     ).resolves.toBe("/onboarding/product?projectSlug=demo");
+    expect(fetchScopeGraph).not.toHaveBeenCalled();
   });
 
   it("asks the graph again when the first read fails", async () => {
