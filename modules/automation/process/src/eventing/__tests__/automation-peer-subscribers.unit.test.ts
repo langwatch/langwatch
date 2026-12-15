@@ -434,11 +434,11 @@ describe("AutomationEvaluationSubscriberService", () => {
   });
 
   describe("given a trace event whose trace id addresses no trace", () => {
-    /** @scenario "Automation's trace trigger matching skips a trace whose id addresses no trace" */
     beforeEach(() => {
       logged.lines.length = 0;
     });
 
+    /** @scenario "Automation's trace trigger matching skips a trace whose id addresses no trace" */
     it.each([
       ["an empty id", "", SPAN_RECEIVED_EVENT_TYPE, "automations.traceSpanTriggerMatch"],
       [

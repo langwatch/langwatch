@@ -247,11 +247,11 @@ async function run(
 
 describe("createTraceEvaluationTrigger", () => {
   describe("given a span event whose trace id addresses no trace", () => {
-    /** @scenario "Evaluation's trace trigger skips a trace whose id addresses no trace" */
     beforeEach(() => {
       logged.lines.length = 0;
     });
 
+    /** @scenario "Evaluation's trace trigger skips a trace whose id addresses no trace" */
     it.each([
       ["an empty id", "", SPAN_RECEIVED_EVENT_TYPE, "evaluation_processing.traceEvaluationTrigger"],
       [
