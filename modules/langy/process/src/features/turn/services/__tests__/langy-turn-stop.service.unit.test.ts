@@ -1,4 +1,5 @@
 import {
+  LangyConversationNotFoundError,
   LangyConversationNotOwnedError,
   LangyTurnNotStoppableError,
 } from "@langwatch/langy-contract";
@@ -41,11 +42,11 @@ function makeStopDeps(
       currentTurnId: over.currentTurnId === undefined ? "turn-1" : over.currentTurnId,
     }),
   );
-  const ensureConversation = vi.fn(async () => ({
-    id: "conv-1",
-    isNew: false,
-    visibility: "private" as const,
-  }));
+  // As the real lifecycle answers: someone else's private conversation is refused as not owned.
+  const ensureConversation = vi.fn(async () => {
+    if (!(over.isOwn ?? true)) throw new LangyConversationNotOwnedError("conv-1");
+    return { id: "conv-1", isNew: false, visibility: "private" as const };
+  });
   const isTurnActor = vi.fn(async () => over.isTurnActor ?? true);
   const markEnd = vi.fn(async () => ({ backstopped: false }));
   const cancel = vi.fn(async () => {
@@ -166,12 +167,14 @@ describe("LangyTurnStopService.stopTurn", () => {
 
   describe("given the caller is neither the actor nor the owner", () => {
     /** @scenario Only someone who can control the conversation may stop its turn */
-    it("refuses with a handled not-owned error and records no terminal", async () => {
+    /** @scenario "A stop in another member's private conversation answers as a missing one" */
+    it("refuses as for a missing conversation and records no terminal", async () => {
       const { deps, mocks } = makeStopDeps({ isTurnActor: false, isOwn: false });
 
       await expect(LangyTurnStopService.create(deps).stopTurn(stopArgs)).rejects.toBeInstanceOf(
-        LangyConversationNotOwnedError,
+        LangyConversationNotFoundError,
       );
+      expect(mocks.findByIdVisible).not.toHaveBeenCalled();
       expect(mocks.finalizeTurn).not.toHaveBeenCalled();
       expect(mocks.cancel).not.toHaveBeenCalled();
       expect(mocks.markEnd).not.toHaveBeenCalled();

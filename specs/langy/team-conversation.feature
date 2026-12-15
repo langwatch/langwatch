@@ -135,11 +135,11 @@ Feature: Team and private Langy conversations
 
     # A hold in the panel only: the server takes a teammate's message (langwatch/tasks#1420).
     @integration @pending-signoff
-    Scenario: A team member reads a team conversation someone else started but cannot post in it yet
+    Scenario: The panel holds back the composer in a team conversation someone else started
       Given a team member's project has a team conversation a teammate started
-      When Langy opens on it
+      When Langy opens on it in the panel
       Then its messages show
-      And a notice says only the person who started the chat can post in it for now, with no composer
+      And the panel says only the person who started the chat can post in it for now, with no composer
       When they choose "New team conversation"
       Then a new team conversation opens with a composer
 
@@ -360,6 +360,21 @@ Feature: Team and private Langy conversations
       When they type @
       Then no person is suggested
 
+    @unit
+    Scenario: A teammate's turn notifies the teammate who sent it, not the starter
+      Given a team member who did not start a team conversation sent a message in it
+      When Langy finishes a long answer to it, or a card of that turn waits on them
+      Then the push goes to the team member who sent the message
+      And the starter of the conversation gets none for it
+
+    @unit
+    Scenario: A team member's click on a card of a turn they started counts
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a confirmation card in that turn
+      When their click on the card arrives as their next message
+      Then the click counts
+      And the same click from a team member who did not send that turn counts nothing
+
   Rule: A team member holds every permission the team key holds, asked live
 
     @unit
@@ -435,6 +450,13 @@ Feature: Team and private Langy conversations
       And a stop naming a conversation that does not exist gets the same answer
 
     @unit
+    Scenario: A stop in another member's private conversation answers as a missing one
+      Given Langy is answering in a team member's private conversation
+      When another team member stops the answer
+      Then the answer is the one a conversation that does not exist gets
+      And the answer keeps running
+
+    @unit
     Scenario: A membership check that fails refuses instead of answering
       Given a team conversation in the project
       When asking a person's membership fails
@@ -448,6 +470,12 @@ Feature: Team and private Langy conversations
       When asking their membership fails
       And the starter stops the answer
       Then the answer is stopped
+
+    @unit
+    Scenario: A membership check that does not answer in time counts as one that failed
+      Given Langy is answering in a team conversation
+      When asking membership does not answer within a few seconds while someone stops the answer
+      Then the stop is answered as it would be had the check failed
 
     @unit
     Scenario: An authz outage still lists a person's private conversations

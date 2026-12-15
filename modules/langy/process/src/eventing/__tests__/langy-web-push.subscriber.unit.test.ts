@@ -34,12 +34,17 @@ function harness({
   title = "Weekly costs",
   owner = USER_ID,
   origin = "interactive",
+  visibility = "private",
+  turnActors = {},
 }: {
   choice?: "enabled" | "declined" | null;
   turnStartedAt?: number | null;
   title?: string | null;
   owner?: string | null;
   origin?: "interactive" | "run";
+  visibility?: "team" | "private";
+  /** Who started each turn, by turn id, as its parked handoff names them. */
+  turnActors?: Record<string, string>;
 } = {}) {
   const requests: RequestWebPushDeliveryCommand[] = [];
   const getNotificationPreference = vi.fn(async ({ topic }: { id: string; topic: "langy" }) => ({
@@ -47,8 +52,9 @@ function harness({
     choice,
   }));
   const subscriber = createLangyWebPushSubscriber({
-    conversations: { find: async () => ({ ownerUserId: owner, title, origin }) },
+    conversations: { find: async () => ({ ownerUserId: owner, title, origin, visibility }) },
     turnStartedAt: async () => turnStartedAt,
+    turnActor: async ({ turnId }) => turnActors[turnId] ?? null,
     users: { getNotificationPreference },
     projects: { findSummaryById: async () => ({ name: "ACME", slug: "acme-x1y2" }) },
     notifications: {
@@ -195,6 +201,57 @@ describe("given a person who turned Langy notifications on", () => {
       const { subscriber } = harness();
 
       expect(subscriber.options?.enqueue?.filter?.(toolCall("bash", {}))).toBe(false);
+    });
+  });
+});
+
+describe("given a team conversation whose turn a teammate of its starter sent", () => {
+  const TEAMMATE = "user-teammate";
+  const teamTurn = () =>
+    harness({ visibility: "team", owner: USER_ID, turnActors: { "turn-1": TEAMMATE } });
+
+  describe("when that long turn completes", () => {
+    /** @scenario "A teammate's turn notifies the teammate who sent it, not the starter" */
+    it("pushes to the teammate who sent it, asking their preference", async () => {
+      const { subscriber, requests, getNotificationPreference } = teamTurn();
+
+      await subscriber.handle(finished(), context);
+
+      expect(requests.map(({ userId }) => userId)).toEqual([TEAMMATE]);
+      expect(getNotificationPreference).toHaveBeenCalledWith({ id: TEAMMATE, topic: "langy" });
+    });
+  });
+
+  describe("when a card of that turn starts waiting", () => {
+    /** @scenario "A teammate's turn notifies the teammate who sent it, not the starter" */
+    it("pushes to the teammate who sent it", async () => {
+      const { subscriber, requests } = teamTurn();
+
+      await subscriber.handle(waitStarted(), context);
+
+      expect(requests.map(({ userId }) => userId)).toEqual([TEAMMATE]);
+    });
+  });
+
+  describe("when the turn's handoff has lapsed", () => {
+    it("pushes to nobody rather than the starter", async () => {
+      const { subscriber, requests } = harness({ visibility: "team", owner: USER_ID });
+
+      await subscriber.handle(finished(), context);
+
+      expect(requests).toEqual([]);
+    });
+  });
+});
+
+describe("given a private conversation", () => {
+  describe("when a long turn completes", () => {
+    it("pushes to its owner, whoever the turn's handoff names", async () => {
+      const { subscriber, requests } = harness({ turnActors: { "turn-1": "user-other" } });
+
+      await subscriber.handle(finished(), context);
+
+      expect(requests.map(({ userId }) => userId)).toEqual([USER_ID]);
     });
   });
 });

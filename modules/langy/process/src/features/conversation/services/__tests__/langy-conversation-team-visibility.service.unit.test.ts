@@ -67,11 +67,14 @@ function conversationState(
 async function setup({
   released = true,
   membershipFails = false,
+  membershipStalls = false,
   teamTurnId,
 }: {
   released?: boolean;
   /** Asking membership throws, as an authz outage would. */
   membershipFails?: boolean;
+  /** Asking membership never answers, as a stalled authz call would. */
+  membershipStalls?: boolean;
   /** A turn Langy is answering in the team conversation. */
   teamTurnId?: string;
 } = {}) {
@@ -115,6 +118,7 @@ async function setup({
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
         if (membershipFails) throw new Error("authz is down");
+        if (membershipStalls) return new Promise<boolean>(() => undefined);
         return team.has(userId);
       },
     },
@@ -631,6 +635,53 @@ describe("given a team conversation in the project", () => {
     });
   });
 
+  describe("when asking membership never answers while a team member stops a turn", () => {
+    /** @scenario "A membership check that does not answer in time counts as one that failed" */
+    it("refuses the stop as for a missing conversation once the cap passes", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipStalls: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, expectNoStop } = stopTurnIn({ conversations, teamGate, userId: TEAMMATE });
+      let outcome: PromiseSettledResult<void> | undefined;
+      void Promise.allSettled([stop()]).then(([result]) => {
+        outcome = result;
+      });
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(outcome).toMatchObject({
+        status: "rejected",
+        reason: { ...NOT_FOUND, meta: { conversationId: TEAM_CONVERSATION } },
+      });
+      expectNoStop();
+    });
+  });
+
+  describe("when asking membership never answers while its starter stops the turn they sent", () => {
+    /** @scenario "A membership check that does not answer in time counts as one that failed" */
+    /** @scenario "Its starter can still stop their own turn when their membership check fails" */
+    it("records the stop once the cap passes", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipStalls: true,
+        teamTurnId: "turn_1",
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        isTurnActor: true,
+      });
+      void stop();
+
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+    });
+  });
+
   describe("when its starter, taken off the team, stops the turn they sent", () => {
     /** @scenario "Someone off the team cannot stop Langy's answer in a team conversation" */
     it("refuses the stop as for a missing conversation and leaves the turn running", async () => {
@@ -654,7 +705,8 @@ describe("given a team conversation in the project", () => {
 
   describe("when a team member stops a turn in another member's private conversation", () => {
     /** @scenario Only someone who can control the conversation may stop its turn */
-    it("refuses it as not owned and records no stop", async () => {
+    /** @scenario "A stop in another member's private conversation answers as a missing one" */
+    it("refuses it as for a missing conversation and records no stop", async () => {
       const { conversations, teamGate, asked } = await setup();
       const { stop, expectNoStop } = stopTurnIn({
         conversations,
@@ -663,7 +715,10 @@ describe("given a team conversation in the project", () => {
         conversationId: STARTER_PRIVATE,
       });
 
-      await expect(stop()).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      await expect(stop()).rejects.toMatchObject({
+        ...NOT_FOUND,
+        meta: { conversationId: STARTER_PRIVATE },
+      });
       expectNoStop();
       expect(asked).toEqual([]);
     });
