@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { lapsingTurnAccess } from "../../../../__tests__/support/langy-lapsing-turn-access.ts";
 import { MemoryLangyLocalWorkspaceChannel } from "../../../../channels/memory/memory.langy-local-workspace.channel.ts";
+import type { LangyTurnHandoff } from "../../../../repositories/langy-live-turn.repository.ts";
 import type { ConnectedWorkspace } from "../../../../repositories/langy-local-presence.repository.ts";
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
 import { LangyLocalPresenceRedisRepository } from "../../../../repositories/redis/redis.langy-local-presence.repository.ts";
@@ -347,58 +348,79 @@ describe("approving a command permission on a connected folder in a team convers
   });
 });
 
+/**
+ * A teammate's team turn, admitted at 0 with its handoff kept alive by the relay's heartbeat,
+ * raises a question card at `raisedAt` minutes and its sender answers it in place at `answeredAt`.
+ */
+async function answerLateCard({ raisedAt, answeredAt }: { raisedAt: number; answeredAt: number }) {
+  let at = 1_760_000_000_000;
+  const turn = { projectId, conversationId, turnId: "turn_1" };
+  const liveHandoff = { ...turn, actorUserId: caller.userId } as LangyTurnHandoff;
+  const turnAccess = lapsingTurnAccess({
+    now: () => at,
+    handoffs: { read: async () => ({ kind: "hit", handoff: liveHandoff }) },
+  });
+  await turnAccess.grant({ ...turn, userId: caller.userId });
+  const repositories = MemoryLangyRepositories.create();
+  const { waits } = LangyLocalControlRuntimeService.create({
+    calls: repositories.localCalls,
+    userWaits: LangyLocalUserWaitRedisRepository.create({
+      store: memorySessionState({ now: () => at }),
+    }),
+    controlRequests: repositories.localControlRequests,
+    presence: LangyLocalPresenceRedisRepository.create({ store: memorySessionState() }),
+    workspace: MemoryLangyLocalWorkspaceChannel.create(),
+    projects: { getOrganizationId: async () => "org_1", getSlug: async () => "acme" },
+    mintSessionKey: async () => ({ token: "sk-lw-test", apiKeyId: "key_1" }),
+    events: { startUserWait: async () => undefined, endUserWait: async () => undefined },
+    buffer: repositories.tokenBuffer.open(),
+    now: () => at,
+    // As the app wires it: raising a card rewrites its turn's sender record.
+    onRaised: (raisedTurn) => turnAccess.refreshTurnSender(raisedTurn),
+  });
+  const { instance } = service({
+    conversation: { ...sharedByAnother, visibility: "team" },
+    waits,
+    turnAccess,
+  });
+
+  at += raisedAt * 60_000;
+  const raised = await waits.startQuestion({
+    ...turn,
+    questions: [{ question: "Delete it?", options: [{ label: "Yes, delete" }] }],
+  });
+  at += (answeredAt - raisedAt) * 60_000;
+  const answer = instance.answerLocalQuestion({
+    caller,
+    projectId,
+    conversationId,
+    waitId: raised.waitId,
+    answers: [{ question: "Delete it?", selected: ["Yes, delete"] }],
+  });
+  return { answer, recorded: async () => waits.getWait(raised.waitId) };
+}
+
 describe("answering a card raised late in a long team turn", () => {
   describe("given a teammate's turn raised a question card twenty-two minutes in", () => {
     describe("when that teammate answers it in place at thirty minutes", () => {
       /** @scenario "A team member's answer to a card raised late in a long turn is recorded" */
       it("records their answer", async () => {
-        let at = 1_760_000_000_000;
-        const turn = { projectId, conversationId, turnId: "turn_1" };
-        const turnAccess = lapsingTurnAccess({ now: () => at });
-        await turnAccess.grant({ ...turn, userId: caller.userId });
-        const repositories = MemoryLangyRepositories.create();
-        const { waits } = LangyLocalControlRuntimeService.create({
-          calls: repositories.localCalls,
-          userWaits: LangyLocalUserWaitRedisRepository.create({
-            store: memorySessionState({ now: () => at }),
-          }),
-          controlRequests: repositories.localControlRequests,
-          presence: LangyLocalPresenceRedisRepository.create({ store: memorySessionState() }),
-          workspace: MemoryLangyLocalWorkspaceChannel.create(),
-          projects: { getOrganizationId: async () => "org_1", getSlug: async () => "acme" },
-          mintSessionKey: async () => ({ token: "sk-lw-test", apiKeyId: "key_1" }),
-          events: { startUserWait: async () => undefined, endUserWait: async () => undefined },
-          buffer: repositories.tokenBuffer.open(),
-          now: () => at,
-          // As the app wires it: raising a card restarts its turn's sender record.
-          onRaised: (turn) => turnAccess.refreshTurnSender(turn),
-        });
-        const { instance } = service({
-          conversation: { ...sharedByAnother, visibility: "team" },
-          waits,
-          turnAccess,
-        });
+        const { answer, recorded } = await answerLateCard({ raisedAt: 22, answeredAt: 30 });
 
-        at += 22 * 60_000;
-        const raised = await waits.startQuestion({
-          ...turn,
-          questions: [{ question: "Delete it?", options: [{ label: "Yes, delete" }] }],
-        });
-        at += 8 * 60_000;
+        await expect(answer).resolves.toEqual({ answered: true });
+        expect(await recorded()).toMatchObject({ state: "answered", answeredBy: caller.userId });
+      });
+    });
+  });
 
-        await expect(
-          instance.answerLocalQuestion({
-            caller,
-            projectId,
-            conversationId,
-            waitId: raised.waitId,
-            answers: [{ question: "Delete it?", selected: ["Yes, delete"] }],
-          }),
-        ).resolves.toEqual({ answered: true });
-        expect(await waits.getWait(raised.waitId)).toMatchObject({
-          state: "answered",
-          answeredBy: caller.userId,
-        });
+  describe("given a teammate's turn raised its first card thirty minutes in", () => {
+    describe("when that teammate answers it in place at thirty-five minutes", () => {
+      /** @scenario "A team member's answer to a turn's first card raised thirty minutes in is recorded" */
+      it("records their answer", async () => {
+        const { answer, recorded } = await answerLateCard({ raisedAt: 30, answeredAt: 35 });
+
+        await expect(answer).resolves.toEqual({ answered: true });
+        expect(await recorded()).toMatchObject({ state: "answered", answeredBy: caller.userId });
       });
     });
   });

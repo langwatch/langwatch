@@ -148,8 +148,8 @@ Each decision carries one label, or none:
    - **Assumed:** in a team conversation, a member's click on a confirmation card counts only when
      they sent that card's turn, the starter included: the starter's click on a teammate's card
      counts nothing. The card asks the person whose request it is. Who sent a turn is kept in a
-     sender record, refreshed whenever a card or wait is raised, so it lasts as long as the card.
-     It waits for the product owner's sign-off (2026-12-15).
+     sender record; at each card raise it is rewritten from the turn's live handoff, so it lasts as
+     long as the card. It waits for the product owner's sign-off (2026-12-15).
    - Command permissions on a connected folder are approved only by that folder's owner; question
      and confirmation cards are answered by the turn's sender.
 

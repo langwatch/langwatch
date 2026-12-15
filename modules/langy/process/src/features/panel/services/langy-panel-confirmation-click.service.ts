@@ -12,8 +12,8 @@ import type { LangyDeleteConfirmationService } from "../../delete-confirmation/s
 type LangyPanelConfirmationClickMembers = Readonly<{
   langy: Pick<LangyService, "findByIdVisible">;
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
-  /** Who sent a turn; absent, no click in a team conversation counts. */
-  turnAccess?: Pick<LangyTurnAccessRepository, "findTurnSender">;
+  /** Who sent a turn, so a team conversation's click counts only for its turn's sender. */
+  turnAccess: Pick<LangyTurnAccessRepository, "findTurnSender">;
 }>;
 
 /**
@@ -49,7 +49,7 @@ export class LangyPanelConfirmationClickService {
     const conversationId = input.conversationId;
     const userId = input.caller.userId;
     const mayAnswer = async ({ turnId }: { turnId: string }) =>
-      (await this.members.turnAccess?.findTurnSender({ projectId, conversationId, turnId })) ===
+      (await this.members.turnAccess.findTurnSender({ projectId, conversationId, turnId })) ===
       userId;
 
     await confirmations.acceptSelection({

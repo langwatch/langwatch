@@ -49,6 +49,7 @@ function panel(
     rateLimits: { check: async () => ({ allowed: true }) },
     presence: createApiFixture<PresenceApi>(),
     uiActions: LangyUiActionPageService.create({ uiActions: repositories.uiActions }),
+    turnAccess: createApiFixture<LangyPanelConversationMembers["turnAccess"]>(),
     ...overrides,
   });
 }

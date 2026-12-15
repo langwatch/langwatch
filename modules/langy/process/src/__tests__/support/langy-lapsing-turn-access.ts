@@ -1,12 +1,20 @@
 import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 
+import type { LangyTurnHandoffRepository } from "../../repositories/langy-live-turn.repository.ts";
 import { LangyTurnAccessRedisRepository } from "../../repositories/redis/redis.langy-turn-access.repository.ts";
 
 /**
  * The Redis-backed turn access over a Redis whose keys lapse on the given clock, as `EX` does on
- * a real server; the memory double and the memory twin keep every record for ever.
+ * a real server; the memory double and the memory twin keep every record for ever. With no
+ * handoffs, the turn's handoff has lapsed.
  */
-export function lapsingTurnAccess({ now }: { now: () => number }): LangyTurnAccessRedisRepository {
+export function lapsingTurnAccess({
+  now,
+  handoffs = { read: async () => ({ kind: "miss" }) },
+}: {
+  now: () => number;
+  handoffs?: Pick<LangyTurnHandoffRepository, "read">;
+}): LangyTurnAccessRedisRepository {
   const held = new Map<string, { value: string; lapsesAt: number }>();
   const redis = memoryRedisDouble({
     script: {
@@ -21,14 +29,7 @@ export function lapsingTurnAccess({ now }: { now: () => number }): LangyTurnAcce
         const record = held.get(String(args[0]));
         return record && now() < record.lapsesAt ? record.value : null;
       },
-      expire: async (...args: unknown[]) => {
-        const [key, seconds] = args;
-        const record = held.get(String(key));
-        if (!record || now() >= record.lapsesAt) return 0;
-        held.set(String(key), { ...record, lapsesAt: now() + Number(seconds) * 1000 });
-        return 1;
-      },
     },
   });
-  return LangyTurnAccessRedisRepository.create({ redis });
+  return LangyTurnAccessRedisRepository.create({ redis, handoffs });
 }

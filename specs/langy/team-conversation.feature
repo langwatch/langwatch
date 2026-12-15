@@ -427,6 +427,15 @@ Feature: Team and private Langy conversations
       When that team member answers the card in the panel eight minutes later
       Then their answer is recorded
 
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's answer to a turn's first card raised thirty minutes in is recorded
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy is still working on it thirty minutes later, with no card shown yet
+      When Langy shows a card in that turn
+      And that team member answers it in the panel five minutes later
+      Then their answer is recorded
+
     @unit
     Scenario: The owner of a private conversation answers its card in place
       Given Langy showed a card in a private conversation

@@ -25,6 +25,7 @@ export class LangyTurnAccessMemoryRepository extends LangyTurnAccessRepository {
   async grant(access: LangyTurnAccess): Promise<void> {
     const parsed = langyTurnAccessSchema.parse(access);
     this.store.turnAccess.set(this.store.turnKey(parsed), parsed);
+    this.store.turnSenders.set(this.store.turnKey(parsed), parsed);
   }
 
   async isTurnActor(access: LangyTurnAccess): Promise<boolean> {
@@ -34,12 +35,15 @@ export class LangyTurnAccessMemoryRepository extends LangyTurnAccessRepository {
   }
 
   async findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null> {
-    const stored = this.store.turnAccess.get(this.store.turnKey(turn));
+    const stored = this.store.turnSenders.get(this.store.turnKey(turn));
     return stored?.projectId === turn.projectId ? stored.userId : null;
   }
 
-  /** The memory store keeps every record, so there is no lifetime to restart. */
-  async refreshTurnSender(): Promise<void> {}
+  async refreshTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<void> {
+    const handoff = this.store.handoffs.get(this.store.turnKey(turn));
+    if (handoff?.projectId !== turn.projectId) return;
+    this.store.turnSenders.set(this.store.turnKey(turn), { ...turn, userId: handoff.actorUserId });
+  }
 }
 
 /** The parked handoff a worker picks a turn up from. */

@@ -10,6 +10,14 @@ function fakeRedis() {
   return memoryRedisDouble();
 }
 
+/** The turn access over this Redis, its turn's handoff lapsed. */
+function accessOver(redis = fakeRedis()) {
+  return LangyTurnAccessRedisRepository.create({
+    redis,
+    handoffs: { read: async () => ({ kind: "miss" }) },
+  });
+}
+
 const ACCESS = {
   projectId: "p1",
   conversationId: "conv-1",
@@ -21,7 +29,7 @@ describe("LangyTurnAccessRedisRepository", () => {
   describe("given the user who started the turn", () => {
     it("confirms them immediately — no fold to wait for", async () => {
       const redis = fakeRedis();
-      const store = LangyTurnAccessRedisRepository.create({ redis });
+      const store = accessOver(redis);
       await store.grant(ACCESS);
 
       expect(await store.isTurnActor(ACCESS)).toBe(true);
@@ -32,7 +40,7 @@ describe("LangyTurnAccessRedisRepository", () => {
     let store: LangyTurnAccessRedisRepository;
 
     beforeEach(async () => {
-      store = LangyTurnAccessRedisRepository.create({ redis: fakeRedis() });
+      store = accessOver();
       await store.grant(ACCESS);
     });
 
@@ -50,7 +58,7 @@ describe("LangyTurnAccessRedisRepository", () => {
       // `false` is NOT a denial — it means "no fast answer". A shared-conversation
       // viewer has no record here and must fall through to the fold, which is
       // exactly what enforces sharing.
-      const store = LangyTurnAccessRedisRepository.create({ redis: fakeRedis() });
+      const store = accessOver();
       expect(await store.isTurnActor(ACCESS)).toBe(false);
     });
   });
@@ -59,7 +67,7 @@ describe("LangyTurnAccessRedisRepository", () => {
     it("fails closed", async () => {
       const redis = fakeRedis();
       await redis.set("langy:turn-access:{conv-1}:turn-1", "not json");
-      const store = LangyTurnAccessRedisRepository.create({ redis });
+      const store = accessOver(redis);
       expect(await store.isTurnActor(ACCESS)).toBe(false);
     });
 
@@ -69,7 +77,7 @@ describe("LangyTurnAccessRedisRepository", () => {
         "langy:turn-access:{conv-1}:turn-1",
         JSON.stringify({ ...ACCESS, userId: 123 }),
       );
-      const store = LangyTurnAccessRedisRepository.create({ redis });
+      const store = accessOver(redis);
       expect(await store.isTurnActor(ACCESS)).toBe(false);
     });
   });

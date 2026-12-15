@@ -6,17 +6,25 @@ import {
   type LangyTurnAccess,
   LangyTurnAccessRepository,
   langyTurnAccessSchema,
+  type LangyTurnHandoffRepository,
 } from "../langy-live-turn.repository.ts";
 
-type LangyAccessRedis = Pick<Redis, "get" | "set" | "expire">;
+type LangyAccessRedis = Pick<Redis, "get" | "set">;
+type LangyHandoffReader = Pick<LangyTurnHandoffRepository, "read">;
 
 /** Redis-backed turn access, keyed by conversation so a turn's slot hashes together. */
 export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
-  static create(options: { redis: LangyAccessRedis }): LangyTurnAccessRedisRepository {
-    return new LangyTurnAccessRedisRepository(options.redis);
+  static create(options: {
+    redis: LangyAccessRedis;
+    handoffs: LangyHandoffReader;
+  }): LangyTurnAccessRedisRepository {
+    return new LangyTurnAccessRedisRepository(options.redis, options.handoffs);
   }
 
-  private constructor(private readonly redis: LangyAccessRedis) {
+  private constructor(
+    private readonly redis: LangyAccessRedis,
+    private readonly handoffs: LangyHandoffReader,
+  ) {
     super();
   }
 
@@ -38,7 +46,10 @@ export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
   }
 
   async refreshTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<void> {
-    await this.redis.expire(senderKey(turn), LANGY_TURN_SENDER_TTL_SECONDS);
+    const lookup = await this.handoffs.read(turn);
+    if (lookup.kind === "miss" || lookup.handoff.projectId !== turn.projectId) return;
+    const sender = lookup.handoff.actorUserId;
+    await this.redis.set(senderKey(turn), sender, "EX", LANGY_TURN_SENDER_TTL_SECONDS);
   }
 
   async isTurnActor(access: LangyTurnAccess): Promise<boolean> {
