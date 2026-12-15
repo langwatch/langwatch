@@ -163,6 +163,12 @@ Feature: LangWatch Models usage
       And the days without usage carry no figure
 
     @unit
+    Scenario: Every axis label is shown whole, whatever the size of the spend
+      Given a spend of a few millionths of a dollar a day, or of thousands
+      Then the axis is as wide as its longest label and the labels have the size asked for
+      And the unit is named once, above the chart, and not on the axis
+
+    @unit
     Scenario: A spend below the shown precision does not read as zero
       Given a spend of 0.0000001 USD
       Then it is shown as "< 0.000001 USD"

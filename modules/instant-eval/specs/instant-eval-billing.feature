@@ -574,6 +574,19 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Then the read fails, rather than answering a figure that leaves the holds out
 
     @unit
+    Scenario: What is left is never worded as more than is left
+      Given a free organization that has spent 0.000007 dollars
+      When what is left is put in words
+      Then it reads "0.999 of 1.00 USD left", rounded down to a thousandth of a dollar
+      And less than a thousandth left says so, and only an untouched allowance reads as whole
+
+    @unit
+    Scenario: The allowance names the three models it covers
+      Given the allowance is held for hosted Instant, Evals and Judge calls, and never for PII calls
+      When it is named on a page
+      Then it reads "Free for Instant, Evals and Judge"
+
+    @unit
     Scenario: A paid organization has no allowance to read
       Given an organization on a paid plan
       When its free allowance is read

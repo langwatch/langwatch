@@ -187,6 +187,50 @@ describe("given an administrator opens Models usage", () => {
   });
 });
 
+describe("given spend of very different sizes", () => {
+  /** A box as wide as its text at the size it is really drawn, which jsdom does not lay out. */
+  const CHARACTER_WIDTH = 0.62;
+  const widthOf = (element: Element) => {
+    const size = Number.parseFloat(getComputedStyle(element).fontSize) || 16;
+    return (element.textContent ?? "").length * size * CHARACTER_WIDTH;
+  };
+  const axisLabels = () => [
+    ...screen
+      .getByTestId("models-usage-chart")
+      .querySelectorAll<SVGTextElement>(
+        ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
+      ),
+  ];
+
+  /** @scenario "Every axis label is shown whole, whatever the size of the spend" */
+  it.each([
+    ["one call under a millionth of a dollar", "0.000000928"],
+    ["a few millionths of a dollar", "0.000007"],
+    ["thousands of dollars", "1234567.89"],
+  ])("shows every axis label whole for %s", async (_, usd) => {
+    const bounds = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: Element) {
+        if (this.matches(".recharts-responsive-container")) return new DOMRect(0, 0, 640, 240);
+        if (this.matches(".recharts-legend-wrapper")) return new DOMRect(0, 0, 640, 24);
+        return new DOMRect(0, 0, widthOf(this), 12);
+      });
+    const day = { day: "2026-12-12", model: "langwatch/instant-preview", usd, calls: 3 };
+    open({ answer: answering({ ...READ, totalUsd: usd, byDay: [day] }) });
+
+    await screen.findByText("Spend per day, in USD");
+    await waitFor(() => expect(axisLabels().length).toBeGreaterThan(2));
+    for (const label of axisLabels()) {
+      expect(label).toHaveStyle({ fontSize: "11px" });
+      expect(label).toHaveAttribute("text-anchor", "end");
+      // The chart rounds its axis to a whole pixel.
+      expect(Number(label.getAttribute("x")) - widthOf(label)).toBeGreaterThan(-1);
+    }
+    expect(screen.getByTestId("models-usage-chart").querySelector(".recharts-label")).toBeNull();
+    bounds.mockRestore();
+  });
+});
+
 describe("given the range of the page", () => {
   /** @scenario "The default range is the last 30 days" */
   it("reads the last 30 days, ending today, when the address names no range", async () => {
