@@ -3,7 +3,8 @@
 Runs the code from the TypeScript docs pages against the SDK built from this
 repository, with no network and no API key: spans go to an in-memory exporter.
 It is a workspace package, so it installs from the repository's one lockfile,
-and the SDK CI runs it after the build.
+and the SDK CI runs it after the build. It sits outside `sdks/typescript` so the
+link to the SDK does not make a folder loop.
 
 ```bash
 pnpm exec nx run langwatch:build   # from the repository root

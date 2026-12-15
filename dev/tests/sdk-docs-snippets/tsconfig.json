@@ -15,7 +15,7 @@
   "exclude": ["node_modules"],
   "references": [
     {
-      "path": "../.."
+      "path": "../../../sdks/typescript"
     }
   ]
 }

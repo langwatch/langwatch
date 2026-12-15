@@ -2648,6 +2648,22 @@ importers:
         specifier: 'catalog:'
         version: 7.0.2(patch_hash=3d59b42edf9ca773087e214683a851a88d7f0a6bcdda81663de148b9878822c2)
 
+  dev/tests/sdk-docs-snippets:
+    dependencies:
+      '@opentelemetry/api':
+        specifier: ~1.10.0
+        version: 1.10.0
+      '@opentelemetry/sdk-trace':
+        specifier: 'catalog:'
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      langwatch:
+        specifier: workspace:*
+        version: link:../../../sdks/typescript
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.2.0
+
   enterprise/modules/billing/browser:
     dependencies:
       '@langwatch/api':
@@ -20122,22 +20138,6 @@ importers:
       yaml:
         specifier: ^2.8.1
         version: 2.9.1
-
-  sdks/typescript/examples/docs-snippets:
-    dependencies:
-      '@opentelemetry/api':
-        specifier: ~1.10.0
-        version: 1.10.0
-      '@opentelemetry/sdk-trace':
-        specifier: 'catalog:'
-        version: 3.1.1(@opentelemetry/api@1.10.0)
-      langwatch:
-        specifier: workspace:*
-        version: link:../..
-    devDependencies:
-      '@types/node':
-        specifier: ^26.0.1
-        version: 26.2.0
 
   services/langyworker:
     dependencies:

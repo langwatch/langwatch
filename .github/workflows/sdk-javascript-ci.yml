@@ -59,6 +59,8 @@ jobs:
           filters: |
             relevant:
               - 'sdks/typescript/**'
+              # The docs snippets run against the SDK build in this job.
+              - 'dev/tests/sdk-docs-snippets/**'
               # The single lockfile, workspace definition, root manifest and
               # hoist config live at the repo root since ADR-076; a dependency
               # or override change touches only these.
