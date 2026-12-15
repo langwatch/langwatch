@@ -214,8 +214,6 @@ export class EventingCodingAgentProcessingAdapter {
             ttlMs: 60_000,
           },
           enqueue: { filter: isCodingAgentSpan },
-          // Each span lifts its own facts: order within the trace is not load-bearing (§9).
-          onExhausted: "dead-letter",
         },
         handle: (data, context) =>
           deps.receivedFacts.contributeReceivedSpan({

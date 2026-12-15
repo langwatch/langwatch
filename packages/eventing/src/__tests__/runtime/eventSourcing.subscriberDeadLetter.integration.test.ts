@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { NonRetryableGroupQueueError } from "@langwatch/group-queue";
 import {
   CachedLuaScript,
+  decodeJobEnvelope,
   dlqGroupKeys,
   dlqIndexKey,
   REPLAY_FROM_DLQ_LUA,
@@ -39,6 +40,13 @@ type OrderPlaced = z.infer<typeof orderPlacedSchema>;
 const tenantId = createTenantId("project-1");
 const KEY_NAMESPACE = "test/subdlq";
 const POISON_ORDER = 1;
+/** The order a dead-lettered job was queued for: a fold subscriber's job wraps its event. */
+const deadLetteredOrderNo = z.union([
+  z
+    .object({ event: z.object({ data: orderPlacedData }) })
+    .transform((job) => job.event.data.orderNo),
+  z.object({ data: orderPlacedData }).transform((job) => job.data.orderNo),
+]);
 
 /** Each subscriber's handler: refuses the poison order until `fixed`, records the rest. */
 class Reactions {
@@ -208,7 +216,9 @@ describe("a subscriber's spent job (real Group Queue)", () => {
           expect(groupId, subscriber).toBeDefined();
           const dlq = dlqGroupKeys({ keyPrefix, groupId: groupId! });
           expect(await redis.zcard(dlq.jobs)).toBe(1);
-          expect(await redis.hget(dlq.error, "message")).toContain("refuses order 1");
+          const [stored] = await redis.hvals(dlq.data);
+          const job = await decodeJobEnvelope({ value: stored!, readMode: "peek" });
+          expect(deadLetteredOrderNo.parse(job), subscriber).toBe(POISON_ORDER);
         }
       });
     });

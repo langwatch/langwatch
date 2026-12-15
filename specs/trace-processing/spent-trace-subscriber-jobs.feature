@@ -8,9 +8,8 @@ Feature: A spent job of an order-free trace subscriber is dead-lettered, not lef
   Each lane below is grouped per trace and its handler either reads the trace's current state when
   it runs or acts once per trace, so it is order-free (dev/docs/ARCHITECTURE.md section 9):
   trace's deferredOriginResolution and traceFailed, automations.traceSpanTriggerMatch,
-  evaluation_processing.traceEvaluationTrigger, simulation_processing.traceSpanMetricsSync,
-  experiment_run_processing.traceSpanMetricsSync and
-  coding_agent_processing.codingAgentSpanFactsDispatch. Each lane opts in on its own options, never
+  evaluation_processing.traceEvaluationTrigger, simulation_processing.traceSpanMetricsSync and
+  experiment_run_processing.traceSpanMetricsSync. Each lane opts in on its own options, never
   through a shared helper, and every lane that has not opted in keeps blocking its group. A job
   queued before this declaration still blocks: the outcome is decided when a job is sent. The
   framework side is packages/eventing/specs/subscriber-dead-letter.feature.
