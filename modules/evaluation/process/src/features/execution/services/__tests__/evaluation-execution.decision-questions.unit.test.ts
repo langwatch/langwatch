@@ -183,7 +183,10 @@ describe("Feature: A decision model judge asks several questions in one request"
         const result = await service.execute(run(ASKING));
 
         expect(result).toMatchObject({ status: "processed", passed: true, score: 1 });
-        expect(result.details?.split("\n").at(-1)).toBe("tone: false, 80% confident");
+        expect(result.details?.split("\n\n").at(-1)).toBe(
+          "Is the reply polite?\nAnswer: false, 80% confident",
+        );
+        expect(result.details?.startsWith(`${PROMPT}\nAnswer: true`)).toBe(true);
       });
     });
 

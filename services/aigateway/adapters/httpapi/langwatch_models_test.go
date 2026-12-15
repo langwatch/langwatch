@@ -37,10 +37,10 @@ func langWatchKeyBundle() *domain.Bundle {
 	b.LangWatchModelsOnly = true
 	b.Config.HostedModels = []domain.HostedModel{
 		{ID: "langwatch/instant-preview", Aliases: []string{"langwatch/instant-evals"}, OwnedBy: "langwatch",
-			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.055), OutputPer1MTokensUSD: usd(0)}},
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.0546), OutputPer1MTokensUSD: usd(0)}},
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
-			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.13), OutputPer1MTokensUSD: usd(0.65),
-				IsAverage: true, PricingVersion: "2026-12-02"}},
+			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.37), OutputPer1MTokensUSD: usd(0),
+				IsAverage: true, PricingVersion: "2026-11-27.prod-1"}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -167,10 +167,10 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 		require.Contains(t, listed, id)
 		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
 	}
-	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.055, "output_per_1m_tokens_usd": 0.0, "is_average": false},
+	assert.Equal(t, map[string]any{"input_per_1m_tokens_usd": 0.0546, "output_per_1m_tokens_usd": 0.0, "is_average": false},
 		listed["langwatch/instant-preview"].Pricing)
-	assert.InDelta(t, 0.13, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
-	assert.InDelta(t, 0.65, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
+	assert.InDelta(t, 0.37, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
+	assert.InDelta(t, 0.0, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
 	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
 }
 
@@ -180,7 +180,7 @@ func TestModelsList_LangWatchKey_MarksTheEvalsPriceAsAnAverage(t *testing.T) {
 
 	evals := listed["langwatch/evals-preview"].Pricing
 	assert.Equal(t, true, evals["is_average"])
-	assert.Equal(t, "2026-12-02", evals["pricing_version"])
+	assert.Equal(t, "2026-11-27.prod-1", evals["pricing_version"])
 	assert.Equal(t, false, listed["langwatch/instant-preview"].Pricing["is_average"])
 }
 
@@ -269,16 +269,18 @@ func TestChat_LangWatchKey_BrokenGzipBody_IsAnsweredAsABadBody(t *testing.T) {
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
-// @scenario "A decisions call naming a LangWatch model is refused by name"
-func TestDecisions_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
+// @scenario "A decisions call naming a LangWatch model is answered by LangWatch"
+func TestDecisions_LangWatchModel_IsAnsweredByTheModelsDoor(t *testing.T) {
+	hosted := ok200()
 	provider := &countingProvider{}
-	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted, provider: provider})
 
-	rec := lwCall(router, http.MethodPost, "/v1/decisions",
-		strings.Replace(decisionsRequest, "openai/gpt-6-luna", "langwatch/instant-preview", 1))
+	rec := lwCall(router, http.MethodPost, "/v1/decisions", lwDecisionsBody)
 
-	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
-	assert.Zero(t, provider.count())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1, "the LangWatch models door answers")
+	assert.Equal(t, domain.HostedModelsDecisions, hosted.calls[0].Operation)
+	assert.Zero(t, provider.count(), "OpenAI is not called")
 }
 
 // supports: "A chat call naming a LangWatch model is refused by name"
@@ -490,6 +492,7 @@ func TestLangWatchKey_ReachesOnlyTheLangWatchModelRoutes(t *testing.T) {
 	answered := []struct{ method, path, body string }{
 		{http.MethodGet, "/v1/models", ""},
 		{http.MethodPost, "/v1/systemone", systemOneBody},
+		{http.MethodPost, "/v1/decisions", lwDecisionsBody},
 		{http.MethodPost, "/v1/pii/detect", `{"text":"Call Ada"}`},
 		{http.MethodPost, "/v1/pii/redact", `{"text":"Call Ada"}`},
 	}

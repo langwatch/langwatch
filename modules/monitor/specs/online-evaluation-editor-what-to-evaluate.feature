@@ -1,0 +1,230 @@
+Feature: What to evaluate in the online evaluation editor
+  Behind release_online_evaluations_editor the online evaluations page opens a new editor at
+  /:project/online-evaluations/new. Its "What to evaluate" section shows one LangWatchQL
+  statement three ways: Plain words (one sentence of tokens), Variables (filters and variables
+  as rows) and Query (the statement itself). Every view edits the same statement. Each edit is
+  parsed through monitor.describeQuery after a short pause (parse only, no ClickHouse), and the
+  sentence and rows are drawn from that parse. A condition the vocabulary does not know shows as
+  one "Custom condition" token. Under the section the cost strip shows matched traces, model
+  calls and cost a day from evaluations.estimateOnlineEvaluationCost (ADR-243). ADR-235.
+
+  Background:
+    Given a project with release_online_evaluations_foundations and release_online_evaluations_editor on
+
+  @integration
+  Scenario: The online evaluations page opens the new editor
+    When a member who manages evaluations opens the online evaluations page
+    Then the header offers the new editor beside "New online evaluation"
+    And choosing it opens /<project>/online-evaluations/new
+
+  @integration
+  Scenario: Without the flag the page offers only the drawer
+    Given release_online_evaluations_editor is off for the project
+    When a member opens the online evaluations page
+    Then the header offers no new editor
+    And the editor address is not found, because its screen declares the flag
+
+  @integration
+  Scenario: A new evaluation starts from a statement that reads the input and the output
+    When the editor opens
+    Then Plain words reads "Every trace, the judge reads the input and the output."
+    And the Query tab holds the same statement over traces
+
+  @integration
+  Scenario: Typing in the Query tab is parsed after a pause
+    Given the Query tab is open
+    When the member types a condition on a metadata attribute
+    Then monitor.describeQuery is asked once, for the last statement typed, after the pause
+    And Plain words reads the condition as a token, such as "Metadata channel = web"
+
+  @integration
+  Scenario: A condition the vocabulary does not know is one Custom condition token
+    When the statement holds a condition that describe marks as custom
+    Then Plain words shows it as one "Custom condition" token
+    And the token shows the condition's SQL
+
+  @integration
+  Scenario: Adding a condition in Plain words prints it into the query
+    When the member adds the condition "Input mentions refund" from the sentence
+    Then the Query tab holds "positionCaseInsensitive(CapturedInput, 'refund') > 0" in its WHERE
+    And the sentence shows the new token at once, before describe answers
+
+  @integration
+  Scenario: A condition form that cannot be printed names the input it is about
+    When the member presses Done on a metadata condition with no key
+    Then the form says "Name the metadata key."
+    And the Metadata key input is marked invalid and described by that message
+
+  @integration
+  Scenario: Removing a filter in Variables removes it from the query
+    Given a statement with two conditions
+    When the member removes one in the Variables tab
+    Then the Query tab keeps only the other condition
+
+  @integration
+  Scenario: Adding a variable in Variables selects it in the query
+    When the member adds "The trace as readable text" as a variable
+    Then the Query tab selects "llm_readable_trace(TraceId, 8000) AS trace"
+    And Plain words reads it among what the judge reads
+    And the menu offers only the input, the output and the trace, which are read on arrival
+
+  @integration
+  Scenario: Show query in Variables opens the statement under the rows
+    When the member turns on Show query in the Variables tab
+    Then the statement shows under the variables, editable as in the Query tab
+
+  @integration
+  Scenario: A condition the field's form cannot write shows its SQL instead of a form
+    When the statement holds "TotalCost = 0", an operator the Cost form does not offer
+    Then Plain words names it by its kind, "Trace condition"
+    And opening it shows the condition's SQL, not a form showing another operator
+
+  @integration
+  Scenario: A typed statement with parts the words cannot show is read in words but edited in Query
+    When the member types a statement with an ORDER BY, GROUP BY, comment or unaliased selection
+    Then Plain words draws its conditions and variables and says the query says more than words show
+    And the words cannot be edited, so no edit drops the part they leave out
+
+  @integration
+  Scenario: A statement that does not parse keeps the last good sentence and names the issue
+    When the member types a statement that describe refuses with an issue at a line and column
+    Then the Query tab shows the issue's message and its line and column
+    And Plain words and Variables keep the last statement that parsed and ask to fix the query first
+
+  @integration
+  Scenario: A statement written in words that does not parse names the issue where it was written
+    Given the editor is open in Plain words
+    When a variable is added that the parse refuses
+    Then Plain words says the query cannot be saved and names the issue
+    And the sentence stays editable so the variable can be removed
+    And the cost strip waits for a statement that parses
+    And Open Query shows the same issue in the Query tab
+
+  @integration
+  Scenario: An empty statement is not sent
+    When the member clears the Query tab
+    Then nothing is sent to describe
+    And the editor asks for a statement
+
+  @integration
+  Scenario: A parse that fails to answer says so and offers a retry
+    When monitor.describeQuery fails
+    Then the section says the query could not be checked and offers Retry
+
+  @integration
+  Scenario: The cost strip estimates the statement after a pause
+    When a statement parses
+    Then the strip shows matched traces, model calls and cost a day, and the window they were counted on
+
+  @integration
+  Scenario: The cost strip counts only a statement describe has accepted
+    When an edit in words is drawn at once but describe has not answered when the strip's pause ends
+    Then nothing is counted for that statement
+    And the strip waits for the query to parse
+
+  @integration
+  Scenario: The cost strip says when a figure is a floor, under a cent or not priced
+    When the estimate was counted on the last 24 hours, with counts that are floors and a cost under a cent
+    Then the strip shows "at least" before the counts, "under $0.01 a day" and the last 24 hours
+    And an estimate with no price shows "Not priced"
+
+  @integration
+  Scenario: The cost strip says when it cannot estimate
+    When the estimate answers an issue, or fails
+    Then the strip shows no figures and says why
+
+  @integration
+  Scenario: With the micro-batch flag a member writes a custom condition
+    Given release_online_evaluations_microbatch is on for the project
+    When the member picks "Custom condition" in the condition form and writes "TotalCost > 0.01 OR TraceName = 'checkout'"
+    Then the Query tab holds "(TotalCost > 0.01 OR TraceName = 'checkout')" in its WHERE
+    And Plain words shows it as one "Custom condition" token
+
+  @integration
+  Scenario: With the micro-batch flag a custom condition opens as editable SQL
+    Given release_online_evaluations_microbatch is on for the project
+    And the statement holds a condition that describe marks as custom
+    When the member opens its token
+    Then the form shows its SQL in an editable box
+    And Done writes the edited SQL back into the query
+
+  @integration
+  Scenario: A custom condition with no SQL names the box
+    Given release_online_evaluations_microbatch is on for the project
+    When the member presses Done on a custom condition with no SQL
+    Then the form says "Write the condition in SQL."
+
+  @integration
+  Scenario: Without the micro-batch flag the form offers no custom condition
+    Given release_online_evaluations_microbatch is off for the project
+    When the member opens the condition form
+    Then "Custom condition" is not among its fields
+
+  @integration
+  Scenario: A query that runs on the micro-batch says when it is judged
+    Given release_online_evaluations_microbatch is on for the project
+    When describe plans the statement on the micro-batch
+    Then the section says the traces are checked once a minute, so results come about a minute after a trace settles
+    And once the query is cleared the section no longer says so
+
+  @integration
+  Scenario: Without the micro-batch flag a query that needs it says it judges nothing yet
+    Given release_online_evaluations_microbatch is off for the project
+    When describe plans the statement on the micro-batch
+    Then the section says this query is not judged yet
+
+  @unit
+  Scenario: Each vocabulary condition reads as plain words and prints back to the same condition
+    When a condition on metadata, a model, the trace name, the cost, the duration, a text search or a span name is read as words
+    Then it reads as its field, operator and value
+    And printing those words gives back the condition
+
+  @unit
+  Scenario: A value with a quote prints as a safe string literal
+    When the member writes the value "it's" for a metadata condition
+    Then the printed condition escapes the quote
+
+  @unit
+  Scenario: Variables print as aliased selections and keep their names unique
+    When a variable is added whose name is already taken
+    Then it gets the next free name
+    And the statement selects TraceId first, then each variable as "<expression> AS <name>"
+
+  @unit
+  Scenario: A custom condition prints as written and reads back as custom
+    When a custom condition is printed from the words "TotalCost > 0.01 OR TraceName = 'checkout'"
+    Then it is the condition of kind custom with that text
+    And a statement holding it wraps it in parentheses
+
+  @integration
+  Scenario: With the micro-batch flag a member adds a span output variable
+    Given release_online_evaluations_microbatch is on for the project
+    When the member adds "Span output" as a variable with the span "get_order" and the path "$.status"
+    Then the Query tab selects "span_output(TraceId, 'get_order', '$.status') AS status"
+    And the Variables tab shows it as the span output of get_order at $.status
+    And Plain words reads "the get_order output at $.status as status"
+
+  @integration
+  Scenario: A span output form with no span name names the input it is about
+    Given release_online_evaluations_microbatch is on for the project
+    When the member adds a span output with no span name
+    Then the form says "Name the span." beside the span name and adds nothing
+
+  @integration
+  Scenario: Without the micro-batch flag the variable menu offers no span output
+    Given release_online_evaluations_microbatch is off for the project
+    When the member opens the variable menu
+    Then "Span output" is not among its sources
+
+  @unit
+  Scenario: A span output variable prints as span_output over the trace and reads back
+    When a span output is printed from the span "get_order" and the path "$.items[0].sku"
+    Then it is "span_output(TraceId, 'get_order', '$.items[0].sku')" named after the path's last key
+    And reading that expression gives back the span and the path
+    And a path that does not start with $ is a problem the form names
+
+  @unit
+  Scenario: The Query view tints the selections and the filters of a statement
+    Given a statement over several lines, and one on a single line
+    Then the lines inside SELECT are tinted as what the judge reads
+    And the lines inside or opening WHERE are tinted as filters, a one-line statement with conditions included

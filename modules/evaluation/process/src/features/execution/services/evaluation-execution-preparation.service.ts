@@ -44,6 +44,8 @@ export type PreparedEvaluation = {
   engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
+  /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
+  variables?: Readonly<Record<string, unknown>>;
 };
 
 /** The engine and version a monitor that was read resolved; absent before the monitor is read. */
@@ -145,7 +147,8 @@ export class EvaluationExecutionPreparationService {
     const match: EvaluationQueryMatch = this.deps.queryMatch
       ? await this.deps.queryMatch.decide({ data, monitor })
       : { kind: "preconditions" };
-    if (match.kind === "unmatched") return drop(match.reason);
+    const decided = await this.decidedByMatch({ data, monitor, match, resolvedVersion });
+    if (decided) return decided;
     if (match.kind === "matched" && match.mappings)
       monitor = { ...monitor, mappings: match.mappings };
 
@@ -179,6 +182,32 @@ export class EvaluationExecutionPreparationService {
     }
 
     return { kind: "ready", value: await this.readyEvaluation({ data, monitor, resolvedVersion }) };
+  }
+
+  /**
+   * What the match plan settles before the trace's spans are read: a drop, a reported skip, or a
+   * run the micro-batch matched with the variables it carries (ADR-246). Null when it settles none.
+   */
+  private async decidedByMatch({
+    data,
+    monitor,
+    match,
+    resolvedVersion,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: Monitor;
+    match: EvaluationQueryMatch;
+    resolvedVersion: ResolvedEvaluatorVersion;
+  }): Promise<EvaluationPreparationResult | null> {
+    if (match.kind === "unmatched") {
+      return { kind: "drop", reason: match.reason, resolved: resolvedVersion };
+    }
+    if (match.kind === "skipped") {
+      return { kind: "reported-skip", details: match.reason, resolved: resolvedVersion };
+    }
+    if (match.kind !== "matched" || !match.variables) return null;
+    const ready = await this.readyEvaluation({ data, monitor, resolvedVersion });
+    return { kind: "ready", value: { ...ready, variables: match.variables } };
   }
 
   /** The monitor's preconditions on the trace's spans, and its events when one reads them. */

@@ -23,6 +23,8 @@ import type {
   CustomEvaluator,
   EvaluationProjectScope,
   OnlineEvaluationTestInput,
+  OnlineEvaluationTestPreview,
+  OnlineEvaluationTestPreviewInput,
   OnlineEvaluationTestResult,
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
@@ -86,6 +88,11 @@ export interface EvaluationApi {
     input: OnlineEvaluationTestInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationTestResult>;
+  /** The traces a test of the draft's query would run on, as the member; no judge runs. */
+  previewOnlineEvaluationTest(options: {
+    input: OnlineEvaluationTestPreviewInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<OnlineEvaluationTestPreview>;
   /** Nudges the evaluator runtime ahead of a run. */
   warmupEvaluators(input: WarmupEvaluatorsInput): Promise<EvaluationWarmup>;
   executeForTrace(input: ExecuteEvaluationCommand): Promise<EvaluationExecutionResult>;

@@ -52,6 +52,8 @@ class PatchApiMonitorsByIdResponse200:
         end_rule (None | PatchApiMonitorsByIdResponse200EndRuleType0 | Unset):
         schedule (None | PatchApiMonitorsByIdResponse200ScheduleType0 | Unset):
         daily_cap_usd (float | None | Unset):
+        capped_until (None | str | Unset): When the online evaluation runs again after reaching its daily cap: the next
+            UTC midnight. Capped while in the future.
         match_plan (None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
     """
@@ -81,6 +83,7 @@ class PatchApiMonitorsByIdResponse200:
     end_rule: None | PatchApiMonitorsByIdResponse200EndRuleType0 | Unset = UNSET
     schedule: None | PatchApiMonitorsByIdResponse200ScheduleType0 | Unset = UNSET
     daily_cap_usd: float | None | Unset = UNSET
+    capped_until: None | str | Unset = UNSET
     match_plan: None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -172,6 +175,12 @@ class PatchApiMonitorsByIdResponse200:
         else:
             daily_cap_usd = self.daily_cap_usd
 
+        capped_until: None | str | Unset
+        if isinstance(self.capped_until, Unset):
+            capped_until = UNSET
+        else:
+            capped_until = self.capped_until
+
         match_plan: dict[str, Any] | None | Unset
         if isinstance(self.match_plan, Unset):
             match_plan = UNSET
@@ -215,6 +224,8 @@ class PatchApiMonitorsByIdResponse200:
             field_dict["schedule"] = schedule
         if daily_cap_usd is not UNSET:
             field_dict["dailyCapUsd"] = daily_cap_usd
+        if capped_until is not UNSET:
+            field_dict["cappedUntil"] = capped_until
         if match_plan is not UNSET:
             field_dict["matchPlan"] = match_plan
 
@@ -367,6 +378,15 @@ class PatchApiMonitorsByIdResponse200:
 
         daily_cap_usd = _parse_daily_cap_usd(d.pop("dailyCapUsd", UNSET))
 
+        def _parse_capped_until(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        capped_until = _parse_capped_until(d.pop("cappedUntil", UNSET))
+
         def _parse_match_plan(data: object) -> None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset:
             if data is None:
                 return data
@@ -410,6 +430,7 @@ class PatchApiMonitorsByIdResponse200:
             end_rule=end_rule,
             schedule=schedule,
             daily_cap_usd=daily_cap_usd,
+            capped_until=capped_until,
             match_plan=match_plan,
         )
 

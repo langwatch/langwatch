@@ -1,6 +1,7 @@
 /**
- * What one call of a draft's engine costs, from the bytes it sends: an LLM judge at its model's
- * catalogue rate, a decision model at the hosted Instant Evals rate, code and query at nothing.
+ * What one call of a draft's engine costs, from the bytes it sends: an LLM judge at the project's
+ * cost rule for its model or else the catalogue rate, a decision model at the hosted Instant
+ * Evals rate, code and query at nothing.
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
@@ -28,6 +29,23 @@ export function engineReadsContent(engine: Engine): boolean {
   return engine.kind === "llm_judge" || engine.kind === "decision";
 }
 
+/**
+ * The model calls a day the matches make: one per sampled match, none for the query engine,
+ * whose result is a column of the query itself (ADR-247).
+ */
+export function estimateCallsOf({
+  engine,
+  matched,
+  sample,
+}: {
+  engine: Engine;
+  matched: Readonly<{ perDay: number; isAtLeast: boolean }>;
+  sample: number | undefined;
+}): { perDay: number; isAtLeast: boolean } {
+  if (engine.kind === "query") return { perDay: 0, isAtLeast: false };
+  return { perDay: matched.perDay * (sample ?? 1), isAtLeast: matched.isAtLeast };
+}
+
 /** What one call costs, how it was priced, and the input tokens it was priced at. */
 export type EstimateCallPrice = Readonly<{
   costPerCallUsd: number | null;
@@ -35,12 +53,19 @@ export type EstimateCallPrice = Readonly<{
   tokensPerCall: number | null;
 }>;
 
-/** A model's catalogue price for one call, 0 when the catalogue does not know the model. */
+/** A model's price for one call; null when neither a project rule nor the catalogue names it. */
+/** A call whose price is not known: its engine has no rate, or its size could not be read. */
+export const UNPRICED_CALL: EstimateCallPrice = {
+  costPerCallUsd: null,
+  basis: "unpriced",
+  tokensPerCall: null,
+};
+
 export type PriceModelCall = (input: {
   model: string;
   promptTokens: number;
   completionTokens: number;
-}) => number;
+}) => number | null;
 
 /** One call's price for the draft's engine, from the bytes its variables carry. */
 export function priceEstimateCall({
@@ -63,7 +88,7 @@ export function priceEstimateCall({
       return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, priceModelCall });
     case "agent":
     case "specialised":
-      return { costPerCallUsd: null, basis: "unpriced", tokensPerCall: null };
+      return UNPRICED_CALL;
   }
 }
 
@@ -87,8 +112,8 @@ function priceJudgeCall({
     .map((name) =>
       priceModelCall({ model: name, promptTokens, completionTokens: LLM_JUDGE_ANSWER_TOKENS }),
     )
-    .find((cost) => cost > 0);
-  return priced === undefined
+    .find((cost) => cost !== null);
+  return priced === undefined || priced === null
     ? { costPerCallUsd: null, basis: "unpriced", tokensPerCall: promptTokens }
     : { costPerCallUsd: priced, basis: "model_rate", tokensPerCall: promptTokens };
 }

@@ -21,12 +21,19 @@ Feature: The engine an evaluator judges with
     And a code evaluator maps onto inline code, and a workflow evaluator onto workflow code
 
   @unit
+  Scenario: A built-in check that follows fixed rules reads as code, not a model
+    Given a specialised engine naming "langevals/exact_match", "langevals/valid_format", "langevals/competitor_blocklist", "langevals/basic", "ragas/bleu_score", "ragas/rouge_score" or one of the "ragas/context_*" string checks
+    Then it reads as running code
+    And a specialised engine naming "presidio/pii_detection" or "lingua/language_detection" still reads as a model
+    And inline and workflow code read as code, and every judge, agent or query engine does not
+
+  @unit
   Scenario: The legacy evaluator type is derived back from the engine
     Given an engine
     Then an LLM judge or decision engine reads as "langevals/llm_boolean", "langevals/llm_score" or "langevals/llm_category" by its result
     And a specialised engine reads as the check it names
     And inline code reads as "code/<evaluator id>" and workflow code as "custom/<workflow id>"
-    And an agent or query engine has no legacy type yet
+    And a query engine reads as "langwatch/query", and an agent engine has no legacy type yet
 
   @unit
   Scenario: An unknown legacy evaluator type maps onto no engine

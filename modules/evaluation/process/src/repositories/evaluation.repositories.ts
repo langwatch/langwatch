@@ -3,6 +3,7 @@ import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analyt
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
 import type { EvaluationDailySpendRepository } from "./evaluation-daily-spend.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
+import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
 import type { EvaluationRunRepository } from "./evaluation.repository.ts";
 import type { MonitorErrorRateRepository } from "./monitor-error-rate.repository.ts";
 import type { MonitorPerformanceRepository } from "./monitor-performance.repository.ts";
@@ -23,6 +24,8 @@ export interface EvaluationRepositories {
   readonly monitorErrorRates: MonitorErrorRateRepository;
   /** Each capped online evaluation's spend per UTC day (ADR-241). */
   readonly dailySpend: EvaluationDailySpendRepository;
+  /** The traces each micro-batch online evaluation waits to check, for up to a day (ADR-246). */
+  readonly microbatchQueue: EvaluationMicrobatchQueueRepository;
   /** The cost strip's traffic, counts and call sizes, for a few minutes (ADR-243). */
   readonly estimateCache: OnlineEvaluationEstimateCacheRepository;
   /** The online evaluations list and Results tab read over the runs (ADR-245). */

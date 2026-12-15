@@ -1,11 +1,21 @@
 /** Plans, monitors and a trace-read harness for the online evaluation match plan tests. */
 import type { LangWatchQLExpression, LangWatchQLSelection } from "@langwatch/analytics-contract";
+import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import type { TraceApi, TraceQuerySpanRow, TraceSummaryData } from "@langwatch/trace-contract";
 import { expect, vi } from "vitest";
 
-import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
+import {
+  EvaluationExecutionIntentService,
+  type ExecuteEvaluationCommandDeps,
+} from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationQueryMatchService } from "../../features/execution/services/evaluation-query-match.service.ts";
+import {
+  EvaluationMicrobatchFlagService,
+  ONLINE_EVALUATIONS_MICROBATCH_FLAG,
+} from "../../features/microbatch/services/evaluation-microbatch-flag.service.ts";
+import { EvaluationMicrobatchQueueService } from "../../features/microbatch/services/evaluation-microbatch-queue.service.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -65,13 +75,18 @@ export function queryMonitor(input: {
   level?: "trace" | "thread";
   sample?: number;
   query?: string | null;
+  dailyCapUsd?: number;
+  /** The evaluator version the monitor runs; absent, none. */
+  evaluator?: Record<string, unknown>;
 }) {
   return buildMonitor({
+    ...(input.evaluator === undefined ? {} : { evaluator: input.evaluator }),
     query: input.query === undefined ? "FROM traces WHERE ..." : input.query,
     matchPlan: input.plan,
     level: input.level ?? "trace",
     sample: input.sample ?? 1,
     preconditions: REFUSING_PRECONDITIONS,
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
   });
 }
 
@@ -128,6 +143,8 @@ export function matchHarness(
     /** False when the span read hit its row cap. */
     spansComplete?: boolean;
     matches?: (input: { query: string; spans: TraceQuerySpanRow[] | null }) => boolean;
+    /** The micro-batch flag; absent, the query match composes no micro-batch (ADR-239). */
+    microbatchFlag?: boolean;
   } = {},
 ) {
   const traces = {
@@ -143,17 +160,29 @@ export function matchHarness(
     ),
   };
   const flag = input.flag ?? true;
+  const flags = {
+    isEnabled: vi.fn(async (name: string) => {
+      if (name === ONLINE_EVALUATIONS_MICROBATCH_FLAG) return input.microbatchFlag ?? false;
+      if (flag instanceof Error) throw flag;
+      return flag;
+    }),
+  };
+  const projects = { findOrganizationId: async () => "organization-test" };
+  const queue = MemoryEvaluationMicrobatchQueueRepository.create();
   const queryMatch = EvaluationQueryMatchService.create({
-    flags: {
-      isEnabled: vi.fn(async () => {
-        if (flag instanceof Error) throw flag;
-        return flag;
-      }),
-    },
-    projects: { findOrganizationId: async () => "organization-test" },
+    flags,
+    projects,
     traces,
+    ...(input.microbatchFlag === undefined
+      ? {}
+      : {
+          microbatch: {
+            flag: EvaluationMicrobatchFlagService.create({ flags, projects }),
+            queue: EvaluationMicrobatchQueueService.create({ queue }),
+          },
+        }),
   });
-  return { traces, queryMatch };
+  return { traces, queryMatch, queue };
 }
 
 export async function prepare(input: {
@@ -161,15 +190,21 @@ export async function prepare(input: {
   harness: ReturnType<typeof matchHarness>;
   attempt?: number;
   traceId?: string;
+  overrides?: Partial<ExecuteEvaluationCommandData>;
+  dailyCap?: ExecuteEvaluationCommandDeps["dailyCap"];
+  resultColumns?: ExecuteEvaluationCommandDeps["resultColumns"];
 }) {
   const deps = {
     ...buildExecutionDeps({ monitor: input.monitor }),
     queryMatch: input.harness.queryMatch,
+    ...(input.dailyCap ? { dailyCap: input.dailyCap } : {}),
+    ...(input.resultColumns ? { resultColumns: input.resultColumns } : {}),
   };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({
       attempt: input.attempt ?? 2,
       ...(input.traceId ? { traceId: input.traceId } : {}),
+      ...input.overrides,
     }),
   );
   return { deps, events };

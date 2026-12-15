@@ -4,6 +4,7 @@
  */
 import type { MappingState } from "@langwatch/dataset-contract";
 import {
+  deriveMonitorVariableBudget,
   joinMonitorConditionFilters,
   MONITOR_MATCH_PLAN_VERSION,
   type MonitorMatchPlan,
@@ -14,6 +15,7 @@ import {
 export const QUERY_MATCH_SKIP = {
   noMatch: "The online evaluation's query did not match this trace",
   microbatch: "The online evaluation's query runs in the one-minute micro-batch, not on arrival",
+  queued: "The trace waits for the online evaluation's one-minute micro-batch",
   stale: "The online evaluation was saved before trace matching; save it again to run it",
   noTrace: "The trace could not be read to match the online evaluation's query",
   spansTruncated:
@@ -55,7 +57,14 @@ function variableMappings(plan: MonitorMatchPlan): VariableMappings {
   const entries: [string, TraceMapping][] = [];
   for (const variable of plan.variables) {
     if (!variable.source) return { kind: "unsourced" };
-    entries.push([variable.name, { source: MAPPING_SOURCES[variable.source] }]);
+    const budget =
+      variable.source === "trace_digest" ? deriveMonitorVariableBudget(variable) : undefined;
+    entries.push([
+      variable.name,
+      budget === undefined
+        ? { source: MAPPING_SOURCES[variable.source] }
+        : { source: MAPPING_SOURCES[variable.source], maxTokens: budget },
+    ]);
   }
   return { kind: "mapped", mappings: { mapping: Object.fromEntries(entries), expansions: [] } };
 }

@@ -145,6 +145,13 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         // A match before the window, and traffic that does not match.
         { TraceId: "t3", OccurredAt: at(24 * 8), Attributes: support, CapturedInput: "c" },
         { TraceId: "t4", OccurredAt: at(1), Attributes: { team: "sales" }, CapturedInput: "d" },
+        // A turn of the matched conversation that does not match itself, before the last day.
+        {
+          TraceId: "t5",
+          OccurredAt: at(40),
+          Attributes: { team: "sales", "gen_ai.conversation.id": "c1" },
+          CapturedInput: "e",
+        },
       ].map((row) => ({ TenantId: "project_1", CapturedOutput: "", ...row })),
     });
     // The statements name `traces` unqualified, as LangWatchQL's database resolves it.
@@ -166,6 +173,7 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
       monitors,
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
+        listCosts: async () => [],
       }),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
@@ -216,5 +224,24 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
 
     if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
     expect(estimate.matched.perDay).toBeCloseTo(1 / 7);
+  });
+
+  /** @scenario "A conversation call is sized as every turn of the conversation" */
+  it("sizes a conversation call as the sampled text times the conversation's turns", async () => {
+    const service = serviceOver(planOf(["Attributes['team'] = 'support'"]));
+
+    const estimate = await service.estimate(
+      {
+        projectId: "project_1",
+        level: "conversation",
+        query: "SELECT * FROM traces WHERE Attributes['team'] = 'support'",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      },
+      { id: "user_1" },
+    );
+
+    if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
+    // t1, t2 and t5 are the window's turns of c1: three times the 200-byte sampled average.
+    expect(estimate.pricing.tokensPerCall).toBe(Math.ceil((200 * 3) / 4) + 250);
   });
 });

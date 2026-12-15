@@ -36,6 +36,7 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLSchema,
   LangWatchQLTextHydrationInput,
+  LangWatchQLTextPage,
   LangWatchQLValidationInput,
 } from "./features/lwql/analytics.lwql.ts";
 import type {
@@ -244,6 +245,8 @@ export interface AnalyticsApi {
   hydrateLangWatchQLTexts(
     input: LangWatchQLTextHydrationInput,
   ): Promise<readonly Record<string, unknown>[]>;
+  /** The same page, saying whether every row fit under the hydrated-bytes ceiling. */
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage>;
   /** Whether this project's rollout admits it to the Workbench at all. */
   isWorkbenchEnabled(input: { projectId: string }): Promise<boolean>;
   /** Whether this project's rollout admits it to the Dashboards area at all. */

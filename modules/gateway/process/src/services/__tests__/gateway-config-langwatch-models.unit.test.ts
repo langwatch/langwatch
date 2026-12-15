@@ -272,7 +272,7 @@ describe("the configuration of a project's managed model key", () => {
           aliases: ["langwatch/instant-evals"],
           owned_by: "langwatch",
           pricing: {
-            input_per_1m_tokens_usd: 0.055,
+            input_per_1m_tokens_usd: 0.0546,
             output_per_1m_tokens_usd: 0,
             is_average: false,
           },
@@ -282,10 +282,10 @@ describe("the configuration of a project's managed model key", () => {
           aliases: [],
           owned_by: "langwatch",
           pricing: {
-            input_per_1m_tokens_usd: 0.13,
-            output_per_1m_tokens_usd: 0.65,
+            input_per_1m_tokens_usd: 0.37,
+            output_per_1m_tokens_usd: 0,
             is_average: true,
-            pricing_version: "2026-12-02",
+            pricing_version: "2026-11-27.prod-1",
           },
         },
         {

@@ -59,32 +59,56 @@ function instantEvalQuestionOf(question: DecisionQuestion): InstantEvalQuestion 
 }
 
 /**
- * The extra answers on a processed result: one details line per extra question, and the reason
- * the judge picked for the outcome to read. Any other result is returned as it is.
+ * The extra answers on a processed result: each answer under its question's text, the verdict
+ * question first, and the reason the judge picked for the outcome to read. Any other result is
+ * returned as it is.
  */
 export function withDecisionAnswers({
   result,
+  verdictQuestion,
   extraQuestions,
   judgement,
 }: {
   result: SingleEvaluationResult;
+  verdictQuestion: string;
   extraQuestions: readonly InstantEvalQuestion[];
   judgement: Pick<InstantEvalJudgement, "verdicts">;
 }): DecisionJudgedResult {
   if (result.status !== "processed" || extraQuestions.length === 0) return result;
   const verdictOf = (id: string) => judgement.verdicts.find(({ questionId }) => questionId === id);
-  const lines = extraQuestions.flatMap((question) => {
-    if (question.id === DECISION_REASON_QUESTION_ID) return [];
-    const verdict = verdictOf(question.id);
-    return [`${question.id}: ${verdict ? answerLineOf(verdict) : "no answer"}`];
-  });
+  const asked = extraQuestions.filter(({ id }) => id !== DECISION_REASON_QUESTION_ID);
   const reason = verdictOf(DECISION_REASON_QUESTION_ID)?.label;
-  const details = [result.details, ...lines].filter(Boolean).join("\n");
+  const details =
+    asked.length === 0
+      ? result.details
+      : [
+          answeredBlock({ question: verdictQuestion, answer: verdictAnswerOf(result) }),
+          ...asked.map((question) => {
+            const verdict = verdictOf(question.id);
+            const answer = verdict ? answerLineOf(verdict) : "no answer";
+            return answeredBlock({ question: question.instructions, answer });
+          }),
+        ].join("\n\n");
   return {
     ...result,
     ...(details ? { details } : {}),
     ...(reason === undefined ? {} : { reason }),
   };
+}
+
+const INSTANT_EVALS_PREFIX = "Instant Evals: ";
+
+/** The verdict question's answer as the result words it, without the engine's name. */
+function verdictAnswerOf(result: SingleEvaluationResult): string {
+  const details = result.details?.trim();
+  if (!details) return "no answer";
+  return details.startsWith(INSTANT_EVALS_PREFIX)
+    ? details.slice(INSTANT_EVALS_PREFIX.length)
+    : details;
+}
+
+function answeredBlock({ question, answer }: { question: string; answer: string }): string {
+  return `${question.trim()}\nAnswer: ${answer}`;
 }
 
 function answerLineOf(verdict: InstantEvalVerdict): string {

@@ -35,6 +35,7 @@ import {
   type LangWatchQLService,
   type LangWatchQLKeyStatementRequest,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
   type LangWatchQLStatementDescription,
   type LangWatchQLValidationInput,
   type QueryReference,
@@ -1420,6 +1421,10 @@ export class AnalyticsModule
     input: LangWatchQLTextHydrationInput,
   ): Promise<readonly Record<string, unknown>[]> {
     return this.#hydration.hydrateTexts(input);
+  }
+
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    return this.#hydration.hydrateTextPage(input);
   }
 
   validateLangWatchQL(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement {

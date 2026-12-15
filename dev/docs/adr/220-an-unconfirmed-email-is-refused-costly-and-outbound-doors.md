@@ -100,6 +100,20 @@
     organization it acts in, resolved once from the scope access resolved (else the caller's own)
     and handed to both. `runsCode` asks only the review; `createsTenant` asks only this check, as
     ADR-223 leaves creating an organization or project open to an account under review.
+11. **A deployment-secret caller is judged by the tenant its signed body names (v15).** The
+    gateway's own call to the control plane (a LangWatch models call, a hosted Connect classify)
+    carries no person and no scope, so the door had nobody to ask and refused it whenever mail was
+    configured (langwatch/langwatch#10598). Such a route declares `withSignedTenant(reader)`: the
+    door reads the tenant the call is charged to (the models call's project, the hosted
+    classify's organization) from the body the secret's signature covers and judges it as
+    decision 4 judges an ownerless key, for both gates. Only an `internal_secret`
+    route with a raw text body may declare it; any other caller is judged by itself, and a body
+    naming no tenant is still refused. Trade-off: the presented LangWatch key's own person is not
+    asked, because the gateway resolves every key to its project's ownerless managed key before
+    the call; a personal key whose owner is unconfirmed spends through the gateway while its
+    organization holds a confirmed member. Rejected: exempting every internal caller (the gateway
+    would spend for an organization with no confirmed member), and the door returning the body's
+    scope as its own (a deployment secret names no tenant; the runtime refuses that).
 
 ## Constants
 
@@ -117,6 +131,7 @@
 | Confirmed passes, unconfirmed refused  | same route, two callers                                                                                                                                                 | door + REST + tRPC integration      |
 | Ownerless key follows its organization | an unconfirmed-only organization is refused by its legacy key                                                                                                           | integration with the legacy key     |
 | A mark's unread input gates            | a `sendsToUrl` route whose input the door never read is gated                                                                                                           | REST integration                    |
+| Signed tenant judged, not the gateway  | a deployment-secret call on a gated route is judged by the tenant its signed body names; none named is refused                                                          | REST unit + gateway integration     |
 | System actors pass the door            | `system` and `internal` callers are never refused by the door; the worker still skips work it gates (monitors, evaluators) for an organization with no confirmed member | door unit test; worker skip tests   |
 | Confirming unlocks at once             | no restart, no cache                                                                                                                                                    | integration: confirm then retry     |
 
@@ -201,6 +216,10 @@ None. `User.emailVerified` already exists.
 
 ## Revisions
 
+- v15 (2026-12-14): decision 11: a deployment-secret route reads the tenant its signed body names,
+  so the gateway's LangWatch models and hosted classify calls are judged by the customer's
+  organization instead of refused (langwatch/langwatch#10598). Proposed in the fix, for the
+  captain's ruling.
 - v14 (2026-12-08): decision 6, from review: verifying the proved address is its own last step
   (`verifyProvedAddressAfterAdoption`), after the second session ending; the retirement no longer
   verifies. It retires every live linked identifier but the kept one whatever the `Account` rows
