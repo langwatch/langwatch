@@ -224,6 +224,22 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then it reads 0 runs within half a second and the judge runs with no cache marker
 
   @unit
+  Scenario: A judge run that is never counted gets no cache marker
+    Given an LLM judge monitor that runs only by hand or as a guardrail
+    When it judges a trace, however many runs it had in the last hour
+    Then its stable variables still go first
+    And the match rate is not read and no cache marker is sent
+
+  @unit
+  Scenario: Trace system instructions that change on every trace get no cache marker
+    Given an LLM judge monitor whose rate earns a cache marker
+    And traces whose system instructions differ, such as one with the user's name in it
+    When the judge sends each trace's stable block
+    Then it records the block's digest for an hour and sends no marker on a block it has not sent before
+    And the same block sent again within the hour carries the marker
+    And a store that hangs or fails reads as not sent before, within half a second
+
+  @unit
   Scenario: The judge call asks for prompt caching under the online evaluation's own key
     Given a monitor whose output is stable and whose last hour earns an hour-long cache
     When it judges a trace
@@ -254,6 +270,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the instructions of the earliest span carrying any are sent as "system_instructions" in the marked stable block
     And they are read from the trace's spans, so the LangWatchQL content gating is unchanged
     And a selected stable variable carrying the same text sends them only once
+
+  @unit
+  Scenario: A trace with only system instructions has nothing to evaluate
+    Given a matched trace whose agent span carries gen_ai.system_instructions
+    And whose input, output and contexts are empty
+    When the LLM judge builds its request
+    Then the run is skipped with "No content to evaluate" and no model is called
 
   @unit
   Scenario: A stable variable a built-in judge does not declare still reaches the stable block

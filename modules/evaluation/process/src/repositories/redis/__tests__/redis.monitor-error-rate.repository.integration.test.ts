@@ -120,4 +120,24 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       await redis.del(`${base}:counts`);
     });
   });
+
+  describe("when two workers send the same stable block", () => {
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("answers not sent before to the first only, and keeps the digest for an hour", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable", digest: "d1" };
+
+      const first = await workerA.recordStableBlock({ ...block, now: NOW });
+      const again = await workerB.recordStableBlock({ ...block, now: NOW + 60_000 });
+      const other = await workerB.recordStableBlock({ ...block, digest: "d2", now: NOW });
+
+      expect({ first, again, other }).toEqual({ first: false, again: true, other: false });
+      const key = `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`;
+      const ttl = await redis.pttl(key);
+      expect(ttl).toBeGreaterThan(59 * 60 * 1000);
+      expect(ttl).toBeLessThanOrEqual(60 * 60 * 1000);
+      await redis.del(key, key.replace(":d1", ":d2"));
+    });
+  });
 });

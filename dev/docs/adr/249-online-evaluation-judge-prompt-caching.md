@@ -53,7 +53,9 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    the stable variable `system_instructions`: the `gen_ai.system_instructions` of the earliest
    span that carries any. They are read at match time like the input and output, so LangWatchQL
    keeps removing content keys from `Attributes` and no column is added. A selected stable value
-   with the same text sends them once. They take the same truncation rule.
+   with the same text sends them once. They take the same truncation rule. They are context, not
+   content: a trace whose input, output and contexts are empty is still skipped with "No content
+   to evaluate", whatever its system instructions.
 3. **How long the cache lasts.** A rules function picks the lifetime from the monitor's settled
    runs in the last hour. The count comes from the Redis buckets the error rate already keeps
    (`MonitorErrorRateRepository.countRuns`), so it costs one `HMGET`. A read that fails or takes
@@ -63,8 +65,15 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    - 4 to 11 runs: an hour-long marker (write at 2x);
    - 3 or fewer: no marker.
 
-   The marker is sent whenever the rule asks for one, with no token counting. Under the provider
-   minimum, Anthropic ignores it at no cost.
+   Only runs the error rate counts have a rate: an on-message monitor's, not a guardrail's or a
+   manual run's. Those never get a marker, and the count is not read for them.
+
+   The marker goes only on a stable block the monitor already sent in the last hour. The judge
+   records the SHA-256 digest of the block as sent in Redis (`SET ... PX 3600000 GET`, one round
+   trip, the same 500 ms deadline, failure reads as not sent). An agent whose system instructions
+   change on every trace, with the user's name or the date in them, therefore never pays the
+   write premium for a cache it cannot read. A repeating block costs one unmarked run per hour.
+   Under the provider minimum, Anthropic ignores the marker at no cost.
 
 4. **The contract.** `judgeStructured` takes `promptCache: { key, ttl? }` and a `cacheBreakpoint`
    mark on a text part. The key is `<projectId>:<monitorId>` (a test run uses
@@ -74,15 +83,18 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    SDK puts `cache_control: {type: ephemeral, ttl}` on the marked part, or on the system turn when
    no part is marked. The Messages route forwards Anthropic bodies byte for byte and translates
    Bedrock to Converse with a `cachePoint` of that lifetime, on the public and private-endpoint
-   lanes alike. A call without a `ttl`, and any other model, stays on the chat route.
+   lanes alike. A call without a `ttl`, and any other model, stays on the chat route. The Converse
+   lane sends cache points only to models Bedrock caches for (Claude and Nova, as bifrost's
+   `BedrockModelSupportsCachePoints` decides); markers aimed at gpt-oss, Llama or Mistral are
+   dropped there, as bifrost's own Bedrock lane does.
 6. **OpenAI.** The chat route sends `prompt_cache_key` with the key, and OpenAI caches the prefix
    on its own. A key over 64 characters is sent as its SHA-256 digest.
 7. **Cost.** The Anthropic SDK reports cache writes. `judgeUsageOf` splits uncached input, cache
    reads and cache writes. Hour-long writes are priced at the hour-long write rate, five-minute
-   writes at the default write rate. The lifetime priced is the one the provider granted: the
-   `cache_creation` breakdown in its usage when present, else the one asked for when the route
-   grants it (Bedrock only from Claude 4.5). The spend ledger records the reported hour-long
-   writes as `cache_creation_1h_tokens`. The editor's cost strip shows the share of the monitor's
+   writes at the default write rate. The lifetime priced is the one the provider reported in the
+   `cache_creation` breakdown of its usage, which Anthropic and every Bedrock lane of the
+   Messages route send; without a breakdown no write is priced as hour-long. The spend ledger
+   records the reported hour-long writes as `cache_creation_1h_tokens`. The editor's cost strip shows the share of the monitor's
    judge input served from the cache, from real usage only.
 8. **The chat dialect.** Before translation, the gateway lifts a message-level `cache_control`
    onto that message's last content block. Markers that OpenAI-dialect clients send therefore
@@ -119,6 +131,7 @@ which is correct, only less cached.
   those tokens with no cache to offset them. The editor's cost estimate does not count them yet.
 - A monitor's first runs after an edit start a new count, so they run without a marker until the
   rate builds up again. The edit changes the prefix anyway.
+- Each marked judge run makes one more Redis round trip, to record its stable block.
 - Clients of the gateway chat route that put markers on messages now get them honoured, and no
   longer get the gateway's top-level default beside them.
 

@@ -91,7 +91,8 @@ export function traceSystemInstructionsOf(spans: readonly Span[] | undefined): s
 
 /**
  * What the judge sends as stable context (ADR-249): the selected stable variables, then the
- * trace's own system instructions unless a selected value already carries the same text.
+ * trace's own system instructions unless a selected value already carries the same text. Those
+ * added from the trace are `contextOnly`: on their own they are nothing to evaluate.
  */
 export function judgeStableContextOf({
   variables,
@@ -101,17 +102,17 @@ export function judgeStableContextOf({
   variables?: Readonly<Record<string, unknown>> | undefined;
   stableVariables?: readonly string[] | undefined;
   spans?: readonly Span[] | undefined;
-}): { values: Record<string, unknown>; names: string[] } {
+}): { values: Record<string, unknown>; names: string[]; contextOnly: string[] } {
   const values = stableValuesOf({ variables, stableVariables });
   const names = [...stableVariables];
   const instructions = traceSystemInstructionsOf(spans);
   const name = TRACE_SYSTEM_INSTRUCTIONS_VARIABLE;
   const repeated = Object.values(values).some((value) => value === instructions);
-  if (!instructions || repeated) return { values, names };
+  if (!instructions || repeated) return { values, names, contextOnly: [] };
   // A selected variable of the same name that carries no text gives way to the trace's own.
   const selected = values[name];
   const carriesText = typeof selected === "string" ? selected.trim() !== "" : selected != null;
-  if (carriesText) return { values, names };
+  if (carriesText) return { values, names, contextOnly: [] };
   const withName = names.includes(name) ? names : [...names, name];
-  return { values: { ...values, [name]: instructions }, names: withName };
+  return { values: { ...values, [name]: instructions }, names: withName, contextOnly: [name] };
 }

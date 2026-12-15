@@ -1,3 +1,11 @@
+/**
+ * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
+ * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
+ * cannot be read, the run goes to langevals as before.
+ * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
+ */
+import { createHash } from "node:crypto";
+
 import type {
   EvaluatorApi,
   EvaluatorEngine,
@@ -5,12 +13,6 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-/**
- * Runs an online evaluation's LLM judge in TypeScript through `ModelProviderApi.judgeStructured`
- * while the project has release_online_evaluations_editor on (ADR-238). Off, or when the flag
- * cannot be read, the run goes to langevals as before.
- * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
- */
 import { generate } from "@langwatch/ksuid";
 import {
   AiCallFailedError,
@@ -29,6 +31,7 @@ import {
   type LlmJudgeVerdict,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import { judgeStableContextOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
 
@@ -45,6 +48,8 @@ type EvaluationLlmJudgeDeps = Readonly<{
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
   evaluators: Pick<EvaluatorApi, "augmentResult">;
+  /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
+  stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats">;
 }>;
 
 /** The run judged here, or handed on to the path it took before ADR-238. */
@@ -120,11 +125,42 @@ export class EvaluationLlmJudgeService {
     const judged = { ...stable.values, ...data.data };
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
-    const promptCache = { promptCache: { ...monitor?.promptCache, stableVariables: stable.names } };
+    const promptCache = {
+      promptCache: {
+        ...monitor?.promptCache,
+        stableVariables: stable.names,
+        contextOnly: stable.contextOnly,
+      },
+    };
     return {
       kind: "judged",
       result: await this.judge({ ...args, ...monitorId, ...promptCache, droppedCategories }),
     };
+  }
+
+  /**
+   * The marker's lifetime: the rate's pick, kept only when the monitor sent this same stable block
+   * in the last hour, so a block that differs on every trace never pays the write premium.
+   */
+  private async cacheTtlOf({
+    projectId,
+    monitorId,
+    ttl,
+    stableText,
+  }: {
+    projectId: string;
+    monitorId: string | undefined;
+    ttl: EvaluationMonitorPromptCache["ttl"];
+    stableText: string;
+  }): Promise<EvaluationMonitorPromptCache["ttl"]> {
+    if (!ttl || !stableText || monitorId === undefined || !this.deps.stableBlocks) return undefined;
+    const digest = createHash("sha256").update(stableText).digest("hex");
+    const repeats = await this.deps.stableBlocks.stableBlockRepeats({
+      projectId,
+      monitorId,
+      digest,
+    });
+    return repeats ? ttl : undefined;
   }
 
   /**
@@ -160,9 +196,16 @@ export class EvaluationLlmJudgeService {
       settings: judgeSettings,
       data,
       stableVariables: promptCache?.stableVariables,
+      contextOnly: promptCache?.contextOnly,
     });
     if (request.kind === "skip") return { status: "skipped", details: request.details };
     signal?.throwIfAborted();
+    const ttl = await this.cacheTtlOf({
+      projectId,
+      monitorId,
+      ttl: promptCache?.ttl,
+      stableText: request.stableText,
+    });
 
     let answered: { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: number | null };
     try {
@@ -176,7 +219,7 @@ export class EvaluationLlmJudgeService {
         timeoutMs: LLM_JUDGE_TIMEOUT_MS,
         promptCache: {
           key: `${projectId}:${monitorId ?? "draft"}`,
-          ...(promptCache?.ttl ? { ttl: promptCache.ttl } : {}),
+          ...(ttl ? { ttl } : {}),
         },
         ...(signal ? { signal } : {}),
       });

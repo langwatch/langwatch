@@ -253,6 +253,8 @@ export type LlmJudgeRequest =
       schema: z.ZodType<LlmJudgeVerdict>;
       /** What the judge did not see when the content was cut to the max tokens. */
       note?: string | undefined;
+      /** The stable block as sent, which a cache marker covers; empty when there is none. */
+      stableText: string;
     }
   | { kind: "skip"; details: string };
 
@@ -294,12 +296,15 @@ export function llmJudgeRequestOf({
   settings,
   data,
   stableVariables = [],
+  contextOnly = [],
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
   data: Record<string, unknown>;
   /** Variables whose value repeats across runs (ADR-249), sent ahead as the cached prefix. */
   stableVariables?: readonly string[] | undefined;
+  /** Stable variables that are context only: with nothing else, the run has nothing to judge. */
+  contextOnly?: readonly string[] | undefined;
 }): LlmJudgeRequest {
   if (resultType === "category" && settings.categories.length === 0) {
     return { kind: "skip", details: "The category judge lists no categories to answer with" };
@@ -324,7 +329,8 @@ export function llmJudgeRequestOf({
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
   );
   const content = contentOf(perTrace);
-  if (!content.input && !content.output && content.contexts.length === 0 && !stable.length) {
+  const judgeable = stable.some(({ name }) => !contextOnly.includes(name));
+  if (!content.input && !content.output && content.contexts.length === 0 && !judgeable) {
     return { kind: "skip", details: "No content to evaluate" };
   }
   const named = namedContentOf(settings.prompt);
@@ -360,6 +366,7 @@ export function llmJudgeRequestOf({
     system,
     messages: [{ role: "user", content: [...stablePart, { type: "text", text }] }],
     schema: llmJudgeVerdictSchemaOf({ resultType, categories: settings.categories }),
+    stableText,
     ...(fitted.omittedTokens > 0 ? { note: llmJudgeOmissionNoteOf(fitted) } : {}),
   };
 }

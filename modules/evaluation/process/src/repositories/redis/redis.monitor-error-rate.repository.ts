@@ -13,6 +13,8 @@ import type {
 const KEY_PREFIX = "evaluation:monitor_error_rate";
 /** Twice the window, so a key outlives every bucket it holds. */
 const TTL_SECONDS = (2 * MONITOR_ERROR_RATE_WINDOW_MS) / 1000;
+/** How long a sent stable block counts as seen: the window the cache lifetime is picked over. */
+const STABLE_BLOCK_TTL_MS = MONITOR_ERROR_RATE_WINDOW_MS;
 /** Distinct messages kept per bucket; a new message past this is not tallied. */
 const MAX_DISTINCT_MESSAGES = 20;
 
@@ -101,6 +103,17 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
 
   async releaseReport(input: MonitorRevisionKey): Promise<void> {
     await this.redis.del(keysOf(input).report);
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<boolean> {
+    const key = `${KEY_PREFIX}:{${input.projectId}:${input.monitorId}}:stable:${input.digest}`;
+    const before = await this.redis.set(key, String(input.now), "PX", STABLE_BLOCK_TTL_MS, "GET");
+    return before !== null;
   }
 
   private async tally({ key, message }: { key: string; message: string }): Promise<void> {

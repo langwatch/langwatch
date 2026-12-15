@@ -129,8 +129,8 @@ func converseInputFromResponsesRequest(
 	}
 
 	restoreResponsesCacheControl(bfReq, chatReq)
-	hourTTL := bedrockModelTakesHourCache(bedrockModelID(model, cred))
-	system, messages, err := mapBedrockMessages(chatReq.Input, hourTTL)
+	policy := converseCacheFor(bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(chatReq.Input, policy)
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func converseInputFromResponsesRequest(
 		Messages:        messages,
 		System:          system,
 		InferenceConfig: convertBedrockInferenceConfig(vendored.InferenceConfig),
-		ToolConfig:      mapBedrockToolConfig(chatReq.Params, hourTTL),
+		ToolConfig:      mapBedrockToolConfig(chatReq.Params, policy),
 	}
 	if fields := vendored.AdditionalModelRequestFields; fields != nil && fields.Len() > 0 {
 		input.AdditionalModelRequestFields = brdocument.NewLazyDocument(fields.ToMap())

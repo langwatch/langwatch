@@ -8,10 +8,13 @@ import type {
 } from "@langwatch/evaluation-contract";
 import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationMonitorReference } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
+import { MemoryMonitorErrorRateRepository } from "../repositories/memory/memory.monitor-error-rate.repository.ts";
+import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -115,10 +118,18 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       },
     ];
 
-    async function runAtRate(runsLastHour: number) {
+    async function runAtRate({
+      runsLastHour,
+      executionMode = "ON_MESSAGE",
+    }: {
+      runsLastHour: number;
+      executionMode?: "ON_MESSAGE" | "MANUALLY";
+    }) {
+      const monitor = judgeMonitor({ engine, evaluatorType: "langevals/llm_boolean" });
       const deps = buildExecutionDeps({
         monitor: {
-          ...judgeMonitor({ engine, evaluatorType: "langevals/llm_boolean" }),
+          ...monitor,
+          executionMode,
           matchPlan: {
             version: 2,
             mode: "streaming",
@@ -130,10 +141,19 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           },
         },
       });
-      const rates = {
-        observe: async () => undefined,
-        runsLastHour: vi.fn(async () => runsLastHour),
+      const counts = MemoryMonitorErrorRateRepository.create();
+      const revision = {
+        projectId: "project_j",
+        monitorId: "monitor_j",
+        monitorRevision: monitor.updatedAt.getTime(),
       };
+      for (let run = 0; run < runsLastHour; run++) {
+        await counts.record({ ...revision, outcome: "processed", now: Date.now() });
+      }
+      const rates = MonitorErrorRateService.create({
+        counts,
+        lifecycle: EvaluationLifecycleService.create(),
+      });
       await EvaluationExecutionIntentService.create({ ...deps, monitorErrorRates: rates }).handle(
         buildExecuteCommand({
           tenantId: "project_j",
@@ -146,19 +166,14 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       const call = deps.evaluations.executeForTrace.mock.calls[0]?.[0] as
         | { monitor?: EvaluationMonitorReference }
         | undefined;
-      return { monitor: call?.monitor, rates };
+      return call?.monitor;
     }
 
     describe("when the monitor matched once a minute in the last hour", () => {
       /** @scenario The cache lifetime follows the monitor's matches in the last hour */
       it("hands the judge the stable variables and a five-minute cache lifetime", async () => {
-        const { monitor, rates } = await runAtRate(60);
+        const monitor = await runAtRate({ runsLastHour: 60 });
 
-        expect(rates.runsLastHour).toHaveBeenCalledWith({
-          projectId: "project_j",
-          monitorId: "monitor_j",
-          monitorRevision: 0,
-        });
         expect(monitor?.promptCache).toEqual({ stableVariables: ["system_prompt"], ttl: "5m" });
       });
     });
@@ -166,7 +181,16 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when the monitor matched twice in the last hour", () => {
       /** @scenario The cache lifetime follows the monitor's matches in the last hour */
       it("keeps the stable variables first but sends no cache lifetime", async () => {
-        const { monitor } = await runAtRate(2);
+        const monitor = await runAtRate({ runsLastHour: 2 });
+
+        expect(monitor?.promptCache).toEqual({ stableVariables: ["system_prompt"] });
+      });
+    });
+
+    describe("when the monitor runs only by hand, however often", () => {
+      /** @scenario A judge run that is never counted gets no cache marker */
+      it("keeps the stable variables first but sends no cache lifetime", async () => {
+        const monitor = await runAtRate({ runsLastHour: 60, executionMode: "MANUALLY" });
 
         expect(monitor?.promptCache).toEqual({ stableVariables: ["system_prompt"] });
       });

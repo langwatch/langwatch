@@ -30,4 +30,14 @@ export interface MonitorErrorRateRepository {
   claimReport(input: MonitorRevisionKey): Promise<boolean>;
   /** Gives the claim back when the report could not be recorded. */
   releaseReport(input: MonitorRevisionKey): Promise<void>;
+  /**
+   * Records that a judge sent this stable block (ADR-249) at `now`: true when the monitor sent the
+   * same block within the window before.
+   */
+  recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<boolean>;
 }

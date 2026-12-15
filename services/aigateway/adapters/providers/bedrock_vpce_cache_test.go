@@ -149,6 +149,30 @@ func TestChat_BedrockVPCE_MessageMarkersBecomeCachePointsAndUsageCarriesCache(t 
 	assert.Equal(t, 2000, resp.Usage.CacheCreation1hTokens)
 }
 
+// @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
+func TestChat_BedrockVPCE_ModelWithoutPromptCachingGetsNoCachePoints(t *testing.T) {
+	for _, model := range []string{"openai.gpt-oss-120b-1:0", "meta.llama3-3-70b-instruct-v1:0", "mistral.mistral-large-2407-v1:0"} {
+		t.Run(model, func(t *testing.T) {
+			rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+			req := &domain.Request{
+				Type:  domain.RequestTypeChat,
+				Model: model,
+				Body: []byte(`{"model":"m","messages":[` +
+					`{"role":"system","content":"rubric","cache_control":{"type":"ephemeral","ttl":"1h"}},` +
+					`{"role":"user","content":"trace to grade","cache_control":{"type":"ephemeral"}}]}`),
+			}
+			cred := vpceBedrockCred(rec.server.URL)
+			_, err := (&BifrostRouter{}).dispatchBedrockVPCE(context.Background(), req, mapProvider(cred), model, cred, rec.server.URL)
+			require.NoError(t, err)
+
+			sent := rec.sent()
+			assert.Len(t, sent.Get("system").Array(), 1, "%s", sent.Get("system").Raw)
+			assert.Len(t, sent.Get("messages.0.content").Array(), 1, "%s", sent.Get("messages").Raw)
+			assert.NotContains(t, sent.Raw, "cachePoint")
+		})
+	}
+}
+
 // @scenario "The fresh input-token count excludes cached tokens"
 func TestBedrockUsage_StreamChunkRoundTripKeepsCacheCounts(t *testing.T) {
 	usage := &brtypes.TokenUsage{

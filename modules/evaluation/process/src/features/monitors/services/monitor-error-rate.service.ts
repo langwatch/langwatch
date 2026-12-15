@@ -12,7 +12,7 @@ import {
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
 
 const logger = createLogger("langwatch:evaluation:monitor-error-rate");
-/** How long a judge waits for its match rate before it runs with no cache marker. */
+/** How long a judge waits on the store before it runs with no cache marker. */
 const RUNS_LAST_HOUR_DEADLINE_MS = 500;
 
 /** The settled run, as the execution outcome knows it. */
@@ -68,19 +68,57 @@ export class MonitorErrorRateService {
     monitorId: string;
     monitorRevision: number;
   }): Promise<number> {
+    return this.readInTime({
+      key,
+      fallback: 0,
+      what: "the monitor's recent runs",
+      read: () => this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /**
+   * Records the stable block a judge is about to send and answers whether the monitor sent the
+   * same block in the last hour, so a marker goes only on text that repeats (ADR-249). Never
+   * throws; an unreadable or slow store answers false.
+   */
+  async stableBlockRepeats(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+  }): Promise<boolean> {
+    return this.readInTime({
+      key: { projectId: input.projectId, monitorId: input.monitorId },
+      fallback: false,
+      what: "the monitor's stable block",
+      read: () =>
+        this.deps.counts.recordStableBlock({ ...input, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /** A store read the judge waits on for at most the deadline, answering `fallback` past it. */
+  private async readInTime<T>({
+    key,
+    fallback,
+    what,
+    read,
+  }: {
+    key: Record<string, unknown>;
+    fallback: T;
+    what: string;
+    read: () => Promise<T>;
+  }): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<number>((resolve) => {
+    const deadline = new Promise<T>((resolve) => {
       timer = setTimeout(() => {
-        logger.warn(key, "the monitor's recent runs were not read in time");
-        resolve(0);
+        logger.warn(key, `${what} was not read in time`);
+        resolve(fallback);
       }, RUNS_LAST_HOUR_DEADLINE_MS);
     });
     try {
-      const read = this.deps.counts.countRuns({ ...key, now: nowInstant().epochMilliseconds });
-      return await Promise.race([read, deadline]);
+      return await Promise.race([read(), deadline]);
     } catch (error) {
-      logger.warn({ error, ...key }, "the monitor's recent runs were not read");
-      return 0;
+      logger.warn({ error, ...key }, `${what} was not read`);
+      return fallback;
     } finally {
       clearTimeout(timer);
     }

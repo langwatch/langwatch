@@ -238,17 +238,80 @@ describe("MonitorErrorRateService", () => {
 
     /** @scenario "A match rate that does not arrive in time reads as no runs" */
     it("reads 0 when the store refuses", async () => {
-      const service = serviceOver(async () => {
-        throw new Error("connection lost");
+      const service = MonitorErrorRateService.create({
+        counts: MemoryMonitorErrorRateRepository.create({ refuse: true }),
+        lifecycle: EvaluationLifecycleService.create(),
       });
 
       await expect(service.runsLastHour(key)).resolves.toBe(0);
     });
 
-    it("reads the store's count when it answers", async () => {
-      const service = serviceOver(async () => 14);
+    it("counts only the runs settled in the last hour", async () => {
+      vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
+      const counts = MemoryMonitorErrorRateRepository.create();
+      const service = MonitorErrorRateService.create({
+        counts,
+        lifecycle: EvaluationLifecycleService.create(),
+      });
+      const now = Date.now();
+      const settle = (at: number) => counts.record({ ...key, outcome: "processed", now: at });
+      await settle(now - 2 * 60 * 60 * 1000);
+      await settle(now - 90 * 60 * 1000);
+      for (const minutesAgo of [1, 10, 30, 50]) await settle(now - minutesAgo * 60 * 1000);
 
-      await expect(service.runsLastHour(key)).resolves.toBe(14);
+      await expect(service.runsLastHour(key)).resolves.toBe(4);
+    });
+  });
+
+  describe("when a judge asks whether its stable block repeats", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const block = { projectId: "project-1", monitorId: "monitor-1", digest: "abc" };
+
+    function serviceOver(counts: MemoryMonitorErrorRateRepository) {
+      return MonitorErrorRateService.create({
+        counts,
+        lifecycle: EvaluationLifecycleService.create(),
+      });
+    }
+
+    /** @scenario "Trace system instructions that change on every trace get no cache marker" */
+    it("answers no the first time, yes within the hour, and no again after it", async () => {
+      vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
+      const service = serviceOver(MemoryMonitorErrorRateRepository.create());
+
+      const first = await service.stableBlockRepeats(block);
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      const again = await service.stableBlockRepeats(block);
+      const other = await service.stableBlockRepeats({ ...block, digest: "def" });
+      await vi.advanceTimersByTimeAsync(61 * 60 * 1000);
+      const later = await service.stableBlockRepeats(block);
+
+      expect({ first, again, other, later }).toEqual({
+        first: false,
+        again: true,
+        other: false,
+        later: false,
+      });
+    });
+
+    it("answers no when the store refuses", async () => {
+      const service = serviceOver(MemoryMonitorErrorRateRepository.create({ refuse: true }));
+
+      await expect(service.stableBlockRepeats(block)).resolves.toBe(false);
+    });
+
+    it("answers no when the store never answers", async () => {
+      vi.useFakeTimers();
+      const counts = MemoryMonitorErrorRateRepository.create();
+      counts.recordStableBlock = () => new Promise<boolean>(() => {});
+
+      const read = serviceOver(counts).stableBlockRepeats(block);
+      await vi.advanceTimersByTimeAsync(500);
+
+      await expect(read).resolves.toBe(false);
     });
   });
 });

@@ -44,7 +44,7 @@ func mapMessagesJSON(t *testing.T, raw string) ([]brtypes.SystemContentBlock, []
 	if err := sonic.Unmarshal([]byte(raw), &in); err != nil {
 		t.Fatalf("unmarshal messages: %v", err)
 	}
-	system, messages, err := mapBedrockMessages(in, false)
+	system, messages, err := mapBedrockMessages(in, converseCache{points: true})
 	if err != nil {
 		t.Fatalf("mapBedrockMessages: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestMapBedrockMessages(t *testing.T) {
 			]`), &in); err != nil {
 				t.Fatal(err)
 			}
-			_, messages, err := mapBedrockMessages(in, false)
+			_, messages, err := mapBedrockMessages(in, converseCache{points: true})
 			if err != nil {
 				t.Fatal(err)
 			}

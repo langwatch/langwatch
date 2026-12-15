@@ -16,7 +16,7 @@ import {
 import type { LanguageModelUsage, ModelMessage, SystemModelMessage } from "ai";
 
 import type { ExecutionDialect } from "./execution-handle.rules.ts";
-import { disjointInputTokensOf, type HourCacheWrites } from "./vercel-provider-usage.rules.ts";
+import { disjointInputTokensOf } from "./vercel-provider-usage.rules.ts";
 
 type ProviderOptions = NonNullable<SystemModelMessage["providerOptions"]>;
 /** The longest `prompt_cache_key` sent as it is; a longer one is sent as its digest. */
@@ -215,32 +215,4 @@ export function judgeCostOf({
     return { priced: false, reason: "unpriced_model" };
   }
   return { priced: true, usd: estimateModelCost(input, catalogueRates) };
-}
-
-/** Claude Opus, Sonnet and Haiku from 4.5 on: the models Bedrock gives an hour-long cache. */
-const CLAUDE_VERSION = /claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d)(?:\D|$))?/;
-
-/**
- * The cache writes that last an hour (ADR-249): the provider's own breakdown when it sent one.
- * Without it, an hour was asked for and the route grants it: Anthropic always, Bedrock from
- * Claude 4.5 on, as the gateway decides; any other model keeps the five-minute default.
- */
-export function judgeHourCacheWritesOf({
-  reported,
-  requestedHour,
-  model,
-  cacheWriteTokens,
-}: {
-  reported: HourCacheWrites;
-  requestedHour: boolean;
-  model: string;
-  cacheWriteTokens: number;
-}): number {
-  if (reported.reported) return Math.min(reported.tokens, cacheWriteTokens);
-  if (!requestedHour) return 0;
-  if (!model.startsWith("bedrock/")) return cacheWriteTokens;
-  const match = CLAUDE_VERSION.exec(model);
-  const major = Number(match?.[1] ?? 0);
-  const minor = Number(match?.[2] ?? 0);
-  return major > 4 || (major === 4 && minor >= 5) ? cacheWriteTokens : 0;
 }

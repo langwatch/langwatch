@@ -123,6 +123,7 @@ describe("judgeStableContextOf", () => {
     ).toEqual({
       values: { policy: "Be kind.", system_instructions: "Never promise refunds." },
       names: ["policy", "system_instructions"],
+      contextOnly: ["system_instructions"],
     });
   });
 
@@ -134,7 +135,11 @@ describe("judgeStableContextOf", () => {
         stableVariables: ["system_prompt"],
         spans,
       }),
-    ).toEqual({ values: { system_prompt: "Never promise refunds." }, names: ["system_prompt"] });
+    ).toEqual({
+      values: { system_prompt: "Never promise refunds." },
+      names: ["system_prompt"],
+      contextOnly: [],
+    });
   });
 
   /** @scenario The trace's own system instructions join the stable context with no query change */
@@ -148,12 +153,14 @@ describe("judgeStableContextOf", () => {
     ).toEqual({
       values: { system_instructions: "Never promise refunds." },
       names: ["system_instructions"],
+      contextOnly: ["system_instructions"],
     });
     expect(
       judgeStableContextOf({ variables: {}, stableVariables: ["system_instructions"], spans }),
     ).toEqual({
       values: { system_instructions: "Never promise refunds." },
       names: ["system_instructions"],
+      contextOnly: ["system_instructions"],
     });
   });
 });

@@ -39,15 +39,31 @@ func messageTextParts(m bfschemas.ChatMessage) []textPart {
 	return out
 }
 
+// converseCache is what a model takes from a cache marker on the Converse
+// lane: cache points at all (Bedrock refuses them on models without prompt
+// caching, such as gpt-oss, Llama or Mistral), and an hour-long TTL on them.
+type converseCache struct {
+	points bool
+	hour   bool
+}
+
+// converseCacheFor reads the cache a Bedrock model id takes.
+func converseCacheFor(modelID string) converseCache {
+	return converseCache{
+		points: bfschemas.BedrockModelSupportsCachePoints(modelID),
+		hour:   bedrockModelTakesHourCache(modelID),
+	}
+}
+
 // bedrockCachePoint maps a cache marker onto a Converse cache point, with the
-// hour-long TTL when asked for and the model accepts it (see
-// bedrockModelTakesHourCache). Nil when there is no marker.
-func bedrockCachePoint(cache *bfschemas.CacheControl, hourTTL bool) *brtypes.CachePointBlock {
-	if cache == nil {
+// hour-long TTL when asked for and the model accepts it. Nil when there is no
+// marker or the model takes no cache points.
+func bedrockCachePoint(cache *bfschemas.CacheControl, policy converseCache) *brtypes.CachePointBlock {
+	if cache == nil || !policy.points {
 		return nil
 	}
 	point := &brtypes.CachePointBlock{Type: brtypes.CachePointTypeDefault}
-	if hourTTL && cache.TTL != nil && *cache.TTL == hourCacheTTL {
+	if policy.hour && cache.TTL != nil && *cache.TTL == hourCacheTTL {
 		point.Ttl = brtypes.CacheTTLOneHour
 	}
 	return point
@@ -55,11 +71,11 @@ func bedrockCachePoint(cache *bfschemas.CacheControl, hourTTL bool) *brtypes.Cac
 
 // textContentBlocks maps a message's text onto Converse content blocks, each
 // marked fragment followed by its cache point.
-func textContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.ContentBlock {
+func textContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
 	var blocks []brtypes.ContentBlock
 	for _, part := range messageTextParts(m) {
 		blocks = append(blocks, &brtypes.ContentBlockMemberText{Value: part.text})
-		if point := bedrockCachePoint(part.cache, hourTTL); point != nil {
+		if point := bedrockCachePoint(part.cache, policy); point != nil {
 			blocks = append(blocks, &brtypes.ContentBlockMemberCachePoint{Value: *point})
 		}
 	}
@@ -68,11 +84,11 @@ func textContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.ContentB
 
 // systemContentBlocks maps a system message's text onto Converse system
 // blocks, each marked fragment followed by its cache point.
-func systemContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.SystemContentBlock {
+func systemContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.SystemContentBlock {
 	var blocks []brtypes.SystemContentBlock
 	for _, part := range messageTextParts(m) {
 		blocks = append(blocks, &brtypes.SystemContentBlockMemberText{Value: part.text})
-		if point := bedrockCachePoint(part.cache, hourTTL); point != nil {
+		if point := bedrockCachePoint(part.cache, policy); point != nil {
 			blocks = append(blocks, &brtypes.SystemContentBlockMemberCachePoint{Value: *point})
 		}
 	}

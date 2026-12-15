@@ -6,12 +6,7 @@
 import { getStaticModelCostRates } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  judgeCostOf,
-  judgeHourCacheWritesOf,
-  judgeUsageOf,
-  unreadableMediaKindsOf,
-} from "../judge-structured.rules.ts";
+import { judgeCostOf, judgeUsageOf, unreadableMediaKindsOf } from "../judge-structured.rules.ts";
 import { hourCacheWritesOf } from "../vercel-provider-usage.rules.ts";
 
 const NO_USAGE = {
@@ -95,33 +90,14 @@ describe("unreadableMediaKindsOf", () => {
   });
 });
 
-describe("judgeHourCacheWritesOf", () => {
-  const asked = { requestedHour: true, cacheWriteTokens: 1_000 };
+describe("hourCacheWritesOf", () => {
+  /** @scenario "Cache writes are priced at the lifetime the provider reported" */
+  it("reads the provider's hour-long writes, and none without a breakdown", () => {
+    const fiveMinutes = { ephemeral_5m_input_tokens: 1_000, ephemeral_1h_input_tokens: 0 };
+    const hour = { ephemeral_5m_input_tokens: 200, ephemeral_1h_input_tokens: 800 };
 
-  /** @scenario "Cache writes are priced at the lifetime the provider granted, not the one asked" */
-  it("reads the provider's breakdown over the lifetime asked", () => {
-    const reported = hourCacheWritesOf({
-      cache_creation: { ephemeral_5m_input_tokens: 1_000, ephemeral_1h_input_tokens: 0 },
-    });
-
-    expect(
-      judgeHourCacheWritesOf({ ...asked, reported, model: "anthropic/claude-sonnet-4-5" }),
-    ).toBe(0);
-  });
-
-  /** @scenario "Cache writes are priced at the lifetime the provider granted, not the one asked" */
-  it("without a breakdown, grants an hour only to the Bedrock models that take one", () => {
-    const reported = hourCacheWritesOf({ input_tokens: 10 });
-    const sonnet4 = "bedrock/eu.anthropic.claude-sonnet-4-20250514-v1:0";
-    const sonnet45 = "bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0";
-
-    expect(judgeHourCacheWritesOf({ ...asked, reported, model: sonnet4 })).toBe(0);
-    expect(judgeHourCacheWritesOf({ ...asked, reported, model: sonnet45 })).toBe(1_000);
-    expect(judgeHourCacheWritesOf({ ...asked, reported, model: "anthropic/claude-sonnet-4" })).toBe(
-      1_000,
-    );
-    expect(
-      judgeHourCacheWritesOf({ ...asked, requestedHour: false, reported, model: sonnet45 }),
-    ).toBe(0);
+    expect(hourCacheWritesOf({ cache_creation: fiveMinutes })).toBe(0);
+    expect(hourCacheWritesOf({ cache_creation: hour })).toBe(800);
+    expect(hourCacheWritesOf({ input_tokens: 10 })).toBe(0);
   });
 });

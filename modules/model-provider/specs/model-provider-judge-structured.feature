@@ -160,11 +160,11 @@ Feature: A judge call answers a parsed verdict with the tokens it used and what 
     And hour-long writes are priced at the hour-long write rate, five-minute writes at the default write rate
 
   @unit
-  Scenario: Cache writes are priced at the lifetime the provider granted, not the one asked
+  Scenario: Cache writes are priced at the lifetime the provider reported
     Given a Claude judge call that asked for an hour-long cache
     When the provider's usage breakdown reports five-minute writes
     Then the writes are priced at the default write rate
-    When there is no breakdown and the model is Claude Sonnet 4 on Bedrock, which takes no hour-long cache
-    Then the writes are priced at the default write rate too
-    When there is no breakdown and the model is Claude Sonnet 4.5 on Bedrock
-    Then the writes are priced at the hour-long write rate
+    When it reports hour-long writes
+    Then those are priced at the hour-long write rate
+    When there is no breakdown
+    Then no write is priced at the hour-long rate

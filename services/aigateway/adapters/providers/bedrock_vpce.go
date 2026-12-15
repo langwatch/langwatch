@@ -277,8 +277,8 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	hourTTL := bedrockModelTakesHourCache(bedrockModelID(model, cred))
-	system, messages, err := mapBedrockMessages(bfReq.Input, hourTTL)
+	policy := converseCacheFor(bedrockModelID(model, cred))
+	system, messages, err := mapBedrockMessages(bfReq.Input, policy)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -295,7 +295,7 @@ func (r *BifrostRouter) buildConverseInput(
 		Messages:                     messages,
 		System:                       system,
 		InferenceConfig:              mapBedrockInferenceConfig(bfReq.Params),
-		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, hourTTL),
+		ToolConfig:                   mapBedrockToolConfig(bfReq.Params, policy),
 		AdditionalModelRequestFields: additional,
 	}
 	return input, dropped, nil
@@ -522,16 +522,16 @@ func responseFormatJSONSchema(rf *interface{}) (map[string]interface{}, bool) {
 // hoisted to the system prompt wherever they appear, and a message with no
 // content is dropped, which can leave two same-side messages adjacent; they
 // merge the same way.
-func mapBedrockMessages(in []bfschemas.ChatMessage, hourTTL bool) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
+func mapBedrockMessages(in []bfschemas.ChatMessage, policy converseCache) ([]brtypes.SystemContentBlock, []brtypes.Message, error) {
 	var system []brtypes.SystemContentBlock
 	var messages []brtypes.Message
 
 	for _, m := range in {
 		if m.Role == bfschemas.ChatMessageRoleSystem || m.Role == bfschemas.ChatMessageRoleDeveloper {
-			system = append(system, systemContentBlocks(m, hourTTL)...)
+			system = append(system, systemContentBlocks(m, policy)...)
 			continue
 		}
-		role, content, err := converseTurn(m, hourTTL)
+		role, content, err := converseTurn(m, policy)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -543,14 +543,14 @@ func mapBedrockMessages(in []bfschemas.ChatMessage, hourTTL bool) ([]brtypes.Sys
 
 // converseTurn maps one non-system message to the Converse side it lands on
 // and the content blocks it carries there.
-func converseTurn(m bfschemas.ChatMessage, hourTTL bool) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
+func converseTurn(m bfschemas.ChatMessage, policy converseCache) (brtypes.ConversationRole, []brtypes.ContentBlock, error) {
 	switch m.Role {
 	case bfschemas.ChatMessageRoleTool:
-		return brtypes.ConversationRoleUser, toolResultBlocks(m, hourTTL), nil
+		return brtypes.ConversationRoleUser, toolResultBlocks(m, policy), nil
 	case bfschemas.ChatMessageRoleUser:
-		return brtypes.ConversationRoleUser, textContentBlocks(m, hourTTL), nil
+		return brtypes.ConversationRoleUser, textContentBlocks(m, policy), nil
 	case bfschemas.ChatMessageRoleAssistant:
-		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m, hourTTL), nil
+		return brtypes.ConversationRoleAssistant, assistantContentBlocks(m, policy), nil
 	default:
 		return "", nil, fmt.Errorf("unsupported chat message role %q", m.Role)
 	}
@@ -573,8 +573,8 @@ func appendConverseTurn(messages []brtypes.Message, role brtypes.ConversationRol
 // assistantContentBlocks maps an assistant message's text + tool calls into
 // Bedrock content blocks. Tool call arguments (a JSON string) are parsed into a
 // document so Bedrock receives structured tool input.
-func assistantContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.ContentBlock {
-	blocks := textContentBlocks(m, hourTTL)
+func assistantContentBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
+	blocks := textContentBlocks(m, policy)
 	if m.ChatAssistantMessage == nil {
 		return blocks
 	}
@@ -597,7 +597,7 @@ func assistantContentBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.Con
 // block. The tool call id is read from the embedded ChatToolMessage and the
 // result text from the message content; a marked result is followed by a
 // cache point.
-func toolResultBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.ContentBlock {
+func toolResultBlocks(m bfschemas.ChatMessage, policy converseCache) []brtypes.ContentBlock {
 	var toolUseID string
 	if m.ChatToolMessage != nil && m.ToolCallID != nil {
 		toolUseID = *m.ToolCallID
@@ -606,7 +606,7 @@ func toolResultBlocks(m bfschemas.ChatMessage, hourTTL bool) []brtypes.ContentBl
 	var point *brtypes.CachePointBlock
 	for _, part := range messageTextParts(m) {
 		resultContent = append(resultContent, &brtypes.ToolResultContentBlockMemberText{Value: part.text})
-		if marked := bedrockCachePoint(part.cache, hourTTL); marked != nil {
+		if marked := bedrockCachePoint(part.cache, policy); marked != nil {
 			point = marked
 		}
 	}
@@ -671,7 +671,7 @@ func mapBedrockInferenceConfig(params *bfschemas.ChatParameters) *brtypes.Infere
 // tool_choice silently. Model received the synthetic lw_so_* tool with no
 // pin → free to ignore it and reply with text → engine prose-fallback
 // dumped the entire reasoning into the first declared output field.
-func mapBedrockToolConfig(params *bfschemas.ChatParameters, hourTTL bool) *brtypes.ToolConfiguration {
+func mapBedrockToolConfig(params *bfschemas.ChatParameters, policy converseCache) *brtypes.ToolConfiguration {
 	if params == nil || len(params.Tools) == 0 {
 		return nil
 	}
@@ -691,7 +691,7 @@ func mapBedrockToolConfig(params *bfschemas.ChatParameters, hourTTL bool) *brtyp
 			spec.Description = t.Function.Description
 		}
 		tools = append(tools, &brtypes.ToolMemberToolSpec{Value: spec})
-		if point := bedrockCachePoint(t.CacheControl, hourTTL); point != nil {
+		if point := bedrockCachePoint(t.CacheControl, policy); point != nil {
 			tools = append(tools, &brtypes.ToolMemberCachePoint{Value: *point})
 		}
 	}

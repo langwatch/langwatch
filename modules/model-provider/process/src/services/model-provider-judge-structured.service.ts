@@ -22,7 +22,6 @@ import { z } from "zod";
 import type { ExecutionDialect } from "../rules/execution-handle.rules.ts";
 import {
   judgeCostOf,
-  judgeHourCacheWritesOf,
   judgePromptOf,
   type JudgePromptCache,
   judgeUsageOf,
@@ -170,10 +169,8 @@ export class ModelProviderJudgeStructuredService {
       if (verdict.invalid) throw verdict.error;
       // The SDK types a generic schema's arguments as unknown; it validated them against `Schema`.
       const object = verdict.input as z.infer<Schema>;
-      const requestedHour =
-        cacheOption.cache?.dialect === "anthropic_messages" && cacheOption.cache.ttl === "1h";
-      const reported = hourCacheWritesOf(result.usage.raw);
-      return { model, object, usage: result.usage, requestedHour, reported };
+      const hourWrites = hourCacheWritesOf(result.usage.raw);
+      return { model, object, usage: result.usage, hourWrites };
     });
 
     const usage = judgeUsageOf(answered.usage);
@@ -182,12 +179,7 @@ export class ModelProviderJudgeStructuredService {
       ? judgeCostOf({
           model: answered.model,
           usage,
-          cacheWrite1hTokens: judgeHourCacheWritesOf({
-            reported: answered.reported,
-            requestedHour: answered.requestedHour,
-            model: answered.model,
-            cacheWriteTokens: usage.cacheWriteInputTokens,
-          }),
+          cacheWrite1hTokens: answered.hourWrites,
           projectRates: projectRates.rates,
           catalogueRates: getStaticModelCostRates(),
         })

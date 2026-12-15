@@ -1,4 +1,5 @@
 import {
+  MONITOR_ERROR_RATE_WINDOW_MS,
   monitorErrorRateBuckets,
   type MonitorErrorRateCounts,
 } from "../../rules/monitor-error-rate.rules.ts";
@@ -21,6 +22,8 @@ function keyOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey): s
 /** The Redis counts in one process; a refusing twin stands in for an unreachable store. */
 export class MemoryMonitorErrorRateRepository implements MonitorErrorRateRepository {
   readonly #revisions = new Map<string, RevisionState>();
+  /** When each monitor's stable block was last sent, by `<projectId>:<monitorId>:<digest>`. */
+  readonly #stableBlocks = new Map<string, number>();
 
   private constructor(private readonly refuse: boolean) {}
 
@@ -81,6 +84,19 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
 
   async releaseReport(input: MonitorRevisionKey): Promise<void> {
     this.#state(input).reported = false;
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<boolean> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    const key = `${input.projectId}:${input.monitorId}:${input.digest}`;
+    const before = this.#stableBlocks.get(key);
+    this.#stableBlocks.set(key, input.now);
+    return before !== undefined && input.now - before < MONITOR_ERROR_RATE_WINDOW_MS;
   }
 
   #state(input: MonitorRevisionKey): RevisionState {

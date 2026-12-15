@@ -29,6 +29,8 @@ const logger = createLogger("langwatch:evaluation:monitor-judgments");
 export type EvaluationMonitorPromptCache = Readonly<{
   /** The mapped variables whose value repeats across traces, sent ahead as the cached prefix. */
   stableVariables: readonly string[];
+  /** Stable variables added from the trace, which alone are nothing to judge. */
+  contextOnly?: readonly string[];
   /** How long the cache marker lasts; absent, no marker is sent. */
   ttl?: JudgePromptCacheTtl;
 }>;

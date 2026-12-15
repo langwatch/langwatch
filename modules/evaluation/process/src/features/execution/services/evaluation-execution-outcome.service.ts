@@ -31,6 +31,7 @@ import {
   evaluationRetryDelayMs,
   isWithinEvaluationRetryWindow,
 } from "../../../rules/evaluation-retry-window.rules.ts";
+import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import {
@@ -238,6 +239,13 @@ export class EvaluationExecutionOutcomeService {
     prepared: PreparedEvaluation;
   }): Promise<EvaluationMonitorPromptCache | undefined> {
     if (prepared.engine?.kind !== "llm_judge") return undefined;
+    const stableVariables = stableVariablesOf(prepared.monitor.matchPlan);
+    // Only counted runs have a rate; the rest never earn a marker, so the store is not read.
+    const counted = isCountedMonitorRun({
+      executionMode: prepared.monitor.executionMode,
+      isGuardrail: !!data.isGuardrail,
+    });
+    if (!counted) return { stableVariables };
     const runsLastHour =
       (await this.deps.monitorErrorRates?.runsLastHour({
         projectId: data.tenantId,
@@ -246,7 +254,7 @@ export class EvaluationExecutionOutcomeService {
       })) ?? 0;
     const ttl = promptCacheTtlOf({ runsLastHour });
     return {
-      stableVariables: stableVariablesOf(prepared.monitor.matchPlan),
+      stableVariables,
       ...(ttl === "none" ? {} : { ttl }),
     };
   }
