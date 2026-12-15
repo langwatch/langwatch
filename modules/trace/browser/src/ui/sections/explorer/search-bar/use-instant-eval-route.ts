@@ -85,7 +85,7 @@ interface InstantEvalRouteState {
 interface PendingRoute {
   payload: InstantEvalRoutePayload;
   key: string;
-  /** The maximum the estimate showed, which the run is then held to; absent where it showed none. */
+  /** The maximum the estimate showed, which the run is held to; absent where it showed none. */
   confirmedMaxPriceUsd?: number;
 }
 
@@ -167,6 +167,17 @@ function pendingChipQuery(payload: InstantEvalRoutePayload): string {
       lensId: useViewStore.getState().activeLensId,
     }),
   });
+}
+
+/** The maximum an estimate showed, as the start sends it; nothing for a typical price. */
+function confirmedMaximumOf({
+  isPriceMaximum,
+  priceUsd,
+}: Pick<ExplorerInstantEvalEstimate, "isPriceMaximum" | "priceUsd">): Pick<
+  PendingRoute,
+  "confirmedMaxPriceUsd"
+> {
+  return isPriceMaximum ? { confirmedMaxPriceUsd: priceUsd } : {};
 }
 
 /** What the dialog shows when the estimate is at or over the auto-run line. */
@@ -569,11 +580,7 @@ export function useInstantEvalRoute({
       estimate: result,
     }: PendingRoute & { seq: number; estimate: ExplorerInstantEvalEstimate }) => {
       if (seq !== seqRef.current) return;
-      const pending: PendingRoute = {
-        payload,
-        key,
-        ...(result.isPriceMaximum ? { confirmedMaxPriceUsd: result.priceUsd } : {}),
-      };
+      const pending: PendingRoute = { payload, key, ...confirmedMaximumOf(result) };
       pendingRef.current = pending;
       if (result.priceUsd < INSTANT_EVAL_AUTO_RUN_USD) {
         startRun({ ...pending, seq });

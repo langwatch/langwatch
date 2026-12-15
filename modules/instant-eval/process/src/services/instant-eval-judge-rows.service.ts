@@ -255,7 +255,7 @@ export class InstantEvalJudgeRowsService {
     }
   }
 
-  /** What one classifier send can cost us: a token per byte of the text as it is cut, plus slack. */
+  /** What one classifier send can cost us: a token per byte of the text as cut, plus slack. */
   #classifierWorstCaseNanoUsd({
     unit,
     questions,

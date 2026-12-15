@@ -11,7 +11,7 @@ import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:gateway:models-door");
 
-/** How long a call waits on its routing reads: past it the call runs unrouted, with time to answer. */
+/** How long a call waits on its routing reads; past it the call runs unrouted. */
 export const INSTANT_ROUTING_READ_WAIT_MS = 2_000;
 
 type LangwatchModelsInstantRoutingCollaborators = Readonly<{

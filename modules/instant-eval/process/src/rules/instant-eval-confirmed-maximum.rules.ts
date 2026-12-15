@@ -12,8 +12,8 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 
 /**
- * The estimate a run is created with: as it came when nothing was confirmed, else at the smaller
- * ceiling. A confirmed run with no ceiling to lower is refused, never run past what was confirmed.
+ * The estimate a confirmed run is created with, at the smaller ceiling. One with no ceiling to
+ * lower is refused, never run past what was confirmed.
  */
 export function instantEvalHeldToConfirmedMaximum<
   Estimate extends { costUsd: number; priceUsd: number; routedCeilingNanoUsd?: number },
@@ -22,9 +22,8 @@ export function instantEvalHeldToConfirmedMaximum<
   confirmedMaxPriceUsd,
 }: {
   estimate: Estimate | undefined;
-  confirmedMaxPriceUsd: number | undefined;
-}): Estimate | undefined {
-  if (confirmedMaxPriceUsd === undefined) return estimate;
+  confirmedMaxPriceUsd: number;
+}): Estimate {
   if (estimate?.routedCeilingNanoUsd === undefined) {
     throw new InstantEvalQueryInvalidError({
       reason:

@@ -146,10 +146,11 @@ export class InstantEvalRunService {
     const accepted = await this.#accept({ projectId, actor, caller, input, rowLimit });
     const runId = this.units.creates.nextRunId();
     const { confirmedMaxPriceUsd } = input;
-    let routed = instantEvalHeldToConfirmedMaximum({
-      estimate: await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit }),
-      confirmedMaxPriceUsd,
-    });
+    const fresh = await this.#routedEstimateOf({ projectId, caller, accepted, rowLimit });
+    let routed =
+      confirmedMaxPriceUsd === undefined
+        ? fresh
+        : instantEvalHeldToConfirmedMaximum({ estimate: fresh, confirmedMaxPriceUsd });
     try {
       await this.#reserve({ projectId, caller, accepted, rowLimit, runId, routed });
     } catch (error) {

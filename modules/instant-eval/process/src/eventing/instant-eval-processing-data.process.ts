@@ -132,7 +132,7 @@ export const instantEvalProcessStateSchema = z.object({
   routedInputTokens: z.number().default(0),
   /** The frozen cost ceiling a routed run was created with; null when it is not routed. */
   routedCeilingNanoUsd: z.number().nullable().default(null),
-  /** What sends with no usage back used up on that ceiling; never billed. Older states read zero. */
+  /** What sends with no usage back used up on that ceiling, never billed; older states: zero. */
   unbilledNanoUsd: z.number().default(0),
   /** When the run last did something, which is what the stall wake measures. */
   lastActivityAtMs: z.number(),
