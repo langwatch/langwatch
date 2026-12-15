@@ -161,6 +161,12 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       Then it is answered as an unrouted call, never refused for the read
 
     @unit
+    Scenario: A routed Instant read that does not answer in time leaves the call unrouted
+      Given the routed flag's store takes the question and never answers
+      When a predicate decisions call on Instant arrives
+      Then the door waits two seconds for it, then answers the call unrouted
+
+    @unit
     Scenario: A virtual key cannot call a LangWatch model on the Decisions route
       Given a virtual key that is not a LangWatch API key
       When the client POSTs /v1/decisions with model "langwatch/instant-preview"

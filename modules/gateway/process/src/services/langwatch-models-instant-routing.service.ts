@@ -11,11 +11,21 @@ import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:gateway:models-door");
 
+/** How long a call waits on its routing reads: past it the call runs unrouted, with time to answer. */
+export const INSTANT_ROUTING_READ_WAIT_MS = 2_000;
+
 type LangwatchModelsInstantRoutingCollaborators = Readonly<{
   /** `routedSearchCall` is asked only for Instant with the routed flag on. */
   judge: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   /** The routed Instant flag for the project within its organization; absent reads as off. */
   isInstantRouted?: (input: { organizationId: string; projectId: string }) => Promise<boolean>;
+}>;
+
+type InstantCall = Readonly<{
+  organizationId: string;
+  projectId: string;
+  text: string;
+  questions: InstantEvalQuestion[];
 }>;
 
 export class LangwatchModelsInstantRoutingService {
@@ -29,29 +39,36 @@ export class LangwatchModelsInstantRoutingService {
 
   /**
    * Instant's yes or no calls send the search route behind the routed flag. The judge leaf says
-   * whether the call is all yes or no, at most 20 questions, and the table reaches an LLM. A flag
-   * or leaf read that fails leaves the call as it was: unrouted.
+   * whether the call is all yes or no, at most 20 questions, and the table reaches an LLM. A read
+   * that fails, or does not answer in time, leaves the call as it was: unrouted.
    */
-  async routeOf({
+  async routeOf(call: InstantCall): Promise<{ route?: typeof SEARCH_ROUTE }> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("the routed Instant read did not answer in time")),
+        INSTANT_ROUTING_READ_WAIT_MS,
+      );
+    });
+    try {
+      return (await Promise.race([this.isRouted(call), late])) ? { route: SEARCH_ROUTE } : {};
+    } catch (error) {
+      logger.warn({ error, projectId: call.projectId }, "routed Instant read failed");
+      return {};
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async isRouted({
     organizationId,
     projectId,
     text,
     questions,
-  }: {
-    organizationId: string;
-    projectId: string;
-    text: string;
-    questions: InstantEvalQuestion[];
-  }): Promise<{ route?: typeof SEARCH_ROUTE }> {
+  }: InstantCall): Promise<boolean> {
     const { isInstantRouted, judge } = this.collaborators;
-    if (!isInstantRouted) return {};
-    try {
-      if (!(await isInstantRouted({ organizationId, projectId }))) return {};
-      const routed = await judge.routedSearchCall({ text, questions });
-      return routed.outcome === "routed" ? { route: SEARCH_ROUTE } : {};
-    } catch (error) {
-      logger.warn({ error, projectId }, "routed Instant read failed");
-      return {};
-    }
+    if (!(await isInstantRouted?.({ organizationId, projectId }))) return false;
+    const routed = await judge.routedSearchCall({ text, questions });
+    return routed.outcome === "routed";
   }
 }

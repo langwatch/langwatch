@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
+import { INSTANT_ROUTING_READ_WAIT_MS } from "../langwatch-models-instant-routing.service.ts";
 
 const PREDICATE = { type: "predicate", name: "backs_it", instructions: "Does it back it?" };
 const CHOICE = {
@@ -183,6 +184,28 @@ describe("the LangWatch models door with routed Instant", () => {
 
       expect(answered.status).toBe(200);
       expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("route");
+    });
+  });
+
+  describe("when the flag read never answers", () => {
+    /** @scenario "A routed Instant read that does not answer in time leaves the call unrouted" */
+    it("stops waiting and answers the call unrouted", async () => {
+      vi.useFakeTimers();
+      try {
+        const { judge, call, isInstantRouted } = doorOver();
+        isInstantRouted.mockReturnValue(new Promise(() => {}));
+
+        const answering = call("decisions", decisions([PREDICATE]));
+        await vi.advanceTimersByTimeAsync(INSTANT_ROUTING_READ_WAIT_MS - 1);
+        expect(judge).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(judge).toHaveBeenCalledTimes(1);
+        expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("route");
+        expect((await answering).status).toBe(200);
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 
