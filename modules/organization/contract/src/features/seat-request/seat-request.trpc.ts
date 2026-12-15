@@ -55,6 +55,12 @@ export const seatRequestTrpc = defineTrpcContract("seatRequest")
   .withOutput(teamAccessContactsSchema)
 
   .mutation("requestTeamAccess")
-  .withInput(organizationApiScopeSchema)
+  .withInput(
+    z.object({
+      ...organizationApiScopeSchema.shape,
+      /** The project link the member could not open; absent on the waiting page. */
+      projectSlug: z.string().min(1).max(200).optional(),
+    }),
+  )
   .withOutput(teamAccessRequestOutcomeSchema)
   .build();

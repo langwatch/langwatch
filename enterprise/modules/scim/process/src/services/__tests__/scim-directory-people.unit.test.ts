@@ -12,6 +12,7 @@ import {
   type ScimCreateUserRequest,
 } from "@langwatch/enterprise-scim-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { GrantsFake } from "../../__tests__/support/grants-fake.ts";
@@ -20,6 +21,7 @@ import {
   OrganizationAdministrationFake,
   organizationSettingsFixture,
 } from "../../__tests__/support/organization-administration-fake.ts";
+import type { ScimMembers } from "../../channels/scim-channels.registry.ts";
 import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
 import type { ScimUserRecord } from "../../repositories/scim.repository.ts";
 import type { ScimCostCenterFacts } from "../scim-cost-center.service.ts";
@@ -104,7 +106,7 @@ function world() {
   connections.hold({ connectionId: OKTA, verifiedDomains: ["acme.test"] });
   const service = ScimService.create({
     // Organization owns the membership row; a delete asks it to remove the member.
-    members: {
+    members: createApiFixture<ScimMembers>({
       deleteMember: vi.fn(async ({ organizationId, userId }) => {
         const at = store.memberships.findIndex(
           (row) => row.organizationId === organizationId && row.userId === userId,
@@ -117,7 +119,7 @@ function world() {
       getSettings: vi.fn(async ({ organizationId }: { organizationId: string }) =>
         organizationSettingsFixture({ organizationId }),
       ),
-    },
+    }),
     connections,
     prisma: store,
     writer,

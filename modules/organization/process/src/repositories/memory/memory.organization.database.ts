@@ -111,6 +111,8 @@ export interface MemoryOrganizationUserRow {
   fullSeatSince?: Instant | null;
   /** Set when admission left the person waiting for a seat. */
   seatPendingSince?: Instant | null;
+  /** The person waits for a Lite Member seat only, never a full one. */
+  seatPendingLite?: boolean;
   /** A Billing-only member (ADR-205). */
   billingOnly?: boolean;
   /** Moved by one on every role write; absent reads as 0. */

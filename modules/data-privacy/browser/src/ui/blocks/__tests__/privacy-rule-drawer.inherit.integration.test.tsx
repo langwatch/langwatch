@@ -55,20 +55,29 @@ function baseline(
 function renderDrawer({
   editingRule = null,
   effectiveTeam = baseline(),
+  effectiveTeams,
+  effectiveOrganization = baseline(),
+  projectId = PROJECT_ID,
+  drawerAvailable = available,
 }: {
   editingRule?: DataPrivacyRule | null;
   effectiveTeam?: ResolvedDataPrivacy;
+  effectiveTeams?: Record<string, ResolvedDataPrivacy>;
+  effectiveOrganization?: ResolvedDataPrivacy;
+  projectId?: string | null;
+  drawerAvailable?: DataPrivacyScopeAvailable;
 } = {}) {
   return render(
     <PrivacyRuleDrawer
       open={true}
       editingRule={editingRule}
       onClose={vi.fn()}
-      available={available}
+      available={drawerAvailable}
       audienceOptions={{ groups: [], apiKeys: [], canAddApiKeys: false }}
       effectiveTeam={effectiveTeam}
-      effectiveOrganization={baseline()}
-      projectId={PROJECT_ID}
+      effectiveTeams={effectiveTeams}
+      effectiveOrganization={effectiveOrganization}
+      projectId={projectId}
       isSaving={false}
       onSave={vi.fn()}
       scopePicker={() => <div data-testid="scope-picker" />}
@@ -138,6 +147,34 @@ describe("PrivacyRuleDrawer inherit controls", () => {
       expect(screen.getAllByText("Inherits Captured")).toHaveLength(4);
       expect(screen.getByText("Inherits Essential")).toBeInTheDocument();
       expect(screen.getByText("Inherits On")).toBeInTheDocument();
+    });
+  });
+
+  describe("when a project rule is opened from the organization page", () => {
+    /** @scenario "A project rule picked on the organization page shows what that project inherits" */
+    it("shows the value the project inherits from its own team", () => {
+      renderDrawer({
+        projectId: null,
+        // The organization read's single team baseline is the organization's own.
+        effectiveTeam: baseline({ input: "restrict" }),
+        effectiveOrganization: baseline({ input: "restrict" }),
+        effectiveTeams: { support: baseline({ input: "capture" }) },
+        drawerAvailable: {
+          ...available,
+          teams: [{ id: "support", name: "Support" }],
+          projects: [{ id: "helpdesk", name: "Helpdesk", teamId: "support" }],
+        },
+        editingRule: {
+          scopeType: "PROJECT",
+          scopeId: "helpdesk",
+          personalOnly: false,
+          name: "Helpdesk",
+          config: {},
+        },
+      });
+
+      expect(screen.getAllByText("Inherits Captured")).toHaveLength(4);
+      expect(screen.queryByText("Inherits Restricted")).not.toBeInTheDocument();
     });
   });
 

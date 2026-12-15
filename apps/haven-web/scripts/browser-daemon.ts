@@ -1017,12 +1017,42 @@ async function perform({
   await visit({ lane, url, waitFor: waitsAfter ? "" : (body.waitFor ?? ""), timeout });
   const describing = { page: lane.page, app: lane.stack.app, verb, body, url };
   const step = await stepOf({ lane, describing, walking });
-  const result = await act({ lane, page: lane.page, body, timeout });
-  if (waitsAfter && body.waitFor) await settle({ page: lane.page, waitFor: body.waitFor, timeout });
+  const acted = await act({ lane, page: lane.page, body, timeout });
+  const { result, failure } = await settleAfter({ lane, body, timeout, acted, waitsAfter });
   if (observe || lane.recording) await quiet({ lane, timeout });
   if (step) keepStep({ lane, step, walking });
+  if (failure) throw failure;
   if (!diffed) return result;
   return { ...result, ...(await changesSince({ lane, before, marks, timeout })) };
+}
+
+/**
+ * The post-action --wait-for. It can end on the page the action navigated to, so the answer names
+ * that page; a failed wait is returned, so the step the action took is still kept.
+ */
+async function settleAfter({
+  lane,
+  body,
+  timeout,
+  acted,
+  waitsAfter,
+}: {
+  lane: Lane;
+  body: Request;
+  timeout: number;
+  acted: Record<string, unknown>;
+  waitsAfter: boolean;
+}): Promise<{ result: Record<string, unknown>; failure?: Error }> {
+  if (!waitsAfter || !body.waitFor) return { result: acted };
+  try {
+    await settle({ page: lane.page, waitFor: body.waitFor, timeout });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `the action ran, then --wait-for ${body.waitFor} failed: ${reason}`;
+    return { result: acted, failure: new Error(message, { cause: error }) };
+  }
+  if (!("url" in acted)) return { result: acted };
+  return { result: { ...acted, url: lane.page.url(), title: await lane.page.title() } };
 }
 
 /** The step an action stands for: required while recording, best effort for the walk. */

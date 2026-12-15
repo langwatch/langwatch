@@ -51,7 +51,8 @@ export function useAccessRequest({ reason }: { reason?: SeatRequestReason }) {
       toaster.create({
         type: "success",
         title: "Access requested",
-        description: "Your organization's admins were told. You'll get an email when they answer.",
+        description:
+          "Your request was saved for your organization's admins. You'll get an email when they answer.",
       });
       void utils.seatRequest.myAccessRequest.invalidate();
     } catch (error) {

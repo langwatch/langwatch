@@ -97,7 +97,7 @@ export class ScimAdmissionService {
         const isHeld = holds.length > 0;
         const counted = isHeld ? { ...seats, fullMembers: seats.fullMembers - 1 } : seats;
         // A held seat was a full one, so the person takes it back whatever new arrivals get.
-        const { role, pending } = admissionSeat({
+        const { role, pending, waitsForLite } = admissionSeat({
           requested: asserted,
           ...seatsFree({ plan, seats: counted }),
           ...(isHeld ? {} : { directorySeat }),
@@ -105,7 +105,13 @@ export class ScimAdmissionService {
         let outcome: OrganizationAdmission["outcome"] = "created";
         await lease.assertHeld();
         try {
-          await this.options.prisma.addMembership({ userId, organizationId, role, pending });
+          await this.options.prisma.addMembership({
+            userId,
+            organizationId,
+            role,
+            pending,
+            ...(waitsForLite ? { waitsForLite } : {}),
+          });
         } catch (error) {
           if (!isUniqueViolation(error)) throw error;
           outcome = "already-present";

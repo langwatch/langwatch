@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
 import { SYSTEM_ACTORS } from "@langwatch/authorization";
+import { GrantExceedsCallerPermissionsError } from "@langwatch/authz-contract";
 import {
   ScimProtocolError,
   ScimWriteOutsideConnectionError,
@@ -212,11 +213,14 @@ export class ScimDirectoryService {
     organizationId,
     connectionId = null,
     request,
+    withheld = [],
   }: {
     externalScimId: string;
     organizationId: string;
     connectionId?: string | null;
     request: ScimReplaceGroupRequest;
+    /** Permissions the presenting token may not confer by adding someone to this group. */
+    withheld?: readonly string[];
   }): Promise<ScimGroup> {
     const group = await this.findWritableGroup({ externalScimId, organizationId, connectionId });
     if (!group) {
@@ -232,6 +236,13 @@ export class ScimDirectoryService {
         ...(await this.prisma.findGroupMemberIds({ groupId: group.id })),
         ...(request.members ?? []).map((member) => member.value),
       ],
+    });
+    const current = new Set(await this.prisma.findGroupMemberIds({ groupId: group.id }));
+    await this.assertWithinToken({
+      organizationId,
+      groupId: group.id,
+      withheld,
+      addsMembers: (request.members ?? []).some((member) => !current.has(member.value)),
     });
     if (request.displayName !== group.name) {
       await this.prisma.renameGroup({ id: group.id, name: request.displayName });
@@ -254,11 +265,14 @@ export class ScimDirectoryService {
     organizationId,
     connectionId = null,
     patchRequest,
+    withheld = [],
   }: {
     externalScimId: string;
     organizationId: string;
     connectionId?: string | null;
     patchRequest: ScimPatchRequest;
+    /** Permissions the presenting token may not confer by adding someone to this group. */
+    withheld?: readonly string[];
   }): Promise<ScimGroup> {
     const group = await this.findWritableGroup({ externalScimId, organizationId, connectionId });
     if (!group) {
@@ -274,6 +288,18 @@ export class ScimDirectoryService {
         groupId: group.id,
         operations: patchRequest.Operations,
       }),
+    });
+    await this.assertWithinToken({
+      organizationId,
+      groupId: group.id,
+      withheld,
+      addsMembers:
+        (
+          await this.membership.membersAddedByPatch({
+            groupId: group.id,
+            operations: patchRequest.Operations,
+          })
+        ).length > 0,
     });
 
     for (const operation of patchRequest.Operations) {
@@ -406,6 +432,27 @@ export class ScimDirectoryService {
     });
 
     return byName.rows[0] ?? null;
+  }
+
+  /**
+   * A token never hands on through a group what it was minted without (a key-minted token and
+   * braids:manage), asked before anything is written, as the organization's own group door asks.
+   */
+  private async assertWithinToken({
+    organizationId,
+    groupId,
+    withheld,
+    addsMembers,
+  }: {
+    organizationId: string;
+    groupId: string;
+    withheld: readonly string[];
+    addsMembers: boolean;
+  }): Promise<void> {
+    if (withheld.length === 0 || !addsMembers) return;
+    const conferred = await this.grants.findGroupConferredPermissions({ organizationId, groupId });
+    const beyond = withheld.filter((permission) => conferred.has(permission));
+    if (beyond.length > 0) throw new GrantExceedsCallerPermissionsError(beyond);
   }
 
   /** A scoped connection may only name people its own directory asserted. */

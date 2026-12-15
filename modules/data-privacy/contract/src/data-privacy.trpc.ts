@@ -12,6 +12,7 @@ import {
   DATA_PRIVACY_SCOPE_TYPES,
   dataPrivacyConfigSchema,
   dataPrivacyPolicySchema,
+  type DataPrivacyScopeType,
 } from "./data-privacy.ts";
 
 /** The project every privacy procedure is opened from. */
@@ -31,21 +32,47 @@ export const dataPrivacyOrganizationInputSchema: DataPrivacyOrganizationInputSch
   dataPrivacyOrganizationInputSchemaDefinition;
 
 /** The (tier, id) pair a rule hangs on, in the tiers the contract enumerates. */
-const dataPrivacyScopeInputSchemaDefinition = z.object({
-  scopeType: z.enum(DATA_PRIVACY_SCOPE_TYPES),
-  scopeId: z.string().min(1),
-});
+const dataPrivacyScopeInputSchemaDefinition = z
+  .object({
+    scopeType: z.enum(DATA_PRIVACY_SCOPE_TYPES),
+    scopeId: z.string().min(1),
+  })
+  .strict();
 export interface DataPrivacyScopeInputSchema extends Named<
   typeof dataPrivacyScopeInputSchemaDefinition
 > {}
 export const dataPrivacyScopeInputSchema: DataPrivacyScopeInputSchema =
   dataPrivacyScopeInputSchemaDefinition;
 
-const dataPrivacyScopeTargetInputSchemaDefinition = z.object({
-  ...dataPrivacyProjectScopeSchema.shape,
-  scope: dataPrivacyScopeInputSchema,
-  personalOnly: z.boolean(),
-});
+/**
+ * Only an organization or department rule has a personal-only twin; the cascade never reads
+ * one at a team or project, so a write there would be stored and have no effect.
+ */
+export function personalOnlyFitsScope(target: {
+  scope: { scopeType: DataPrivacyScopeType };
+  personalOnly: boolean;
+}): boolean {
+  return (
+    !target.personalOnly ||
+    target.scope.scopeType === "ORGANIZATION" ||
+    target.scope.scopeType === "DEPARTMENT"
+  );
+}
+
+/** The refusal every rule target schema raises when `personalOnly` sits below a department. */
+export const PERSONAL_ONLY_SCOPE_REFUSAL = {
+  message: "personalOnly is only valid for an ORGANIZATION or DEPARTMENT scope",
+  path: ["personalOnly"],
+};
+
+const dataPrivacyScopeTargetInputSchemaDefinition = z
+  .object({
+    ...dataPrivacyProjectScopeSchema.shape,
+    scope: dataPrivacyScopeInputSchema,
+    personalOnly: z.boolean(),
+  })
+  .strict()
+  .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL);
 export interface DataPrivacyScopeTargetInputSchema extends Named<
   typeof dataPrivacyScopeTargetInputSchemaDefinition
 > {}
@@ -53,11 +80,14 @@ export const dataPrivacyScopeTargetInputSchema: DataPrivacyScopeTargetInputSchem
   dataPrivacyScopeTargetInputSchemaDefinition;
 
 /** A rule target anchored to the organization itself, for a page or a key with no project. */
-const dataPrivacyOrganizationScopeTargetInputSchemaDefinition = z.object({
-  ...dataPrivacyOrganizationInputSchema.shape,
-  scope: dataPrivacyScopeInputSchema,
-  personalOnly: z.boolean(),
-});
+const dataPrivacyOrganizationScopeTargetInputSchemaDefinition = z
+  .object({
+    ...dataPrivacyOrganizationInputSchema.shape,
+    scope: dataPrivacyScopeInputSchema,
+    personalOnly: z.boolean(),
+  })
+  .strict()
+  .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL);
 export interface DataPrivacyOrganizationScopeTargetInputSchema extends Named<
   typeof dataPrivacyOrganizationScopeTargetInputSchemaDefinition
 > {}
@@ -81,7 +111,10 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
    */
   .mutation("setForScope")
   .withInput(
-    z.object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema }),
+    z
+      .object({ ...dataPrivacyScopeTargetInputSchema.shape, config: dataPrivacyConfigSchema })
+      .strict()
+      .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL),
   )
   .withOutput(dataPrivacyPolicySchema)
 
@@ -101,10 +134,13 @@ export const dataPrivacyTrpc = defineTrpcContract("dataPrivacy")
   /** Writes the rule at one target of this organization, asked at the target's own tier. */
   .mutation("setForOrganizationScope")
   .withInput(
-    z.object({
-      ...dataPrivacyOrganizationScopeTargetInputSchema.shape,
-      config: dataPrivacyConfigSchema,
-    }),
+    z
+      .object({
+        ...dataPrivacyOrganizationScopeTargetInputSchema.shape,
+        config: dataPrivacyConfigSchema,
+      })
+      .strict()
+      .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL),
   )
   .withOutput(dataPrivacyPolicySchema)
 

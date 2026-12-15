@@ -392,23 +392,17 @@ export class SeatRequestService {
     return { outcome: "declined" };
   }
 
-  /** Whom a member with no team asks: the support contact, then administrators and Billing. */
+  /** Whom a member with no team asks: the support contact, then the active administrators. */
   async teamAccessContacts({
     organizationId,
   }: {
     organizationId: string;
   }): Promise<TeamAccessContacts> {
-    const [supportContacts, contacts] = await Promise.all([
+    const [supportContacts, administrators] = await Promise.all([
       this.dependencies.peers.findSupportContacts({ organizationId }),
-      this.contacts.contacts({ organizationId }),
+      this.contacts.administratorNames({ organizationId }),
     ]);
-    return {
-      supportContact: supportContacts[0] ?? null,
-      administrators: contacts.flatMap((contact) => {
-        const name = contact.name ?? contact.email;
-        return name ? [{ name, email: contact.email }] : [];
-      }),
-    };
+    return { supportContact: supportContacts[0] ?? null, administrators };
   }
 
   /**
@@ -418,9 +412,12 @@ export class SeatRequestService {
   async requestTeamAccess({
     organizationId,
     userId,
+    projectSlug = null,
   }: {
     organizationId: string;
     userId: string;
+    /** The project link the member could not open; null on the waiting page. */
+    projectSlug?: string | null;
   }): Promise<TeamAccessRequestOutcome> {
     const membership = await this.dependencies.members.getMembership({ organizationId, userId });
     const email = membership.user.email?.toLowerCase();
@@ -429,6 +426,7 @@ export class SeatRequestService {
       organizationId,
       email,
       name: membership.user.name,
+      projectSlug,
     });
   }
 
@@ -444,6 +442,15 @@ export class SeatRequestService {
     organizationId: string;
   }): Promise<AccessNoticeRecipient[]> {
     return this.contacts.recipients({ organizationId });
+  }
+
+  /** The active administrators with an address: who can add a member to a team. */
+  async teamAccessRecipients({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<AccessNoticeRecipient[]> {
+    return this.contacts.teamAccessRecipients({ organizationId });
   }
 
   /** The mail's wording of the approval, from the same path the requests list shows. */

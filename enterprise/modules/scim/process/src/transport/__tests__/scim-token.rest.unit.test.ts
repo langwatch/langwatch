@@ -123,6 +123,7 @@ describe("given the SCIM tokens management family", () => {
         organizationId: "org_acme",
         connectionId: "ssoc_okta",
         description: "Okta production",
+        mintedByApiKeyId: "key_ana",
       });
     });
 

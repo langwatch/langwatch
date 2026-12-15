@@ -182,6 +182,8 @@ export abstract class ScimRepository {
     role: string;
     /** Held without access until a seat frees: written disabled, as seat reconciliation does. */
     pending?: boolean;
+    /** A pending person waits for a Lite Member seat only, never a full one. */
+    waitsForLite?: boolean;
   }) => Promise<void>;
   /** This organization's SCIM-pushed groups this person belongs to. */
   abstract findDirectoryGroupIds(input: {
@@ -236,7 +238,13 @@ export abstract class ScimRepository {
     hashedToken: string;
     hashScheme: ScimTokenHashScheme;
     description: string | null;
+    mintedByApiKeyId?: string | null;
   }) => Promise<{ id: string }>;
+  /** The API key that minted this token; null when a person minted it or it is gone. */
+  abstract findTokenMinter(input: {
+    organizationId: string;
+    tokenId: string;
+  }): Promise<{ apiKeyId: string | null } | null>;
   abstract findTokens(organizationId: string): Promise<ScimTokenRecord[]>;
   abstract findToken(input: {
     organizationId: string;

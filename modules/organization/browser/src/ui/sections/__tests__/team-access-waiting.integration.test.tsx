@@ -4,7 +4,11 @@
  * ask, and Request access, answered by a toast.
  * @see modules/organization/specs/team-access-waiting.feature
  */
-import type { TeamAccessRequestOutcome } from "@langwatch/organization-contract";
+import type {
+  TeamAccessContacts,
+  TeamAccessRequestOutcome,
+} from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,32 +21,49 @@ const state = vi.hoisted(() => ({
   answer: "sent" as TeamAccessRequestOutcome["outcome"] | "throws",
 }));
 
+/** The two seat request hooks the waiting dialog calls. */
+type TeamAccessProcedures = {
+  teamAccessContacts: { useQuery: () => { data: TeamAccessContacts } };
+  requestTeamAccess: {
+    useMutation: () => {
+      isPending: boolean;
+      mutateAsync: (input: unknown) => Promise<TeamAccessRequestOutcome>;
+    };
+  };
+};
+
 vi.mock("../../../behavior/organization-api.ts", () => ({
-  api: {
-    seatRequest: {
-      teamAccessContacts: {
-        useQuery: () => ({
-          data: {
-            supportContact: "Ask #it-help on Slack",
-            administrators: [
-              { name: "Ada Admin", email: "ada@acme.example" },
-              { name: "Bo Boss", email: "bo@acme.example" },
-            ],
+  api: createApiFixture<{ seatRequest: TeamAccessProcedures }>(
+    {
+      seatRequest: createApiFixture<TeamAccessProcedures>(
+        {
+          teamAccessContacts: {
+            useQuery: () => ({
+              data: {
+                supportContact: "Ask #it-help on Slack",
+                administrators: [
+                  { name: "Ada Admin", email: "ada@acme.example" },
+                  { name: "Bo Boss", email: "bo@acme.example" },
+                ],
+              },
+            }),
           },
-        }),
-      },
-      requestTeamAccess: {
-        useMutation: () => ({
-          isPending: false,
-          mutateAsync: async (input: unknown) => {
-            state.sent.push(input);
-            if (state.answer === "throws") throw new Error("internal_error");
-            return { outcome: state.answer };
+          requestTeamAccess: {
+            useMutation: () => ({
+              isPending: false,
+              mutateAsync: async (input: unknown) => {
+                state.sent.push(input);
+                if (state.answer === "throws") throw new Error("internal_error");
+                return { outcome: state.answer };
+              },
+            }),
           },
-        }),
-      },
+        },
+        "api.seatRequest",
+      ),
     },
-  },
+    "api",
+  ),
 }));
 
 afterEach(() => {
@@ -148,5 +169,20 @@ describe("given a member who followed a link to a project they cannot open", () 
     ).toBeInTheDocument();
     expect(screen.getByTestId("team-access-contacts")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Request access" })).toBeEnabled();
+  });
+
+  /** @scenario "A request from a project link names that project to the administrators" */
+  it("sends the project it could not open with the request", async () => {
+    renderWithOrganizationHost(
+      <TeamAccessWaiting
+        organizationName="Acme"
+        projectSlug="billing-bot"
+        onCheckAccess={vi.fn()}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    expect(state.sent).toEqual([{ organizationId: "org-1", projectSlug: "billing-bot" }]);
   });
 });

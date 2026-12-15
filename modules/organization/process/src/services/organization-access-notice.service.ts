@@ -26,6 +26,8 @@ export type AccessNoticeApproval =
 /** The reads a notice is composed from, all organization's own or its peers'. */
 export interface AccessNoticeContext {
   recipients(input: { organizationId: string }): Promise<AccessNoticeRecipient[]>;
+  /** Who can add a member to a team: the active administrators, never Billing-only members. */
+  teamAccessRecipients(input: { organizationId: string }): Promise<AccessNoticeRecipient[]>;
   organizationName(input: { organizationId: string }): Promise<string>;
   approval(input: { organizationId: string }): Promise<AccessNoticeApproval>;
   /** The live project a push is recorded on; none when the organization has no project yet. */
@@ -44,7 +46,39 @@ type Dependencies = Readonly<{
   now: () => number;
   newId: () => string;
   logger: Logger;
+  /** Waits between reads of another request's send in flight; a real timer by default. */
+  pause?: (ms: number) => Promise<void>;
 }>;
+
+/** One notice as a caller records it. */
+type NoticeInput = Readonly<{
+  organizationId: string;
+  kind: AccessNoticeKind;
+  email: string;
+  name: string | null;
+  idp: string | null;
+  idpRefused: boolean;
+  /** A seat request left the person with no access, rather than view-only access. */
+  heldWithoutAccess?: boolean;
+  /** A Lite Member pressed Request access, and what they were trying to do. */
+  askedFor?: { reason: string | null };
+  /** The seat request the notice is about; a member's own ask is also pushed in-app. */
+  seatRequestId?: string;
+  /** A team access ask from a project link the member could not open. */
+  projectSlug?: string | null;
+}>;
+
+/** What one mailing reached: anyone at all, and every recipient. */
+type Delivery = Readonly<{ reached: boolean; complete: boolean }>;
+
+const NOT_REACHED: Delivery = { reached: false, complete: false };
+
+/** How a notice's mail went; `claimedElsewhere` when another request is sending it now. */
+type Mailing = Readonly<{ recorded: boolean; mailed: boolean; claimedElsewhere: boolean }>;
+
+/** How long a second ask waits for another ask's send in flight to settle: about 5 seconds. */
+const IN_FLIGHT_POLLS = 20;
+const IN_FLIGHT_POLL_MS = 250;
 
 /** Where an administrator's push opens: the People tab, where seat requests are answered. */
 const SEAT_REQUESTS_PATH = "/settings/directory?tab=people";
@@ -69,21 +103,52 @@ export class OrganizationAccessNoticeService {
   private constructor(private readonly dependencies: Dependencies) {}
 
   /** Records one notice and mails it at once; a repeat the same day records and mails nothing. */
-  async record(input: {
+  async record(input: NoticeInput): Promise<{ recorded: boolean; mailed: boolean }> {
+    const { recorded, mailed } = await this.deliver(input);
+    return { recorded, mailed };
+  }
+
+  /**
+   * A member asks to be added to a team: every administrator is mailed at once. The ask counts as
+   * told only once each was reached, so a later ask retries the ones that were not; a second ask
+   * while another is still sending waits for that send's answer rather than guessing it.
+   */
+  async recordTeamAccessRequest(input: {
     organizationId: string;
-    kind: AccessNoticeKind;
     email: string;
     name: string | null;
-    idp: string | null;
-    idpRefused: boolean;
-    /** A seat request left the person with no access, rather than view-only access. */
-    heldWithoutAccess?: boolean;
-    /** A Lite Member pressed Request access, and what they were trying to do. */
-    askedFor?: { reason: string | null };
-    /** The seat request the notice is about; a member's own ask is also pushed in-app. */
-    seatRequestId?: string;
-  }): Promise<{ recorded: boolean; mailed: boolean }> {
-    const { notices, now, newId } = this.dependencies;
+    /** The project link the member could not open; absent when they are on no team. */
+    projectSlug?: string | null;
+  }): Promise<TeamAccessRequestOutcome> {
+    const notice: NoticeInput = {
+      organizationId: input.organizationId,
+      email: input.email,
+      name: input.name,
+      kind: "team_access",
+      idp: null,
+      idpRefused: false,
+      projectSlug: input.projectSlug ?? null,
+    };
+    for (let poll = 0; poll <= IN_FLIGHT_POLLS; poll++) {
+      const mailing = await this.deliver(notice);
+      if (mailing.recorded && !mailing.claimedElsewhere) {
+        return { outcome: mailing.mailed ? "sent" : "not_delivered" };
+      }
+      const [today] = await this.dependencies.notices.findForDay({
+        organizationId: input.organizationId,
+        kind: "team_access",
+        email: input.email,
+        dayKey: dayKeyOf(this.dependencies.now()),
+      });
+      if (today && today.deliveredAt !== null) return { outcome: "already_sent" };
+      if (poll < IN_FLIGHT_POLLS) await this.pause(IN_FLIGHT_POLL_MS);
+    }
+    return { outcome: "not_delivered" };
+  }
+
+  /** Records the notice, claims it and mails it; a claim held by another request sends nothing. */
+  private async deliver(input: NoticeInput): Promise<Mailing> {
+    const { notices, now, newId, logger } = this.dependencies;
     const at = now();
     // A member's own ask is pushed first, so it goes even when the notice cannot be recorded or
     // today's was already mailed; the push dedupes on its own key.
@@ -107,45 +172,37 @@ export class OrganizationAccessNoticeService {
       dayKey: dayKeyOf(at),
       at,
     });
-    if (!notice) return { recorded: false, mailed: false };
+    if (!notice) return { recorded: false, mailed: false, claimedElsewhere: false };
 
     const [claimed] = await notices.markMailed({ ids: [notice.id], at });
-    if (!claimed) return { recorded: true, mailed: false };
-    const reached = await this.mailOne({
+    if (!claimed) return { recorded: true, mailed: false, claimedElsewhere: true };
+    const delivery = await this.mailOne({
       notice,
       heldWithoutAccess: input.heldWithoutAccess ?? true,
       askedFor: input.askedFor ?? null,
+      projectSlug: input.projectSlug ?? null,
     }).catch((error: unknown) => {
-      this.dependencies.logger.warn(
+      logger.warn(
         { organizationId: notice.organizationId, kind: notice.kind, error },
         "access notice could not be composed",
       );
-      return false;
+      return NOT_REACHED;
     });
-    if (!reached) {
+    // A seat request stands once anyone was told; a team access ask once every administrator was.
+    const settled = notice.kind === "team_access" ? delivery.complete : delivery.reached;
+    if (!settled) {
       await notices.releaseMailed({ id: notice.id });
-      return { recorded: true, mailed: false };
+      return { recorded: true, mailed: delivery.reached, claimedElsewhere: false };
     }
-    return { recorded: true, mailed: true };
+    await notices.markDelivered({ id: notice.id, at: now() }).catch((error: unknown) => {
+      logger.warn({ organizationId: notice.organizationId, error }, "delivery mark failed");
+    });
+    return { recorded: true, mailed: true, claimedElsewhere: false };
   }
 
-  /**
-   * A member on no team asks to be added to one: their administrators are mailed at once, and
-   * a second ask the same day mails nobody again.
-   */
-  async recordTeamAccessRequest(input: {
-    organizationId: string;
-    email: string;
-    name: string | null;
-  }): Promise<TeamAccessRequestOutcome> {
-    const { recorded, mailed } = await this.record({
-      ...input,
-      kind: "team_access",
-      idp: null,
-      idpRefused: false,
-    });
-    if (!recorded) return { outcome: "already_sent" };
-    return { outcome: mailed ? "sent" : "not_delivered" };
+  private pause(ms: number): Promise<void> {
+    if (this.dependencies.pause) return this.dependencies.pause(ms);
+    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /** Notices about refused sign-ins the organization recorded today, both kinds together. */
@@ -279,15 +336,19 @@ export class OrganizationAccessNoticeService {
     notice,
     heldWithoutAccess,
     askedFor,
+    projectSlug,
   }: {
     notice: AccessNoticeRow;
     heldWithoutAccess: boolean;
     askedFor: { reason: string | null } | null;
-  }): Promise<boolean> {
+    projectSlug: string | null;
+  }): Promise<Delivery> {
     const { context, mail, requestsUrl } = this.dependencies;
     const { organizationId } = notice;
     const [recipients, organizationName] = await Promise.all([
-      context.recipients({ organizationId }),
+      notice.kind === "team_access"
+        ? context.teamAccessRecipients({ organizationId })
+        : context.recipients({ organizationId }),
       context.organizationName({ organizationId }),
     ]);
     const idpName = describeSignInIdp(notice.idp) ?? null;
@@ -305,7 +366,7 @@ export class OrganizationAccessNoticeService {
           idempotencyKey: `access-notice:${notice.id}:${recipient.userId}`,
         };
         if (notice.kind === "team_access") {
-          return mail.sendTeamAccessRequest({ ...envelope, requestsUrl });
+          return mail.sendTeamAccessRequest({ ...envelope, projectSlug, requestsUrl });
         }
         return approval
           ? mail.sendSeatRequest({
@@ -322,8 +383,8 @@ export class OrganizationAccessNoticeService {
   }
 
   /**
-   * One bouncing address must not silence the rest: the notice stands once any send went.
-   * Answers false when none did or there was no one to mail, so a later arrival retries it.
+   * Sends to every recipient; one bouncing address does not silence the rest. Answers whether any
+   * send went and whether all did; nobody to mail reaches nobody, so a later arrival retries it.
    */
   private async fanOut({
     organizationId,
@@ -333,13 +394,13 @@ export class OrganizationAccessNoticeService {
     organizationId: string;
     what: string;
     sends: Promise<unknown>[];
-  }): Promise<boolean> {
+  }): Promise<Delivery> {
     if (sends.length === 0) {
       this.dependencies.logger.warn(
         { organizationId, what },
         "an access notice has no one to mail",
       );
-      return false;
+      return NOT_REACHED;
     }
     const outcomes = await Promise.allSettled(sends);
     const failed = outcomes.filter((outcome) => outcome.status === "rejected").length;
@@ -349,6 +410,6 @@ export class OrganizationAccessNoticeService {
         "some access notices could not be mailed",
       );
     }
-    return failed < sends.length;
+    return { reached: failed < sends.length, complete: failed === 0 };
   }
 }

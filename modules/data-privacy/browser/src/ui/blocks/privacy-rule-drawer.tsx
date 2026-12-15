@@ -17,6 +17,7 @@ import {
   inheritFormState,
   restrictsContentCategory,
   type RuleFormState,
+  teamBaselineForProject,
   withDispositions,
 } from "../../model/data-privacy-rule-config.ts";
 import {
@@ -51,6 +52,7 @@ export function PrivacyRuleDrawer({
   available,
   audienceOptions,
   effectiveTeam,
+  effectiveTeams = {},
   effectiveOrganization,
   projectId,
   isSaving,
@@ -65,6 +67,8 @@ export function PrivacyRuleDrawer({
   available: DataPrivacyScopeAvailable;
   audienceOptions: DataPrivacyAudienceOptions;
   effectiveTeam: ResolvedDataPrivacy | null;
+  /** Each writable team's baseline, so a project rule inherits from that project's team. */
+  effectiveTeams?: Readonly<Record<string, ResolvedDataPrivacy>>;
   effectiveOrganization: ResolvedDataPrivacy | null;
   /** The project the page was opened from; null when it was opened at the organization. */
   projectId: string | null;
@@ -99,9 +103,15 @@ export function PrivacyRuleDrawer({
 
   // The policy a left-on-inherit field resolves to, so each control can show the
   // value it inherits. Keyed off the scope being edited (or the first picked).
+  const baselineScope = editingRule ?? scopes[0];
   const inheritedBaseline = inheritedBaselineForScope({
-    scopeType: editingRule?.scopeType ?? scopes[0]?.scopeType ?? "PROJECT",
-    effectiveTeam,
+    scopeType: baselineScope?.scopeType ?? "PROJECT",
+    effectiveTeam: teamBaselineForProject({
+      projectId: baselineScope ? baselineScope.scopeId : (projectId ?? undefined),
+      projects: available.projects,
+      effectiveTeams,
+      effectiveTeam,
+    }),
     effectiveOrganization,
   });
 

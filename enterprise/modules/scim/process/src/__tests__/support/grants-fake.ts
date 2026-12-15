@@ -5,6 +5,7 @@ import {
   type AuthzAttachBindingsOutput,
   AuthzGrantsService,
   type AuthzOffboardOutput,
+  type AuthzRolePermissions,
 } from "@langwatch/authz-contract";
 import { vi } from "vitest";
 
@@ -94,6 +95,12 @@ export class GrantsFake extends AuthzGrantsService {
       organizationId: string;
       groupId: string;
     }): Promise<AuthzAccessBinding[]> => [],
+  );
+  readonly findRolePermissions = vi.fn(
+    async (_input: {
+      organizationId: string;
+      roleIds: readonly string[];
+    }): Promise<AuthzRolePermissions[]> => [],
   );
   readonly listUserAndGroupBindings = vi.fn(
     async (_input: {

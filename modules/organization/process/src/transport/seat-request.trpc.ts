@@ -72,6 +72,12 @@ export const seatRequestTrpcTransport: TrpcRouterDeclaration<
   .withMiddlewareContext(organizationSessionPersonContext)
   .withPermission("members:view")
   .handle(({ app, input, actor }, person) =>
-    app.requestTeamAccess({ organizationId: input.organizationId }, callerOf(actor, person)),
+    app.requestTeamAccess(
+      {
+        organizationId: input.organizationId,
+        ...(input.projectSlug ? { projectSlug: input.projectSlug } : {}),
+      },
+      callerOf(actor, person),
+    ),
   )
   .build();

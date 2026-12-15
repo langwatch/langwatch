@@ -698,9 +698,12 @@ export interface OrganizationApi {
   getHeldMemberships(by: OrganizationCaller): Promise<HeldMemberships>;
   /** Whom a member with no team asks: the support contact, then the active administrators. */
   getTeamAccessContacts(input: Readonly<{ organizationId: string }>): Promise<TeamAccessContacts>;
-  /** Tells the administrators the caller waits for a team, mailed once a day at most. */
+  /**
+   * Tells the administrators the caller waits for a team, mailed once a day at most. A project
+   * slug names the project link the caller could not open.
+   */
   requestTeamAccess(
-    input: Readonly<{ organizationId: string }>,
+    input: Readonly<{ organizationId: string; projectSlug?: string }>,
     by: OrganizationCaller,
   ): Promise<TeamAccessRequestOutcome>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;

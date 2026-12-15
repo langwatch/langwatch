@@ -523,6 +523,30 @@ Feature: Enterprise SCIM package boundary
       When it mints a SCIM token for the organization
       Then the permissions it is asked for leave out braids:manage, which no key holds
 
+    # The token records the key that minted it, and its group writes keep the key's ceiling,
+    # as the organization's own group door asks the caller's.
+    @unit
+    Scenario: A token an API key minted cannot hand braids:manage on through a group
+      Given a SCIM token an organization admin's API key minted
+      And a directory group whose bindings confer braids:manage, such as ADMIN at the organization
+      When the token adds a person to that group by PATCH or PUT
+      Then the write is refused with grant_exceeds_caller_permissions naming braids:manage
+      And no membership is written
+
+    @unit
+    Scenario: A token an API key minted still fills a group that does not braid
+      Given a SCIM token an organization admin's API key minted
+      And a directory group mapped to MEMBER at the organization
+      When the token adds a person to that group
+      Then the person is added
+
+    @unit
+    Scenario: A token a person minted still adds members to a group mapped to ADMIN
+      Given a SCIM token an organization admin minted while signed in
+      And a directory group mapped to ADMIN at the organization
+      When the token adds a person to that group
+      Then the person is added
+
   Rule: A directory grant's id is a role-binding KSUID, never a per-process counter
 
     @unit

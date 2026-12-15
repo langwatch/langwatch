@@ -81,6 +81,43 @@ Feature: Captured content restricted by default for the whole organization
       And writing or removing a team rule asks team:manage at that team
       And writing or removing a project rule asks project:manage at that project
 
+    @unit
+    Scenario: The organization settings carry the baseline of each team the reader may write in
+      Given an organization rule that restricts trace input to admins
+      And a team rule on "support" that captures trace input
+      And "alice" manages the organization
+      When "alice" reads the organization's privacy settings
+      Then the baseline for "support" captures trace input
+      And the baseline for "platform" restricts trace input to admins
+
+    @integration
+    Scenario: A project rule picked on the organization page shows what that project inherits
+      Given the organization page is open
+      And the baseline for team "support" captures trace input while the organization restricts it
+      When a new rule is started for project "helpdesk"
+      Then its input control inherits Captured
+
+    @integration
+    Scenario: The effective summary on the organization page follows the selected scope
+      Given the organization page is open
+      When the scope filter selects team "support"
+      Then the effective summary shows the baseline of "support" under its name
+      When the scope filter selects the organization
+      Then the effective summary shows the organization baseline
+
+    @integration
+    Scenario: A failed read of the organization settings offers Retry
+      Given the organization's privacy settings cannot be read
+      When the Data Privacy page opens with no project in scope
+      Then it says the settings could not be loaded
+      And Retry reads them again
+
+    @integration
+    Scenario: An organization rule saved on the page marks every project's settings stale
+      Given the organization page is open
+      When an organization rule is saved
+      Then the organization settings and every cached project's settings are read again
+
     @integration
     Scenario: The settings page opened with no project in scope reads the organization settings
       Given the reader is in organization "acme" with no project in scope
@@ -126,11 +163,33 @@ Feature: Captured content restricted by default for the whole organization
       Then the request is refused as forbidden
       And no rule is stored
 
+    # The organization key door reads the team before the route runs and hides another
+    # organization's team as missing, so both cases answer the same.
     @integration
     Scenario: A rule aimed at another organization's team is refused through the API
       Given an organization key holding organization:manage
       When it puts a rule on a team of another organization
-      Then the request is refused as a scope outside the organization
+      Then the request is refused as team not found
+      And no rule is stored
+
+    @integration
+    Scenario: A rule aimed at a team that does not exist is refused through the API
+      Given an organization key holding organization:manage
+      When it puts a rule on a team that does not exist
+      Then the request is refused as team not found
+
+    @integration
+    Scenario: A personal-only rule at a team or project is refused through the API
+      Given an organization key holding organization:manage
+      When it puts a rule on "support" marked personal-only
+      Then the request is refused as a validation error
+      And no rule is stored
+
+    @unit
+    Scenario: A personal-only rule target is accepted only at the organization and department
+      Then a personal-only target at the organization or a department is accepted
+      And a personal-only target at a team or a project is refused, on the page and the API
+      And a target that carries a field it does not name is refused
 
     @integration
     Scenario: An invalid rule is refused through the API

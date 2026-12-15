@@ -5,6 +5,7 @@
  * @see enterprise/modules/scim/specs/scim.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { ScimTokenMintService } from "../scim-token-mint.service.ts";
@@ -31,7 +32,11 @@ describe("ScimTokenMintService.assertMayMint", () => {
     const findPermissionsBeyondCaller = vi.fn<AuthzApi["findPermissionsBeyondCaller"]>(
       async () => [],
     );
-    const minting = ScimTokenMintService.create({ findPermissionsBeyondCaller });
+    const minting = ScimTokenMintService.create(
+      createApiFixture<Pick<AuthzApi, "findPermissionsBeyondCaller">>({
+        findPermissionsBeyondCaller,
+      }),
+    );
 
     await minting.assertMayMint({
       organizationId: "organization-1",

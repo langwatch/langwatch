@@ -5,6 +5,8 @@ export type AdmissionSeat<Requested extends string> = Readonly<{
   role: Requested | "EXTERNAL";
   /** No access until an admin frees a seat: the membership is written disabled. */
   pending: boolean;
+  /** Held for a Lite Member seat only: a freed full seat never admits this person. */
+  waitsForLite?: true;
 }>;
 
 /** The seat a directory arrival (SCIM create, first single sign-on) lands on while one is free. */
@@ -32,7 +34,10 @@ export function admissionSeat<Requested extends "ADMIN" | "MEMBER" | "DEVELOPER"
   if (requested === "DEVELOPER") return { role: requested, pending: false };
   const wantsLite = directorySeat === "LITE" && requested === "MEMBER";
   if (fullSeatFree && !wantsLite) return { role: requested, pending: false };
-  return { role: "EXTERNAL", pending: !liteSeatFree };
+  if (liteSeatFree) return { role: "EXTERNAL", pending: false };
+  return wantsLite
+    ? { role: "EXTERNAL", pending: true, waitsForLite: true }
+    : { role: "EXTERNAL", pending: true };
 }
 
 /** What `OrganizationApi.createMembership` answers: the row's seat, and whether it waits. */

@@ -57321,6 +57321,7 @@ type GetDataPrivacyEffectivePolicy200JSONResponseBodyPiiSkipCategories string
 
 // DeleteDataPrivacyRuleJSONBody defines parameters for DeleteDataPrivacyRule.
 type DeleteDataPrivacyRuleJSONBody struct {
+	// PersonalOnly Selects the personal-only rule at the scope, which applies to personal projects only. It is a separate rule from the shared one at the same scope. Only valid for an ORGANIZATION or DEPARTMENT scope.
 	PersonalOnly *bool `json:"personalOnly,omitempty"`
 	Scope        struct {
 		ScopeId   string                                      `json:"scopeId"`
@@ -57436,6 +57437,8 @@ type PutDataPrivacyRuleJSONBody struct {
 			Enabled        bool      `json:"enabled"`
 		} `json:"secrets,omitempty"`
 	} `json:"config"`
+
+	// PersonalOnly Selects the personal-only rule at the scope, which applies to personal projects only. It is a separate rule from the shared one at the same scope. Only valid for an ORGANIZATION or DEPARTMENT scope.
 	PersonalOnly *bool `json:"personalOnly,omitempty"`
 	Scope        struct {
 		ScopeId   string                                   `json:"scopeId"`

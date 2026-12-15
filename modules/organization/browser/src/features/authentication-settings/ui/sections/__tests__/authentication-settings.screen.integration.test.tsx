@@ -5,7 +5,7 @@
  */
 import "@testing-library/jest-dom/vitest";
 import type { AuthenticationOverviewCardProps } from "@langwatch/organization-client";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../../../testing.tsx";
@@ -63,16 +63,26 @@ vi.mock("../../../behavior/use-docs-playground-policy.ts", () => ({
   }),
 }));
 
+const directorySeat = vi.hoisted(() => ({ loadFailed: false, retries: 0 }));
+
 vi.mock("../../../behavior/use-directory-seat.ts", () => ({
   useDirectorySeat: () => ({
-    show: true,
+    show: !directorySeat.loadFailed,
+    loadFailed: directorySeat.loadFailed,
+    retry: () => {
+      directorySeat.retries += 1;
+    },
     directorySeat: "FULL",
     saving: false,
     save: vi.fn(),
   }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  directorySeat.loadFailed = false;
+  directorySeat.retries = 0;
+});
 
 function DeclaredCard({ organizationId, canReadMembership }: AuthenticationOverviewCardProps) {
   return (
@@ -115,6 +125,22 @@ describe("given an administrator on the Authentication page", () => {
         screen.getByText(/also apply when your organization uses password sign-in/),
       ).toBeInTheDocument();
       expect(screen.queryByText("Sign-in and provisioning")).toBeNull();
+    });
+  });
+
+  describe("when the seat for new directory members could not be read", () => {
+    /** @scenario "A seat for new directory members that could not be read offers Retry" */
+    it("says so in place of the setting and reads it again on Retry", () => {
+      directorySeat.loadFailed = true;
+      renderWithOrganizationHost(
+        <AuthenticationSettingsScreen />,
+        hostWith({ grants: ["sso:view", "organization:manage"] }),
+      );
+
+      const unloaded = screen.getByTestId("directory-seat-unloaded");
+      expect(screen.queryByTestId("directory-seat-card")).toBeNull();
+      fireEvent.click(within(unloaded).getByRole("button", { name: "Retry" }));
+      expect(directorySeat.retries).toBe(1);
     });
   });
 

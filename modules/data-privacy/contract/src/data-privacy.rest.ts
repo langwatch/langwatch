@@ -6,7 +6,11 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { dataPrivacyScopeInputSchema } from "./data-privacy.trpc.ts";
+import {
+  dataPrivacyScopeInputSchema,
+  PERSONAL_ONLY_SCOPE_REFUSAL,
+  personalOnlyFitsScope,
+} from "./data-privacy.trpc.ts";
 import { dataPrivacyConfigSchema, dataPrivacyPolicySchema } from "./data-privacy.ts";
 
 /** What `GET /rules` answers: every rule the organization stores, at every scope. */
@@ -19,11 +23,21 @@ export interface DataPrivacyRestRuleListSchema extends Named<
 export const dataPrivacyRestRuleListSchema: DataPrivacyRestRuleListSchema =
   dataPrivacyRestRuleListSchemaDefinition;
 
-/** The (scope, personalOnly) target a rule hangs on; personalOnly defaults to false. */
-const dataPrivacyRestRuleTargetSchemaDefinition = z.object({
+const dataPrivacyRestRuleTargetShape = {
   scope: dataPrivacyScopeInputSchema,
-  personalOnly: z.boolean().default(false),
-});
+  personalOnly: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Selects the personal-only rule at the scope, which applies to personal projects only. It is a separate rule from the shared one at the same scope. Only valid for an ORGANIZATION or DEPARTMENT scope.",
+    ),
+};
+
+/** The (scope, personalOnly) target a rule hangs on; personalOnly defaults to false. */
+const dataPrivacyRestRuleTargetSchemaDefinition = z
+  .object(dataPrivacyRestRuleTargetShape)
+  .strict()
+  .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL);
 export interface DataPrivacyRestRuleTargetSchema extends Named<
   typeof dataPrivacyRestRuleTargetSchemaDefinition
 > {}
@@ -31,10 +45,10 @@ export const dataPrivacyRestRuleTargetSchema: DataPrivacyRestRuleTargetSchema =
   dataPrivacyRestRuleTargetSchemaDefinition;
 
 /** What `PUT /rules` takes: the target and the whole rule, which replaces any rule there. */
-const dataPrivacyRestPutRuleSchemaDefinition = z.object({
-  ...dataPrivacyRestRuleTargetSchema.shape,
-  config: dataPrivacyConfigSchema,
-});
+const dataPrivacyRestPutRuleSchemaDefinition = z
+  .object({ ...dataPrivacyRestRuleTargetShape, config: dataPrivacyConfigSchema })
+  .strict()
+  .refine(personalOnlyFitsScope, PERSONAL_ONLY_SCOPE_REFUSAL);
 export interface DataPrivacyRestPutRuleSchema extends Named<
   typeof dataPrivacyRestPutRuleSchemaDefinition
 > {}

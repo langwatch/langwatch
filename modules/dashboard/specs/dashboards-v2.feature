@@ -1451,6 +1451,15 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     Then "Weekly review" opens
     And no board is made, so no access refusal shows
 
+  # An organization board is listed beside the project's own, so it is a board they can open.
+  @integration
+  Scenario: AC160e A member who cannot make boards lands on an organization board listed
+    Given a member with analytics:view but not analytics:create, and no My dashboard
+    And the project has no board of its own but lists the organization board "Company costs"
+    When they open /[project]/dashboards
+    Then "Company costs" opens
+    And no board is made
+
   @integration
   Scenario: AC160d A member who cannot make boards, in a project with none, is told so
     Given a member with analytics:view but not analytics:create, and no My dashboard

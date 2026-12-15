@@ -19,6 +19,11 @@ export class MemoryDataPrivacyProjectScopeRepository implements DataPrivacyProje
     this.#rows = new Map(projects.map((project) => [project.projectId, project]));
   }
 
+  /** Places a project created after the app was built. */
+  place(project: DataPrivacyProjectScope): void {
+    this.#rows.set(project.projectId, project);
+  }
+
   async find({ projectId }: { projectId: string }): Promise<DataPrivacyProjectScope | null> {
     return this.#rows.get(projectId) ?? null;
   }

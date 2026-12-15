@@ -43,7 +43,7 @@ export function TeamAccessWaiting({
   showsHomeLink = true,
 }: TeamAccessWaitingProps) {
   const host = useOrganizationHost();
-  const access = useTeamAccessRequest();
+  const access = useTeamAccessRequest({ projectSlug });
   const { title, description } = wording({ organizationName, projectSlug });
 
   return (

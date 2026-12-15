@@ -41,6 +41,7 @@ const snapshot: DataPrivacySnapshot = {
   projectId: "proj-1",
   effective: resolvedWithPii("disabled"),
   effectiveTeam: resolvedWithPii("strict"),
+  effectiveTeams: {},
   effectiveOrganization: resolvedWithPii("essential"),
   rules: [],
   available: {
@@ -128,6 +129,54 @@ describe("EffectiveSummary", () => {
         screen.getByRole("heading", { name: "Effective for this project" }),
       ).toBeInTheDocument();
       expect(screen.getByText("Disabled")).toBeInTheDocument();
+    });
+  });
+
+  describe("given the organization page, which carries each writable team's baseline", () => {
+    const organizationSnapshot: DataPrivacySnapshot = {
+      ...snapshot,
+      projectId: null,
+      effective: resolvedWithPii("essential"),
+      effectiveTeam: resolvedWithPii("essential"),
+      effectiveTeams: { support: resolvedWithPii("strict") },
+    };
+
+    /** @scenario "The effective summary on the organization page follows the selected scope" */
+    it("shows the selected team's baseline under its name", () => {
+      render(
+        <EffectiveSummary
+          snapshot={organizationSnapshot}
+          scopeFilter={{ kind: "specific", scopeType: "TEAM", scopeId: "support", name: "Support" }}
+          currentTeamId={null}
+        />,
+        { wrapper },
+      );
+
+      expect(screen.getByRole("heading", { name: "Effective for Support" })).toBeInTheDocument();
+      expect(screen.getByText("Strict")).toBeInTheDocument();
+    });
+
+    /** @scenario "The effective summary on the organization page follows the selected scope" */
+    it("shows the organization baseline for the organization and never calls it a project", () => {
+      for (const scopeFilter of [
+        { kind: "specific", scopeType: "ORGANIZATION", scopeId: "org-1", name: "Acme" },
+        { kind: "specific", scopeType: "PROJECT", scopeId: "helpdesk", name: "Helpdesk" },
+      ] as const) {
+        render(
+          <EffectiveSummary
+            snapshot={organizationSnapshot}
+            scopeFilter={scopeFilter}
+            currentTeamId={null}
+          />,
+          { wrapper },
+        );
+
+        expect(
+          screen.getByRole("heading", { name: "Effective for this organization" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Essential")).toBeInTheDocument();
+        cleanup();
+      }
     });
   });
 

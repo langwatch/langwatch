@@ -37,7 +37,11 @@ export function useDirectorySeat({
                 ? "New people from your identity provider join on a Lite Member seat."
                 : "New people from your identity provider join on a full seat while one is free.",
           });
-          void utils.organization.getDirectorySeat.invalidate();
+          // The answer is the saved value: held as read, so a failed reread leaves no stale seat.
+          utils.organization.getDirectorySeat.setData(
+            { organizationId },
+            { organizationId, directorySeat },
+          );
         },
         onError: (error) => host.failed({ error, fallbackTitle: "Couldn't save that setting" }),
       },
@@ -47,6 +51,9 @@ export function useDirectorySeat({
   return {
     /** Whether the card belongs on the page at all. */
     show: enabled && read.data !== undefined,
+    /** The setting could not be read: the page says so and offers Retry, never a silent gap. */
+    loadFailed: enabled && read.data === undefined && read.isError,
+    retry: () => void read.refetch(),
     directorySeat: read.data?.directorySeat ?? "FULL",
     saving: saveMutation.isPending,
     save,

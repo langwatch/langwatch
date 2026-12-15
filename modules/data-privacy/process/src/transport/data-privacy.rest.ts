@@ -52,7 +52,7 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
   .withDocs({
     tags: ["Data Privacy"],
     description:
-      "Write the rule at one scope of the organization, replacing any rule there. An organization or department rule needs organization:manage, a team rule team:manage on that team, a project rule project:manage on that project. A control the rule leaves out is inherited from the next scope up. A key cannot add an API key to an audience.",
+      "Write the rule at one target of the organization. A target is a scope plus personalOnly: an organization or department holds a shared rule and a separate personal-only rule for personal projects, and the write replaces only the rule with the same scope and personalOnly value. An organization or department rule needs organization:manage, a team rule team:manage on that team, a project rule project:manage on that project. A control the rule leaves out is inherited from the next rule in the cascade. A key cannot add an API key to an audience.",
   })
   .withAudit("management.data-privacy.put-rule")
   .handle(async ({ app, input, scope }) =>
@@ -72,7 +72,7 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
   .withDocs({
     tags: ["Data Privacy"],
     description:
-      "Remove the rule at one scope of the organization, so the next scope up applies again. Asks the same permission as writing that rule.",
+      "Remove the rule with this scope and personalOnly value. The policy is then resolved again from the remaining rules: removing an organization's personal-only rule leaves its shared rule in force on personal projects. Asks the same permission as writing that rule.",
   })
   .withAudit("management.data-privacy.delete-rule")
   .withoutConfirmation("Langy keys are project keys and never reach the organization credential")

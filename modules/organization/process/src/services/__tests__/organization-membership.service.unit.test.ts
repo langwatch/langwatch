@@ -380,6 +380,24 @@ describe("OrganizationMembershipService", () => {
       });
     });
 
+    /** @scenario "A first single sign-on held for a Lite Member seat waits for a Lite Member seat" */
+    it("holds a first single sign-on pending for a Lite Member seat when none is left", async () => {
+      mockCheckLimit.mockImplementation(async ({ resource }: { resource: string }) => ({
+        allowed: resource === "members",
+        limitType: resource,
+        current: 1,
+        max: 1,
+      }));
+
+      await service.createMembership({ organizationId: "org-123", userId: "user-456" });
+
+      expect(vi.mocked(mockRepo.createMembership).mock.calls.at(-1)?.[0]).toMatchObject({
+        seat: "EXTERNAL",
+        pending: true,
+        waitsForLite: true,
+      });
+    });
+
     /** @scenario "A Lite directory seat leaves joins by email domain and approved requests alone" */
     it("leaves a join by domain or an approved request on the joiner seat", async () => {
       vi.mocked(mockRepo.createMembership).mockResolvedValue({

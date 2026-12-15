@@ -528,7 +528,7 @@ describe("the organization door's question at its own organization", () => {
     const hasApiKeyPermission = vi.fn<AuthzApi["hasApiKeyPermission"]>(async () => true);
     const { identities } = ApiDoorService.create({
       ...peers,
-      authz: { ...peers.authz, hasApiKeyPermission },
+      authz: createApiFixture<ApiDoorPeers["authz"]>({ ...peers.authz, hasApiKeyPermission }),
     }).door();
     const caller = await identities.organization.identify!({
       request: new Request("http://localhost/api/data-privacy/rules", {

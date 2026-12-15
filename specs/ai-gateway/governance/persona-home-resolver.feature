@@ -70,17 +70,29 @@ Feature: Persona-aware home resolver
     And NOT "/coding-agents"
 
   # ---------------------------------------------------------------------------
-  # No team yet — the waiting page
+  # No project reach yet: the waiting page
   # ---------------------------------------------------------------------------
 
   @unit
-  Scenario: A member who reaches no team lands on the waiting page
-    Given user "lena@acme.com" is a Lite Member, or a full member, on no team
+  Scenario: A member with no project reach lands on the waiting page
+    Given user "lena@acme.com" is a Lite Member, or a full member, on no team and bound to no project
+    And no organization-scoped role the user holds grants project:view
     And the user holds no Developer seat and cannot manage the organization
     When the resolver runs for the user
     Then the resolver returns "/waiting-for-access"
     And NOT "/coding-agents"
     And the destination outranks the organization's intent, a pinned home and the remembered product
+
+  # Only an organization-scoped custom role holding project:view opens every project without a
+  # team or project binding; the built-in organization roles a directory arrival gets do not.
+  @unit
+  Scenario: A member who opens projects through an organization-wide grant lands on a project
+    Given user "omar@acme.com" holds an organization-scoped role with project:view
+    And the user is on no team and bound to no project
+    And the organization has the project "platform"
+    When the resolver runs for the user
+    Then the resolver returns "/platform"
+    And NOT "/waiting-for-access"
 
   @unit
   Scenario: An administrator with no project is never sent to the waiting page

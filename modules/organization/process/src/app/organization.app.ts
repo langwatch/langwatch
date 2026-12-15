@@ -873,6 +873,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       push: setup.channels.accessNoticePush,
       context: {
         recipients: (input) => contextOf().recipients(input),
+        teamAccessRecipients: (input) => contextOf().teamAccessRecipients(input),
         organizationName,
         approval: (input) => contextOf().noticeApproval(input),
         // Oldest first, so the organization's pushes stay on one project while it lives.
@@ -1678,12 +1679,13 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   requestTeamAccess(
-    input: Readonly<{ organizationId: string }>,
+    input: Readonly<{ organizationId: string; projectSlug?: string }>,
     by: OrganizationCaller,
   ): Promise<TeamAccessRequestOutcome> {
     return this.#seatRequests.requestTeamAccess({
       organizationId: input.organizationId,
       userId: by.id,
+      projectSlug: input.projectSlug ?? null,
     });
   }
 

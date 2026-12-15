@@ -10,8 +10,17 @@ Feature: A member who reaches no team waits for one, and can ask for it
   specs/ai-gateway/governance/persona-home-resolver.feature, the refused project link in
   specs/navigation/project-address-redirect.feature.
 
-  Request access mails the organization's administrators and Billing members, once a day at
-  most per member, and answers with a toast: the page does not change.
+  Request access mails the organization's administrators, the people who can add a member to a
+  team, once a day at most per member, and answers with a toast: the page does not change. A
+  Billing-only member cannot add anyone to a team, so they are neither named nor mailed here.
+
+  @unit
+  Scenario: A directory arrival on no team waits for access and opens no project
+    Given a person the directory or a first single sign-on admitted on a Lite Member seat
+    And another admitted on a full seat
+    And neither is on a team or bound to a project
+    Then neither may view a project, at the organization or at any project
+    And both reach the organization itself, so the waiting page can show whom to ask
 
   @unit
   Scenario: The waiting page names the support contact first, then the administrators
@@ -28,6 +37,41 @@ Feature: A member who reaches no team waits for one, and can ask for it
     Then every administrator is mailed that the member waits for team access
     And the mail links to the Users page
     And the answer is that the request was sent
+
+  @unit
+  Scenario: A Billing-only member is neither named nor mailed as an administrator
+    Given an organization whose administrator is "Ada Admin" and whose Billing member is "Bill Payer"
+    When a member on no team reads whom to ask and presses Request access
+    Then "Bill Payer" is not named as an administrator
+    And only "Ada Admin" is mailed
+
+  @unit
+  Scenario: An administrator with an empty display name is named by their address
+    Given an administrator whose display name is empty and whose address is "ada@acme.example"
+    When a member on no team reads whom to ask
+    Then that administrator is named "ada@acme.example"
+
+  @unit
+  Scenario: A request from a project link names that project to the administrators
+    Given a member on a team who follows a link to the project "billing-bot" they cannot open
+    When they press Request access
+    Then the mail to the administrators names "billing-bot"
+    And it does not say the member is on no team
+
+  @unit
+  Scenario: A request that reached only some administrators is retried for the rest
+    Given a member on no team
+    And the mail to one administrator bounces
+    When they press Request access
+    Then the answer is that the request was sent
+    And pressing it again the same day mails the administrator it missed
+
+  @unit
+  Scenario: A second request while the first is still sending waits for its answer
+    Given a member who pressed Request access in one tab, and its mail is still sending
+    When they press it in a second tab
+    Then the second tab answers only once the first send settled
+    And it says their admins were told only if that send reached them
 
   @unit
   Scenario: A second request on the same day mails nobody again

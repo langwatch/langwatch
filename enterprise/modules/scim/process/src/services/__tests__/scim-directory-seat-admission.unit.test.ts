@@ -5,6 +5,7 @@
  */
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { DirectorySeat } from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
 
@@ -41,7 +42,7 @@ function planWith({
 }: {
   maxMembersLite: number;
 }): Pick<EntitlementApi, "getActivePlan"> {
-  return {
+  return createApiFixture<Pick<EntitlementApi, "getActivePlan">>({
     getActivePlan: async () => ({
       planSource: "free" as const,
       type: "ENTERPRISE",
@@ -54,7 +55,7 @@ function planWith({
       canPublish: true,
       prices: { USD: 0, EUR: 0 },
     }),
-  };
+  });
 }
 
 const freeSeats: ScimSeats = {
@@ -71,11 +72,11 @@ async function provision({
   maxMembersLite?: number;
 }) {
   const repository = scimRepositoryFixture();
-  const users = {
+  const users = createApiFixture<ScimUserProvisioning>({
     findByEmail: vi.fn(async () => null),
     findById: vi.fn(async () => person),
     create: vi.fn(async () => person),
-  } satisfies ScimUserProvisioning;
+  });
   const service = ScimService.create({
     members: new MembersFake(directorySeat),
     connections: HeldConnectionsFake.of(),
@@ -127,7 +128,7 @@ describe("a directory creating a person while full seats are free", () => {
       const repository = await provision({ directorySeat: "LITE", maxMembersLite: 0 });
 
       expect(repository.addMembership).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "EXTERNAL", pending: true }),
+        expect.objectContaining({ role: "EXTERNAL", pending: true, waitsForLite: true }),
       );
     });
   });

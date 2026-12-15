@@ -61,10 +61,12 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
 ) -> Response[PutDataPrivacyRuleResponse200]:
-    """Write the rule at one scope of the organization, replacing any rule there. An organization or
-    department rule needs organization:manage, a team rule team:manage on that team, a project rule
-    project:manage on that project. A control the rule leaves out is inherited from the next scope up. A
-    key cannot add an API key to an audience.
+    """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
+    organization or department holds a shared rule and a separate personal-only rule for personal
+    projects, and the write replaces only the rule with the same scope and personalOnly value. An
+    organization or department rule needs organization:manage, a team rule team:manage on that team, a
+    project rule project:manage on that project. A control the rule leaves out is inherited from the
+    next rule in the cascade. A key cannot add an API key to an audience.
 
     Args:
         body (PutDataPrivacyRuleBody):
@@ -93,10 +95,12 @@ def sync(
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
 ) -> PutDataPrivacyRuleResponse200 | None:
-    """Write the rule at one scope of the organization, replacing any rule there. An organization or
-    department rule needs organization:manage, a team rule team:manage on that team, a project rule
-    project:manage on that project. A control the rule leaves out is inherited from the next scope up. A
-    key cannot add an API key to an audience.
+    """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
+    organization or department holds a shared rule and a separate personal-only rule for personal
+    projects, and the write replaces only the rule with the same scope and personalOnly value. An
+    organization or department rule needs organization:manage, a team rule team:manage on that team, a
+    project rule project:manage on that project. A control the rule leaves out is inherited from the
+    next rule in the cascade. A key cannot add an API key to an audience.
 
     Args:
         body (PutDataPrivacyRuleBody):
@@ -120,10 +124,12 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
 ) -> Response[PutDataPrivacyRuleResponse200]:
-    """Write the rule at one scope of the organization, replacing any rule there. An organization or
-    department rule needs organization:manage, a team rule team:manage on that team, a project rule
-    project:manage on that project. A control the rule leaves out is inherited from the next scope up. A
-    key cannot add an API key to an audience.
+    """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
+    organization or department holds a shared rule and a separate personal-only rule for personal
+    projects, and the write replaces only the rule with the same scope and personalOnly value. An
+    organization or department rule needs organization:manage, a team rule team:manage on that team, a
+    project rule project:manage on that project. A control the rule leaves out is inherited from the
+    next rule in the cascade. A key cannot add an API key to an audience.
 
     Args:
         body (PutDataPrivacyRuleBody):
@@ -150,10 +156,12 @@ async def asyncio(
     client: AuthenticatedClient,
     body: PutDataPrivacyRuleBody,
 ) -> PutDataPrivacyRuleResponse200 | None:
-    """Write the rule at one scope of the organization, replacing any rule there. An organization or
-    department rule needs organization:manage, a team rule team:manage on that team, a project rule
-    project:manage on that project. A control the rule leaves out is inherited from the next scope up. A
-    key cannot add an API key to an audience.
+    """Write the rule at one target of the organization. A target is a scope plus personalOnly: an
+    organization or department holds a shared rule and a separate personal-only rule for personal
+    projects, and the write replaces only the rule with the same scope and personalOnly value. An
+    organization or department rule needs organization:manage, a team rule team:manage on that team, a
+    project rule project:manage on that project. A control the rule leaves out is inherited from the
+    next rule in the cascade. A key cannot add an API key to an audience.
 
     Args:
         body (PutDataPrivacyRuleBody):

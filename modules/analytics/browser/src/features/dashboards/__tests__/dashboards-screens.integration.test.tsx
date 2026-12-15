@@ -23,13 +23,17 @@ const listed = ({
   name = id,
   createdById = "user-1",
   myDashboardOfUserId = null,
+  projectId = HOME_BOARD.projectId,
 }: {
   id: string;
   name?: string;
   createdById?: string;
   myDashboardOfUserId?: string | null;
+  /** Another project's id lists the board as one the organization shares. */
+  projectId?: string;
 }) => ({
   ...HOME_BOARD,
+  projectId,
   id,
   name,
   description: null,
@@ -233,6 +237,19 @@ describe("the Dashboards screens", () => {
         renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
 
         await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/team-1"]));
+        expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
+      });
+
+      /** @scenario "AC160e A member who cannot make boards lands on an organization board listed" */
+      it("opens an organization board listed when the project has none of its own", async () => {
+        const server = boardsServer([
+          listed({ id: "org-1", name: "Company costs", projectId: "project-elsewhere" }),
+        ]);
+        const host = hostOpening({ flags: FLAG_ON, permissions: READER });
+        renderDashboards({ element: <DashboardsIndexScreen />, host, answer: server.answer });
+
+        await waitFor(() => expect(host.navigations).toEqual(["/test-project/dashboards/org-1"]));
+        expect(screen.queryByTestId("dashboards-none-to-open")).toBeNull();
         expect(server.state.calls.map(({ path }) => path)).not.toContain("boards.create");
       });
 

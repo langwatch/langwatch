@@ -2084,7 +2084,13 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
     organizationId: string;
   }): Promise<WaitingMember[]> {
     const rows = await this.prisma.organizationUser.findMany({
-      where: { organizationId, disabledAt: { not: null }, seatPendingSince: { not: null } },
+      // Someone held for a Lite Member seat waits for that seat, never a full one.
+      where: {
+        organizationId,
+        disabledAt: { not: null },
+        seatPendingSince: { not: null },
+        seatPendingLite: false,
+      },
       select: {
         userId: true,
         seatPendingSince: true,
@@ -2367,6 +2373,7 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
                 userId_organizationId: { userId, organizationId },
                 disabledAt: { not: null },
                 seatPendingSince: { not: null },
+                seatPendingLite: false,
               },
               data: {
                 role: OrganizationUserRole.MEMBER,
@@ -2896,7 +2903,7 @@ async function writeMemberDisabled({
     data: {
       disabledAt: disabled ? new Date() : null,
       // Enabled is admitted: nobody waits on a seat they hold.
-      ...(disabled ? {} : { seatPendingSince: null }),
+      ...(disabled ? {} : { seatPendingSince: null, seatPendingLite: false }),
       ...seatColumns,
     },
   });
@@ -2931,6 +2938,8 @@ type AdmissionWrite = {
   via: DeveloperAdmissionVia;
   seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
   pending: boolean;
+  /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+  waitsForLite?: boolean;
   /** Where a join request was made, for the Developer admission audit row. */
   origin?: "web" | "cli";
   seatTakenAt?: Instant;
@@ -2967,6 +2976,7 @@ async function writeAdmission({
           role: seat,
           disabledAt: pending ? now : null,
           seatPendingSince: pending ? now : null,
+          seatPendingLite: pending && input.waitsForLite === true,
           fullSeatSince: seatTakenAt ? toDate(seatTakenAt) : null,
           pendingSsoGrantId: seat === "DEVELOPER" || pending ? null : input.pendingAdmissionId,
         },

@@ -21,9 +21,30 @@ describe("given a member on no team", () => {
       const contacts = await app.getTeamAccessContacts(scope);
 
       expect(contacts.supportContact).toBe("Ask #it-help on Slack");
+      expect(contacts.administrators).toEqual([{ name: "Ada Admin", email: "ada@acme.example" }]);
+    });
+
+    /** @scenario "A Billing-only member is neither named nor mailed as an administrator" */
+    it("leaves out a Billing member, who cannot add anyone to a team", async () => {
+      const { app } = await application();
+
+      const contacts = await app.getTeamAccessContacts(scope);
+
+      expect(contacts.administrators.map((contact) => contact.email)).not.toContain(
+        "bill@acme.example",
+      );
+    });
+
+    /** @scenario "An administrator with an empty display name is named by their address" */
+    it("names an administrator whose display name is empty by their address", async () => {
+      const { app, memory } = await application();
+      const ada = [...memory.users.values()].find((user) => user.email === "ada@acme.example");
+      if (ada) ada.name = "";
+
+      const contacts = await app.getTeamAccessContacts(scope);
+
       expect(contacts.administrators).toEqual([
-        { name: "Ada Admin", email: "ada@acme.example" },
-        { name: "Bill Payer", email: "bill@acme.example" },
+        { name: "ada@acme.example", email: "ada@acme.example" },
       ]);
     });
 
@@ -43,17 +64,27 @@ describe("given a member on no team", () => {
       const answer = await app.requestTeamAccess(scope, lena.caller);
 
       expect(answer.outcome).toBe("sent");
-      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail).toSorted()).toEqual([
+      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail)).toEqual([
         "ada@acme.example",
-        "bill@acme.example",
       ]);
       expect(mail.teamAccessRequests[0]).toMatchObject({
         personEmail: "lena@acme.example",
         personName: "Lena Lite",
         organizationName: "ACME",
+        projectSlug: null,
         requestsUrl: "https://app.langwatch.test/settings/directory?tab=people",
       });
       expect(mail.seatRequests).toEqual([]);
+    });
+
+    /** @scenario "A request from a project link names that project to the administrators" */
+    it("carries the project link the member could not open into the mail", async () => {
+      const { app, liteMember, mail } = await application();
+      const lena = liteMember({ email: "lena@acme.example" });
+
+      await app.requestTeamAccess({ ...scope, projectSlug: "billing-bot" }, lena.caller);
+
+      expect(mail.teamAccessRequests[0]?.projectSlug).toBe("billing-bot");
     });
   });
 
@@ -85,7 +116,7 @@ describe("given a member on no team", () => {
       mail.failTeamAccessRequests = false;
       const retried = await app.requestTeamAccess(scope, lena.caller);
       expect(retried.outcome).toBe("sent");
-      expect(mail.teamAccessRequests).toHaveLength(2);
+      expect(mail.teamAccessRequests).toHaveLength(1);
     });
   });
 

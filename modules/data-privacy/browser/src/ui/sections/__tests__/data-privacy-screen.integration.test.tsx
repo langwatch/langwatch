@@ -60,6 +60,7 @@ const { snapshot, invalidate, removeForScope, setForScope } = vi.hoisted(() => {
       audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
       effective: baseline,
       effectiveTeam: baseline,
+      effectiveTeams: {},
       effectiveOrganization: baseline,
       piiRedactionModelAccepted: false,
       rules: [

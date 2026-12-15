@@ -8,6 +8,7 @@ import type {
   DataPrivacyRule,
   DataPrivacySnapshot,
 } from "@langwatch/data-privacy-contract";
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { Card } from "@langwatch/design-system/card";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { PageLayout } from "@langwatch/design-system/page-layout";
@@ -183,6 +184,17 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
           Control what trace content LangWatch stores, who can see it, and how secrets and PII are
           scrubbed, at any scope, inherited down to projects.
         </Text>
+
+        {!snapshot && snapshotQuery.error !== null && (
+          <Banner
+            status="error"
+            placement="inline"
+            title="Couldn't load the privacy settings"
+            action={<BannerAction onClick={snapshotQuery.retry}>Retry</BannerAction>}
+          >
+            The rules and the policy in force could not be read. Retry to read them again.
+          </Banner>
+        )}
 
         {piiRedactionModelOffer?.kind === "model" && snapshot && (
           <OrganizationPiiLevelSection
@@ -402,6 +414,7 @@ function PrivacyRuleDrawerMount({
         available={available}
         audienceOptions={snapshot.audienceOptions}
         effectiveTeam={snapshot.effectiveTeam}
+        effectiveTeams={snapshot.effectiveTeams}
         effectiveOrganization={snapshot.effectiveOrganization}
         projectId={projectId}
         isSaving={writes.isSaving || accepting.inFlight}

@@ -20,7 +20,14 @@ import {
 } from "../../../model/data-privacy-host.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
 
-const { snapshot, projectRead, organizationRead, setForOrganizationScope } = vi.hoisted(() => {
+const {
+  snapshot,
+  projectRead,
+  organizationRead,
+  setForOrganizationScope,
+  invalidated,
+  organizationReadState,
+} = vi.hoisted(() => {
   const category = { disposition: "capture" as const, audience: {} };
   const baseline = {
     categories: { input: category, output: category, system: category, tools: category },
@@ -30,6 +37,8 @@ const { snapshot, projectRead, organizationRead, setForOrganizationScope } = vi.
   };
   return {
     setForOrganizationScope: vi.fn(async (_input: unknown) => undefined),
+    invalidated: { project: [] as unknown[], organization: [] as unknown[] },
+    organizationReadState: { error: null as Error | null, refetch: vi.fn(async () => undefined) },
     projectRead: [] as unknown[],
     organizationRead: [] as unknown[],
     snapshot: {
@@ -43,6 +52,7 @@ const { snapshot, projectRead, organizationRead, setForOrganizationScope } = vi.
       audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: true },
       effective: baseline,
       effectiveTeam: baseline,
+      effectiveTeams: {},
       effectiveOrganization: baseline,
       piiRedactionModelAccepted: false,
       rules: [
@@ -66,8 +76,12 @@ vi.mock("../../../behavior/data-privacy-api.ts", () => {
     dataPrivacyApi: {
       useUtils: () => ({
         dataPrivacy: {
-          getSnapshot: { invalidate: async () => undefined },
-          getOrganizationSnapshot: { invalidate: async () => undefined },
+          getSnapshot: {
+            invalidate: async (input?: unknown) => void invalidated.project.push(input ?? "all"),
+          },
+          getOrganizationSnapshot: {
+            invalidate: async (input?: unknown) => void invalidated.organization.push(input),
+          },
         },
       }),
       dataPrivacy: {
@@ -80,7 +94,13 @@ vi.mock("../../../behavior/data-privacy-api.ts", () => {
         getOrganizationSnapshot: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) organizationRead.push(input);
-            return { data: options.enabled ? snapshot : undefined, isLoading: false };
+            const failed = options.enabled && organizationReadState.error !== null;
+            return {
+              data: options.enabled && !failed ? snapshot : undefined,
+              isLoading: false,
+              error: failed ? organizationReadState.error : null,
+              refetch: organizationReadState.refetch,
+            };
           },
         },
         setForScope: { useMutation: mutation },
@@ -136,6 +156,10 @@ describe("given the data privacy page with no project in scope", () => {
     setForOrganizationScope.mockClear();
     projectRead.length = 0;
     organizationRead.length = 0;
+    invalidated.project.length = 0;
+    invalidated.organization.length = 0;
+    organizationReadState.error = null;
+    organizationReadState.refetch.mockClear();
   });
 
   /** @scenario "The settings page opened with no project in scope reads the organization settings" */
@@ -164,5 +188,30 @@ describe("given the data privacy page with no project in scope", () => {
         personalOnly: false,
       }),
     );
+  });
+
+  /** @scenario "An organization rule saved on the page marks every project's settings stale" */
+  it("reads the organization settings and every cached project's settings again after a save", async () => {
+    const user = userEvent.setup();
+    renderScreen(new OrganizationOnlyHost({ rule: "new" }));
+
+    await user.click(await screen.findByLabelText("Input"));
+    await user.click(await screen.findByRole("option", { name: /^Dropped/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(invalidated.project).toEqual(["all"]));
+    expect(invalidated.organization).toEqual([{ organizationId: "org-1" }]);
+  });
+
+  /** @scenario "A failed read of the organization settings offers Retry" */
+  it("says the settings could not be loaded and reads them again on Retry", async () => {
+    organizationReadState.error = new Error("network down");
+    const user = userEvent.setup();
+    renderScreen(new OrganizationOnlyHost());
+
+    expect(screen.getByText("Couldn't load the privacy settings")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(organizationReadState.refetch).toHaveBeenCalledTimes(1);
   });
 });

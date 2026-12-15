@@ -651,7 +651,8 @@ export const prismaModelFieldCatalogue = {
     "pendingSsoGrantId",
     "membershipStamp",
     "fullSeatSince",
-    "seatPendingSince"
+    "seatPendingSince",
+    "seatPendingLite"
   ],
   "SeatHold": [
     "id",
@@ -699,7 +700,8 @@ export const prismaModelFieldCatalogue = {
     "dayKey",
     "idpRefused",
     "createdAt",
-    "mailedAt"
+    "mailedAt",
+    "deliveredAt"
   ],
   "Team": [
     "id",
@@ -939,6 +941,7 @@ export const prismaModelFieldCatalogue = {
     "hashedToken",
     "hashScheme",
     "description",
+    "mintedByApiKeyId",
     "createdAt",
     "lastUsedAt"
   ],

@@ -541,7 +541,8 @@ Feature: Seat requests when an organization is over its seat limit
       When a call I make is refused as restricted for that seat
       Then the restriction modal offers "Request access"
       When I press it
-      Then a toast says "Access requested" and that the admins were told
+      Then a toast says "Access requested" and that the request was saved for the admins
+      And it does not claim the admins were told, since their mail or push may not have reached them
       And the button reads "Access requested" in place, with no text added beside it
 
     @integration

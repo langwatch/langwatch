@@ -97,6 +97,7 @@ export async function createDataPrivacyTestApp({
   keyPepper = "test-key-pepper",
   organizationKeys = [],
   placements,
+  projectScopes,
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
   /** `organizations` answers that no admin accepted the model's price when a case names none. */
@@ -113,6 +114,8 @@ export async function createDataPrivacyTestApp({
   organizationKeys?: ApiKey[];
   /** Where each project sits; the one test project when absent. */
   placements?: DataPrivacyProjectScope[];
+  /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
+  projectScopes?: MemoryDataPrivacyProjectScopeRepository;
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
@@ -128,9 +131,11 @@ export async function createDataPrivacyTestApp({
     repositories: {
       ...MemoryDataPrivacyRepositories.create(),
       directory,
-      projectScopes: placements
-        ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
-        : createDataPrivacyTestScopes(),
+      projectScopes:
+        projectScopes ??
+        (placements
+          ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
+          : createDataPrivacyTestScopes()),
     },
     channels: channels
       ? { ...(await channels(config)), apiKeys }

@@ -89,6 +89,11 @@ const dataPrivacySnapshotSchemaDefinition = z
      */
     effectiveTeam: resolvedDataPrivacySchema.nullable(),
     /**
+     * The same team baseline for every team the caller may write a rule in or under, by team
+     * id, so a rule picked for another team's project shows what it would inherit.
+     */
+    effectiveTeams: z.record(z.string(), resolvedDataPrivacySchema),
+    /**
      * The organization-wide baseline: only ORGANIZATION rules and the platform
      * defaults. Null for a personal-account project that has no organization.
      */

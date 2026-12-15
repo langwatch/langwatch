@@ -71,10 +71,12 @@ export class PersonaHomeService {
         organizations.findMemberById({ organizationId, userId }, { id: userId }).catch(() => null),
       ]);
     const planHome = this.planHomeOf(member);
-    const [firstProjectSlug = null] =
-      memberSlugs.length === 0 && manage.permitted
-        ? await projects.findSharedProjectSlugs({ organizationId, limit: 1 }).catch(() => [])
-        : memberSlugs;
+    const reachesEveryProject =
+      memberSlugs.length === 0 &&
+      (manage.permitted || (await this.viewsEveryProject({ organizationId, userId })));
+    const [firstProjectSlug = null] = reachesEveryProject
+      ? await projects.findSharedProjectSlugs({ organizationId, limit: 1 }).catch(() => [])
+      : memberSlugs;
 
     return this.resolver.resolveSafe({
       organizationIntent: intent,
@@ -94,6 +96,27 @@ export class PersonaHomeService {
       // An unread membership is no reason to tell someone they have no team.
       waitingRoom: member ? WAITING_FOR_TEAM_ACCESS_PATH : null,
     });
+  }
+
+  /**
+   * Whether an organization-scoped custom role holding project:view opens every project to them,
+   * though no team or project binding names one.
+   */
+  private async viewsEveryProject({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<boolean> {
+    const decision = await this.peers.permissions
+      .getDecision({
+        userId,
+        permission: "project:view",
+        scope: { tier: "organization", id: organizationId },
+      })
+      .catch(() => ({ permitted: false }));
+    return decision.permitted;
   }
 
   /** The plan page for a Billing-only member (ADR-205), who reaches nothing else; else null. */

@@ -7,7 +7,7 @@ import { useOrganizationHost } from "../model/organization-host.ts";
 import { api } from "./organization-api.ts";
 import { useOrganizationToaster, useShowErrorToast } from "./organization-feedback.ts";
 
-export function useTeamAccessRequest() {
+export function useTeamAccessRequest({ projectSlug }: { projectSlug?: string } = {}) {
   const host = useOrganizationHost();
   const toaster = useOrganizationToaster();
   const showErrorToast = useShowErrorToast();
@@ -20,7 +20,10 @@ export function useTeamAccessRequest() {
 
   const send = async () => {
     try {
-      const { outcome } = await request.mutateAsync({ organizationId });
+      const { outcome } = await request.mutateAsync({
+        organizationId,
+        ...(projectSlug ? { projectSlug } : {}),
+      });
       if (outcome === "sent") {
         toaster.create({
           title: "Access requested",

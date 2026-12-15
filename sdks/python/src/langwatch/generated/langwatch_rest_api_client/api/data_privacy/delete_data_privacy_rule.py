@@ -61,8 +61,9 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: DeleteDataPrivacyRuleBody,
 ) -> Response[DeleteDataPrivacyRuleResponse200]:
-    """Remove the rule at one scope of the organization, so the next scope up applies again. Asks the same
-    permission as writing that rule.
+    """Remove the rule with this scope and personalOnly value. The policy is then resolved again from the
+    remaining rules: removing an organization's personal-only rule leaves its shared rule in force on
+    personal projects. Asks the same permission as writing that rule.
 
     Args:
         body (DeleteDataPrivacyRuleBody):
@@ -91,8 +92,9 @@ def sync(
     client: AuthenticatedClient,
     body: DeleteDataPrivacyRuleBody,
 ) -> DeleteDataPrivacyRuleResponse200 | None:
-    """Remove the rule at one scope of the organization, so the next scope up applies again. Asks the same
-    permission as writing that rule.
+    """Remove the rule with this scope and personalOnly value. The policy is then resolved again from the
+    remaining rules: removing an organization's personal-only rule leaves its shared rule in force on
+    personal projects. Asks the same permission as writing that rule.
 
     Args:
         body (DeleteDataPrivacyRuleBody):
@@ -116,8 +118,9 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: DeleteDataPrivacyRuleBody,
 ) -> Response[DeleteDataPrivacyRuleResponse200]:
-    """Remove the rule at one scope of the organization, so the next scope up applies again. Asks the same
-    permission as writing that rule.
+    """Remove the rule with this scope and personalOnly value. The policy is then resolved again from the
+    remaining rules: removing an organization's personal-only rule leaves its shared rule in force on
+    personal projects. Asks the same permission as writing that rule.
 
     Args:
         body (DeleteDataPrivacyRuleBody):
@@ -144,8 +147,9 @@ async def asyncio(
     client: AuthenticatedClient,
     body: DeleteDataPrivacyRuleBody,
 ) -> DeleteDataPrivacyRuleResponse200 | None:
-    """Remove the rule at one scope of the organization, so the next scope up applies again. Asks the same
-    permission as writing that rule.
+    """Remove the rule with this scope and personalOnly value. The policy is then resolved again from the
+    remaining rules: removing an organization's personal-only rule leaves its shared rule in force on
+    personal projects. Asks the same permission as writing that rule.
 
     Args:
         body (DeleteDataPrivacyRuleBody):

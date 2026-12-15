@@ -474,6 +474,8 @@ export abstract class OrganizationMembershipRepository {
     via: DeveloperAdmissionVia;
     seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
     pending: boolean;
+    /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+    waitsForLite?: boolean;
     /** Where a join request was made, for the Developer admission audit row. */
     origin?: "web" | "cli";
     /** A full seat taken back from the person's hold: its date, and the hold goes. */

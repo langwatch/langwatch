@@ -396,6 +396,31 @@ describe.skipIf(!DB_URL)("Prisma seat requests and access notices", () => {
     });
   });
 
+  describe("when a team access notice is claimed and then delivered", () => {
+    /** @scenario "A second request while the first is still sending waits for its answer" */
+    it("reads a claimed notice as in flight until its delivery is marked", async () => {
+      const day = { organizationId, kind: "team_access" as const, email: "lena@acme.example" };
+      const [stored] = await notices.record({
+        id: `${namespace}-t1`,
+        ...day,
+        name: null,
+        idp: null,
+        idpRefused: false,
+        dayKey: "2026-11-06",
+        at: 10_000,
+      });
+      await notices.markMailed({ ids: [stored!.id], at: 20_000 });
+
+      const [inFlight] = await notices.findForDay({ ...day, dayKey: "2026-11-06" });
+      expect(inFlight).toMatchObject({ mailedAt: 20_000, deliveredAt: null });
+
+      await notices.markDelivered({ id: stored!.id, at: 30_000 });
+      const [delivered] = await notices.findForDay({ ...day, dayKey: "2026-11-06" });
+      expect(delivered?.deliveredAt).toBe(30_000);
+      expect(await notices.findForDay({ ...day, dayKey: "2026-11-07" })).toEqual([]);
+    });
+  });
+
   describe("when a request is approved and asked again while its seat is being given", () => {
     /** @scenario "Asking again while an approval is giving its seat reopens nothing" */
     it("leaves the approval in place, and reopens only once the seat is settled", async () => {

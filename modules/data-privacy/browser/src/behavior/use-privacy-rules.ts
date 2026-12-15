@@ -17,10 +17,13 @@ export type PrivacyRuleTarget = {
   personalOnly: boolean;
 };
 
-/** The snapshot read at the anchor, and how to read it again after a write. */
+/** The snapshot read at the anchor, why it failed, and how to read it again. */
 export function usePrivacySnapshot(anchor: PrivacyAnchor): {
   data: DataPrivacySnapshot | undefined;
   isLoading: boolean;
+  /** The failed read, while no snapshot is held; null otherwise. */
+  error: unknown;
+  retry: () => void;
   invalidate: () => Promise<void>;
 } {
   const utils = dataPrivacyApi.useUtils();
@@ -34,17 +37,22 @@ export function usePrivacySnapshot(anchor: PrivacyAnchor): {
     { organizationId },
     { enabled: anchor.kind === "organization" },
   );
-  if (anchor.kind === "project") {
-    return {
-      data: project.data,
-      isLoading: project.isLoading,
-      invalidate: () => utils.dataPrivacy.getSnapshot.invalidate({ projectId }),
-    };
-  }
+  const read = anchor.kind === "project" ? project : organization;
   return {
-    data: organization.data,
-    isLoading: organization.isLoading,
-    invalidate: () => utils.dataPrivacy.getOrganizationSnapshot.invalidate({ organizationId }),
+    data: read.data,
+    isLoading: read.isLoading,
+    error: read.data === undefined ? (read.error ?? null) : null,
+    retry: () => void read.refetch(),
+    invalidate:
+      anchor.kind === "project"
+        ? () => utils.dataPrivacy.getSnapshot.invalidate({ projectId })
+        : async () => {
+            // Every project inherits the organization rules, so each cached project read is stale.
+            await Promise.all([
+              utils.dataPrivacy.getOrganizationSnapshot.invalidate({ organizationId }),
+              utils.dataPrivacy.getSnapshot.invalidate(),
+            ]);
+          },
   };
 }
 

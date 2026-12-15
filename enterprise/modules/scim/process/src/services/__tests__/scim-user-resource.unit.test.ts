@@ -5,6 +5,7 @@
  */
 import { ScimProtocolError } from "@langwatch/enterprise-scim-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate } from "@langwatch/time";
 import { EmailAlreadyRegisteredError } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -83,7 +84,7 @@ class DirectoryStore {
 
   /** Organization's member removal, over the same memberships the repository reads. */
   members(): ScimMembers {
-    return {
+    return createApiFixture<ScimMembers>({
       deleteMember: vi.fn(async ({ organizationId, userId }) => {
         this.memberships.delete(this.key(organizationId, userId));
       }),
@@ -93,7 +94,7 @@ class DirectoryStore {
       getSettings: vi.fn(async ({ organizationId }: { organizationId: string }) =>
         organizationSettingsFixture({ organizationId }),
       ),
-    };
+    });
   }
 
   live(organizationId: string): ScimUserResourceRecord[] {

@@ -613,6 +613,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     via: DeveloperAdmissionVia;
     seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
     pending: boolean;
+    waitsForLite?: boolean;
     /** Where a join request was made, for the Developer admission audit row. */
     origin?: "web" | "cli";
     seatTakenAt?: Instant;
@@ -637,6 +638,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       role: seat,
       disabledAt: pending ? now : null,
       seatPendingSince: pending ? now : null,
+      seatPendingLite: pending && input.waitsForLite === true,
       fullSeatSince: seatTakenAt ?? null,
       createdAt: now,
       updatedAt: now,
@@ -677,7 +679,8 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
         (row) =>
           row.organizationId === organizationId &&
           row.disabledAt !== null &&
-          (row.seatPendingSince ?? null) !== null,
+          (row.seatPendingSince ?? null) !== null &&
+          row.seatPendingLite !== true,
       )
       .flatMap((row) =>
         row.seatPendingSince
@@ -850,6 +853,7 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
   async admitWaitingMember(input: AdmitWaitingMemberInput): Promise<boolean> {
     const row = this.membershipRow(input);
     if (!row || row.disabledAt === null || row.seatPendingSince == null) return false;
+    if (row.seatPendingLite === true) return false;
     row.role = OrganizationUserRole.MEMBER;
     row.billingOnly = false;
     row.disabledAt = null;
@@ -873,7 +877,10 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
       ? await this.holdsFullSeat({ organizationId: input.organizationId, userId: input.userId })
       : false;
     row.disabledAt = input.disabled ? nowInstant() : null;
-    if (!input.disabled) row.seatPendingSince = null;
+    if (!input.disabled) {
+      row.seatPendingSince = null;
+      row.seatPendingLite = false;
+    }
     this.applySeatTransition({ row, seat: input.seat });
     row.updatedAt = nowInstant();
     if (row.disabledAt) {

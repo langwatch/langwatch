@@ -11,7 +11,12 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
-import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
+import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
+import {
+  createDataPrivacyTestApp,
+  dataPrivacyTestGraph,
+  dataPrivacyTestPlacement,
+} from "./data-privacy.fixture.ts";
 
 const { organizationId, projectId } = dataPrivacyTestGraph;
 const ALICE = "user-alice";
@@ -22,8 +27,10 @@ const RESTRICT_INPUT_TO_ADMINS = {
   categories: { input: { disposition: "restrict" as const, audience: { admins: true } } },
 };
 
-/** Alice manages the organization, which has no project in its directory. */
-async function organizationWithNoProject(): Promise<DataPrivacyApi> {
+/** Alice manages the organization, which has no project in its directory or placements. */
+async function organizationWithNoProject({
+  projectScopes = MemoryDataPrivacyProjectScopeRepository.create({ projects: [] }),
+}: { projectScopes?: MemoryDataPrivacyProjectScopeRepository } = {}): Promise<DataPrivacyApi> {
   const authz = createApiFixture<AuthzApi>({
     hasPermission: async () => true,
     canBatchByIds: async (input: AuthzCanBatchByIdsInput) => ({
@@ -49,6 +56,7 @@ async function organizationWithNoProject(): Promise<DataPrivacyApi> {
       featureFlags: createApiFixture<FeatureFlagApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
     },
+    projectScopes,
   });
 }
 
@@ -80,7 +88,8 @@ describe("given an organization with no project yet", () => {
   describe("when its admin saves an organization rule", () => {
     /** @scenario "An organization admin writes the organization rule before any project exists" */
     it("stores it at the organization and applies it to a project created later", async () => {
-      const app = await organizationWithNoProject();
+      const projectScopes = MemoryDataPrivacyProjectScopeRepository.create({ projects: [] });
+      const app = await organizationWithNoProject({ projectScopes });
 
       const stored = await app.setOrganizationScopeRule({
         organizationId,
@@ -91,6 +100,10 @@ describe("given an organization with no project yet", () => {
       });
 
       expect(stored).toMatchObject({ scopeType: "ORGANIZATION", scopeId: organizationId });
+      await expect(app.getResolvedForProject({ projectId })).rejects.toMatchObject({
+        code: "project_not_found",
+      });
+      projectScopes.place(dataPrivacyTestPlacement());
       const later = await app.getResolvedForProject({ projectId });
       expect(later.categories.input).toMatchObject({
         disposition: "restrict",

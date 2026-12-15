@@ -177,6 +177,7 @@ describe("sendTeamAccessRequestEmail", () => {
       organizationName: "Acme Corp",
       personName: "Lena Lite",
       personEmail: "lena@acme.example",
+      projectSlug: null,
       requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
     });
 
@@ -185,5 +186,26 @@ describe("sendTeamAccessRequestEmail", () => {
     expect(content?.subject).toBe("Lena Lite is waiting for team access in Acme Corp");
     expect(content?.html).toContain("not on any team yet");
     expect(content?.html).toContain("https://app.langwatch.ai/settings/directory?tab=people");
+  });
+
+  describe("when the member asked from a project link they could not open", () => {
+    /** @scenario "A request from a project link names that project to the administrators" */
+    it("names the project and does not say they are on no team", async () => {
+      const mailer = new RecordingMailer();
+
+      await sendTeamAccessRequestEmail({
+        mailer,
+        recipientEmail: "priya@acme.example",
+        organizationName: "Acme Corp",
+        personName: "Lena Lite",
+        personEmail: "lena@acme.example",
+        projectSlug: "billing-bot",
+        requestsUrl: null,
+      });
+
+      const html = mailer.sent[0]?.html ?? "";
+      expect(html).toContain("billing-bot");
+      expect(html).not.toContain("not on any team yet");
+    });
   });
 });

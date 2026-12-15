@@ -140,6 +140,7 @@ export function snapshotWith({
     audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
     effective: resolved(level, entities),
     effectiveTeam: resolved(level, entities),
+    effectiveTeams: {},
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,

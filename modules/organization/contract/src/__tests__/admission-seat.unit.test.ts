@@ -51,7 +51,7 @@ describe("admissionSeat", () => {
           liteSeatFree: false,
           directorySeat: "LITE",
         }),
-      ).toEqual({ role: "EXTERNAL", pending: true });
+      ).toEqual({ role: "EXTERNAL", pending: true, waitsForLite: true });
     });
 
     /** @scenario "A directory group asserting the admin role still takes a free full seat" */

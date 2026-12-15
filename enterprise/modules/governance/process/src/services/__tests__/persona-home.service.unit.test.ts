@@ -81,10 +81,13 @@ function service({
   isSaas = true,
   role,
   unreadMember = false,
+  viewsEveryProject = false,
 }: {
   memberSlugs?: string[];
   orgSlugs?: string[];
   manages?: boolean;
+  /** An organization-wide grant carries project:view, with no team or project binding. */
+  viewsEveryProject?: boolean;
   billingOnly?: boolean;
   isSaas?: boolean;
   role?: OrganizationUserRole;
@@ -93,9 +96,12 @@ function service({
   const findSharedProjectSlugs = vi.fn(async ({ memberUserId }: { memberUserId?: string }) =>
     memberUserId === undefined ? orgSlugs : memberSlugs,
   );
-  const permissions: Pick<AuthzApi, "getDecision"> = {
-    getDecision: async () => ({ permitted: manages, organizationRole: null }),
-  };
+  const permissions = createApiFixture<AuthzApi>({
+    getDecision: async ({ permission }) => ({
+      permitted: permission === "project:view" ? viewsEveryProject : manages,
+      organizationRole: null,
+    }),
+  });
   return {
     findSharedProjectSlugs,
     home: PersonaHomeService.create({
@@ -178,6 +184,15 @@ describe("PersonaHomeService deciding the waiting page", () => {
   it("offers no waiting page when the membership cannot be read", async () => {
     const unread = await service({ unreadMember: true }).home.resolve(args);
     expect(unread.destination).not.toBe("/waiting-for-access");
+  });
+
+  /** @scenario "A member who opens projects through an organization-wide grant lands on a project" */
+  it("lands a member whose organization-wide grant views projects on the first one", async () => {
+    const member = await service({ orgSlugs: ["platform"], viewsEveryProject: true }).home.resolve(
+      args,
+    );
+    expect(member.firstProjectSlug).toBe("platform");
+    expect(member.destination).not.toBe("/waiting-for-access");
   });
 
   it("keeps a member who reaches a project on that project", async () => {

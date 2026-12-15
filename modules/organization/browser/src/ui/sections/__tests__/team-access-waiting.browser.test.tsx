@@ -1,3 +1,8 @@
+import type {
+  TeamAccessContacts,
+  TeamAccessRequestOutcome,
+} from "@langwatch/organization-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -5,17 +10,42 @@ import { page } from "vitest/browser";
 import { renderWithOrganizationHost } from "../../../testing.tsx";
 import { TeamAccessWaiting } from "../team-access-waiting.tsx";
 
+/** The two seat request hooks the waiting dialog calls. */
+type TeamAccessProcedures = {
+  teamAccessContacts: { useQuery: () => { data: TeamAccessContacts } };
+  requestTeamAccess: {
+    useMutation: () => {
+      isPending: boolean;
+      mutateAsync: (input: unknown) => Promise<TeamAccessRequestOutcome>;
+    };
+  };
+};
+
 vi.mock("../../../behavior/organization-api.ts", () => ({
-  api: {
-    seatRequest: {
-      teamAccessContacts: {
-        useQuery: () => ({
-          data: { supportContact: null, administrators: [{ name: "Ada Admin", email: null }] },
-        }),
-      },
-      requestTeamAccess: { useMutation: () => ({ isPending: false, mutateAsync: async () => {} }) },
+  api: createApiFixture<{ seatRequest: TeamAccessProcedures }>(
+    {
+      seatRequest: createApiFixture<TeamAccessProcedures>(
+        {
+          teamAccessContacts: {
+            useQuery: () => ({
+              data: {
+                supportContact: null,
+                administrators: [{ name: "Ada Admin", email: null }],
+              },
+            }),
+          },
+          requestTeamAccess: {
+            useMutation: () => ({
+              isPending: false,
+              mutateAsync: async () => ({ outcome: "sent" }),
+            }),
+          },
+        },
+        "api.seatRequest",
+      ),
     },
-  },
+    "api",
+  ),
 }));
 
 const screenshots = "../../../../../../../.claude/tmp/astra-identity";

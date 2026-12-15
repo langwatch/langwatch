@@ -14,6 +14,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { TeamNotFoundError } from "@langwatch/organization-contract";
 import { LocalFeatureApis } from "@langwatch/process";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
@@ -29,6 +30,8 @@ import { dataPrivacyRest } from "../data-privacy.rest.ts";
 const ORGANIZATION_ID = "organization-1";
 const CREDENTIAL = "organization-credential";
 const EVERY_PERMISSION = ["organization:manage", "team:manage", "project:manage", "project:view"];
+/** The teams the key's organization holds, as the organization door reads them. */
+const ORGANIZATION_TEAMS = new Set(["support", "platform"]);
 
 const RESTRICT_TO_ADMINS = {
   categories: {
@@ -89,7 +92,13 @@ async function world({
         if (!held.has(permission)) throw new ForbiddenError("Missing permission");
         return caller;
       },
-      authorize: ({ permission }) => ({ permitted: held.has(permission), organizationRole: null }),
+      // As the organization door: a team outside the key's organization answers as missing.
+      authorize: ({ permission, target }) => {
+        if (target.tier === "team" && !ORGANIZATION_TEAMS.has(target.id)) {
+          throw new TeamNotFoundError(target.id);
+        }
+        return { permitted: held.has(permission), organizationRole: null };
+      },
     },
   });
   const hono = runtime.mount(dataPrivacyRest.router(), {
@@ -107,8 +116,12 @@ async function world({
     );
     return { status: response.status, body: (await response.json()) as Record<string, any> };
   };
-  const putRule = (scopeType: string, scopeId: string, config: unknown) =>
-    send("/rules", { method: "PUT", body: { scope: { scopeType, scopeId }, config } });
+  const putRule = (
+    scopeType: string,
+    scopeId: string,
+    config: unknown,
+    extra: Record<string, unknown> = {},
+  ) => send("/rules", { method: "PUT", body: { scope: { scopeType, scopeId }, config, ...extra } });
 
   return { send, putRule, application };
 }
@@ -155,13 +168,59 @@ describe("the /api/data-privacy family", () => {
     });
 
     /** @scenario "A rule aimed at another organization's team is refused through the API" */
-    it("refuses a rule aimed at another organization's team", async () => {
-      const { putRule } = await world();
+    it("refuses a rule aimed at another organization's team as team not found", async () => {
+      const { putRule, application } = await world();
 
       const response = await putRule("TEAM", "rival-team", RESTRICT_TO_ADMINS);
 
-      expect(response.status).toBe(400);
-      expect(response.body.code).toBe("data_privacy_scope_outside_organization");
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe("team_not_found");
+      await expect(
+        application.listOrganizationRules({ organizationId: ORGANIZATION_ID }),
+      ).resolves.toEqual([]);
+    });
+
+    /** @scenario "A rule aimed at a team that does not exist is refused through the API" */
+    it("refuses a rule aimed at a missing team as team not found", async () => {
+      const { putRule } = await world();
+
+      const response = await putRule("TEAM", "no-such-team", RESTRICT_TO_ADMINS);
+
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe("team_not_found");
+    });
+
+    /** @scenario "A personal-only rule at a team or project is refused through the API" */
+    it("refuses a personal-only rule at a team or a project and stores nothing", async () => {
+      const { putRule, application } = await world();
+
+      const team = await putRule("TEAM", "support", GRANT_TO_ALL_MEMBERS, { personalOnly: true });
+      const project = await putRule("PROJECT", "helpdesk", GRANT_TO_ALL_MEMBERS, {
+        personalOnly: true,
+      });
+
+      for (const response of [team, project]) {
+        expect(response.status).toBe(422);
+        expect(response.body.code).toBe("validation_error");
+      }
+      await expect(
+        application.listOrganizationRules({ organizationId: ORGANIZATION_ID }),
+      ).resolves.toEqual([]);
+    });
+
+    it("refuses personalOnly nested in the scope instead of beside it", async () => {
+      const { send } = await world();
+
+      const response = await send("/rules", {
+        method: "PUT",
+        body: {
+          scope: { scopeType: "ORGANIZATION", scopeId: ORGANIZATION_ID, personalOnly: true },
+          config: RESTRICT_TO_ADMINS,
+        },
+      });
+
+      expect(response.status).toBe(422);
+      expect(response.body.code).toBe("validation_error");
     });
 
     /** @scenario "An invalid rule is refused through the API" */

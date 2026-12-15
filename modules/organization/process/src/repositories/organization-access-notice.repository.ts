@@ -13,6 +13,8 @@ export type AccessNoticeRow = Readonly<{
   dayKey: string;
   createdAt: number;
   mailedAt: number | null;
+  /** When the mail reached its recipients; mailed but not delivered is a send in flight. */
+  deliveredAt: number | null;
 }>;
 
 /**
@@ -41,4 +43,13 @@ export abstract class OrganizationAccessNoticeRepository {
   abstract countRefusedForDay(input: { organizationId: string; dayKey: string }): Promise<number>;
   /** Clears the mailed mark of a notice whose mail never reached the mailer. */
   abstract releaseMailed(input: { id: string }): Promise<void>;
+  /** Marks a claimed notice's mail as having reached its recipients. */
+  abstract markDelivered(input: { id: string; at: number }): Promise<void>;
+  /** The person's notice of this kind that UTC day, whatever its mail state. */
+  abstract findForDay(input: {
+    organizationId: string;
+    kind: AccessNoticeKind;
+    email: string;
+    dayKey: string;
+  }): Promise<AccessNoticeRow[]>;
 }

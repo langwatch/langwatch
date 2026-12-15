@@ -345,6 +345,8 @@ export const teamAccessRequestProps = z.object({
   organizationName: z.string().min(1),
   personName: z.string().nullable(),
   personEmail: z.string().min(1),
+  /** The project link the member could not open; null when they are on no team yet. */
+  projectSlug: z.string().min(1).nullable(),
   /** The Users page link, or null when the deployment has no public origin to link from. */
   requestsUrl: z.url().nullable(),
 });
@@ -359,15 +361,23 @@ export const teamAccessRequestSubject = ({
 }: TeamAccessRequestProps) =>
   `${personName ?? personEmail} is waiting for team access in ${organizationName}`;
 
+/** Why the member asked: on no team yet, or refused a project link they followed. */
+function teamAccessReason(props: TeamAccessRequestProps): string {
+  const who = personLabel({ name: props.personName, email: props.personEmail });
+  if (props.projectSlug) {
+    return `${who} is a member of ${props.organizationName} and tried to open the project "${props.projectSlug}", which they cannot open. They asked to be added to its team.`;
+  }
+  return `${who} is a member of ${props.organizationName} but is not on any team yet, so they cannot open any project. They asked to be added to a team.`;
+}
+
+/** The mail telling an administrator that a member asked to be added to a team. */
 export const TeamAccessRequestEmail = (props: TeamAccessRequestProps) => (
   <EmailLayout
     preview={teamAccessRequestSubject(props)}
     heading={`${props.personName ?? props.personEmail} is waiting for team access`}
     footNote={recipientNotice}
   >
-    <Paragraph>
-      {`${personLabel({ name: props.personName, email: props.personEmail })} is a member of ${props.organizationName} but is not on any team yet, so they cannot open any project. They asked to be added to a team.`}
-    </Paragraph>
+    <Paragraph>{teamAccessReason(props)}</Paragraph>
     <Paragraph>Add them to a team from the Users page.</Paragraph>
     {props.requestsUrl && <PrimaryButton href={props.requestsUrl}>Open Users</PrimaryButton>}
   </EmailLayout>
@@ -377,7 +387,7 @@ export const teamAccessRequestTemplate = defineTemplate({
   id: "team-access-request",
   title: "A member is waiting for team access",
   sentWhen:
-    "A member who is on no team presses Request access on the waiting page. Sent to the organization's administrators and Billing members, once a day at most per member.",
+    "A member who is on no team, or who follows a link to a project they cannot open, presses Request access. Sent to the organization's administrators, once a day at most per member.",
   schema: teamAccessRequestProps,
   subject: teamAccessRequestSubject,
   Component: TeamAccessRequestEmail,
@@ -387,6 +397,15 @@ export const teamAccessRequestTemplate = defineTemplate({
       organizationName: "Acme Corp",
       personName: "Lena Lite",
       personEmail: "lena@acme.example",
+      projectSlug: null,
+      requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
+    },
+    "a project link the member could not open": {
+      recipientEmail: "priya@acme.example",
+      organizationName: "Acme Corp",
+      personName: "Lena Lite",
+      personEmail: "lena@acme.example",
+      projectSlug: "billing-bot",
       requestsUrl: "https://app.langwatch.ai/settings/directory?tab=people",
     },
     "no public origin to link from": {
@@ -394,11 +413,13 @@ export const teamAccessRequestTemplate = defineTemplate({
       organizationName: "Acme Corp",
       personName: null,
       personEmail: "lena@acme.example",
+      projectSlug: null,
       requestsUrl: null,
     },
   },
 });
 
+/** Renders the team access request mail and sends it to one administrator. */
 export const sendTeamAccessRequestEmail = async ({
   mailer,
   idempotencyKey,

@@ -126,6 +126,25 @@ Feature: A directory or a first single sign-on never takes a full seat the licen
       When the directory creates "waiting@acme.example"
       Then "waiting@acme.example" is held pending with no access to the organization
 
+    # The person waits for a Lite Member seat. The seat hold check gives freed full seats to the
+    # people waiting for one, so it passes over them; an admin who enables them gives them the
+    # Lite Member seat, and promotes them if they need to build.
+    @unit
+    Scenario: A first single sign-on held for a Lite Member seat waits for a Lite Member seat
+      Given the organization's seat for new directory members is Lite
+      And every Lite Member seat the licence covers is in use
+      And the connection admits new arrivals automatically
+      When "lite-waiting@acme.example" signs in through the connection for the first time
+      Then "lite-waiting@acme.example" is held pending, waiting for a Lite Member seat
+
+    @integration
+    Scenario: A freed full seat never goes to a person held for a Lite Member seat
+      Given the organization's seat for new directory members is Lite
+      And "lite-waiting@acme.example" arrived through the directory and is held pending for want of a Lite Member seat
+      When a full member seat frees and the hourly seat hold check runs
+      Then "lite-waiting@acme.example" is still held pending with no access to the organization
+      And the freed full member seat stays free
+
     @unit
     Scenario: A directory group asserting the admin role still takes a free full seat
       Given the organization's seat for new directory members is Lite
@@ -154,6 +173,21 @@ Feature: A directory or a first single sign-on never takes a full seat the licen
       Then I see the seat for new directory members set to Full
       When I choose Lite and save
       Then the organization's seat for new directory members is Lite
+
+    @integration
+    Scenario: A saved seat for new directory members holds without a reread
+      Given I manage an organization whose seat for new directory members is Full
+      When I choose Lite and save
+      Then the page holds Lite as the saved seat even if reading it again fails
+
+    @integration
+    Scenario: A seat for new directory members that could not be read offers Retry
+      Given I manage an organization
+      And the seat for new directory members cannot be read
+      When I open the authentication settings
+      Then I see that the setting could not be read, with Retry
+      When I press Retry
+      Then the setting is read again
 
   Rule: a Lite Member seat holds an organization-wide Viewer grant however the person arrives
 

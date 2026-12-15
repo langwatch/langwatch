@@ -96,6 +96,29 @@ export class PrismaOrganizationAccessNoticeRepository
       data: { mailedAt: null },
     });
   }
+
+  async markDelivered(
+    input: Parameters<OrganizationAccessNoticeRepository["markDelivered"]>[0],
+  ): Promise<void> {
+    await this.prisma.organizationAccessNotice.updateMany({
+      where: { id: input.id },
+      data: { deliveredAt: new Date(input.at) },
+    });
+  }
+
+  async findForDay(
+    input: Parameters<OrganizationAccessNoticeRepository["findForDay"]>[0],
+  ): Promise<AccessNoticeRow[]> {
+    const row = await this.prisma.organizationAccessNotice.findFirst({
+      where: {
+        organizationId: input.organizationId,
+        kind: input.kind,
+        email: input.email,
+        dayKey: input.dayKey,
+      },
+    });
+    return row ? [rowOf(row)] : [];
+  }
 }
 
 /** The stored kind; an unknown value reads as a seat request, as every row did before. */
@@ -115,5 +138,6 @@ function rowOf(row: StoredNotice): AccessNoticeRow {
     dayKey: row.dayKey,
     createdAt: row.createdAt.getTime(),
     mailedAt: row.mailedAt?.getTime() ?? null,
+    deliveredAt: row.deliveredAt?.getTime() ?? null,
   };
 }

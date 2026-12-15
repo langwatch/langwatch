@@ -35,6 +35,7 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
       dayKey: input.dayKey,
       createdAt: input.at,
       mailedAt: null,
+      deliveredAt: null,
     };
     this.rows.push(row);
     return [row];
@@ -69,5 +70,25 @@ export class MemoryOrganizationAccessNoticeRepository implements OrganizationAcc
     for (const [index, row] of this.rows.entries()) {
       if (row.id === input.id) this.rows[index] = { ...row, mailedAt: null };
     }
+  }
+
+  async markDelivered(
+    input: Parameters<OrganizationAccessNoticeRepository["markDelivered"]>[0],
+  ): Promise<void> {
+    for (const [index, row] of this.rows.entries()) {
+      if (row.id === input.id) this.rows[index] = { ...row, deliveredAt: input.at };
+    }
+  }
+
+  async findForDay(
+    input: Parameters<OrganizationAccessNoticeRepository["findForDay"]>[0],
+  ): Promise<AccessNoticeRow[]> {
+    return this.rows.filter(
+      (row) =>
+        row.organizationId === input.organizationId &&
+        row.kind === input.kind &&
+        row.email === input.email &&
+        row.dayKey === input.dayKey,
+    );
   }
 }

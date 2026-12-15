@@ -1138,6 +1138,10 @@ model OrganizationUser {
   /// is waiting for one. Cleared when the membership is enabled.
   seatPendingSince DateTime?
 
+  /// Set with seatPendingSince for a directory arrival the organization lands on a Lite Member
+  /// seat: they wait for a Lite seat, so a freed full seat never admits them.
+  seatPendingLite Boolean @default(false)
+
   @@id([userId, organizationId])
   @@index([organizationId])
   @@index([userId])
@@ -1230,6 +1234,8 @@ model OrganizationAccessNotice {
   createdAt      DateTime  @default(now())
   /// Set once the notice was handed to the mailer; null if a send never started.
   mailedAt       DateTime?
+  /// Set once the mail reached its recipients; a set mailedAt without it is a send in flight.
+  deliveredAt    DateTime?
 
   @@unique([organizationId, kind, email, dayKey])
 }
@@ -1828,6 +1834,10 @@ model ScimToken {
   /// secret, so a dump on its own is inert. Every new row is the latter.
   hashScheme     String       @default("sha256")
   description    String?
+  /// The API key that minted this token, null when a person minted it. A key never
+  /// braids (ADR-201 §2), so a token it minted never adds anyone to a group that
+  /// confers braids:manage. No relation: a revoked key leaves its token's ceiling as it was.
+  mintedByApiKeyId String?
   createdAt      DateTime     @default(now())
   lastUsedAt     DateTime?
 

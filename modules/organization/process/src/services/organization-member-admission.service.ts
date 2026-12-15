@@ -162,6 +162,7 @@ export class OrganizationMemberAdmissionService {
           via: admissionVia(admittedBy),
           seat: decided.role,
           pending: decided.pending,
+          ...(decided.waitsForLite ? { waitsForLite: true } : {}),
           ...(origin === undefined ? {} : { origin }),
           ...(hold ? { seatTakenAt: hold.seatTakenAt } : {}),
           actorUserId: admittedBy?.actor.type === "user" ? admittedBy.actor.id : null,

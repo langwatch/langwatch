@@ -65,7 +65,7 @@ describe("Request access", () => {
 
   describe("given a Lite Member refused for want of a full seat", () => {
     /** @scenario "The Lite Member refusal offers Request access" */
-    it("sends the request with what they were doing and toasts that the admins were told", async () => {
+    it("sends the request with what they were doing and toasts that it was saved", async () => {
       const { host } = renderWithOrganizationHost(
         <RequestAccessAction reason="run_experiments" />,
         liteMember(),
@@ -78,10 +78,11 @@ describe("Request access", () => {
       expect(host.successes).toEqual([
         expect.objectContaining({
           title: "Access requested",
-          description: expect.stringMatching(/admins were told/),
+          description: expect.stringMatching(/request was saved/),
         }),
       ]);
-      expect(screen.queryByText(/admins were told/)).toBeNull();
+      expect(host.successes[0]?.description).not.toMatch(/were told/);
+      expect(screen.queryByText(/request was saved/)).toBeNull();
     });
 
     /** @scenario "A request that could not be sent keeps the button" */

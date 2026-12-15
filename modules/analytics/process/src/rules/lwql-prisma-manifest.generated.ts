@@ -338,6 +338,7 @@ export interface LwqlPrismaRows {
     readonly membershipStamp: "String";
     readonly fullSeatSince: "DateTime?";
     readonly seatPendingSince: "DateTime?";
+    readonly seatPendingLite: "Boolean";
   };
   readonly SeatHold: {
     readonly id: "String";
@@ -386,6 +387,7 @@ export interface LwqlPrismaRows {
     readonly idpRefused: "Boolean";
     readonly createdAt: "DateTime";
     readonly mailedAt: "DateTime?";
+    readonly deliveredAt: "DateTime?";
   };
   readonly Team: {
     readonly id: "String";
@@ -590,6 +592,7 @@ export interface LwqlPrismaRows {
     readonly hashedToken: "String";
     readonly hashScheme: "String";
     readonly description: "String?";
+    readonly mintedByApiKeyId: "String?";
     readonly createdAt: "DateTime";
     readonly lastUsedAt: "DateTime?";
   };

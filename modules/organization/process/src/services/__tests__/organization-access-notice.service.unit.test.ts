@@ -1,6 +1,7 @@
 /**
- * The mail behind seat requests and refused sign-ins (ruling R5).
+ * The mail behind seat requests, refused sign-ins and team access asks (ruling R5).
  * @see modules/organization/specs/seat-requests.feature
+ * @see modules/organization/specs/team-access-waiting.feature
  */
 import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
@@ -26,6 +27,20 @@ function notices() {
     if (outage.bouncing.has(input.recipientEmail)) throw new Error("mailbox unavailable");
     await deliver(input);
   };
+  /** Held open by a test to keep a team access send in flight. */
+  const inFlight: { gate: Promise<void> | null } = { gate: null };
+  const deliverTeamAccess = mail.sendTeamAccessRequest.bind(mail);
+  mail.sendTeamAccessRequest = async (input) => {
+    if (inFlight.gate) await inFlight.gate;
+    if (outage.bouncing.has(input.recipientEmail)) throw new Error("mailbox unavailable");
+    await deliverTeamAccess(input);
+  };
+  /** Runs at each wait of an ask that found another ask's send in flight. */
+  const waits: { onPause: () => void; count: number } = { onPause: () => {}, count: 0 };
+  const administrators = [
+    { userId: "user-ada", email: "ada@acme.example" },
+    { userId: "user-bo", email: "bo@acme.example" },
+  ];
   const service = OrganizationAccessNoticeService.create({
     notices: repository,
     mail,
@@ -39,6 +54,7 @@ function notices() {
           { userId: "user-bill", email: "bill@acme.example" },
         ];
       },
+      teamAccessRecipients: async () => administrators,
       organizationName: async () => "ACME",
       approval: async () => ({ kind: "contact_sales" }),
       findPushTenants: async () => ["project-acme"],
@@ -48,7 +64,18 @@ function notices() {
     now: () => clock.now,
     newId: () => `notice-${++ids}`,
     logger: createTestLogger().logger,
+    pause: async () => {
+      waits.count += 1;
+      waits.onPause();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
   });
+  const askForTeam = () =>
+    service.recordTeamAccessRequest({
+      organizationId: ORGANIZATION_ID,
+      email: "lena@acme.example",
+      name: "Lena",
+    });
   const seatRequest = (email: string) =>
     service.record({
       organizationId: ORGANIZATION_ID,
@@ -58,7 +85,18 @@ function notices() {
       idp: null,
       idpRefused: false,
     });
-  return { clock, mail, outage, push, repository, service, seatRequest };
+  return {
+    askForTeam,
+    clock,
+    inFlight,
+    mail,
+    outage,
+    push,
+    repository,
+    service,
+    seatRequest,
+    waits,
+  };
 }
 
 describe("OrganizationAccessNoticeService", () => {
@@ -190,6 +228,75 @@ describe("OrganizationAccessNoticeService", () => {
         { recorded: false, mailed: false },
       ]);
       expect(mail.seatRequests.map((sent) => sent.recipientEmail)).toEqual(["bill@acme.example"]);
+    });
+  });
+
+  describe("when a team access ask reached one administrator and bounced for the other", () => {
+    /** @scenario "A request that reached only some administrators is retried for the rest" */
+    it("answers sent and mails the one it missed on the next ask that day", async () => {
+      const { askForTeam, mail, outage } = notices();
+      outage.bouncing = new Set(["bo@acme.example"]);
+
+      const first = await askForTeam();
+      outage.bouncing.clear();
+      const second = await askForTeam();
+      const third = await askForTeam();
+
+      expect([first.outcome, second.outcome, third.outcome]).toEqual([
+        "sent",
+        "sent",
+        "already_sent",
+      ]);
+      expect(mail.teamAccessRequests.map((sent) => sent.recipientEmail)).toContain(
+        "bo@acme.example",
+      );
+    });
+  });
+
+  describe("when a second team access ask arrives while the first is still sending", () => {
+    /** @scenario "A second request while the first is still sending waits for its answer" */
+    it("answers already_sent only once the first send reached the administrators", async () => {
+      const { askForTeam, inFlight, waits } = notices();
+      let open = () => {};
+      inFlight.gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const first = askForTeam();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      let secondAnswer: string | null = null;
+      const second = askForTeam().then((answer) => {
+        secondAnswer = answer.outcome;
+        return answer;
+      });
+      waits.onPause = () => {
+        expect(secondAnswer).toBeNull();
+        inFlight.gate = null;
+        open();
+      };
+
+      expect((await first).outcome).toBe("sent");
+      expect((await second).outcome).toBe("already_sent");
+      expect(waits.count).toBeGreaterThan(0);
+    });
+
+    /** @scenario "A second request while the first is still sending waits for its answer" */
+    it("does not answer already_sent when the first send reached nobody", async () => {
+      const { askForTeam, inFlight, outage, waits } = notices();
+      outage.bouncing = new Set(["ada@acme.example", "bo@acme.example"]);
+      let open = () => {};
+      inFlight.gate = new Promise((resolve) => {
+        open = resolve;
+      });
+      const first = askForTeam();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = askForTeam();
+      waits.onPause = () => {
+        inFlight.gate = null;
+        open();
+      };
+
+      expect((await first).outcome).toBe("not_delivered");
+      expect((await second).outcome).toBe("not_delivered");
     });
   });
 

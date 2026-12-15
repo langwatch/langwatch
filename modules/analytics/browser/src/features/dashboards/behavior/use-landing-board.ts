@@ -1,7 +1,7 @@
 /**
  * Opens the member's My dashboard, where `/[project]/dashboards` lands; one who has none gets
- * it made and starred. One who may not make boards (Lite) opens the first board listed. The
- * ref keeps a re-run effect (React strict mode) from making a second.
+ * it made and starred. One who may not make boards (Lite) opens the first board listed, the
+ * project's own first. The ref keeps a re-run effect (strict mode) from making a second.
  */
 
 import { useEffect, useRef } from "react";
@@ -22,7 +22,8 @@ export function useLandingBoard() {
   const { projectSlug, isLoading, loadError } = saved;
   const myId = myDashboardId({ boards: saved.boards, userId });
   const mayCreate = host.hasPermission("analytics:create");
-  const landingId = myId ?? (mayCreate ? void 0 : saved.boards[0]?.id);
+  const firstListed = saved.boards[0]?.id ?? saved.organizationBoards[0]?.id;
+  const landingId = myId ?? (mayCreate ? void 0 : firstListed);
   const { mutate: createBoard } = create;
 
   useEffect(() => {

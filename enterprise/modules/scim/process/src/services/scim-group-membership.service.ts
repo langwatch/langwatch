@@ -171,6 +171,23 @@ export class ScimGroupMembershipService {
     return [...touched];
   }
 
+  /** The people a patch would add to the group: named by an add or a list, not already in it. */
+  async membersAddedByPatch(input: {
+    groupId: string;
+    operations: readonly ScimPatchOperation[];
+  }): Promise<string[]> {
+    const named = new Set<string>();
+    for (const operation of input.operations) {
+      const normalizedOp = operation.op.toLowerCase();
+      const adds =
+        (normalizedOp === "add" && operation.path === "members") || normalizedOp === "replace";
+      if (adds) for (const id of this.membersNamedBy(operation).ids) named.add(id);
+    }
+    if (named.size === 0) return [];
+    const current = new Set(await this.repository.findGroupMemberIds({ groupId: input.groupId }));
+    return [...named].filter((id) => !current.has(id));
+  }
+
   async applyPatch(input: {
     group: ScimGroupRecord;
     organizationId: string;

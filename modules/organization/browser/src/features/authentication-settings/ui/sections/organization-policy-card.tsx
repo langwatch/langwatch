@@ -3,6 +3,7 @@
  * independent of the SSO connection lifecycle. Each rule is its own section.
  * Spec: specs/identity/org-access-cluster.feature
  */
+import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { VStack } from "@langwatch/design-system/primitives";
 
 import { useJoinRequests } from "../../../../behavior/use-join-requests.ts";
@@ -48,6 +49,17 @@ export function OrganizationPolicyCard({
         ssoLive={twoStep.connection.connected}
         onSave={joinRequests.setJoining}
       />
+      {directorySeat.loadFailed && (
+        <Banner
+          status="error"
+          placement="inline"
+          title="Couldn't load the seat for new directory members"
+          action={<BannerAction onClick={directorySeat.retry}>Retry</BannerAction>}
+          data-testid="directory-seat-unloaded"
+        >
+          The setting could not be read. Retry to read it again.
+        </Banner>
+      )}
       {directorySeat.show && (
         <DirectorySeatCard
           key={`directory-seat:${directorySeat.directorySeat}`}

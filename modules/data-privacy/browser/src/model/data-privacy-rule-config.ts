@@ -375,6 +375,26 @@ export function inheritedBaselineForScope({
 }
 
 /**
+ * The team baseline a project rule inherits: the baseline of that project's own team when the
+ * snapshot carries it, else the page's team baseline. A rule picked for another team's project
+ * then shows what that project inherits, not what the page's project does.
+ */
+export function teamBaselineForProject({
+  projectId,
+  projects,
+  effectiveTeams,
+  effectiveTeam,
+}: {
+  projectId: string | undefined;
+  projects: readonly { id: string; teamId: string }[];
+  effectiveTeams: Readonly<Record<string, ResolvedDataPrivacy>>;
+  effectiveTeam: ResolvedDataPrivacy | null;
+}): ResolvedDataPrivacy | null {
+  const teamId = projects.find((project) => project.id === projectId)?.teamId;
+  return (teamId === undefined ? undefined : effectiveTeams[teamId]) ?? effectiveTeam;
+}
+
+/**
  * Reverse of `buildRuleConfig`, for editing: an omitted field shows as
  * "inherit", not a concrete default. The single audience control seeds
  * from the first restrict rule and applies to every restricted item.

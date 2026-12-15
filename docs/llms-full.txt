@@ -72595,7 +72595,18 @@ The same rules can be read and written with an [organization API key](/platform/
 }
 ```
 
-A grant-back is the same request with `"scopeType": "TEAM"` and the team id, and the audience you want, for example `{ "allMembers": true }`. A scope in another organization is refused with `data_privacy_scope_outside_organization`, and one that does not exist with `data_privacy_scope_target_not_found`. A rule written through the API cannot add an API key to an audience; an organization admin does that on the page.
+A grant-back is the same request with `"scopeType": "TEAM"` and the team id, and the audience you want, for example `{ "allMembers": true }`. A rule written through the API cannot add an API key to an audience; an organization admin does that on the page.
+
+`personalOnly: true` selects the separate rule an organization or a department keeps for personal projects. It is refused at a team or a project with `validation_error`. `PUT` replaces, and `DELETE` removes, only the rule with the same scope and `personalOnly` value, so removing a personal-only rule leaves the shared rule at that scope in force on personal projects.
+
+A target outside the key's organization, or one that does not exist, is refused:
+
+| Target | Error |
+|--------|-------|
+| A team that does not exist or belongs to another organization | `team_not_found` (404) |
+| A project the key cannot reach, including one in another organization | `403` forbidden |
+| An organization or department other than the key's own | `data_privacy_scope_outside_organization` |
+| A department that does not exist | `data_privacy_scope_target_not_found` |
 
 ## Boundaries
 

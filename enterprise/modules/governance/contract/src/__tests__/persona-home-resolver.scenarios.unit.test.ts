@@ -69,7 +69,7 @@ describe("given the persona matrix", () => {
   });
 
   describe("when a member reaches no team", () => {
-    /** @scenario "A member who reaches no team lands on the waiting page" */
+    /** @scenario "A member with no project reach lands on the waiting page" */
     it("lands on the waiting page over the intent and a pin, as an override", () => {
       for (const organizationIntent of [null, "AGENT_GOVERNANCE", "LLM_OPS"] as const) {
         const result = personaHomes.resolve({

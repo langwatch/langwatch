@@ -164,11 +164,21 @@ export class DataPrivacySnapshotService {
       organizationId,
       teamId: input.project?.teamId ?? "",
     });
+    const writableTeamIds = new Set([
+      ...available.teams.map((team) => team.id),
+      ...available.projects.map((candidate) => candidate.teamId),
+    ]);
 
     return {
       projectId,
       effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
+      effectiveTeams: Object.fromEntries(
+        [...writableTeamIds].map((teamId) => [
+          teamId,
+          this.baselineCascades({ rows: allRows, organizationId, teamId }).effectiveTeam,
+        ]),
+      ),
       effectiveOrganization: baselines.effectiveOrganization,
       rules,
       available,
@@ -378,6 +388,7 @@ export class DataPrivacySnapshotService {
       projectId: input.projectId,
       effective: input.effective,
       effectiveTeam: null,
+      effectiveTeams: {},
       effectiveOrganization: null,
       rules: [],
       available: {
