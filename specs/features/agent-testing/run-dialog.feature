@@ -253,6 +253,7 @@ Feature: The run dialog
     Then the parameter line reads "locale=de, world=calm"
     And the suggestions of the line offer "world" marked with the agent's name
     And an agent chosen after the chip has its own defaults filled in the same way
+    And a default the line would split or trim, such as "calm,stormy", is left off the line so the run takes it as declared
     But a line the person has typed on is never rewritten
 
   @integration
