@@ -344,7 +344,7 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the sidebar after each change
 
   @integration
-  Scenario: "Star on…" places a board on any area, for me only
+  Scenario: "Star on…" places a board on the areas that matter to it, for me only
     When I open the "⋮" menu of a board in the library or in a sidebar
     Then it offers "Star on…", and a sidebar row offers no "Move to product…"
     And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal

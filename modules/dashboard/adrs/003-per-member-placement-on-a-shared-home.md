@@ -42,7 +42,7 @@ order per organisation and product.
 
 ## Decision
 
-1. **The home stays shared.** (Revised: "Star on…" replaces "Move to product…".) A board's home
+1. **The home stays shared.** (Revised R8; restored by R11.) A board's home
    product is a property of the board, the same for everyone, and every board keeps one
    (ADR-002 decision 8 holds). "Move to product…" still changes it, under the same rules.
 2. **Stars, Add existing and Remove from <area> are per-member overlays on that home.** (Revised:
@@ -116,8 +116,8 @@ several shared homes breaks decision 8, and the per-member form is Add existing 
 
 **Product-prefixed board routes** (`/coding-agents/dashboards/<id>`). Rejected by ADR-002
 decision 4: an address would change on a move and old links would break. Reversed by Revisions
-R4: with "Move to product…" gone, an area address names where the member placed a board, not its
-home, and `/dashboards/<id>`, the Dashboards area's address, never changes.
+R4: an area address names where the member placed a board, not its home, so it survives a move,
+and `/dashboards/<id>`, the Dashboards area's address, never changes.
 
 **A new star table per member and organisation.** Rejected: `DashboardFavourite` already holds
 one star per member and board.

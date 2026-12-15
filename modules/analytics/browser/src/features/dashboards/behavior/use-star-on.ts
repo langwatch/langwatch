@@ -13,7 +13,7 @@ import {
   type AnalyticsScopeGraph,
   isPersonalProject,
 } from "../../../model/analytics-personal-project.ts";
-import { type LibraryBoard, libraryBoardOf } from "../model/organization-library.ts";
+import type { LibraryBoard } from "../model/organization-library.ts";
 import {
   type AllSidebarPlacements,
   isOnSidebar,
@@ -52,19 +52,24 @@ function isPersonalIn({
   return isPersonalProject({ graph, projectId });
 }
 
-/** The projects whose LLM Ops sidebar the member added the board to, named where known. */
+/**
+ * The projects whose LLM Ops sidebar the member added the board to. The scope graph names every
+ * project the member may open, which is every project they could have added it on.
+ */
 function starredOnProjects({
   boardId,
   all,
-  known,
+  graph,
 }: {
   boardId: string;
   all: AllSidebarPlacements;
-  known: readonly DashboardProject[];
+  graph: AnalyticsScopeGraph;
 }): DashboardProject[] {
+  const projects = graph.flatMap(({ teams }) => teams.flatMap((team) => team.projects));
   return all.sidebars.flatMap(({ sidebar, addedIds }) => {
     if (sidebar.area !== "llm-ops" || !addedIds.includes(boardId)) return [];
-    return known.find((project) => project.id === sidebar.projectId) ?? [];
+    const found = projects.find((project) => project.id === sidebar.projectId);
+    return found ? [{ id: found.id, slug: found.slug, name: found.name }] : [];
   });
 }
 
@@ -74,22 +79,15 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const enabled = organizationId !== "";
   const placing = useSidebarPlacements();
   const star = useLibraryStars().starOf(board);
-  const list = analyticsApi.boards.listInOrganization.useQuery({ organizationId }, { enabled });
-  const stores = analyticsApi.boards.storeProjects.useQuery({ organizationId }, { enabled });
   // The host reads the same graph for the project in view, so this asks nothing new.
-  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled });
+  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data ?? [];
   const inView = host.project();
   const userId = host.userId();
-  // The library's and store lists only name the projects a placement points at.
-  const known = [
-    ...(stores.data ?? []),
-    ...(list.data ?? []).map(libraryBoardOf).flatMap((listed) => listed.project ?? []),
-  ];
   const areas = starOnAreas({
     board,
     inView: inView && { id: inView.id, slug: inView.slug, name: inView.name },
-    starredOn: starredOnProjects({ boardId: board.id, all: placing.all, known }),
-    isPersonal: (projectId) => isPersonalIn({ inView, graph: graph.data ?? [], projectId }),
+    starredOn: starredOnProjects({ boardId: board.id, all: placing.all, graph }),
+    isPersonal: (projectId) => isPersonalIn({ inView, graph, projectId }),
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
 

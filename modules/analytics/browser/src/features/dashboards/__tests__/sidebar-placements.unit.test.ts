@@ -284,7 +284,7 @@ describe('"Star on…"', () => {
       ({ label }) => label,
     );
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("lists the products, the board's project, the one in view and any it is on", () => {
     expect(areas({ inView: OPS, starredOn: [BILLING] })).toEqual([
       "Dashboards",
@@ -297,8 +297,8 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
-  it("lists no other project of the organization, and each project once", () => {
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists each project once", () => {
     expect(areas({ inView: SHOP, starredOn: [SHOP] })).toEqual([
       "Dashboards",
       "Coding agents",
@@ -308,7 +308,7 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("never lists a personal project, mine or another member's", () => {
     const inMine = board({ id: "x", project: PERSONAL, openProject: PERSONAL });
     expect(areas({ onBoard: inMine, inView: PERSONAL, starredOn: [THEIRS] })).toEqual([
@@ -319,7 +319,7 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("offers Gateway and Governance only where I may open them", () => {
     expect(areas({ mayOpen: (area) => area === "gateway" })).toEqual([
       "Dashboards",
@@ -329,7 +329,7 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("ticks an area where the board is in my sidebar: its home less a removal, or an addition", () => {
     type Placing = Parameters<typeof isOnSidebar>[0];
     const on = (sidebar: Placing["sidebar"], placements: Placing["placements"] = NONE) =>
@@ -351,7 +351,7 @@ describe('"Star on…"', () => {
     ).toBe(true);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("keeps each project's placements apart from another's and from Coding agents", () => {
     const shop = { area: "llm-ops", projectId: SHOP.id } as const;
     const ops = { area: "llm-ops", projectId: OPS.id } as const;

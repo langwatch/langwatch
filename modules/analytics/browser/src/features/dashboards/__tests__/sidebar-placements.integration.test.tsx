@@ -18,6 +18,8 @@ import { NO_PROCEDURES, renderDashboards } from "./render-dashboards.test-helper
 
 const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 const OPS = { id: "proj-ops", slug: "ops-abc123", name: "Ops" };
+/** A project I may only view, in no store or library list. */
+const BILLING = { id: "proj-billing", slug: "billing-abc123", name: "Billing" };
 const ACME = "org-1";
 const ME = "user-1";
 
@@ -110,12 +112,14 @@ function render({
   refuse = [],
   host = editor(),
   gate,
+  scopeGraph = [],
 }: {
   listed?: readonly ReturnType<typeof board>[];
   placements?: readonly { sidebar: Sidebar; addedIds: string[]; removedIds: string[] }[];
   refuse?: readonly string[];
   host?: StubAnalyticsHost;
   gate?: Gate;
+  scopeGraph?: unknown;
 } = {}) {
   const stored = new Map<string, { sidebar: Sidebar } & Placements>(
     placements.map((placing) => [JSON.stringify(placing.sidebar), structuredClone(placing)]),
@@ -159,8 +163,9 @@ function render({
         return Promise.resolve({ dashboardIds: [] });
       case "boards.getAll":
       case "boards.listStarred":
-      case "organization.getScopeGraph":
         return Promise.resolve([]);
+      case "organization.getScopeGraph":
+        return Promise.resolve(scopeGraph);
       case "boards.sidebarPlacements": {
         const dashboards = {
           sidebar: { area: "dashboards" },
@@ -661,7 +666,7 @@ describe("Remove from <area>", () => {
 describe('"Star on…"', () => {
   const both = ["virtualKeys:view", "governance:view"];
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("lists the products I may open and the board's project, ticked where it is", async () => {
     const { user } = render({ host: editor(both) });
 
@@ -684,7 +689,7 @@ describe('"Star on…"', () => {
     ]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("offers Gateway and Governance only where I may open them", async () => {
     const { user } = render();
 
@@ -693,7 +698,7 @@ describe('"Star on…"', () => {
     expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents", "Shop"]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("adds and removes as Add existing and Remove would, and stars Dashboards", async () => {
     const { user, calls } = render({ host: editor(both) });
     await waitFor(async () => expect(await listedIn("Coding agents")).toEqual(["Team spend"]));
@@ -718,7 +723,32 @@ describe('"Star on…"', () => {
     expect(boardWrites(calls)).toEqual([]);
   });
 
-  /** @scenario '"Star on…" places a board on any area, for me only' */
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists ticked a project I starred it on that no store or library list names", async () => {
+    const { user } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+
+    const ticks = await starOn(user, "Team spend");
+
+    await waitFor(() =>
+      expect(ticks()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Billing", true],
+        ["Shop", false],
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("is offered on a board I may only view", async () => {
     const viewer = new StubAnalyticsHost({
       project: { ...SHOP, hasFirstMessage: true },

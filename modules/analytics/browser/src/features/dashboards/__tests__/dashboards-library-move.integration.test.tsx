@@ -8,6 +8,7 @@ import { toaster } from "@langwatch/design-system/toaster";
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { ProductDashboardsSection } from "../ui/sections/product-dashboards-section.tsx";
 import { inputsTo, renderLibrary, row, SHOP } from "./dashboards-library.test-helpers.tsx";
 
 afterEach(() => {
@@ -57,10 +58,56 @@ describe("the Dashboards library's move", () => {
         ]),
       );
       expect(await screen.findByText('Moved "Shared board" to Gateway')).toBeVisible();
-      const row = (await screen.findByRole("link", { name: "Shared board" })).closest("tr");
-      await waitFor(() => expect(within(row as HTMLElement).getByText("Gateway")).toBeVisible());
+      const boardRow = (await screen.findByRole("link", { name: "Shared board" })).closest("tr");
+      await waitFor(() =>
+        expect(within(boardRow as HTMLElement).getByText("Gateway")).toBeVisible(),
+      );
       await user.click(screen.getByRole("button", { name: "Open" }));
       expect(host.navigations).toEqual(["/dashboards/board-shared"]);
+    });
+
+    /** @scenario "Move an Organization board to Gateway" */
+    it("lists it in the Gateway sidebar at once, as the library shows it", async () => {
+      const { user } = renderLibrary({
+        listed: [SHARED],
+        besides: (
+          <div data-testid="Gateway sidebar">
+            <ProductDashboardsSection product="gateway" />
+          </div>
+        ),
+      });
+      const gateway = within(screen.getByTestId("Gateway sidebar"));
+      await screen.findByRole("link", { name: "Shared board" });
+      expect(gateway.queryByRole("link", { name: "Shared board" })).toBeNull();
+
+      const dialog = await openMoveDialog({ user, name: "Shared board" });
+      await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
+      await user.click(dialog.getByRole("button", { name: "Move" }));
+
+      expect(await gateway.findByRole("link", { name: "Shared board" })).toBeVisible();
+    });
+
+    /** @scenario "A failed read or write says so, and never reads as deleted" */
+    it("keeps the dialog open and says the board was not moved when the server refuses", async () => {
+      const { host, calls, user } = renderLibrary({
+        listed: [SHARED],
+        answers: { "boards.move": new Error("refused") },
+      });
+
+      const dialog = await openMoveDialog({ user, name: "Shared board" });
+      await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
+      await user.click(dialog.getByRole("button", { name: "Move" }));
+
+      await waitFor(() =>
+        expect(host.failures.map((failure) => failure.fallbackTitle)).toEqual([
+          "Couldn't move the dashboard",
+        ]),
+      );
+      expect(inputsTo(calls, "boards.move")).toHaveLength(1);
+      expect(screen.getByRole("dialog")).toBeVisible();
+      expect(dialog.getByRole("radio", { name: /Gateway/ })).toBeChecked();
+      expect(screen.queryByText('Moved "Shared board" to Gateway')).toBeNull();
+      expect(host.successes).toEqual([]);
     });
   });
 

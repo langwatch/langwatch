@@ -11,6 +11,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  ALPHA,
   IN_VIEW,
   inputsTo,
   PERSONAL,
@@ -118,16 +119,23 @@ describe("the Dashboards library's board edits", () => {
     });
   });
 
-  describe("given my personal project is one I may store a board in, though not in view", () => {
-    /** @scenario '"Star on…" places a board on any area, for me only' */
-    it('lists no personal project under "Star on…", only the projects I read', async () => {
-      const { user } = renderLibrary({ storeProjects: [IN_VIEW, PERSONAL] });
+  describe("given I starred a board on my personal project and on Alpha", () => {
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it('lists no personal project under "Star on…", though the board is on mine', async () => {
+      const on = (projectId: string) => ({
+        sidebar: { area: "llm-ops", projectId },
+        addedIds: ["board-shop"],
+        removedIds: [],
+      });
+      const { user } = renderLibrary({
+        answers: { "boards.sidebarPlacements": { sidebars: [on(PERSONAL.id), on(ALPHA.id)] } },
+      });
 
       await user.click(await screen.findByRole("button", { name: "Actions for Shop board" }));
       await user.click(await screen.findByRole("menuitem", { name: "Star on…" }));
-      const areas = (await screen.findAllByRole("menuitemcheckbox")).map(
-        (item) => item.textContent,
-      );
+      // Alpha shows once the placements and the scope graph have both answered.
+      await screen.findByRole("menuitemcheckbox", { name: ALPHA.name });
+      const areas = screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent);
 
       expect(areas).toContain(IN_VIEW.name);
       expect(areas).not.toContain(PERSONAL.name);
