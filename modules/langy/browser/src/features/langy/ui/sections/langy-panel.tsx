@@ -1,53 +1,28 @@
 import { useUiDeployment } from "@langwatch/browser-host/capabilities";
 import { IsolatedErrorBoundary } from "@langwatch/browser-host/isolated-error-boundary";
-import { Kbd } from "@langwatch/design-system/kbd";
 import { LangyMarkGradientDefs } from "@langwatch/design-system/langy-mark";
-import { Menu } from "@langwatch/design-system/menu";
-import {
-  Box,
-  HStack,
-  IconButton,
-  Separator,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
-import { Tooltip } from "@langwatch/design-system/tooltip";
-import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
+import { VStack } from "@langwatch/design-system/primitives";
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
 import { FrontendFlags, NOT_TARGETED } from "@langwatch/feature-flag-contract";
+import { LANGY_CONVERSATION_VISIBILITY, type LangyKickoffBrief } from "@langwatch/langy-contract";
 import { findGuidedKickoffParts } from "@langwatch/onboarding-contract";
-import {
-  AppWindow,
-  Braces,
-  Check,
-  History,
-  LayoutGrid,
-  type LucideIcon,
-  Minus,
-  MoreHorizontal,
-  PanelLeftOpen,
-  PanelRight,
-  PictureInPicture2,
-  Square,
-  SquarePen,
-  Waves,
-} from "lucide-react";
-import { Profiler, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Profiler, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   attachedContextToChip,
-  type LangyPanelEffect,
-  type LangyPanelMode,
   selectConversationOpenIn,
   useLangyStore,
 } from "../../../../behavior/langy.store.ts";
 import { useGlobalLangyShortcut } from "../../../../behavior/use-global-langy-shortcut.ts";
-import { useLangyDevMode } from "../../../../behavior/use-langy-dev-mode.ts";
 import { useLangyTurnSignals } from "../../../../behavior/use-langy-turn-signals.ts";
 import { useOrganizationTeamProject } from "../../../../behavior/use-organization-team-project.ts";
 import { useScrolledFromTop } from "../../../../behavior/use-scrolled-from-top.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
 import { LangyContextTargetLayer } from "../../../../ui/sections/langy-context-target-layer.tsx";
+import {
+  selectHasQueuedForNewChat,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import { useLangyImageUpload } from "../../../composer/behavior/use-langy-image-attach.ts";
 import { mergeContextChips } from "../../../context-target/behavior/langy-context-chips.ts";
 import { removeContextChip } from "../../../context-target/behavior/langy-context-target.store.ts";
@@ -114,6 +89,11 @@ import {
   useLangyQueuedFollowUp,
 } from "../../behavior/panel/use-langy-queued-follow-up.ts";
 import {
+  type LangyTeamPanel,
+  langyConversationHold,
+  useLangyTeamPanel,
+} from "../../behavior/panel/use-langy-team-panel.ts";
+import {
   useLangyGithubRedrive,
   useLangyOutlivedTurnError,
   useLangyTurnFailure,
@@ -125,14 +105,15 @@ import { useLangyStickToBottom } from "../../behavior/use-langy-stick-to-bottom.
 import { useLangyWarmWorker } from "../../behavior/use-langy-warm-worker.ts";
 import { LangyExternalLinkDialog } from "../elements/langy-external-link-dialog.tsx";
 import { LangyMakeDefaultDialog } from "../elements/langy-make-default-dialog.tsx";
-import { AnimatedConversationTitle } from "./animated-conversation-title.tsx";
+import { LangyTeamChip, LangyTeamMarker } from "../elements/langy-team-marker.tsx";
 import { Composer } from "./composer.tsx";
 import { LangyDevDrawer } from "./langy-dev-drawer.tsx";
 import { LangyLauncher } from "./langy-launcher.tsx";
-import { LangyNotificationsMenuGroup } from "./langy-notifications-menu-group.tsx";
 import type { ProposalHandlers } from "./langy-proposal-card.tsx";
 import { LangySendProvider } from "./langy-send-context.tsx";
+import { LangyClosedTeamChat } from "./panel/langy-closed-team-chat.tsx";
 import {
+  type LangyColumnState,
   LangyConversationBody,
   LangyConversationScroller,
   LangyTranscript,
@@ -142,6 +123,7 @@ import {
   LangyPanelFrame,
   LangyPeekControl,
 } from "./panel/langy-panel-frame.tsx";
+import { LangyPanelHeader } from "./panel/langy-panel-header.tsx";
 import {
   LangyComposerNotice,
   LangyComposerSlot,
@@ -163,6 +145,7 @@ import {
   waitingCardsAnchor,
 } from "./panel/langy-panel-view.tsx";
 import { LangyQueuedMessages } from "./panel/langy-queued-messages.tsx";
+import { LangyReadOnlyTeamChat } from "./panel/langy-read-only-team-chat.tsx";
 import {
   useLangyCodeAccessReAsk,
   useLangyProposalApply,
@@ -211,6 +194,46 @@ export function LangySidecar({ proposalHandlersRef, actionHandlersRef }: LangySi
       />
     </>
   );
+}
+
+/**
+ * A guided conversation tells its pull request as a sentence before the proposal and as one
+ * card after the closing line; the progress receipt and the feedback ask stay out of the way.
+ */
+function guidedConversationOf(messages: Parameters<typeof isGuidedConversation>[0]) {
+  const conversation = isGuidedConversation(messages);
+  return {
+    conversation,
+    inProgress: conversation && guidedPathInProgress(messages),
+    pullRequest: conversation ? guidedPullRequestFromMessages(messages) : null,
+  };
+}
+
+/**
+ * Before the kickoff message exists: in progress while the tour runs, settled once it ended and
+ * the kickoff only waits to send.
+ */
+function guidedTourCardOf({
+  tourRunning,
+  pendingKickoff,
+  organizationId,
+}: {
+  tourRunning: boolean;
+  pendingKickoff: LangyKickoffBrief | null;
+  organizationId: string | undefined;
+}): LangyColumnState["tourCard"] {
+  if (!tourRunning && !pendingKickoff) return null;
+  return {
+    kickoff: findGuidedKickoffParts(pendingKickoff?.parts)[0] ?? null,
+    organizationId: organizationId ?? null,
+  };
+}
+
+/** Draws the marker `useLangyTeamPanel` decided on. */
+function headerTeamMarker({ team }: { team: LangyTeamPanel }): React.ReactNode {
+  if (team.marker === "chip") return <LangyTeamChip />;
+  if (team.marker !== "members") return null;
+  return <LangyTeamMarker members={team.members} currentUserId={team.currentUserId} />;
 }
 
 /**
@@ -300,7 +323,17 @@ function LangyPanel({
   });
 
   const list = useLangyConversationList();
-  const history = useLangyMessages(activeConversationId);
+  const team = useLangyTeamPanel({
+    conversations: list.items,
+    activeConversationId,
+  });
+  const { isClosed } = team;
+  const { holdsConversation, messagesConversationId } = langyConversationHold({
+    team,
+    activeConversationId,
+    engineMessageCount: engine.messages.length,
+  });
+  const history = useLangyMessages(messagesConversationId);
   useFollowConversationModel({
     activeConversationId,
     conversationLastModel: history.lastModel,
@@ -354,13 +387,16 @@ function LangyPanel({
   // One SSE subscription keeps the recents list and the open conversation fresh.
   useLangyFreshness(activeConversationId);
 
+  // A first message held for the team answer shows in the thread, not behind the empty state.
+  const hasQueuedFirstMessage =
+    useLangyMessageQueue(selectHasQueuedForNewChat) && !activeConversationId;
   const flags = langyColumnFlags({
     hasActiveConversation: !!activeConversationId,
     messageCount: engine.messages.length,
-    hasPendingPrompt: !!pendingPrompt,
+    hasPendingPrompt: !!pendingPrompt || hasQueuedFirstMessage,
     isBusy,
     turnActive,
-    isLoadingHistory: history.isLoading,
+    isLoadingHistory: history.isLoading || holdsConversation,
     isUnconfirmed: historyError.isUnconfirmed,
     historyError: historyError.presentation,
   });
@@ -398,6 +434,7 @@ function LangyPanel({
     pendingConversationId,
     modelOverride: model.modelOverride,
     chips: allContextChips,
+    visibility: team.draftVisibility,
   });
 
   const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef: refs.lastSentTextRef });
@@ -425,6 +462,7 @@ function LangyPanel({
   const send = useLangyPanelSend({
     projectId,
     isBusy,
+    holdsFirstMessage: team.holdsFirstMessage,
     latestAssistantMessageId: latestAssistant(engine.messages)?.id,
     lastSentTextRef: refs.lastSentTextRef,
     resetRecovery: failure.recovery.reset,
@@ -434,6 +472,7 @@ function LangyPanel({
   const queue = useLangyQueuedFollowUp({
     projectId,
     isBusy,
+    holdsFirstMessage: team.holdsFirstMessage,
     failed: !!failure.turnError,
     recovering: failure.recovery.isRecovering || failure.recovery.willAutoRecover,
     send,
@@ -450,6 +489,7 @@ function LangyPanel({
   const navigation = useLangyConversationNavigation({
     projectId,
     isBusy,
+    holdsFirstMessage: team.holdsFirstMessage,
     modelQueriesSettled: model.modelQueriesSettled,
     langyNeedsModel: model.langyNeedsModel,
     send,
@@ -529,16 +569,7 @@ function LangyPanel({
     retryTurn: failure.retryTurn,
   });
 
-  // A guided conversation tells its pull request as a sentence before the proposal and as one
-  // card after the closing line; the progress receipt and the feedback ask stay out of the way.
-  const guided = useMemo(() => {
-    const conversation = isGuidedConversation(view.displayMessages);
-    return {
-      conversation,
-      inProgress: conversation && guidedPathInProgress(view.displayMessages),
-      pullRequest: conversation ? guidedPullRequestFromMessages(view.displayMessages) : null,
-    };
-  }, [view.displayMessages]);
+  const guided = useMemo(() => guidedConversationOf(view.displayMessages), [view.displayMessages]);
 
   const live = !view.timeTravel;
   const transcript = (
@@ -582,7 +613,12 @@ function LangyPanel({
       queuedPrompt={live ? pendingPrompt : null}
       workingLine={null}
       queuedMessages={
-        <LangyQueuedMessages live={live} paused={queue.paused} onSendNow={queue.sendNow} />
+        <LangyQueuedMessages
+          live={live}
+          paused={queue.paused}
+          canSendNow={queue.canSendNow}
+          onSendNow={queue.sendNow}
+        />
       }
     />
   );
@@ -644,14 +680,16 @@ function LangyPanel({
           >
             {/* A render crash draws inside the panel frame, never white-screening the host. */}
             <IsolatedErrorBoundary scope="Langy hit a snag" resetKeys={[activeConversationId]}>
-              <PanelHeader
+              <LangyPanelHeader
                 conversationTitle={facts.title ?? opening?.title ?? null}
+                teamMarker={headerTeamMarker({ team })}
                 workspaceChip={
                   <LangyWorkspaceChipSlot
                     projectId={projectId}
                     conversationId={activeConversationId}
                   />
                 }
+                canTeam={team.canTeam}
                 onNewChat={navigation.newChat}
                 onClose={() => {
                   failure.setReconnectCodex(false);
@@ -660,16 +698,16 @@ function LangyPanel({
                 // Beside a drawer, the drawer owns the only close affordance on screen.
                 historyOpen={historyOpen}
                 onToggleHistory={() => setHistoryOpen((open) => !open)}
-                devMode={inspector.devMode}
                 devDrawerOpen={inspector.open}
                 onToggleDevDrawer={inspector.toggle}
               />
               {/* HISTORY IS A PLACE: the recents list takes the whole body, composer included. */}
-              {historyOpen ? (
+              {historyOpen && (
                 <RecentChatsView
                   conversations={list.items}
                   isLoading={list.isLoading}
                   hasError={list.isError}
+                  team={team}
                   activeConversationId={activeConversationId}
                   onSelect={navigation.select}
                   onDelete={(id) => void navigation.remove(id)}
@@ -677,7 +715,16 @@ function LangyPanel({
                   onBack={() => setHistoryOpen(false)}
                   compact={!floating}
                 />
-              ) : (
+              )}
+              {!historyOpen && isClosed && (
+                <LangyClosedTeamChat
+                  floating={floating}
+                  onStartPrivate={() =>
+                    navigation.newChat({ visibility: LANGY_CONVERSATION_VISIBILITY.PRIVATE })
+                  }
+                />
+              )}
+              {!historyOpen && !isClosed && (
                 <>
                   <LangyConversationScroller
                     floating={floating}
@@ -707,15 +754,12 @@ function LangyPanel({
                         onHistoryErrorAction: history.refetch,
                         restoringMessageCount: facts.restoringMessageCount,
                         pendingPrompt,
-                        // Before the kickoff message exists: in progress while the tour runs,
-                        // settled once it ended and the kickoff only waits to send.
-                        tourCard:
-                          guidedTourRunning || pendingKickoff
-                            ? {
-                                kickoff: findGuidedKickoffParts(pendingKickoff?.parts)[0] ?? null,
-                                organizationId: organizationId ?? null,
-                              }
-                            : null,
+                        hasQueuedFirstMessage,
+                        tourCard: guidedTourCardOf({
+                          tourRunning: guidedTourRunning,
+                          pendingKickoff,
+                          organizationId,
+                        }),
                         tourRunning: guidedTourRunning,
                         onPutOffModelPrompt: () => {
                           useLangyStore.getState().consumePendingKickoff();
@@ -765,8 +809,16 @@ function LangyPanel({
                   {view.timeTravel && (
                     <LangyTimeTravelVeil floating={floating} atMs={view.timeTravel.atMs} />
                   )}
+                  {team.isReadOnly && (
+                    <LangyReadOnlyTeamChat
+                      floating={floating}
+                      onStartTeam={() =>
+                        navigation.newChat({ visibility: LANGY_CONVERSATION_VISIBILITY.TEAM })
+                      }
+                    />
+                  )}
                   {/* The composer reads the turn phase straight from the store (ADR-078). */}
-                  <LangyComposerSlot inert={!live}>
+                  <LangyComposerSlot inert={!live} held={holdsConversation || team.isReadOnly}>
                     <Composer
                       model={model.modelOverride}
                       modelOptions={model.modelOptions}
@@ -796,302 +848,5 @@ function LangyPanel({
         </LangyPanelFrame>
       </LangySendProvider>
     </Profiler>
-  );
-}
-
-function PanelHeader({
-  conversationTitle,
-  workspaceChip,
-  onNewChat,
-  onClose,
-  historyOpen,
-  onToggleHistory,
-  devMode: _devMode,
-  devDrawerOpen,
-  onToggleDevDrawer,
-}: {
-  /** The conversation's GENERATED title, or null while it has none yet. */
-  conversationTitle: string | null;
-  /** The shared folder chip (ADR-129), which renders nothing while none is. */
-  workspaceChip?: ReactNode;
-  onNewChat: () => void;
-  onClose: () => void;
-  /** The recents list has taken over the panel body. */
-  historyOpen: boolean;
-  onToggleHistory: () => void;
-  /** Developer mode is on, so the inspector's control earns its place. */
-  devMode: boolean;
-  devDrawerOpen: boolean;
-  onToggleDevDrawer: () => void;
-}) {
-  const panelMode = useLangyStore((s) => s.panelMode);
-  const setPanelMode = useLangyStore((s) => s.setPanelMode);
-  return (
-    <>
-      {/* One line, a chat app's header not a masthead. Identity leads as a label, not a control,
-          truncating so it can never shove the rail off the edge. Minimise sits behind a divider
-          so it is unmistakably the last control.
-          Spec: platform/app/specs/langy/langy-panel-header.feature */}
-      <HStack
-        paddingTop="13px"
-        paddingBottom="2.5"
-        paddingLeft="3"
-        paddingRight="2.5"
-        gap={1}
-        flexShrink={0}
-      >
-        <Box
-          flex={1}
-          minWidth={0}
-          textStyle="sm"
-          fontWeight="600"
-          letterSpacing="-0.01em"
-          lineHeight="1.25"
-          color="fg"
-          whiteSpace="nowrap"
-          overflow="hidden"
-          textOverflow="ellipsis"
-        >
-          {conversationTitle ? <AnimatedConversationTitle title={conversationTitle} /> : "Langy"}
-        </Box>
-
-        {workspaceChip}
-
-        <HStack gap={0.5} flexShrink={0}>
-          <Tooltip content="New chat" positioning={{ placement: "bottom" }}>
-            <IconButton
-              size="xs"
-              variant="ghost"
-              aria-label="New chat"
-              color="fg.muted"
-              onClick={onNewChat}
-            >
-              <SquarePen size={15} />
-            </IconButton>
-          </Tooltip>
-
-          {/* History is a PLACE, not a menu: this swaps the panel body to the
-              full-height recents list and back (see RecentChatsView). It stays
-              a toggle rather than a one-way trip so the same control that took
-              you there brings you back. */}
-          <Tooltip
-            content={historyOpen ? "Back to chat" : "Recent chats"}
-            positioning={{ placement: "bottom" }}
-          >
-            <IconButton
-              size="xs"
-              variant="ghost"
-              aria-label="Recent chats"
-              aria-pressed={historyOpen}
-              color={historyOpen ? "orange.fg" : "fg.muted"}
-              onClick={onToggleHistory}
-            >
-              <History size={15} />
-            </IconButton>
-          </Tooltip>
-
-          {/* One-click layout toggle, present in BOTH modes: floating offers
-              "Dock to side", docked offers "Float" (the reverse). The overflow
-              menu still lists both explicitly. */}
-          {panelMode === "floating" ? (
-            <Tooltip content="Dock to side" positioning={{ placement: "bottom" }}>
-              <IconButton
-                size="xs"
-                variant="ghost"
-                aria-label="Dock to the side"
-                color="fg.muted"
-                onClick={() => setPanelMode("sidebar")}
-              >
-                <PanelRight size={15} />
-              </IconButton>
-            </Tooltip>
-          ) : (
-            <Tooltip content="Float" positioning={{ placement: "bottom" }}>
-              <IconButton
-                size="xs"
-                variant="ghost"
-                aria-label="Float the panel"
-                color="fg.muted"
-                onClick={() => setPanelMode("floating")}
-              >
-                <PictureInPicture2 size={15} />
-              </IconButton>
-            </Tooltip>
-          )}
-
-          <LangyOverflowMenu devDrawerOpen={devDrawerOpen} onToggleDevDrawer={onToggleDevDrawer} />
-
-          {/* Says "minimise" since the panel stays mounted and sinks to a header sliver. */}
-          <>
-            <Box width="1px" alignSelf="stretch" marginY="1" marginX="3px" background="border" />
-
-            <Tooltip
-              content={
-                <HStack gap={2}>
-                  <Text>Minimise</Text>
-                  <HStack gap={1}>
-                    <Kbd>⌘</Kbd>
-                    <Kbd>I</Kbd>
-                  </HStack>
-                </HStack>
-              }
-              positioning={{ placement: "bottom" }}
-            >
-              <IconButton
-                size="xs"
-                variant="ghost"
-                aria-label="Minimise Langy"
-                color="fg.muted"
-                onClick={onClose}
-              >
-                <Minus size={15} />
-              </IconButton>
-            </Tooltip>
-          </>
-        </HStack>
-      </HStack>
-      <Separator />
-    </>
-  );
-}
-
-/**
- * The header's overflow — one `⋯` for everything that is a SETTING rather than an
- * action you take mid-conversation.
- */
-function LangyOverflowMenu({
-  devDrawerOpen,
-  onToggleDevDrawer,
-}: {
-  devDrawerOpen: boolean;
-  onToggleDevDrawer: () => void;
-}) {
-  const panelMode = useLangyStore((s) => s.panelMode);
-  const setPanelMode = useLangyStore((s) => s.setPanelMode);
-  const panelEffect = useLangyStore((s) => s.panelEffect);
-  const setPanelEffect = useLangyStore((s) => s.setPanelEffect);
-  const [devMode, setDevMode] = useLangyDevMode();
-  const cardGalleryOpen = useLangyStore((s) => s.cardGalleryOpen);
-  const toggleCardGallery = useLangyStore((s) => s.toggleCardGallery);
-  const layouts: { mode: LangyPanelMode; label: string; icon: LucideIcon }[] = [
-    { mode: "floating", label: "Floating", icon: AppWindow },
-    { mode: "sidebar", label: "Sidebar", icon: PanelRight },
-  ];
-  // Interim design-comparison switch for the panel's look — see LangyWave.
-  // Applies to both layouts (the fold's motion driver is shared).
-  const effects: {
-    effect: LangyPanelEffect;
-    label: string;
-    icon: LucideIcon;
-  }[] = [
-    { effect: "fold", label: "Fold", icon: Waves },
-    { effect: "plain", label: "Plain", icon: Square },
-  ];
-  return (
-    <Menu.Root positioning={{ placement: "bottom-end" }}>
-      {/* TriggerAnchor is load-bearing: Tooltip and Menu.Trigger are both `asChild` and would
-          clone their `id` onto the same node, breaking Zag's id-based anchor lookup. The span
-          gives each clone its own node, as the recents view's row menus already do. */}
-      <Tooltip content="More" positioning={{ placement: "bottom" }}>
-        <TriggerAnchor>
-          <Menu.Trigger asChild>
-            <IconButton size="xs" variant="ghost" aria-label="More Langy options" color="fg.muted">
-              <MoreHorizontal size={15} />
-            </IconButton>
-          </Menu.Trigger>
-        </TriggerAnchor>
-      </Tooltip>
-      <Menu.Content minWidth="200px">
-        {layouts.map(({ mode, label, icon: Icon }) => (
-          <Menu.Item key={mode} value={mode} onClick={() => setPanelMode(mode)}>
-            <HStack gap={2.5} width="full">
-              <Icon size={14} />
-              <Text textStyle="sm" flex={1}>
-                {label}
-              </Text>
-              {panelMode === mode ? (
-                <Box color="orange.fg">
-                  <Check size={13} />
-                </Box>
-              ) : null}
-            </HStack>
-          </Menu.Item>
-        ))}
-        <Menu.Separator />
-        <Menu.ItemGroup title="Panel effect">
-          {effects.map(({ effect, label, icon: Icon }) => (
-            <Menu.Item
-              key={effect}
-              value={`effect-${effect}`}
-              onClick={() => setPanelEffect(effect)}
-            >
-              <HStack gap={2.5} width="full">
-                <Icon size={14} />
-                <Text textStyle="sm" flex={1}>
-                  {label}
-                </Text>
-                {panelEffect === effect ? (
-                  <Box color="orange.fg">
-                    <Check size={13} />
-                  </Box>
-                ) : null}
-              </HStack>
-            </Menu.Item>
-          ))}
-        </Menu.ItemGroup>
-        <Menu.Separator />
-        <LangyNotificationsMenuGroup />
-        <Menu.Separator />
-        <Menu.Item value="dev-mode" onClick={() => setDevMode(!devMode)}>
-          <HStack gap={2.5} width="full">
-            <Braces size={14} />
-            <Text textStyle="sm" flex={1}>
-              Developer mode
-            </Text>
-            {devMode ? (
-              <Box color="orange.fg">
-                <Check size={13} />
-              </Box>
-            ) : null}
-          </HStack>
-        </Menu.Item>
-        {/* The inspector had its own button on the header rail, which spent it
-            on a surface only a developer opens — and only while already in
-            developer mode. It belongs with the other developer affordances. */}
-        {devMode ? (
-          <Menu.Item value="inspector" onClick={onToggleDevDrawer}>
-            <HStack gap={2.5} width="full">
-              <PanelLeftOpen size={14} />
-              <Text textStyle="sm" flex={1}>
-                Inspector
-              </Text>
-              {devDrawerOpen ? (
-                <Box color="orange.fg">
-                  <Check size={13} />
-                </Box>
-              ) : null}
-            </HStack>
-          </Menu.Item>
-        ) : null}
-        {/* Offered only once you are ALREADY in developer mode — the gallery is
-            a debugging lens, not a feature, and it has no business appearing in
-            a normal user's menu. */}
-        {devMode ? (
-          <Menu.Item value="card-gallery" onClick={toggleCardGallery}>
-            <HStack gap={2.5} width="full">
-              <LayoutGrid size={14} />
-              <Text textStyle="sm" flex={1}>
-                Card gallery
-              </Text>
-              {cardGalleryOpen ? (
-                <Box color="orange.fg">
-                  <Check size={13} />
-                </Box>
-              ) : null}
-            </HStack>
-          </Menu.Item>
-        ) : null}
-      </Menu.Content>
-    </Menu.Root>
   );
 }

@@ -19,6 +19,8 @@ export type LangyConversationListItem = {
   isOwn: boolean;
   /** Whether the person started it in the panel, or a module started it for them as a run. */
   origin: LangyConversationOrigin;
+  /** `team`: the project's team reads and writes it; `private`: its owner alone (ADR-232). */
+  visibility: LangyConversationVisibility;
   /** `closed`: a team conversation its starter no longer belongs to; title only, no messages. */
   access: LangyConversationAccess;
   lastActivityAt: Instant;

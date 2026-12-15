@@ -279,12 +279,15 @@ describe("given split slots shared by long spans", () => {
     });
     const { clear, splitModel } = setup({ slots, turns: turnsOf({ slowMs: 10_000 }, 40) });
 
-    const first = clear([filler(100_000)]);
+    const firstText = filler(100_000);
+    const first = clear([firstText]);
     const second = clear([filler(100_000, 90_000)]);
     await flush();
 
-    expect(slots.stats()).toEqual({ inFlight: 8, queued: 8 });
+    // The second span's calls wait for their turn, not in the slots' queue.
+    expect(slots.stats()).toEqual({ inFlight: 8, queued: 0 });
     expect(splitModel.inFlight()).toBe(8);
+    expect(splitModel.calls.flat().every((piece) => firstText.includes(piece))).toBe(true);
     await vi.advanceTimersByTimeAsync(120_000);
     await Promise.all([first, second]);
     expect(splitModel.maxInFlight()).toBe(8);
@@ -310,23 +313,24 @@ describe("given split slots shared by long spans", () => {
     );
   });
 
-  /** @scenario "Split spans share the slots in turn, so a long one does not hold a short one back" */
-  it("answers a 9,000-character span two rounds after it arrives beside a 1,000,000-character one", async () => {
+  /** @scenario "Every organization's split spans take the slots oldest first" */
+  it("answers a 9,000-character span after the older 1,000,000-character one", async () => {
     const slots = new ConcurrencyLimiter({ maxConcurrent: 8, maxQueued: 100 });
-    const { clear, usage } = setup({ slots, turns: turnsOf({ slowMs: 10_000 }, 400) });
-    const long = clear([filler(1_000_000)]);
+    const { clear, usage, splitModel } = setup({ slots, turns: turnsOf({ slowMs: 10_000 }, 400) });
+    const longText = filler(1_000_000);
+    const long = clear([longText]);
     await vi.advanceTimersByTimeAsync(5_000);
 
-    const short = clear([filler(9_000)]);
-    await vi.advanceTimersByTimeAsync(15_000);
-    await short;
+    const short = clear([filler(9_000, 2_000_000)]);
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(usage).toEqual([]);
+    expect(splitModel.calls.flat().every((piece) => longText.includes(piece))).toBe(true);
 
-    expect(usage.map((line) => line.characters)).toEqual([9_000]);
-    await vi.advanceTimersByTimeAsync(6 * 60_000);
-    await long;
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await Promise.all([long, short]);
     expect(usage.map((line) => [line.characters, line.outcome])).toEqual([
-      [9_000, "ok"],
       [1_000_000, "ok"],
+      [9_000, "ok"],
     ]);
   });
 
@@ -346,6 +350,46 @@ describe("given split slots shared by long spans", () => {
     expect(usage.map((line) => line.outcome)).toEqual(["ok"]);
     expect(pressure).toEqual(["slot_wait"]);
     expect(splitModel.maxInFlight()).toBe(1);
+  });
+});
+
+describe("given a split span that takes nearly all of the slots' next 15 minutes", () => {
+  describe("when a long span that cannot finish behind it arrives, and then one that can", () => {
+    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    it("clears the first by Presidio at once, logged as busy with backlog, and prices only the others", async () => {
+      const process = setup({
+        slots: new ConcurrencyLimiter({ maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0 }),
+        splitTurnOf: (texts) => ({ slowMs: texts.join("").length * 2.5 }),
+      });
+      // Presidio reads a long text in windows, several to a request: an answer for each.
+      for (let batch = 0; batch < 3; batch++) process.presidio.answerWith(presidioAnswer(1_000));
+      const tooLate = filler(600_000, 3_000_000);
+      const ahead = process.clear([filler(2_000_000)]);
+      await flush();
+
+      const late = process.clear([tooLate]);
+      const fitting = process.clear([filler(300_000, 4_000_000)]);
+      await flush();
+
+      // No time has passed: Presidio answered it while the span before it still runs.
+      const [cleared] = await late;
+      expect(cleared?.startsWith(PRESIDIO_MASK)).toBe(true);
+      expect(process.presidioCalls().length).toBeGreaterThan(0);
+      expect(process.fallbacks).toEqual(["busy"]);
+      expect(process.fallbackDetails).toEqual(["backlog"]);
+      expect(process.usage).toEqual([
+        expect.objectContaining({ outcome: "busy", detail: "backlog", characters: 600_000 }),
+      ]);
+      expect(process.priced).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
+      await Promise.all([ahead, fitting]);
+
+      const sentOfLate = process.splitModel.calls.flat().filter((piece) => tooLate.includes(piece));
+      expect(sentOfLate).toEqual([]);
+      expect(process.usage.slice(1).map((line) => line.outcome)).toEqual(["ok", "ok"]);
+      expect(process.priced.map((fact) => fact.characters)).toEqual([2_000_000, 300_000]);
+    });
   });
 });
 
