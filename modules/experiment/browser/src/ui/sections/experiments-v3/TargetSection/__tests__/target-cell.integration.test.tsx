@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EvaluatorConfig, TargetConfig } from "../../../../../model/experiments-v3/types.ts";
+import type { CellFeedback, FeedbackEntry } from "../../../../../model/result-feedback.ts";
 import { TargetCellContent } from "../target-cell.tsx";
 
 // Drawer + flow-callback mocks must be vi.hoisted so the vi.mock factory can
@@ -818,5 +819,215 @@ describe("TargetCellContent", () => {
         }),
       );
     });
+  });
+});
+
+/** jsdom has no IntersectionObserver, which the popover's positioning asks for. */
+const stubIntersectionObserver = () =>
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+  );
+
+describe("TargetCellContent feedback", () => {
+  const own: FeedbackEntry = {
+    id: "fb-1",
+    rowIndex: 0,
+    targetId: "target-1",
+    traceId: "trace-1",
+    runId: "run-1",
+    verdict: "up",
+    comment: null,
+    author: { id: "user-me", name: "Me" },
+    createdAt: 1,
+    updatedAt: 1,
+    isStoredInRun: true,
+    isOwn: true,
+  };
+  const feedbackOf = (overrides: Partial<CellFeedback> = {}): CellFeedback => ({
+    entries: [],
+    mayRate: true,
+    onRate: vi.fn(),
+    onRemove: vi.fn(),
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetStoreMock();
+    stubIntersectionObserver();
+  });
+  afterEach(cleanup);
+
+  /** @scenario A thumb saves at once and opens the comment box */
+  it("rates the output with the thumb in its action bar", async () => {
+    const user = userEvent.setup();
+    const feedback = feedbackOf();
+
+    renderWithDesignSystem(
+      <TargetCellContent
+        target={createTarget()}
+        output="Test output"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedback}
+      />,
+    );
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+
+    expect(feedback.onRate).toHaveBeenCalledWith({ verdict: "up", comment: undefined });
+  });
+
+  /** @scenario A cell with no output, an error or a run in progress offers no thumbs */
+  it.each([
+    ["no output", { output: "" }],
+    ["an error", { error: "boom" }],
+    ["a run in progress", { isLoading: true }],
+  ])("offers no thumbs on a cell with %s", (_name, props) => {
+    renderWithDesignSystem(
+      <TargetCellContent
+        target={createTarget()}
+        output="Test output"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedbackOf()}
+        {...props}
+      />,
+    );
+
+    expect(screen.queryByTestId("feedback-up-target-1")).not.toBeInTheDocument();
+  });
+
+  /** @scenario A reader without the annotation permission reads the verdicts but cannot rate */
+  it("shows the marker but no thumbs to a reader who may not rate", () => {
+    renderWithDesignSystem(
+      <TargetCellContent
+        target={createTarget()}
+        output="Test output"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedbackOf({ mayRate: false, entries: [{ ...own, isOwn: false }] })}
+      />,
+    );
+
+    expect(screen.queryByTestId("feedback-up-target-1")).not.toBeInTheDocument();
+    expect(screen.getByTestId("feedback-marker-target-1")).toBeInTheDocument();
+  });
+
+  /** @scenario Escape closes the comment box and leaves the expanded cell open */
+  it("closes the comment box on the first Escape and the expanded cell on the second", async () => {
+    Element.prototype.getBoundingClientRect = vi.fn(() => ({
+      top: 100,
+      left: 200,
+      width: 300,
+      height: 150,
+      bottom: 250,
+      right: 500,
+      x: 200,
+      y: 100,
+      toJSON: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 200,
+    });
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <TargetCellContent
+        target={createTarget()}
+        output="This is some content that would overflow"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedbackOf({ entries: [own] })}
+      />,
+    );
+    await user.click(screen.getByText(/This is some content/));
+    await waitFor(() => expect(screen.getByTestId("expanded-cell-backdrop")).toBeInTheDocument());
+    const thumbs = screen.getAllByTestId("feedback-up-target-1");
+    await user.click(thumbs[thumbs.length - 1]!);
+    await screen.findByRole("textbox", { name: /comment/i });
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    expect(screen.getByTestId("expanded-cell-backdrop")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByTestId("expanded-cell-backdrop")).toBeNull());
+  });
+
+  /** @scenario A control that goes away with its box open frees the cell's Escape */
+  it("closes the expanded cell on the first Escape when the thumbs left with their box open", async () => {
+    Element.prototype.getBoundingClientRect = vi.fn(() => ({
+      top: 100,
+      left: 200,
+      width: 300,
+      height: 150,
+      bottom: 250,
+      right: 500,
+      x: 200,
+      y: 100,
+      toJSON: () => {},
+    }));
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get: () => 200,
+    });
+    const user = userEvent.setup();
+    const cell = (mayRate: boolean) => (
+      <TargetCellContent
+        target={createTarget()}
+        output="This is some content that would overflow"
+        evaluatorResults={{}}
+        row={0}
+        feedback={feedbackOf({ mayRate, entries: [own] })}
+      />
+    );
+    const { rerender } = renderWithDesignSystem(cell(true));
+    await user.click(screen.getByText(/This is some content/));
+    await waitFor(() => expect(screen.getByTestId("expanded-cell-backdrop")).toBeInTheDocument());
+    const thumbs = screen.getAllByTestId("feedback-up-target-1");
+    await user.click(thumbs[thumbs.length - 1]!);
+    await screen.findByRole("textbox", { name: /comment/i });
+
+    rerender(cell(false));
+    await waitFor(() => expect(screen.queryByTestId("feedback-up-target-1")).toBeNull());
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => expect(screen.queryByTestId("expanded-cell-backdrop")).toBeNull());
+  });
+
+  /** @scenario A comment typed on one output is never saved on the output that replaces it */
+  it("never saves a typed comment on the output that replaced the one it was typed for", async () => {
+    const user = userEvent.setup();
+    const first = feedbackOf();
+    const second = feedbackOf();
+    const cell = (feedback: CellFeedback, traceId: string) => (
+      <TargetCellContent
+        target={createTarget()}
+        output="Test output"
+        evaluatorResults={{}}
+        row={0}
+        traceId={traceId}
+        feedback={feedback}
+      />
+    );
+    const { rerender } = renderWithDesignSystem(cell(first, "trace-a"));
+    await user.click(screen.getByTestId("feedback-up-target-1"));
+    await user.type(await screen.findByRole("textbox", { name: /comment/i }), "About A");
+
+    rerender(cell(second, "trace-b"));
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+
+    expect(second.onRate).not.toHaveBeenCalled();
+    expect(first.onRate).toHaveBeenLastCalledWith({ verdict: "up", comment: "About A" });
   });
 });

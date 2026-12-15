@@ -76,6 +76,8 @@ const unusedRunRepository: ExperimentRunRepository = {
   findCellsOfTraces: notReached,
   eraseVerdicts: notReached,
   eraseTraces: notReached,
+  findStoredCells: notReached,
+  findCellOfTrace: notReached,
 };
 
 const unusedDspyRepository: ExperimentDspyRepository = {

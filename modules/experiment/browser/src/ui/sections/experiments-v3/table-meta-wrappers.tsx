@@ -8,7 +8,10 @@ import type { SerializedHandledError } from "@langwatch/handled-error";
 import type { HeaderContext } from "@tanstack/react-table";
 
 import { useEvaluationsV3Store } from "../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
+import { useResultsViewContext } from "../../../behavior/experiments-v3/use-results-view.ts";
+import { useResultFeedbackHandle } from "../../../behavior/result-feedback-context.ts";
 import type { TableMeta, TableRowData } from "../../../model/experiments-v3/types.ts";
+import { feedbackOfCell } from "../../../model/result-feedback.ts";
 import { ComparisonCell } from "./comparison-cell.tsx";
 import { TargetCellContent } from "./TargetSection/target-cell.tsx";
 import { TargetHeader } from "./TargetSection/target-header.tsx";
@@ -23,12 +26,20 @@ export const CheckboxHeaderFromMeta = ({
   context: HeaderContext<TableRowData, unknown>;
 }) => {
   const meta = context.table.options.meta as TableMeta | undefined;
-  const selectedCount = useEvaluationsV3Store((state) => state.ui.selectedRows.size);
+  const selectedRows = useEvaluationsV3Store((state) => state.ui.selectedRows);
   const rowCount = useEvaluationsV3Store((state) => state.getRowCount(state.activeDatasetId));
+  const resultsView = useResultsViewContext();
   if (!meta) return null;
 
-  const allSelected = rowCount > 0 && selectedCount === rowCount;
-  const partialSelection = selectedCount > 0 && selectedCount < rowCount ? "indeterminate" : false;
+  // While a filter is on, the header ticks and counts the rows showing, not the dataset.
+  const selection = resultsView
+    ? resultsView.selectionState({ selectedRows })
+    : {
+        all: rowCount > 0 && selectedRows.size === rowCount,
+        some: selectedRows.size > 0 && selectedRows.size < rowCount,
+      };
+  const allSelected = selection.all;
+  const partialSelection = selection.some ? "indeterminate" : false;
 
   return (
     <Checkbox.Root
@@ -36,6 +47,8 @@ export const CheckboxHeaderFromMeta = ({
       onCheckedChange={() => {
         if (allSelected) {
           meta.clearRowSelection();
+        } else if (resultsView?.isActive) {
+          resultsView.selectVisibleRows();
         } else {
           meta.selectAllRows(rowCount);
         }
@@ -135,6 +148,7 @@ export const TargetCellFromMeta = ({
   tableMeta: TableMeta | undefined;
 }) => {
   const target = tableMeta?.targetsMap.get(targetId);
+  const feedbackHandle = useResultFeedbackHandle();
 
   if (!target) return null;
 
@@ -189,6 +203,24 @@ export const TargetCellFromMeta = ({
           : undefined
       }
       hasAnyTargetOutputs={tableMeta?.hasAnyTargetOutputs?.(targetId) ?? false}
+      feedback={
+        feedbackHandle
+          ? {
+              entries: feedbackOfCell({
+                index: feedbackHandle.index,
+                cell: { rowIndex, targetId, traceId: data?.traceId },
+              }),
+              mayRate: feedbackHandle.mayRate,
+              onRate: ({ verdict, comment }) =>
+                feedbackHandle.rate({
+                  cell: { rowIndex, targetId, traceId: data?.traceId },
+                  verdict,
+                  comment,
+                }),
+              onRemove: (entry) => void feedbackHandle.remove(entry),
+            }
+          : undefined
+      }
     />
   );
 };

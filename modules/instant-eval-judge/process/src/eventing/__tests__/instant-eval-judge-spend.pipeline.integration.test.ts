@@ -32,6 +32,7 @@ import { publicInstantEvalJudgeRouter } from "../../__tests__/support/instant-ev
 import { MemoryInstantEvalRateLimiter } from "../../__tests__/support/instant-eval-rate-limiter.test-fakes.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
 import type { InstantEvalJudgeRepositories } from "../../repositories/instant-eval-judge.repositories.ts";
+import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { PostgresInstantEvalJudgeRepositories } from "../../repositories/prisma/prisma.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
@@ -86,7 +87,9 @@ function spendCases(backend: Backend): void {
 
   /** The subscriber as the pipeline declares it, over the given repositories. */
   const subscriberOver = (repositories: SpendRepositories) => {
-    const facts = InstantEvalJudgeFactsService.create({ repositories });
+    const facts = InstantEvalJudgeFactsService.create({
+      repositories: { ...repositories, holds: MemoryInstantEvalJudgeHoldRepository.create() },
+    });
     const handled: string[] = [];
     const pipeline = buildInstantEvalJudgeSpendPipeline({
       facts: {
@@ -148,7 +151,7 @@ function spendCases(backend: Backend): void {
     const limiter = MemoryInstantEvalRateLimiter.create();
     const judge = InstantEvalJudgeService.create({
       decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
-      repositories,
+      repositories: { ...repositories, holds: MemoryInstantEvalJudgeHoldRepository.create() },
       limiter,
       classifier: undefined,
       ...publicInstantEvalJudgeRouter({ classifier: undefined, limiter }),
