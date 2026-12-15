@@ -16,6 +16,8 @@ export type SeededDraft = {
   contextIds: readonly string[];
   /** Page chips the ask chose that were not chosen before it, so they leave with the seed. */
   chipIds?: readonly string[];
+  /** The `conversationEpoch` it was seeded in: a new chat or scope is not the seed's. */
+  epoch: number;
   shown: boolean;
 };
 
