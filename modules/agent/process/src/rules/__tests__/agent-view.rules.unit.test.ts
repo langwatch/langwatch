@@ -187,8 +187,8 @@ describe("runParametersKeepingStored", () => {
   });
 });
 
-describe("given a connector config stored with fixture types", () => {
-  /** @scenario "A stored connector config with fixture types still parses and keeps them unread" */
+describe("given a connector row stored with fixture types before they were removed", () => {
+  /** @scenario "A stored connector config with fixture types still loads, and a save drops them" */
   it("declares only its run parameters, none for the stored types", () => {
     const config = {
       call: CALL_BLOCK,
@@ -200,7 +200,7 @@ describe("given a connector config stored with fixture types", () => {
   });
 });
 
-describe("given a connector stored with a users fixture type and a scenario users default", () => {
+describe("given a connector row stored with a users fixture type and a scenario users default", () => {
   /** @scenario "A connector's stored fixture types shape no run" */
   it("resolves the users exactly as the scenario set them, with no role filled", async () => {
     const config = {

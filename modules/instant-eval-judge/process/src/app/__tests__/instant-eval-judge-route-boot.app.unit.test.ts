@@ -92,6 +92,13 @@ describe("InstantEvalJudgeModule.create with a configured route table", () => {
       /backend decision-a: no decisions key or channel on this install/,
     );
   });
+
+  /** @scenario "A router key falls back to the platform's key for its provider" */
+  it("boots on the platform's provider keys when the router's own are unset", async () => {
+    const { JEV_API_KEY } = ALL_KEYS;
+    const keys = { JEV_API_KEY, OPENAI_API_KEY: "openai-key", ANTHROPIC_API_KEY: "anthropic-key" };
+    await expect(boot({ keys })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+  });
 });
 
 describe("InstantEvalJudgeModule.create with a gated route table", () => {

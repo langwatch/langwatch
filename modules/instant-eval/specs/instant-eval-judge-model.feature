@@ -14,7 +14,9 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
     $1 check already exist and are reused. The spend row lands in the ledger the meter reads.
   - The judge runs on LangWatch cloud only, with LangWatch's key.
   - A judge call from an organization the meter does not bill may spend one dollar in total.
-    Calls admitted together may run it slightly past, and every one of them is recorded.
+    Each call holds its worst-case price against what is left before anything is sent, in the
+    store the runs' holds use, so calls in flight together never run it past (revised 2026-12-14).
+    A charge holds until the spend row that counts it releases it (revised 2026-12-15).
     Instant Evals runs and judged queries keep today's free-plan rule in wave 1.
 
   Rule: A judge with Instant Evals as its model is answered by Instant Evals
@@ -364,13 +366,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a run records $0.50 and a judged query records $0.25 through the Instant Evals judge
       Then the judge's spend for it is $0.75
 
+    # Runs no longer read the ledger for the free budget; they read the judge's spend total
+    # (instant-eval-billing.feature, "The spend is the judge's spend total for the organization").
     @integration
-    Scenario: Judge spend in the ledger counts against a run
+    Scenario: Judge spend reaches the ledger once per call
       Given a free organization whose judge calls were priced at $1.00 in total
-      And the gateway wrote their spend rows from the judge's priced events
-      When an Instant Evals run starts
+      And the gateway wrote their spend rows from the judge's priced events, one of them twice
+      When the ledger is read
       Then the ledger rows carry the Instant Evals request type under the judged project
-      And the run is refused with the free budget exhausted error
+      And its Instant Evals total is $1.00, each call counted once
 
     @unit
     Scenario Outline: Runs and judged queries record spend under the organization Instant Evals resolves
@@ -391,11 +395,111 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       Then one spend row of $0.05 is recorded
 
     @unit
-    Scenario: Two judge calls that arrive together just under one dollar are both answered
-      Given a free organization one millionth of a dollar under one dollar
-      When two judge calls, each priced more than one millionth of a dollar, arrive together
-      Then both are classified
-      And both spend rows are recorded
+    Scenario: A free organization's judge call holds its worst case before anything is sent
+      Given a free organization with room left in its dollar
+      When a judge call arrives, with a route or without
+      Then its worst-case price is held against what is left, beside every other live hold of the organization, before any model is called
+      And a routed call holds each send's worst case before that send goes out
+      And a send that cost less than its worst case gives the difference back at once
+      And a verdict one send gave is kept when another send could not be held
+      And a send whose caller stopped while its hold was being taken is not sent and gives the hold back
+      And once answered, the hold is set to the price the call was charged, before its priced fact is sent
+
+    @unit
+    Scenario: A burst of judge calls never takes a free organization past one dollar
+      Given a free organization with room for three calls' worst cases
+      When twenty judge calls arrive together, Instant or Evals
+      Then three are answered and seventeen are refused with the free budget exhausted error
+      And a refused call sends nothing to any model
+      And the organization's spend stays within one dollar
+
+    @unit
+    Scenario: A judge call that fails or bills nothing releases its hold
+      Given a free organization's judge call that holds its worst case
+      When the call throws, or is skipped and billed nothing
+      Then its hold is released, so the next call fits again
+      And a call stopped after paid legs lowers its hold to what those legs were charged
+
+    @unit
+    Scenario: A judge call still out keeps its hold alive
+      Given a free organization's judge call whose classifier retries or waits for its rate
+      When the call is still out after several minutes
+      Then it renews its hold well inside the hold's lifetime, without checking the room again
+      And it stops renewing once the call ends
+
+    @unit
+    Scenario: A charged call's hold stands until its spend row counts the charge
+      Given a free organization's judge call that was charged
+      When the call ends
+      Then its hold stands for the whole charge, even one billed past the room it had
+      And a charge past what the call held is logged at error, naming both
+      And the spend row that counts the charge releases it, however late that row lands
+      And nothing the call does after it ends puts the hold back
+      And only a charge whose spend row never lands lets the hold lapse, after a day
+
+    # Runs and judged queries read the judge's spend total, not the gateway ledger: the judge's row
+    # lands first and releases the hold, so the ledger would miss the charge between (ADR-174 d8).
+    @unit
+    Scenario: The judge answers its spend total to the runs' free budget
+      Given a free organization whose judge call's spend row has landed
+      When Instant Evals asks the judge for the organization's spend total
+      Then the total counts that row at once, in integer nano USD
+
+    @unit
+    Scenario: A spend row that lands while a call is out counts in the call's next send
+      Given a free organization's judge call admitted before another call's spend row landed
+      When that row lands, releasing the hold that stood for it, and the call holds its next send
+      Then the landed charge counts against the call's room, though the spend it read did not have it
+      And a call admitted after the row counts it once, in the spend it read
+
+    @unit
+    Scenario: A run's hold stands until the judge's spend row counts the run
+      Given a free organization's run or judged query whose spend was recorded through the judge
+      When the judge's spend row for it lands
+      Then the hold the record names is released then, and not before
+
+    @unit
+    Scenario: A scenario judgement holds each send's worst case before it goes out
+      Given a free organization's scenario judgement, from a scenario run or the judge preview chat
+      When its decision sends, its shared verdict call or its turn decision go out
+      Then each holds its worst case first, beside every other live hold of the organization
+      And a send that does not fit is not sent, and a judgement that could send nothing is refused with the free budget exhausted error
+      And a judgement whose paid sends gave no verdict is not refused: it answers unavailable and its charge stands as its hold
+      And the judgement's charge stands as its hold until its spend row lands
+
+    @unit
+    Scenario: A judge call's hold lapses when its process dies
+      Given a judge call that holds its worst case and whose process dies
+      When the hold's lifetime has passed
+      Then the hold is gone and a later call fits again
+
+    @unit
+    Scenario: A usage-billed organization or an own decision model takes no hold
+      Given an organization the meter bills, or a call answered by the organization's own decision model
+      When the call is judged
+      Then the hold store is never read or written
+
+    @unit
+    Scenario: A hold store that cannot be reached refuses a free organization's call
+      Given a free organization and a hold store that cannot be reached
+      When a judge call arrives
+      Then no model is called, nothing is charged, and the call fails as not answered
+      And a store that does not answer is waited on for a few seconds at most, and a verdict an earlier send gave is kept
+
+    @integration
+    Scenario: A posted total the store lost refuses the calls admitted before the loss
+      Given a free organization's judge call admitted against the posted total, before or after any spend row landed
+      When the store loses that total, and later rows or readings start it again
+      Then the call's next send is not sent and the call fails as not answered, never as a spent budget
+      And a call admitted after the loss counts only what was posted since its own reading
+
+    @integration
+    Scenario: Judge calls and runs share one hold store on a real Redis
+      Given a real Redis and a free organization whose run already holds part of the room
+      When twenty judge call holds are asked for at once
+      Then only as many are held as fit beside the run's hold
+      And a released or lapsed hold makes room again
+      And a landed spend row releases its hold and counts in every call admitted before it
 
     @unit
     Scenario: A paid organization refused by the free budget is not told to upgrade

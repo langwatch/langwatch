@@ -16,15 +16,15 @@ import { Secret } from "@langwatch/secrets";
 import type { InstantEvalLlmJudgeValue } from "../rules/instant-eval-judge-sureness.rules.ts";
 import type { InstantEvalLlmJudgeWire } from "../rules/instant-eval-llm-judge-wire.rules.ts";
 
-/** LangWatch's Anthropic key for the router's Anthropic legs; read on LangWatch Cloud only. */
+/** LangWatch's Anthropic key for the router; unset, `ANTHROPIC_API_KEY`. LangWatch Cloud only. */
 export const llmJudgeAnthropicApiKey = Secret.load("INSTANT_EVAL_ANTHROPIC_API_KEY", {
   optional: true,
 });
 
-/** LangWatch's OpenAI key for the router's OpenAI Responses legs; read on LangWatch Cloud only. */
+/** LangWatch's OpenAI key for the router; unset, `OPENAI_API_KEY`. LangWatch Cloud only. */
 export const llmJudgeOpenAiApiKey = Secret.load("INSTANT_EVAL_OPENAI_API_KEY", { optional: true });
 
-/** LangWatch's Gemini key for the router's Gemini legs; read on LangWatch Cloud only. */
+/** LangWatch's Gemini key for the router; unset, `GEMINI_API_KEY`. LangWatch Cloud only. */
 export const llmJudgeGeminiApiKey = Secret.load("INSTANT_EVAL_GEMINI_API_KEY", { optional: true });
 
 export interface InstantEvalLlmJudgeRequest {
