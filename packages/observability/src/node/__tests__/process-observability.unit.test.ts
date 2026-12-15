@@ -221,6 +221,7 @@ describe("given a process that profiles itself", () => {
 
 describe("given any process", () => {
   describe("when it composes its observability", () => {
+    /** @scenario "A process's spans record no input or output on their own" */
     it("records no span input or output automatically, so return values stay out of traces", () => {
       createProcessObservability({
         serviceName: "langwatch-api",
@@ -230,6 +231,7 @@ describe("given any process", () => {
       expect(sdkOptions().dataCapture).toBe("none");
     });
 
+    /** @scenario "A process configuration can choose what its spans record" */
     it("keeps a dataCapture the process configuration sets", () => {
       createProcessObservability({
         serviceName: "langwatch-api",

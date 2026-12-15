@@ -99,7 +99,10 @@ function processChatMessages(value: unknown): SpanInputOutput {
  * Converts any value to a SpanInputOutput format with soft validation.
  * Never throws errors, always returns a valid SpanInputOutput.
  */
-function convertToSpanInputOutput(value: unknown): SpanInputOutput {
+function convertToSpanInputOutput(
+  value: unknown,
+  ancestors: readonly unknown[] = [],
+): SpanInputOutput {
   try {
     // Handle null/undefined
     if (value === null || value === undefined) {
@@ -118,11 +121,13 @@ function convertToSpanInputOutput(value: unknown): SpanInputOutput {
       return processChatMessages(value);
     }
 
-    // Handle arrays (non-chat messages)
+    // Handle arrays (non-chat messages); an array inside itself is marked, not walked again
     if (Array.isArray(value)) {
+      if (ancestors.includes(value)) return { type: "text", value: "[Circular]" };
+      const path = [...ancestors, value];
       return spanInputOutputSchema.parse({
         type: "list",
-        value: value.map((item) => convertToSpanInputOutput(item)),
+        value: value.map((item) => convertToSpanInputOutput(item, path)),
       });
     }
 
@@ -247,7 +252,12 @@ const NON_SERIALISABLE = JSON.stringify({ type: "text", value: "[Non-Serializabl
  */
 export function serialiseSpanInputOutput(typeOrValue: unknown, value?: unknown): string {
   try {
-    return JSON.stringify(processSpanInputOutput(typeOrValue, value), withoutCyclesOrBigInts());
+    const json = JSON.stringify(
+      processSpanInputOutput(typeOrValue, value),
+      withoutCyclesOrBigInts(),
+    );
+    // A root toJSON() returning undefined, a function or a symbol drops `value` without throwing
+    return json.includes('"value":') ? json : NON_SERIALISABLE;
   } catch {
     return NON_SERIALISABLE;
   }

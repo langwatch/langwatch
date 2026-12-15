@@ -30,11 +30,17 @@ export function captureSpans({
   };
 }
 
-export function ioOf(attributes: Attributes | undefined) {
+export function ioOf(attributes: Attributes | undefined): { input?: string; output?: string } {
+  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
   return {
-    input: attributes?.["langwatch.input"],
-    output: attributes?.["langwatch.output"],
+    input: text(attributes?.["langwatch.input"]),
+    output: text(attributes?.["langwatch.output"]),
   };
+}
+
+/** For printing: an attribute that is not there reads "(none)". */
+export function shown(value: string | undefined): string {
+  return value ?? "(none)";
 }
 
 export function check(label: string, ok: boolean, detail = ""): void {

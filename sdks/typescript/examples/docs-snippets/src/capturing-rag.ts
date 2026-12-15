@@ -2,7 +2,7 @@
 import { getLangWatchTracer } from "langwatch";
 import type { LangWatchSpanRAGContext } from "langwatch/observability";
 
-import { captureSpans, check, ioOf } from "./harness.ts";
+import { captureSpans, check, ioOf, shown } from "./harness.ts";
 
 const spans = captureSpans();
 const tracer = getLangWatchTracer("rag-example");
@@ -58,7 +58,7 @@ await spans.flush();
 
 const rag = spans.span("My Custom RAG Process");
 const io = ioOf(rag?.attributes);
-console.log(`RAG span attributes: input=${io.input} output=${io.output}`);
+console.log(`RAG span attributes: input=${shown(io.input)} output=${shown(io.output)}`);
 check("RAG span records its contexts", typeof rag?.attributes["langwatch.rag.contexts"] === "string");
 check(
   "RAG span input is the query",

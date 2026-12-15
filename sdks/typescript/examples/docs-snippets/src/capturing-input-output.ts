@@ -1,7 +1,7 @@
 // Snippets from docs/integration/typescript/tutorials/capturing-input-output.mdx
 import { getLangWatchTracer } from "langwatch";
 
-import { captureSpans, check, ioOf } from "./harness.ts";
+import { captureSpans, check, ioOf, shown } from "./harness.ts";
 
 const spans = captureSpans({ dataCapture: "all" });
 const tracer = getLangWatchTracer("input-output-example");
@@ -59,7 +59,7 @@ const returned = await tracer.withActiveSpan("CircularResult", async () => circu
 await spans.flush();
 
 const greet = ioOf(spans.span("GreetUser")?.attributes);
-console.log(`GreetUser attributes: input=${greet.input} output=${greet.output}`);
+console.log(`GreetUser attributes: input=${shown(greet.input)} output=${shown(greet.output)}`);
 check(
   "GreetUser input is the argument",
   greet.input === JSON.stringify({ type: "json", value: { name: "Alice" } }),
@@ -88,7 +88,7 @@ const intent = ioOf(spans.span("UserIntentProcessing")?.attributes);
 check(
   "explicit setOutput() is kept",
   intent.output === JSON.stringify({ type: "json", value: { intent: "book_flight" } }),
-  `output=${intent.output}`,
+  `output=${shown(intent.output)}`,
 );
 
 const risky = spans.span("RiskyOperation");
@@ -100,7 +100,7 @@ check(
 check(
   "circular return value: caller gets it back, span still exported",
   returned === circular && spans.span("CircularResult") !== undefined,
-  `output=${ioOf(spans.span("CircularResult")?.attributes).output}`,
+  `output=${shown(ioOf(spans.span("CircularResult")?.attributes).output)}`,
 );
 
 await spans.shutdown();

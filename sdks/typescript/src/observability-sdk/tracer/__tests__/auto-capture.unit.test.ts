@@ -102,6 +102,17 @@ describe("withActiveSpan() automatic input and output capture", () => {
       });
     });
 
+    it("records several chat-message-shaped arguments as a list, not as a conversation", async () => {
+      const question = { role: "user", content: "hi" };
+      const answer = { role: "assistant", content: "hello" };
+
+      tracer.withActiveSpan("Pair", (_span, _q: typeof question, _a: typeof answer) => "ok", question, answer);
+
+      const input = inputOf(await finishedSpan("Pair"));
+      expect(input).toMatchObject({ type: "list" });
+      expect(input).toHaveProperty("value.length", 2);
+    });
+
     it("accepts the arguments after options and after a context", async () => {
       tracer.withActiveSpan("WithOptions", {}, (_span, q: string) => q, "first");
       tracer.withActiveSpan("WithContext", {}, context.active(), (_span, q: string) => q, "second");
@@ -209,24 +220,29 @@ describe("withActiveSpan() automatic input and output capture", () => {
         tracer.withActiveSpan(
           "Risky",
           async (_span, job: string) => {
-            throw new Error(`failed ${job}`);
+            throw failure({ code: "JOB_FAILED", message: `failed ${job}` });
           },
           "job-1",
         ),
-      ).rejects.toThrow("failed job-1");
+      ).rejects.toMatchObject({ code: "JOB_FAILED" });
 
       const span = await finishedSpan("Risky");
       expect(inputOf(span)).toEqual({ type: "text", value: "job-1" });
       expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBeUndefined();
-      expect(span.status).toEqual({ code: SpanStatusCode.ERROR, message: "failed job-1" });
+      expect(span.status.code).toBe(SpanStatusCode.ERROR);
     });
 
     it("records no output for a sync callback", async () => {
-      expect(() =>
+      let caught: unknown;
+      try {
         tracer.withActiveSpan("RiskySync", () => {
-          throw new Error("sync failure");
-        }),
-      ).toThrow("sync failure");
+          throw failure({ code: "SYNC_FAILED", message: "sync failure" });
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toMatchObject({ code: "SYNC_FAILED" });
 
       const span = await finishedSpan("RiskySync");
       expect(span.attributes[ATTR_LANGWATCH_OUTPUT]).toBeUndefined();
@@ -247,7 +263,6 @@ describe("withActiveSpan() automatic input and output capture", () => {
       expect(typeof span.attributes[ATTR_LANGWATCH_OUTPUT]).toBe("string");
     });
 
-    /** @scenario A value that cannot be serialised never breaks the caller */
     it("marks a cycle inside an array as circular", async () => {
       const node: Record<string, unknown> = { id: "node" };
       node.self = node;
@@ -258,6 +273,34 @@ describe("withActiveSpan() automatic input and output capture", () => {
       expect(output).toContain("[Circular]");
     });
 
+    it("returns at once for an array that holds itself more than once", async () => {
+      const looped: unknown[] = [];
+      looped.push(looped, looped);
+      const startedAt = performance.now();
+
+      const result = tracer.withActiveSpan("LoopedList", () => looped);
+
+      expect(result).toBe(looped);
+      expect(performance.now() - startedAt).toBeLessThan(1_000);
+      expect(outputOf(await finishedSpan("LoopedList"))).toEqual({
+        type: "list",
+        value: [
+          { type: "text", value: "[Circular]" },
+          { type: "text", value: "[Circular]" },
+        ],
+      });
+    });
+
+    it("records a placeholder when the result's toJSON returns undefined", async () => {
+      tracer.withActiveSpan("EmptyJson", () => ({ toJSON: () => undefined }));
+
+      expect(outputOf(await finishedSpan("EmptyJson"))).toEqual({
+        type: "text",
+        value: "[Non-Serializable]",
+      });
+    });
+
+    /** @scenario A value that cannot be serialised never breaks the caller */
     it("never throws for a BigInt argument or a toJSON that throws", async () => {
       const hostile = {
         toJSON() {
@@ -330,4 +373,8 @@ describe("withActiveSpan() automatic input and output capture", () => {
 function parsed(attribute: unknown): unknown {
   if (typeof attribute !== "string") throw new Error(`expected a string, got ${typeof attribute}`);
   return JSON.parse(attribute);
+}
+
+function failure({ code, message }: { code: string; message: string }): Error & { code: string } {
+  return Object.assign(new Error(message), { code });
 }

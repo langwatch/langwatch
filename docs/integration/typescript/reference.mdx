@@ -240,7 +240,7 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
 <ParamField
   path="withActiveSpan"
-  type="(name: string, options?: LangWatchSpanOptions, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
+  type="<A extends unknown[], T>(name: string, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
 >
   Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
@@ -248,7 +248,9 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
   From version 3.2.0, arguments given after `fn` are passed to it and recorded as the span input,
   and its return value is recorded as the span output, as `dataCapture` allows.
-  `options.dataCapture` overrides the global setting for one span. See [Capturing Inputs &
+  Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
+  fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
+  overrides the global setting for one span. See [Capturing Inputs &
   Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 

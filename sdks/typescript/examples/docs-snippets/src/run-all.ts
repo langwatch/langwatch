@@ -1,6 +1,7 @@
 // Runs each docs page in its own process, so one page failing to load does not hide the rest
 import { spawnSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const pages = [
   "capturing-input-output.ts",
@@ -21,7 +22,7 @@ console.log(`langwatch ${sdkPackage.version} (${sdkSource})`);
 let failed = 0;
 for (const page of pages) {
   console.log(`\n== ${page}`);
-  const run = spawnSync(process.execPath, ["--no-warnings", new URL(page, import.meta.url).pathname], {
+  const run = spawnSync(process.execPath, ["--no-warnings", fileURLToPath(new URL(page, import.meta.url))], {
     encoding: "utf8",
   });
   const lines = `${run.stdout}${run.stderr}`.trim().split("\n");
