@@ -121,7 +121,7 @@ export class InstantEvalQueryJudgingService {
       ? this.#ceilingPriceOf(routing.ceilingNanoUsd)
       : await this.#holdPriceOf(queryTokenBudget);
     await budget.reserve({ projectId, reservationId, priceUsd });
-    let isRecorded = true;
+    let isRecorded: boolean | "handed_over" = true;
     try {
       const judged = await this.options.rows.judgeRows({
         projectId,
@@ -134,7 +134,7 @@ export class InstantEvalQueryJudgingService {
         ...(routing.isRouted ? { route: SEARCH_ROUTE, costCeiling: routing.costCeiling } : {}),
       });
       // Recorded before a cancel is answered: what was judged was paid for.
-      isRecorded = await this.#recordSpend({ projectId, usage: judged.usage });
+      isRecorded = await this.#recordSpend({ projectId, reservationId, usage: judged.usage });
 
       return {
         rows: judged.rows,
@@ -184,11 +184,13 @@ export class InstantEvalQueryJudgingService {
    */
   async #recordSpend({
     projectId,
+    reservationId,
     usage,
   }: {
     projectId: string;
+    reservationId: string;
     usage: InstantEvalJudgeUsage;
-  }): Promise<boolean> {
+  }): Promise<boolean | "handed_over"> {
     if (!isInstantEvalSpendBillable(usage)) return true;
     try {
       await this.options.spend.recordSpend({
@@ -196,10 +198,11 @@ export class InstantEvalQueryJudgingService {
         inputTokens: usage.inputTokens,
         requests: usage.requests,
         ...pickInstantEvalRoutedSpend(usage),
+        holdId: reservationId,
         occurredAt: this.options.now(),
       });
 
-      return true;
+      return "handed_over";
     } catch (error) {
       logger.error({ projectId, error }, "Instant Evals query spend could not be recorded");
 
@@ -207,7 +210,10 @@ export class InstantEvalQueryJudgingService {
     }
   }
 
-  /** The hold goes once the spend it stood for is on the ledger; otherwise it stands in for it. */
+  /**
+   * A recorded spend's row releases the hold once it counts (ADR-174 decision 8); a query that
+   * spent nothing releases it here; an unrecorded spend's hold stands in for it until it lapses.
+   */
   async #settle({
     projectId,
     reservationId,
@@ -215,8 +221,9 @@ export class InstantEvalQueryJudgingService {
   }: {
     projectId: string;
     reservationId: string;
-    isRecorded: boolean;
+    isRecorded: boolean | "handed_over";
   }): Promise<void> {
+    if (isRecorded === "handed_over") return;
     if (isRecorded) {
       await this.options.budget.release({ projectId, reservationId });
 

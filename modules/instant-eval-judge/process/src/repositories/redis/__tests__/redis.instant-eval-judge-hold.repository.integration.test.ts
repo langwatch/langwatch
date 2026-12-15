@@ -94,6 +94,79 @@ describe.skipIf(!redisUrl)("RedisInstantEvalJudgeHoldRepository on a real Redis"
     });
   });
 
+  describe("given a call admitted before another call's spend row landed", () => {
+    /** @scenario "Judge calls and runs share one hold store on a real Redis" */
+    it("counts the landed charge in the call's next hold, though the row released its hold", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      const take = (holdId: string, nanoUsd: number, postedSinceNanoUsd?: number) =>
+        repository.reserve({
+          organizationId,
+          holdId,
+          nanoUsd,
+          limitNanoUsd: 1_000,
+          ttlMs: MINUTE,
+          postedSinceNanoUsd,
+        });
+      expect((await take("single:other", 500)).isReserved).toBe(true);
+      const since = await repository.getPostedNanoUsd({ organizationId });
+      expect((await take("single:out", 400, since)).isReserved).toBe(true);
+
+      await repository.post({ organizationId, nanoUsd: 500, holdId: "single:other" });
+
+      expect((await take("single:out", 600, since)).isReserved).toBe(false);
+      expect((await take("single:out", 500, since)).isReserved).toBe(true);
+      // A call admitted after the row read it in its spend, so counts nothing posted before.
+      const later = await repository.getPostedNanoUsd({ organizationId });
+      expect(later - since).toBe(500);
+    });
+
+    /** @scenario "Judge calls and runs share one hold store on a real Redis" */
+    it("releases a run's hold, laid out as the runs write it, when the run's row lands", async () => {
+      const { organizationId, index, prefix } = await organizationWithRunHold({ runNanoUsd: 250 });
+
+      await repository.post({ organizationId, nanoUsd: 240, holdId: "run_a" });
+
+      expect(await redis.get(`${prefix}run_a`)).toBeNull();
+      expect(await redis.sismember(index, "run_a")).toBe(0);
+      expect(await repository.getPostedNanoUsd({ organizationId })).toBe(240);
+    });
+
+    /** @scenario "Judge calls and runs share one hold store on a real Redis" */
+    it("writes a held-only settle when the hold stands, and nothing once its row released it", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      const base = { organizationId, holdId: "single:s", limitNanoUsd: 1_000, ttlMs: MINUTE };
+      await repository.reserve({ ...base, nanoUsd: 300 });
+      expect(
+        (await repository.reserve({ ...base, nanoUsd: 120, isHeldOnly: true })).isReserved,
+      ).toBe(true);
+
+      await repository.post({ organizationId, nanoUsd: 120, holdId: "single:s" });
+
+      expect(
+        (await repository.reserve({ ...base, nanoUsd: 120, isHeldOnly: true })).isReserved,
+      ).toBe(false);
+      const after = await repository.reserve({ ...base, holdId: "single:probe", nanoUsd: 1_000 });
+      expect(after.isReserved).toBe(true);
+    });
+
+    /** @scenario "Judge calls and runs share one hold store on a real Redis" */
+    it("refuses a checked hold once the posted total was lost, never an unchecked one", async () => {
+      const { organizationId } = await organizationWithRunHold({ runNanoUsd: 0 });
+      await repository.post({ organizationId, nanoUsd: 100 });
+      const since = await repository.getPostedNanoUsd({ organizationId });
+      await redis.del(`langwatch:{instant-evals:free-budget:${organizationId}}:posted`);
+      const base = { organizationId, holdId: "single:x", nanoUsd: 1, ttlMs: MINUTE };
+
+      expect(
+        (await repository.reserve({ ...base, limitNanoUsd: 1_000, postedSinceNanoUsd: since }))
+          .isReserved,
+      ).toBe(false);
+      expect(
+        (await repository.reserve({ ...base, limitNanoUsd: Number.MAX_SAFE_INTEGER })).isReserved,
+      ).toBe(true);
+    });
+  });
+
   describe("given a call's hold whose lifetime has passed", () => {
     /** @scenario "A judge call's hold lapses when its process dies" */
     it("no longer counts it", async () => {

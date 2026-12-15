@@ -223,6 +223,11 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requests: number;
   /** The run the spend belongs to, when it belongs to one. */
   readonly runId?: string;
+  /**
+   * The caller's free budget hold standing for this spend: the spend row releases it once it
+   * counts, so the caller never does (ADR-174 decision 8).
+   */
+  readonly holdId?: string;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }

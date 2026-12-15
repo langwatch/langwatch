@@ -41,6 +41,7 @@ import { RedisInstantEvalJudgeHoldRepository } from "../../repositories/redis/re
 import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
+import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 
@@ -93,7 +94,10 @@ function harness({
   decisionsProbability = 0.05,
   llmUsdPerMillion,
   llmAnswer,
+  isSpendRowLate = false,
 }: {
+  /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
+  isSpendRowLate?: boolean;
   isCloud?: boolean;
   hasClassifier?: boolean;
   classify?: Classify;
@@ -117,7 +121,10 @@ function harness({
   llmAnswer?: Parameters<typeof ScriptedInstantEvalLlmJudgeChannel.create>[0]["answer"];
   spend?: InstantEvalProviderSpend;
 } = {}) {
-  const holds = MemoryInstantEvalJudgeHoldRepository.create();
+  const clock = { now: NOW };
+  const holds = MemoryInstantEvalJudgeHoldRepository.create({
+    now: () => Temporal.Instant.fromEpochMilliseconds(clock.now),
+  });
   const repositories = {
     ...MemoryInstantEvalJudgeRepositories.create(),
     holds: holdStore ?? holds,
@@ -126,11 +133,26 @@ function harness({
       rows: new Map(isProjectKnown ? [[PROJECT_ID, { organizationId: ORGANIZATION_ID }]] : []),
     }),
   };
+  const facts = InstantEvalJudgeFactsService.create({ repositories });
+  const unprojected: InstantEvalJudgeSpendPricedEventData[] = [];
+  /** The spend pipeline's subscriber over every fact not yet projected, as the worker runs it. */
+  const landRows = async () => {
+    for (const fact of unprojected.splice(0)) {
+      await facts.recordSpend({
+        organizationId: fact.organizationId,
+        requestId: fact.requestId,
+        spendNanoUsd: BigInt(fact.priceNanoUsd),
+        occurredAtMs: fact.occurredAt,
+        holdId: fact.holdId,
+      });
+    }
+  };
   const classifier = MemoryInstantEvalClassifierChannel.create({ answer: classify });
   const classifySpy = vi.spyOn(classifier, "classify");
   const recorded: InstantEvalJudgeSpendPricedEventData[] = [];
   const { logger, lines } = createTestLogger();
   let minted = 0;
+  let heldIds = 0;
   const decisionModels = ScriptedInstantEvalDecisionModelChannel.create({
     answer:
       decisionAnswer ??
@@ -184,19 +206,16 @@ function harness({
     routePricing,
     limiter,
     isCloud,
-    // The spend pipeline's subscriber, stood in: one row per request, never rewritten. The fact
-    // goes through the event schema first, as the real command's send does, so a fact production
-    // would refuse fails here too.
+    // The fact goes through the event schema first, as the real command's send does, so a fact
+    // production would refuse fails here too; the spend row lands as the subscriber writes it.
     recordSpendPriced: async (fact) => {
-      recorded.push(instantEvalJudgeSpendPricedEventDataSchema.parse(fact));
-      await repositories.spend.create({
-        organizationId: fact.organizationId,
-        requestId: fact.requestId,
-        spendNanoUsd: BigInt(fact.priceNanoUsd),
-        occurredAtMs: fact.occurredAt,
-      });
+      const parsed = instantEvalJudgeSpendPricedEventDataSchema.parse(fact);
+      recorded.push(parsed);
+      unprojected.push(parsed);
+      if (!isSpendRowLate) await landRows();
     },
     mintRequestId: mint ?? (() => `minted-${++minted}`),
+    mintHoldId: () => `hold-${++heldIds}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
     logger,
   });
@@ -229,6 +248,8 @@ function harness({
     holds,
     lines,
     seed,
+    clock,
+    landRows,
   };
 }
 
@@ -385,12 +406,13 @@ describe("given a judge call on LangWatch cloud", () => {
 
   describe("when a free organization's call is answered", () => {
     /** @scenario "A free organization's judge call holds its worst case before anything is sent" */
-    it("holds the worst-case price while the call is out, then lowers the hold to the charge", async () => {
+    it("holds the worst case while out, the charge until its spend row lands, then nothing", async () => {
       let answer500: () => void = () => undefined;
       const released = new Promise<void>((resolve) => {
         answer500 = resolve;
       });
-      const { service, classifier, holds, seed } = harness({
+      const { service, classifier, holds, seed, landRows } = harness({
+        isSpendRowLate: true,
         classify: async () => {
           await released;
           return answered(500);
@@ -410,6 +432,8 @@ describe("given a judge call on LangWatch cloud", () => {
       expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(
         Math.round(priceNanoUsd),
       );
+      await landRows();
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
     });
   });
 
@@ -446,6 +470,7 @@ describe("given a judge call on LangWatch cloud", () => {
       // The Decisions leg is paid and unsure; the caller stops while the escalation is out.
       const caller = new AbortController();
       const { service, holds, seed } = harness({
+        isSpendRowLate: true,
         decisionsInputTokens: 5000,
         decisionsProbability: 0.5,
         llmUsdPerMillion: 1,
@@ -513,6 +538,87 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a charged call's spend row has landed", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("frees the charge's hold, so a call that fits beside the spend alone is answered", async () => {
+      const probe = harness();
+      await probe.seed();
+      const first = await probe.service.judge(call);
+      const priceNanoUsd = first.outcome === "judged" ? Math.round(first.priceUsd * 1e9) : 0;
+      expect(priceNanoUsd).toBeGreaterThan(0);
+      // Room for one worst case beside the first call's charge, and no more.
+      const { service, classifier, seed } = harness({
+        spentNanoUsd: ONE_DOLLAR - BigInt(CALL_WORST_PRICE_NANO_USD) - BigInt(priceNanoUsd),
+      });
+      await seed();
+
+      const answers = [await service.judge(call), await service.judge(call)];
+
+      expect(answers.map((answer) => answer.outcome)).toEqual(["judged", "judged"]);
+      expect(classifier.classify).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("when a charged call's spend row is still late after fifteen minutes", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("keeps holding the charge, so a call that no longer fits is refused", async () => {
+      const probe = harness();
+      await probe.seed();
+      const first = await probe.service.judge(call);
+      const priceNanoUsd = first.outcome === "judged" ? Math.round(first.priceUsd * 1e9) : 0;
+      // One nano-USD short of a second worst case once the first call's charge counts.
+      const spentNanoUsd =
+        ONE_DOLLAR - BigInt(CALL_WORST_PRICE_NANO_USD) - BigInt(priceNanoUsd) + 1n;
+      const { service, classifier, seed, clock, landRows, repositories } = harness({
+        spentNanoUsd,
+        isSpendRowLate: true,
+      });
+      await seed();
+
+      expect(await service.judge(call)).toMatchObject({ outcome: "judged" });
+      clock.now += 16 * 60 * 1000;
+      const late = await service.judge(call);
+
+      expect(late).toMatchObject({ code: "instant_eval_free_budget_exhausted" });
+      expect(classifier.classify).toHaveBeenCalledTimes(1);
+      await landRows();
+      const { spendNanoUsd } = await repositories.spend.getTotal({
+        organizationId: ORGANIZATION_ID,
+      });
+      expect(spendNanoUsd).toBeLessThanOrEqual(ONE_DOLLAR);
+    });
+  });
+
+  describe("when a run records its spend while its hold stands", () => {
+    /** @scenario "A run's hold stands until the judge's spend row counts the run" */
+    it("keeps the run's hold until the spend row lands, then releases it", async () => {
+      const { service, holds, seed, landRows } = harness({ isSpendRowLate: true });
+      await seed();
+      await holds.reserve({
+        organizationId: ORGANIZATION_ID,
+        holdId: "run-1",
+        nanoUsd: 300_000,
+        limitNanoUsd: Number(ONE_DOLLAR),
+        ttlMs: 24 * 60 * 60 * 1000,
+      });
+
+      await service.recordSpend({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "instanteval_run-1",
+        inputTokens: 1_000,
+        requests: 10,
+        runId: "run-1",
+        holdId: "run-1",
+        occurredAt: NOW,
+      });
+
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(300_000);
+      await landRows();
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+    });
+  });
+
   describe("when the hold store stops answering after a routed call's first send was held", () => {
     /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
     it("keeps the verdict and the charge of the send it held, sending nothing more", async () => {
@@ -523,8 +629,9 @@ describe("given a judge call on LangWatch cloud", () => {
           eval: (_script, _keys, ...args) => {
             asked += 1;
             if (asked > 1) return Promise.reject(new Error("the store is away"));
-            return Promise.resolve([1, Number(args[3])]);
+            return Promise.resolve([1, Number(args[4])]);
           },
+          get: async () => null,
         },
       });
       const escalation = vi.fn(() => ({
@@ -559,10 +666,13 @@ describe("given a judge call on LangWatch cloud", () => {
       const { service, holds, seed } = harness({ usageBilled: true });
       await seed();
       const reserve = vi.spyOn(holds, "reserve");
+      const posted = vi.spyOn(holds, "getPostedNanoUsd");
 
       await service.judge(call);
 
       expect(reserve).not.toHaveBeenCalled();
+      // A paid organization never waits on the hold store, not even to read the posted total.
+      expect(posted).not.toHaveBeenCalled();
     });
   });
 
@@ -573,7 +683,10 @@ describe("given a judge call on LangWatch cloud", () => {
       { kind: "Evals", route: { job: "llm_judge", tokens: 100 } as const },
     ])("sends nothing for an $kind call and fails it, charging nothing", async ({ route }) => {
       const unreachable = RedisInstantEvalJudgeHoldRepository.create({
-        redis: { eval: () => Promise.reject(new Error("the store is away")) },
+        redis: {
+          eval: () => Promise.reject(new Error("the store is away")),
+          get: () => Promise.reject(new Error("the store is away")),
+        },
       });
       const { service, classifier, hostedDecisions, recorded, seed } = harness({
         holdStore: unreachable,
@@ -636,7 +749,8 @@ describe("given a judge call the classifier answers", () => {
         occurredAt: NOW,
       });
       expect(answer).toMatchObject({ outcome: "judged", priceUsd: expected.priceUsd });
-      expect(recorded).toEqual([expected.fact]);
+      // A free organization's fact names the hold its spend row releases.
+      expect(recorded).toEqual([{ ...expected.fact, holdId: "single:hold-1" }]);
     });
   });
 
@@ -1000,6 +1114,7 @@ describe("given a judge call that carries a route", () => {
         inputTokens: 500,
         priceNanoUsd: 27_300,
         costNanoUsd: 21_000,
+        holdId: "single:hold-1",
       },
     ]);
   });

@@ -26,14 +26,18 @@ const PRICING = { usdPerMillionInputTokens: 1, markup: 1 };
 function callHold({
   holds,
   roomNanoUsd,
+  postedNanoUsd,
 }: {
   holds: InstantEvalJudgeHoldRepository;
   roomNanoUsd: bigint;
+  /** The posted total read at admission; absent counts no row landing later. */
+  postedNanoUsd?: number;
 }) {
   return InstantEvalJudgeCallHoldService.create({
     holds,
     organizationId: ORGANIZATION_ID,
     spentNanoUsd: ONE_DOLLAR - roomNanoUsd,
+    postedNanoUsd,
     pricing: PRICING,
     logger: createTestLogger().logger,
   });
@@ -95,17 +99,106 @@ describe("given a call with room for 100 units", () => {
     });
   });
 
-  describe("when a charged call's settled hold cannot replace its hold", () => {
-    /** @scenario "A charged call keeps its hold when the charge cannot replace it" */
-    it("keeps the hold it had rather than dropping it", async () => {
+  describe("when a charged call was billed past the room its hold had", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("holds the whole charge, already incurred, rather than what fitted", async () => {
       const holds = MemoryInstantEvalJudgeHoldRepository.create();
       const hold = callHold({ holds, roomNanoUsd: 100n });
       await hold.hold(50);
 
-      // Billed past its room: 200 units cannot stand where 100 fit.
       await hold.finish({ priceUsd: 200 / 1_000_000_000 });
 
-      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(50);
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(200);
+    });
+  });
+
+  describe("when another call's spend row lands while this call is out", () => {
+    /** @scenario "A spend row that lands while a call is out counts in the call's next send" */
+    it("counts that charge, whose hold the row released, in the next send's room", async () => {
+      const holds = MemoryInstantEvalJudgeHoldRepository.create();
+      const base = { organizationId: ORGANIZATION_ID, limitNanoUsd: 100, ttlMs: 60_000 };
+      await holds.reserve({ ...base, holdId: "single:other", nanoUsd: 50 });
+      const postedNanoUsd = await holds.getPostedNanoUsd({ organizationId: ORGANIZATION_ID });
+      const hold = callHold({ holds, roomNanoUsd: 100n, postedNanoUsd });
+      expect(await hold.hold(40)).toBe(true);
+
+      await holds.post({ organizationId: ORGANIZATION_ID, nanoUsd: 50, holdId: "single:other" });
+
+      expect(await hold.hold(20)).toBe(false);
+      expect(await hold.hold(10)).toBe(true);
+    });
+  });
+
+  describe("when the call finishes while a send's hold is still waiting on the store", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("does not send it, keeps no renewal going and leaves nothing held", async () => {
+      vi.useFakeTimers();
+      try {
+        const memory = MemoryInstantEvalJudgeHoldRepository.create();
+        let answer: () => void = () => undefined;
+        const late = new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        const holds: InstantEvalJudgeHoldRepository = {
+          reserve: async (input) => {
+            if (input.postedSinceNanoUsd !== undefined) await late;
+            return memory.reserve(input);
+          },
+          release: (input) => memory.release(input),
+          getPostedNanoUsd: (input) => memory.getPostedNanoUsd(input),
+          post: (input) => memory.post(input),
+        };
+        const hold = InstantEvalJudgeCallHoldService.create({
+          holds,
+          organizationId: ORGANIZATION_ID,
+          spentNanoUsd: ONE_DOLLAR - 100n,
+          postedNanoUsd: 0,
+          pricing: PRICING,
+          logger: createTestLogger().logger,
+        });
+
+        const held = hold.hold(40);
+        const finished = hold.finish({ priceUsd: 0 });
+        answer();
+        await finished;
+
+        expect(await held).toBe(false);
+        await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_RENEW_MS * 2);
+        expect(await memory.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("when the call's settle reaches the store after its spend row released the hold", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("does not bring the hold back", async () => {
+      const holds = MemoryInstantEvalJudgeHoldRepository.create();
+      const hold = callHold({ holds, roomNanoUsd: 100n });
+      await hold.hold(50);
+      await holds.post({ organizationId: ORGANIZATION_ID, nanoUsd: 20, holdId: hold.id });
+
+      await hold.finish({ priceUsd: 20 / 1_000_000_000 });
+
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+    });
+  });
+
+  describe("when the call has finished and its spend row released the hold", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("never puts the hold back, whatever a late leg settles", async () => {
+      const holds = MemoryInstantEvalJudgeHoldRepository.create();
+      const hold = callHold({ holds, roomNanoUsd: 100n });
+      await hold.hold(50);
+      await hold.finish({ priceUsd: 20 / 1_000_000_000 });
+      await holds.post({ organizationId: ORGANIZATION_ID, nanoUsd: 20, holdId: hold.id });
+
+      hold.settle({ heldNanoUsd: 50, costNanoUsd: 10 });
+      await hold.finish({ priceUsd: 20 / 1_000_000_000 });
+
+      expect(await hold.hold(10)).toBe(false);
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
     });
   });
 });
@@ -119,7 +212,7 @@ describe("given a hold store that does not answer", () => {
   it("sends nothing once the wait is over, and finishing never waits forever", async () => {
     vi.useFakeTimers();
     const silent = RedisInstantEvalJudgeHoldRepository.create({
-      redis: { eval: () => new Promise(() => undefined) },
+      redis: { eval: () => new Promise(() => undefined), get: async () => null },
     });
     const hold = callHold({ holds: silent, roomNanoUsd: 100n });
 
@@ -145,6 +238,7 @@ describe("given a hold store that does not answer", () => {
           asked += 1;
           return new Promise(() => undefined);
         },
+        get: async () => null,
       },
     });
     const hold = callHold({ holds: silent, roomNanoUsd: 100n });

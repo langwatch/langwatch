@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryInstantEvalJudgeHoldRepository } from "../memory/memory.instant-eval-judge-hold.repository.ts";
 import {
+  INSTANT_EVAL_JUDGE_HOLD_POST_SCRIPT,
   INSTANT_EVAL_JUDGE_HOLD_RELEASE_SCRIPT,
   INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT,
   type InstantEvalJudgeHoldRedis,
@@ -87,6 +88,7 @@ describe("given the Redis hold store", () => {
         evals.push({ script, keyCount, args });
         return reply;
       },
+      get: async () => null,
     };
     return { evals, repository: RedisInstantEvalJudgeHoldRepository.create({ redis }) };
   }
@@ -106,10 +108,29 @@ describe("given the Redis hold store", () => {
     // The script answers 40 in total, all of it this hold: nothing else is held beside it.
     expect(outcome).toEqual({ isReserved: true, heldNanoUsd: 0 });
     expect(evals[0]!.script).toBe(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT);
-    expect(evals[0]!.keyCount).toBe(1);
+    expect(evals[0]!.keyCount).toBe(2);
     expect(evals[0]!.args[0]).toBe("langwatch:{instant-evals:free-budget:org_1}:reservations");
-    expect(evals[0]!.args[1]).toBe("langwatch:{instant-evals:free-budget:org_1}:reservation:");
-    expect(evals[0]!.args.slice(2)).toEqual(["single:a", "40", "60", "90"]);
+    expect(evals[0]!.args[1]).toBe("langwatch:{instant-evals:free-budget:org_1}:posted");
+    expect(evals[0]!.args[2]).toBe("langwatch:{instant-evals:free-budget:org_1}:reservation:");
+    // No posted total given: an unchecked hold counts nothing posted since.
+    expect(evals[0]!.args.slice(3)).toEqual(["single:a", "40", "60", "90", "", "0"]);
+  });
+
+  /** @scenario "A spend row that lands while a call is out counts in the call's next send" */
+  it("posts a landed row and drops its hold in one script, in the organization's slot", async () => {
+    const { repository, evals } = redisAnswering(1);
+
+    await repository.post({ organizationId: ORG, nanoUsd: 12.6, holdId: "run_a" });
+
+    expect(evals[0]!.script).toBe(INSTANT_EVAL_JUDGE_HOLD_POST_SCRIPT);
+    expect(evals[0]!.keyCount).toBe(2);
+    expect(evals[0]!.args.slice(0, 5)).toEqual([
+      "langwatch:{instant-evals:free-budget:org_1}:reservations",
+      "langwatch:{instant-evals:free-budget:org_1}:posted",
+      "langwatch:{instant-evals:free-budget:org_1}:reservation:",
+      "run_a",
+      "13",
+    ]);
   });
 
   /** @scenario "A burst of judge calls never takes a free organization past one dollar" */
@@ -156,8 +177,8 @@ describe("given the Redis hold store", () => {
   });
 
   /**
-   * The script is the runs' one but for the index lifetime, which only grows. Editing it must be
-   * a decision: this pin, and the runs' script beside it in modules/instant-eval, change together.
+   * The runs' script but for the index lifetime, which only grows, and the posted total a checked
+   * hold counts. Editing it must be a decision: this pin and the runs' script change together.
    */
   it("keeps the reserve script as reviewed, with an index lifetime that never shrinks", () => {
     expect(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).toContain(
@@ -166,6 +187,6 @@ describe("given the Redis hold store", () => {
     expect(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).not.toMatch(/^redis\.call\('P?EXPIRE', index/m);
     const hash = createHash("sha256").update(INSTANT_EVAL_JUDGE_HOLD_RESERVE_SCRIPT).digest("hex");
 
-    expect(hash).toBe("fbd28638f76ff5c9621e16c964536f563df5d6341dc4a08ae3c9593c085302b3");
+    expect(hash).toBe("95763eb2cbe45bbffc9b87fafc182b272ca6cc38bbe4afdc0f0f910e5414e82d");
   });
 });

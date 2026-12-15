@@ -14,9 +14,9 @@ export interface InstantEvalJudgeHoldOutcome {
 
 export interface InstantEvalJudgeHoldRepository {
   /**
-   * Holds `nanoUsd` under `holdId` when the organization's other live holds plus this amount stay
-   * within the limit, atomically. A hold under an id already held is replaced, not added, which is
-   * how a call settles down to its real charge. Throws when the store cannot be reached.
+   * Atomically holds `nanoUsd` under `holdId` when it fits under the limit beside the other live
+   * holds and the spend posted since `postedSinceNanoUsd`. Replaces a held id; with `isHeldOnly`,
+   * writes nothing for an id that holds nothing. Throws when the store cannot be reached.
    */
   reserve(input: {
     organizationId: string;
@@ -24,7 +24,23 @@ export interface InstantEvalJudgeHoldRepository {
     nanoUsd: number;
     limitNanoUsd: number;
     ttlMs: number;
+    postedSinceNanoUsd?: number | undefined;
+    isHeldOnly?: boolean | undefined;
   }): Promise<InstantEvalJudgeHoldOutcome>;
   /** Drops the hold. Releasing one that is not held, or has lapsed, is not an error. */
   release(input: { organizationId: string; holdId: string }): Promise<void>;
+  /**
+   * What the organization's spend rows have posted so far, a total that only grows: read before
+   * the spend total, so a later reserve counts every row that landed after that read.
+   */
+  getPostedNanoUsd(input: { organizationId: string }): Promise<number>;
+  /**
+   * A spend row now counts in the total: adds it to the posted total and drops the hold that
+   * stood for it, in one step, so no reserve sees neither.
+   */
+  post(input: {
+    organizationId: string;
+    nanoUsd: number;
+    holdId?: string | undefined;
+  }): Promise<void>;
 }

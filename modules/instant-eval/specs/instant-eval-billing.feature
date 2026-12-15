@@ -455,7 +455,9 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     Scenario: A hold is released when the run's spend lands
       Given a run whose spend was just recorded
       When it finishes, on any outcome
-      Then its hold is released after the record and the next check reads the ledger again
+      Then its record names its hold, which the judge's spend row releases once it counts the spend
+      And a run that spent nothing releases its hold at once
+      And the next check reads the ledger again
 
     @unit
     Scenario: A hold the worker released does not admit the api's next run against a stale spend
@@ -475,7 +477,7 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Given a free organization under its budget
       When a statement calling an eval function is run
       Then the price of the whole query token budget is held before anything is judged
-      And the hold is released once the query's spend is recorded
+      And the query's spend record names the hold, which the judge's spend row releases once it counts the spend
 
     @integration
     Scenario: Holds are shared across processes

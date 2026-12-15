@@ -87,7 +87,9 @@ function spendCases(backend: Backend): void {
 
   /** The subscriber as the pipeline declares it, over the given repositories. */
   const subscriberOver = (repositories: SpendRepositories) => {
-    const facts = InstantEvalJudgeFactsService.create({ repositories });
+    const facts = InstantEvalJudgeFactsService.create({
+      repositories: { ...repositories, holds: MemoryInstantEvalJudgeHoldRepository.create() },
+    });
     const handled: string[] = [];
     const pipeline = buildInstantEvalJudgeSpendPipeline({
       facts: {

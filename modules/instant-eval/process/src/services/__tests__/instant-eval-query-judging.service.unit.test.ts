@@ -559,6 +559,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
           projectId: "project-1",
           inputTokens: 3 * TOKENS_PER_TEXT,
           requests: 3,
+          holdId: expect.stringMatching(/^query:/),
           occurredAt: AT,
         },
       ]);
@@ -621,8 +622,8 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
 
   describe("given a free organization under its budget", () => {
     /** @scenario "A judged query holds its ceiling while it judges" */
-    it("holds the whole query token budget's price first and releases it once recorded", async () => {
-      const { service, events } = harness({ queryTokenBudget: 1_000 });
+    it("holds the whole query token budget's price first and hands it to the spend row", async () => {
+      const { service, events, records } = harness({ queryTokenBudget: 1_000 });
 
       await service.judgeQuery({
         projectId: "project-1",
@@ -631,7 +632,9 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       });
 
       const ceiling = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
-      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "release after 1 recorded"]);
+      // The judge's spend row releases the hold the record names, once it counts the spend.
+      expect(events).toEqual([`reserve ${ceiling} with 0 judged`]);
+      expect(records[0]?.holdId).toMatch(/^query:/);
     });
 
     /** @scenario "A judged query is held at the dearest rate a route can reach" */

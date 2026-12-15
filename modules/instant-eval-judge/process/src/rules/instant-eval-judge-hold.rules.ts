@@ -22,10 +22,10 @@ export const INSTANT_EVAL_JUDGE_HOLD_RENEW_MS = 5 * 60 * 1000;
 export const INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS = 5_000;
 
 /**
- * A settled hold keeps standing for the real charge until the spend row has had time to reach the
- * budget read; after that the spend counts and the hold is gone.
+ * A settled hold stands for the charge until the spend row counting it releases it; this lifetime
+ * only bounds one whose row never lands (a priced fact that could not be appended), as a run's.
  */
-export const INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS = 15 * 60 * 1000;
+export const INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** The id prefix that tells a single call's hold from a run's or a query's in the shared store. */
 export function instantEvalJudgeHoldIdOf({ mintedId }: { mintedId: string }): string {

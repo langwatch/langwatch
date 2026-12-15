@@ -17,6 +17,7 @@ import {
   MemoryInstantEvalJudgeProjectRepository,
   MemoryInstantEvalJudgeRepositories,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import { INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
@@ -131,6 +132,34 @@ describe("given the judge's spend pipeline", () => {
       await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
 
       expect((await total(facts)).spendNanoUsd).toBe(BigInt(fact.priceNanoUsd));
+    });
+  });
+
+  describe("when the hold store never answers as a spend row lands", () => {
+    /** @scenario "A charged call's hold stands until its spend row counts the charge" */
+    it("keeps the row, logs the hold left to lapse, and does not stall the subscriber", async () => {
+      vi.useFakeTimers();
+      try {
+        const repositories = MemoryInstantEvalJudgeRepositories.create();
+        repositories.holds.post = () => new Promise<void>(() => undefined);
+        const error = vi.fn();
+        const facts = InstantEvalJudgeFactsService.create({ repositories, logger: { error } });
+
+        const recorded = facts.recordSpend({
+          organizationId: ORGANIZATION_ID,
+          requestId: "request-1",
+          spendNanoUsd: 40n,
+          occurredAtMs: NOW,
+          holdId: "single:hold-1",
+        });
+        await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS);
+
+        expect(await recorded).toEqual({ outcome: "recorded" });
+        expect((await total(facts)).spendNanoUsd).toBe(40n);
+        expect(error).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

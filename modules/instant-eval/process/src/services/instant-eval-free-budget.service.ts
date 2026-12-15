@@ -192,6 +192,17 @@ export class InstantEvalFreeBudgetService {
   }
 
   /**
+   * Forgets the cached ledger read once a run's spend is recorded, its hold left for the judge's
+   * spend row to release (ADR-174 decision 8), so the next check reads the ledger again.
+   */
+  async forgetSpent({ projectId }: { projectId: string }): Promise<void> {
+    if (!this.isBounded) return;
+
+    const organizationId = await this.peers.findOrganizationId({ projectId });
+    if (organizationId !== undefined) this.#spent.delete(organizationId);
+  }
+
+  /**
    * The project's organization when the free budget bounds it. A project with
    * no organization is treated as paid rather than as free at zero: the budget
    * bounds an organization that has not paid, and there is none here.

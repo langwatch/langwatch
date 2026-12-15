@@ -121,9 +121,13 @@ function routedProject() {
     },
     "GatewayApi",
   );
+  const reservations = MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT });
   const judges = createApiFixture<InstantEvalJudgeApi>(
     {
-      recordSpend: async () => undefined,
+      // The judge's spend row releases the hold the record names, once it counts the spend.
+      recordSpend: async ({ organizationId, holdId }) => {
+        if (holdId) await reservations.release({ organizationId, reservationId: holdId });
+      },
       queryHoldPricing: async () => INSTANT_EVAL_PRICING,
     },
     "InstantEvalJudgeApi",
@@ -166,7 +170,7 @@ function routedProject() {
         sumSpendNanoUsdByRequestType: (input) => gateway.sumSpendNanoUsdByRequestType(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
-      reservations: MemoryInstantEvalBudgetReservationsRepository.create({ now: () => AT }),
+      reservations,
       now: () => AT,
     }),
     gatewayBudget: InstantEvalGatewayBudgetService.create({

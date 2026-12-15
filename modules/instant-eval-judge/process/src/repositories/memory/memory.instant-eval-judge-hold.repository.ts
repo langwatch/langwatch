@@ -14,6 +14,7 @@ type Held = { readonly nanoUsd: number; readonly expiresAt: number };
 
 export class MemoryInstantEvalJudgeHoldRepository implements InstantEvalJudgeHoldRepository {
   readonly #held = new Map<string, Map<string, Held>>();
+  readonly #posted = new Map<string, number>();
 
   private constructor(private readonly now: () => Instant) {}
 
@@ -30,16 +31,25 @@ export class MemoryInstantEvalJudgeHoldRepository implements InstantEvalJudgeHol
     nanoUsd,
     limitNanoUsd,
     ttlMs,
+    postedSinceNanoUsd,
+    isHeldOnly = false,
   }: {
     organizationId: string;
     holdId: string;
     nanoUsd: number;
     limitNanoUsd: number;
     ttlMs: number;
+    postedSinceNanoUsd?: number | undefined;
+    isHeldOnly?: boolean | undefined;
   }): Promise<InstantEvalJudgeHoldOutcome> {
     const live = this.#live(organizationId);
-    const heldNanoUsd = this.#sum({ live, except: holdId });
-    if (heldNanoUsd + nanoUsd > limitNanoUsd) return { isReserved: false, heldNanoUsd };
+    if (isHeldOnly && !live.has(holdId)) return { isReserved: false, heldNanoUsd: 0 };
+    const posted = this.#posted.get(organizationId) ?? 0;
+    const sincePosted = postedSinceNanoUsd === undefined ? 0 : posted - postedSinceNanoUsd;
+    const heldNanoUsd = this.#sum({ live, except: holdId }) + Math.max(0, sincePosted);
+    if (sincePosted < 0 || heldNanoUsd + nanoUsd > limitNanoUsd) {
+      return { isReserved: false, heldNanoUsd };
+    }
     live.set(holdId, { nanoUsd, expiresAt: this.now().epochMilliseconds + ttlMs });
     return { isReserved: true, heldNanoUsd };
   }
@@ -52,6 +62,23 @@ export class MemoryInstantEvalJudgeHoldRepository implements InstantEvalJudgeHol
     holdId: string;
   }): Promise<void> {
     this.#held.get(organizationId)?.delete(holdId);
+  }
+
+  async getPostedNanoUsd({ organizationId }: { organizationId: string }): Promise<number> {
+    return this.#posted.get(organizationId) ?? 0;
+  }
+
+  async post({
+    organizationId,
+    nanoUsd,
+    holdId,
+  }: {
+    organizationId: string;
+    nanoUsd: number;
+    holdId?: string | undefined;
+  }): Promise<void> {
+    this.#posted.set(organizationId, (this.#posted.get(organizationId) ?? 0) + nanoUsd);
+    if (holdId !== undefined) this.#held.get(organizationId)?.delete(holdId);
   }
 
   /** What the organization's live holds come to; for a suite to look at. */
