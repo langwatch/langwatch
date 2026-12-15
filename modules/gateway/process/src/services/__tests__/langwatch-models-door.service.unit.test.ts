@@ -119,7 +119,11 @@ function doorOver({
   judge?: ReturnType<typeof judgeDouble>;
   pii?: ReturnType<typeof piiDouble>;
 } = {}) {
-  const door = LangwatchModelsDoorService.create({ judge: judge.api, pii: pii.api });
+  const door = LangwatchModelsDoorService.create({
+    judge: judge.api,
+    pii: pii.api,
+    isInstantRouted: async () => false,
+  });
   const call = (operation: LangwatchModelsOperation, raw: string) =>
     door.answer({ operation, raw });
   return { judge, pii, call };

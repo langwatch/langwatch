@@ -31,6 +31,8 @@ const explorerInstantEvalRunSchemaDefinition = z.object({
   }),
   /** Rows the run may judge. Absent means the default cap. */
   limit: z.number().int().positive().optional(),
+  /** The maximum the estimate showed, which the run is held to; absent where it showed none. */
+  confirmedMaxPriceUsd: z.number().positive().optional(),
 });
 export interface ExplorerInstantEvalRunSchema extends Named<
   typeof explorerInstantEvalRunSchemaDefinition

@@ -14,7 +14,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { useEscapeKey } from "@langwatch/design-system/use-escape-key";
 import { evaluatorMappingGaps } from "@langwatch/experiment-contract/mapping-validation";
 import type { SerializedHandledError } from "@langwatch/handled-error";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuCheck, LuCopy, LuListTree, LuPlay, LuPlus, LuSquare } from "react-icons/lu";
 
 import { useEvaluationsV3Store } from "../../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
@@ -27,7 +27,11 @@ import type { EvaluatorConfig, TargetConfig } from "../../../../model/experiment
 import { isComparisonEvaluator } from "../../../../model/experiments-v3/types.ts";
 import { parseLLMError } from "../../../../model/format-llm-error.ts";
 import { formatTargetOutput } from "../../../../model/format-target-output.ts";
+import { isRatableCell, type CellFeedback } from "../../../../model/result-feedback.ts";
 import { EvaluatorResultCell } from "../../../elements/evaluator/evaluator-result-cell.tsx";
+import { FeedbackMarker } from "../../../elements/result-feedback/feedback-marker.tsx";
+import { FeedbackThumbs } from "../../../elements/result-feedback/feedback-thumbs.tsx";
+import { useEscapeHold } from "../../../elements/result-feedback/use-escape-hold.ts";
 import { EvaluatorChip } from "./evaluator-chip.tsx";
 
 // Max characters to display for performance reasons
@@ -71,6 +75,8 @@ type TargetCellContentProps = {
   onRunEvaluatorOnAllRows?: (evaluatorId: string) => void;
   /** Whether any row has a target output for this target */
   hasAnyTargetOutputs?: boolean;
+  /** People's verdicts on this output and the writes that change them; absent offers none. */
+  feedback?: CellFeedback;
 };
 
 function OutputSkeleton() {
@@ -238,7 +244,10 @@ function CellEvaluatorChips({
   onRerunEvaluator,
   onRunEvaluatorOnAllRows,
   onAddEvaluator,
+  feedback,
 }: {
+  /** The thumbs and what people said: a person's verdict beside the evaluators'. */
+  feedback?: ReactNode;
   inExpandedView: boolean;
   chipEvaluators: EvaluatorConfig[];
   evaluatorResults: TargetCellContentProps["evaluatorResults"];
@@ -273,6 +282,7 @@ function CellEvaluatorChips({
         };
         return <EvaluatorChip key={evaluator.id} {...chipProps} />;
       })}
+      {feedback}
       <Button
         size="xs"
         variant="outline"
@@ -427,10 +437,47 @@ function CellActionButtons({
   );
 }
 
+/** Escape closes an open feedback popover first, and only then the expanded cell behind it. */
+const closesOnEscape = ({
+  isOutputExpanded,
+  isFeedbackOpen,
+}: {
+  isOutputExpanded: boolean;
+  isFeedbackOpen: boolean;
+}): boolean => isOutputExpanded && !isFeedbackOpen;
+
+/** The thumbs when this output may be rated, and what people said about it. */
+const renderFeedback = ({
+  feedback,
+  targetId,
+  outputKey,
+  state,
+  onOpenChange,
+}: {
+  feedback: CellFeedback | undefined;
+  targetId: string;
+  /** Names the output shown, so a typed comment never follows the cell to another output. */
+  outputKey: string;
+  state: { isEvaluator: boolean; hasOutput: boolean; hasError: boolean; isRunning: boolean };
+  onOpenChange: (isOpen: boolean) => void;
+}): ReactNode => {
+  if (!feedback) return undefined;
+  const { mayRate, ...rest } = feedback;
+  const parts = { ...rest, targetId, onOpenChange };
+  const hasThumbs = mayRate && !state.isEvaluator && isRatableCell(state);
+  return (
+    <HStack key={outputKey} gap={0} _empty={{ display: "none" }}>
+      {hasThumbs && <FeedbackThumbs {...parts} />}
+      <FeedbackMarker {...parts} mayRate={mayRate} isBesideThumbs={hasThumbs} />
+    </HStack>
+  );
+};
+
 export function TargetCellContent({
   target,
   output,
   evaluatorResults,
+  row,
   error,
   domainError,
   isLoading,
@@ -443,6 +490,7 @@ export function TargetCellContent({
   onRerunEvaluator,
   onRunEvaluatorOnAllRows,
   hasAnyTargetOutputs,
+  feedback,
 }: TargetCellContentProps) {
   const { openDrawer } = useDrawer();
   const targetName = useTargetName(target);
@@ -473,6 +521,9 @@ export function TargetCellContent({
 
   // State for expanded error view
   const [isErrorExpanded, setIsErrorExpanded] = useState(false);
+  // A feedback popover is open: Escape closes it, not the expanded cell behind it.
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const isFeedbackHeld = useEscapeHold(isFeedbackOpen);
 
   // Check if content overflows
   useEffect(() => {
@@ -518,7 +569,10 @@ export function TargetCellContent({
     setIsOutputExpanded(false);
   }, []);
 
-  useEscapeKey({ enabled: isOutputExpanded, onEscape: handleCloseExpanded });
+  useEscapeKey({
+    enabled: closesOnEscape({ isOutputExpanded, isFeedbackOpen: isFeedbackHeld }),
+    onEscape: handleCloseExpanded,
+  });
 
   // Calculate which evaluators have missing mappings for this target
   const missingMappingsSet = useMemo(
@@ -595,8 +649,22 @@ export function TargetCellContent({
     (evaluator: EvaluatorConfig) => !isComparisonEvaluator(evaluator),
   );
 
+  const feedbackContent = renderFeedback({
+    feedback,
+    targetId: target.id,
+    outputKey: `${row}:${target.id}:${traceId ?? ""}`,
+    state: {
+      isEvaluator: target.type === "evaluator",
+      hasOutput: displayOutput !== "",
+      hasError: failure !== null,
+      isRunning: isLoading === true,
+    },
+    onOpenChange: setIsFeedbackOpen,
+  });
+
   const renderEvaluatorChips = (inExpandedView: boolean) => (
     <CellEvaluatorChips
+      feedback={feedbackContent}
       inExpandedView={inExpandedView}
       chipEvaluators={chipEvaluators}
       evaluatorResults={evaluatorResults}
@@ -653,7 +721,7 @@ export function TargetCellContent({
         ref={cellRef}
         position="relative"
         height="100%"
-        css={{ "&:hover .cell-action-btn": { opacity: 1 } }}
+        css={{ "&:hover .cell-action-btn, &:focus-within .cell-action-btn": { opacity: 1 } }}
       >
         <VStack align="stretch" gap={2}>
           {renderActionButtons(false)}
