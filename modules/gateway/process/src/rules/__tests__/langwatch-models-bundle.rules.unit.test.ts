@@ -16,7 +16,7 @@ const HOSTED: readonly LangWatchHostedModel[] = [
     aliases: ["langwatch/instant-evals"],
     job: "instant",
     offeredOnGateway: true,
-    listedPrice: { unit: "tokens", inputUsdPer1M: 0.055, outputUsdPer1M: 0, isAverage: false },
+    listedPrice: { unit: "tokens", inputUsdPer1M: 0.0546, outputUsdPer1M: 0, isAverage: false },
   },
   {
     id: "langwatch/evals-preview",
@@ -64,7 +64,7 @@ describe("the bundle of a managed model key", () => {
             aliases: ["langwatch/instant-evals"],
             owned_by: "langwatch",
             pricing: {
-              input_per_1m_tokens_usd: 0.055,
+              input_per_1m_tokens_usd: 0.0546,
               output_per_1m_tokens_usd: 0,
               is_average: false,
             },

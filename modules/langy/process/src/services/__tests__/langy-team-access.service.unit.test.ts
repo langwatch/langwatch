@@ -74,6 +74,7 @@ function harness({
   grantedDirectly = [...held.keys()],
   groups = new Map(),
   releaseTargets = [],
+  failure,
 }: {
   /** What each person holds at the project right now; read again on every ask. */
   held: Map<string, AuthzPermission[]>;
@@ -86,6 +87,8 @@ function harness({
   groups?: Map<string, string[]>;
   /** Every target the release flag was asked under, in order. */
   releaseTargets?: unknown[];
+  /** Thrown by authz when it reads a person's grants, as an outage would. */
+  failure?: Error;
 }) {
   const authz = createApiFixture<AuthzApi>({
     getScope: async () => ({
@@ -95,8 +98,10 @@ function harness({
       organizationId: ORGANIZATION_ID,
       kind,
     }),
-    effectivePermissions: async ({ principal }) =>
-      principal.type === "user" ? (held.get(principal.id) ?? []) : [],
+    effectivePermissions: async ({ principal }) => {
+      if (failure) throw failure;
+      return principal.type === "user" ? (held.get(principal.id) ?? []) : [];
+    },
     listOrganizationBindings: async () => [
       ...grantedDirectly.map((userId) => binding({ userId, name: userId })),
       ...[...groups.keys(), "deleted-group"].map((groupId) => groupBinding({ groupId })),
@@ -259,7 +264,7 @@ describe("LangyTeamAccessService", () => {
     });
   });
 
-  describe("when the project's team members are listed", () => {
+  describe("when the panel asks for the project's team", () => {
     const everyone = () =>
       new Map([
         ["member-1", roleHolding("member")],
@@ -267,14 +272,38 @@ describe("LangyTeamAccessService", () => {
         ["custom-1", ALL_BUT_ONE],
         ["lite-1", roleHolding("lite-member")],
       ]);
+    const NO_TEAM = {
+      canTeam: false,
+      members: [],
+      membersTruncated: false,
+      latestTeamConversationId: null,
+    };
 
-    it("lists only the people holding every permission of the team key, with faces", async () => {
-      const members = await harness({ held: everyone() }).findTeamMembers(ASKED_BY_MEMBER);
+    it("answers team, listing only the people holding every permission of the key", async () => {
+      await expect(
+        harness({ held: everyone() }).resolvePanelAccess(ASKED_BY_MEMBER),
+      ).resolves.toEqual({
+        canTeam: true,
+        members: [
+          { userId: "member-1", name: "member-1", image: "https://faces.test/member-1.png" },
+          { userId: "admin-1", name: "admin-1", image: "https://faces.test/admin-1.png" },
+        ],
+        membersTruncated: false,
+      });
+    });
 
-      expect(members).toEqual([
-        { userId: "member-1", name: "member-1", image: "https://faces.test/member-1.png" },
-        { userId: "admin-1", name: "admin-1", image: "https://faces.test/admin-1.png" },
+    it("keeps the caller in the list when the cap leaves them undecided, and says it cut", async () => {
+      const others = Array.from({ length: 500 }, (_, index) => `viewer-${index}`);
+      const held = new Map<string, AuthzPermission[]>([
+        ...others.map((userId): [string, AuthzPermission[]] => [userId, roleHolding("viewer")]),
+        ["member-1", roleHolding("member")],
       ]);
+
+      await expect(harness({ held }).resolvePanelAccess(ASKED_BY_MEMBER)).resolves.toEqual({
+        canTeam: true,
+        members: [face("member-1")],
+        membersTruncated: true,
+      });
     });
 
     it("lists a person reached only through a group, once, if they hold the team key", async () => {
@@ -289,36 +318,52 @@ describe("LangyTeamAccessService", () => {
         groups: new Map([["group-1", ["grouped-1", "grouped-lite-1", "member-1"]]]),
       });
 
-      await expect(service.findTeamMembers(ASKED_BY_MEMBER)).resolves.toEqual([
-        face("member-1"),
-        face("grouped-1"),
-      ]);
+      await expect(service.resolvePanelAccess(ASKED_BY_MEMBER)).resolves.toEqual({
+        canTeam: true,
+        members: [face("member-1"), face("grouped-1")],
+        membersTruncated: false,
+      });
     });
 
-    it("lists nobody to a person who is not on the team", async () => {
+    it("answers no team, naming nobody, to a person who is not on the team", async () => {
       const service = harness({ held: everyone() });
 
       await expect(
-        service.findTeamMembers({ projectId: PROJECT_ID, userId: "custom-1" }),
-      ).resolves.toEqual([]);
+        service.resolvePanelAccess({ projectId: PROJECT_ID, userId: "custom-1" }),
+      ).resolves.toEqual(NO_TEAM);
       await expect(
-        service.findTeamMembers({ projectId: PROJECT_ID, userId: "lite-1" }),
-      ).resolves.toEqual([]);
+        service.resolvePanelAccess({ projectId: PROJECT_ID, userId: "lite-1" }),
+      ).resolves.toEqual(NO_TEAM);
     });
 
-    it("lists nobody in a personal project or while team Langy is not released", async () => {
+    it("answers no team in a personal project or while team Langy is not released", async () => {
       await expect(
-        harness({ held: everyone(), isPersonal: true }).findTeamMembers(ASKED_BY_MEMBER),
-      ).resolves.toEqual([]);
+        harness({ held: everyone(), isPersonal: true }).resolvePanelAccess(ASKED_BY_MEMBER),
+      ).resolves.toEqual(NO_TEAM);
       await expect(
-        harness({ held: everyone(), released: false }).findTeamMembers(ASKED_BY_MEMBER),
-      ).resolves.toEqual([]);
+        harness({ held: everyone(), released: false }).resolvePanelAccess(ASKED_BY_MEMBER),
+      ).resolves.toEqual(NO_TEAM);
     });
 
-    it("refuses an aggregate project as read-only", async () => {
+    it("answers no team in an aggregate project rather than refusing", async () => {
       await expect(
-        harness({ held: everyone(), kind: "aggregate" }).findTeamMembers(ASKED_BY_MEMBER),
-      ).rejects.toBeInstanceOf(AggregateProjectIsReadOnlyError);
+        harness({ held: everyone(), kind: "aggregate" }).resolvePanelAccess(ASKED_BY_MEMBER),
+      ).resolves.toEqual(NO_TEAM);
+    });
+
+    it("asks the release once, for a single lookup of the project's scope", async () => {
+      const releaseTargets: unknown[] = [];
+
+      await harness({ held: everyone(), releaseTargets }).resolvePanelAccess(ASKED_BY_MEMBER);
+
+      expect(releaseTargets).toHaveLength(1);
+    });
+
+    it("passes on an unexpected failure rather than answering no team", async () => {
+      const outage = new Error("authz unavailable");
+      const service = harness({ held: everyone(), failure: outage });
+
+      await expect(service.resolvePanelAccess(ASKED_BY_MEMBER)).rejects.toBe(outage);
     });
   });
 });

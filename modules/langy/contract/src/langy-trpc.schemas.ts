@@ -1,6 +1,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { LANGY_CONVERSATION_VISIBILITIES } from "./constants.ts";
 import { langyMessagePartSchema } from "./json.ts";
 import { langyTurnContextSchema } from "./langy-turn-context.ts";
 import { langyConversationListCursorSchema } from "./langy.dtos.ts";
@@ -126,6 +127,8 @@ const turnShape = {
 const langyPanelCreateConversationInputSchemaDefinition = z.object({
   ...turnShape,
   conversationId: langyAdoptableConversationIdSchema.optional(),
+  /** The kind asked for; the server falls back to private wherever team is not allowed. */
+  visibility: z.enum(LANGY_CONVERSATION_VISIBILITIES).optional(),
 });
 export interface LangyPanelCreateConversationInputSchema extends Named<
   typeof langyPanelCreateConversationInputSchemaDefinition
