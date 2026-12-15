@@ -1502,6 +1502,30 @@ describe("given a routed search call", () => {
     },
   );
 
+  /** @scenario "A call that names its spend model is recorded under it, routed or not" */
+  it.each([
+    ["just under", 384_615_384, true],
+    ["just over", 384_615_385, false],
+  ])(
+    "records a search call held %s the line under the caller's public model",
+    async (_, ceiling, isRouted) => {
+      const { service, recorded, seed } = harness({
+        spentNanoUsd: HALF_DOLLAR,
+        searchCeilingNanoUsd: ceiling,
+      });
+      await seed();
+
+      const answer = await service.judge({ ...routed, spendModel: "langwatch/evals-preview" });
+
+      expect(answer.outcome).toBe("judged");
+      expect("isRouteDropped" in answer).toBe(!isRouted);
+      expect(recorded).not.toHaveLength(0);
+      expect(recorded.map((row) => row.model)).toEqual(
+        recorded.map(() => "langwatch/evals-preview"),
+      );
+    },
+  );
+
   /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
   it("still refuses a free organization that has spent its dollar", async () => {
     const { service, seed } = harness({ spentNanoUsd: ONE_DOLLAR, searchCeilingNanoUsd: 1 });
