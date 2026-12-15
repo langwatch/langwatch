@@ -48,6 +48,8 @@ class GetApiMonitorsResponse200Item:
         end_rule (GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset):
         schedule (GetApiMonitorsResponse200ItemScheduleType0 | None | Unset):
         daily_cap_usd (float | None | Unset):
+        capped_until (None | str | Unset): When the online evaluation runs again after reaching its daily cap: the next
+            UTC midnight. Capped while in the future.
         match_plan (GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
     """
@@ -77,6 +79,7 @@ class GetApiMonitorsResponse200Item:
     end_rule: GetApiMonitorsResponse200ItemEndRuleType0 | None | Unset = UNSET
     schedule: GetApiMonitorsResponse200ItemScheduleType0 | None | Unset = UNSET
     daily_cap_usd: float | None | Unset = UNSET
+    capped_until: None | str | Unset = UNSET
     match_plan: GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
@@ -168,6 +171,12 @@ class GetApiMonitorsResponse200Item:
         else:
             daily_cap_usd = self.daily_cap_usd
 
+        capped_until: None | str | Unset
+        if isinstance(self.capped_until, Unset):
+            capped_until = UNSET
+        else:
+            capped_until = self.capped_until
+
         match_plan: dict[str, Any] | None | Unset
         if isinstance(self.match_plan, Unset):
             match_plan = UNSET
@@ -211,6 +220,8 @@ class GetApiMonitorsResponse200Item:
             field_dict["schedule"] = schedule
         if daily_cap_usd is not UNSET:
             field_dict["dailyCapUsd"] = daily_cap_usd
+        if capped_until is not UNSET:
+            field_dict["cappedUntil"] = capped_until
         if match_plan is not UNSET:
             field_dict["matchPlan"] = match_plan
 
@@ -363,6 +374,15 @@ class GetApiMonitorsResponse200Item:
 
         daily_cap_usd = _parse_daily_cap_usd(d.pop("dailyCapUsd", UNSET))
 
+        def _parse_capped_until(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        capped_until = _parse_capped_until(d.pop("cappedUntil", UNSET))
+
         def _parse_match_plan(data: object) -> GetApiMonitorsResponse200ItemMatchPlanType0 | None | Unset:
             if data is None:
                 return data
@@ -406,6 +426,7 @@ class GetApiMonitorsResponse200Item:
             end_rule=end_rule,
             schedule=schedule,
             daily_cap_usd=daily_cap_usd,
+            capped_until=capped_until,
             match_plan=match_plan,
         )
 

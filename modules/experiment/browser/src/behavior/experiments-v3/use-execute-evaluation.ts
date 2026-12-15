@@ -38,6 +38,11 @@ import { readWorkbenchAccess } from "./use-workbench-access.ts";
 
 export type ExecutionStatus = "idle" | "running" | "stopped" | "completed" | "error";
 
+/** How one `execute` call ended: whether its own stream reached `done`, and the rows it ran. */
+export type ExecutionOutcome = { completed: boolean; rowIndices: number[] };
+
+const NOT_RUN: ExecutionOutcome = { completed: false, rowIndices: [] };
+
 export type UseExecuteEvaluationReturn = {
   /** Current execution status */
   status: ExecutionStatus;
@@ -57,7 +62,7 @@ export type UseExecuteEvaluationReturn = {
   execute: (
     scope?: ExecutionScope,
     options?: { onRunStarted?: (runId: string) => void },
-  ) => Promise<void>;
+  ) => Promise<ExecutionOutcome>;
   /** Re-run a single evaluator for a specific cell, using existing target output */
   rerunEvaluator: (rowIndex: number, targetId: string, evaluatorId: string) => Promise<void>;
   /** Run an evaluator on all rows that have existing target outputs */
@@ -398,6 +403,21 @@ const reportLiteMemberRestriction = ({
   return true;
 };
 
+/** Follows one stream's own `done` and failures, not the store's shared run status. */
+const trackCompletion = () => {
+  let sawDone = false;
+  let runFailed = false;
+  return {
+    see: (event: EvaluationV3Event): void => {
+      if (event.type === "done") sawDone = true;
+      if (event.type === "error" && (event.rowIndex === undefined || !event.targetId)) {
+        runFailed = true;
+      }
+    },
+    isCompleted: () => sawDone && !runFailed,
+  };
+};
+
 /**
  * Stream one execution's events into the hook and store, then release only
  * this execution's cells, so concurrent executions keep theirs.
@@ -417,10 +437,11 @@ const streamExecution = async ({
   openLiteMemberRestriction?: OpenLiteMemberRestriction;
   /** The experiment the run was started on. */
   experimentId: string | undefined;
-}): Promise<void> => {
+}): Promise<{ completed: boolean }> => {
   // The run goes on at the server after another experiment is opened, but the editor
   // now holds that one: only a load sets an id, so a different id means a switch.
   const isOpen = () => useEvaluationsV3Store.getState().experimentId === experimentId;
+  const completion = trackCompletion();
   const release = () => {
     if (!isOpen()) return;
     useEvaluationsV3Store.setState((state) => ({
@@ -434,6 +455,7 @@ const streamExecution = async ({
       onEvent: (event) => {
         // Before the fold, so a caller waiting on the id hears it as soon as it exists.
         if (event.type === "execution_started") onRunStarted?.(event.runId);
+        completion.see(event);
         if (isOpen()) applyExecutionEvent(event, sink);
       },
       shouldStopProcessing: (event) => event.type === "done" || event.type === "stopped",
@@ -451,6 +473,7 @@ const streamExecution = async ({
     if (isOpen()) failExecution({ err, sink });
     release();
   }
+  return { completed: completion.isCompleted() };
 };
 
 /** The project a run starts in, or undefined after toasting why it cannot start. */
@@ -560,7 +583,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
         projectId: project?.id,
         hasDataset: Boolean(activeDataset),
       });
-      if (projectId === undefined) return;
+      if (projectId === undefined) return NOT_RUN;
 
       // Reset state
       setStatus("running");
@@ -588,7 +611,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
       });
       if (!built) {
         toastCannotExecute();
-        return;
+        return NOT_RUN;
       }
       const { request, executionCells } = built;
       const executingCellsSet = createExecutionCellSet(executionCells);
@@ -598,7 +621,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
 
       startRunResults({ scope, executionCells, executingCells: executingCellsSet, setResults });
 
-      await streamExecution({
+      const { completed } = await streamExecution({
         request,
         executingCells: executingCellsSet,
         sink,
@@ -608,6 +631,7 @@ export const useExecuteEvaluation = (): UseExecuteEvaluationReturn => {
           ? (request) => upgradeModal.openLiteMemberRestriction(request)
           : undefined,
       });
+      return { completed, rowIndices: [...new Set(executionCells.map((c) => c.rowIndex))] };
     },
     [
       upgradeModal,

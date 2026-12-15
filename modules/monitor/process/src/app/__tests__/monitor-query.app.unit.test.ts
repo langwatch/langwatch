@@ -53,6 +53,18 @@ const USES_LUNA: LangWatchQLCondition = {
 
 const ON_WEB = "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'";
 const ON_WEB_WITH_LUNA = `${ON_WEB} AND has(Models, 'gpt-6-luna')`;
+const READS_TRACE =
+  "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces " +
+  "WHERE Attributes['metadata.channel'] = 'web'";
+const CUSTOM_AS_ID = "SELECT TraceId AS id FROM traces WHERE 1 = 1";
+const COSTLY_NO_ID =
+  "SELECT CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+const COSTLY_ALIASED =
+  "SELECT TraceId AS TraceId, CapturedOutput AS matched FROM traces " +
+  "WHERE Attributes['metadata.channel'] = 'web'";
+const COSTLY_STAR =
+  "SELECT *, CapturedOutput AS matched FROM traces WHERE Attributes['metadata.channel'] = 'web'";
+const MATCHED_COLUMN = { text: "CapturedOutput AS matched", alias: "matched", appFunction: null };
 const IN_WINDOW =
   "SELECT TraceId FROM traces WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}";
 
@@ -75,6 +87,26 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   [ON_WEB]: described(),
   [ON_WEB_WITH_LUNA]: described({ conditions: [CHANNEL_IS_WEB, USES_LUNA] }),
   [`${ON_WEB} LIMIT 10`]: described({ hasLimit: true }),
+  [READS_TRACE]: described({
+    selections: [
+      { text: "TraceId", alias: null, appFunction: null },
+      {
+        text: "llm_readable_trace(TraceId, 8000) AS trace",
+        alias: "trace",
+        appFunction: "llm_readable_trace",
+      },
+    ],
+  }),
+  [COSTLY_NO_ID]: described({ selections: [MATCHED_COLUMN] }),
+  [COSTLY_ALIASED]: described({
+    selections: [
+      { text: "TraceId AS TraceId", alias: "TraceId", appFunction: null },
+      MATCHED_COLUMN,
+    ],
+  }),
+  [COSTLY_STAR]: described({
+    selections: [{ text: "*", alias: null, appFunction: null }, MATCHED_COLUMN],
+  }),
   [IN_WINDOW]: described({
     conditions: [],
     parameters: [{ name: "dashboard_context_period_start", type: "DateTime64(3)" }],
@@ -86,6 +118,10 @@ const DESCRIPTIONS: Record<string, LangWatchQLStatementDescription> = {
   },
   "SELECT TraceId FROM traces WHERE has(Models, 'gpt-6-luna')": described({
     conditions: [USES_LUNA],
+  }),
+  [CUSTOM_AS_ID]: described({
+    conditions: [{ text: "1 = 1", expression: { kind: "other", text: "1 = 1" } }],
+    selections: [{ text: "TraceId AS id", alias: "id", appFunction: null }],
   }),
   "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId": described({
     conditions: [{ text: "1 = 1", expression: { kind: "other", text: "1 = 1" } }],
@@ -106,13 +142,18 @@ const created: MonitorCreateInput = {
 
 const SCHEDULE = { cron: "0 9 * * 1", timezone: "Europe/Amsterdam", windowDays: 7 };
 
+/** An evaluator whose version runs the deterministic query engine (ADR-247). */
+const QUERY_EVALUATOR = "evaluator_query";
+
 function harness(options: { flag?: boolean } = {}) {
   const repository = MemoryMonitorRepository.create({ seed: [] });
   const recoverySwitch = new FakeRecoverySwitch();
   recoverySwitch.onlineEvaluationsFoundations = options.flag ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy"]),
+    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy", QUERY_EVALUATOR], {
+      [QUERY_EVALUATOR]: { evaluatorType: "langwatch/query", settings: { column: "matched" } },
+    }),
     recoverySwitch,
     analytics: createApiFixture<AnalyticsApi>({
       describeLangWatchQLStatement: async ({ sql }) => {
@@ -190,6 +231,95 @@ describe("the online evaluation query on a monitor", () => {
       await expect(refusalOf(app.create({ ...created, query: IN_WINDOW }))).resolves.toMatchObject({
         issues: ["query_parameter_unbound"],
       });
+    });
+  });
+
+  describe("when a micro-batch statement outputs TraceId under another name", () => {
+    /** @scenario "A micro-batch statement that does not output TraceId is refused" */
+    it("refuses it and saves the one selecting TraceId", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...created, level: "trace", query: CUSTOM_AS_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      await expect(
+        app.create({
+          ...created,
+          level: "trace",
+          query: "SELECT TraceId FROM traces WHERE 1 = 1 GROUP BY TraceId",
+        }),
+      ).resolves.toMatchObject({ matchPlan: { mode: "microbatch" } });
+    });
+  });
+
+  describe("when a deterministic check's query outputs no TraceId on a streaming plan", () => {
+    const deterministic = { ...created, checkType: "langwatch/query", level: "trace" as const };
+
+    /** @scenario "A deterministic check whose query outputs no TraceId is refused on a streaming plan" */
+    it("refuses it, where a judge check saves the same query streaming", async () => {
+      const { app } = harness();
+
+      await expect(
+        refusalOf(app.create({ ...deterministic, query: COSTLY_NO_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      const judged = await app.create({ ...created, level: "trace", query: COSTLY_NO_ID });
+      expect(judged.matchPlan).toMatchObject({ mode: "streaming" });
+
+      await expect(
+        refusalOf(
+          app.update({
+            ...created,
+            id: judged.id,
+            mappings: {},
+            checkType: "langwatch/query",
+            level: "trace",
+          }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
+    /** @scenario "A deterministic check whose query outputs no TraceId is refused on a streaming plan" */
+    it("decides deterministic from the evaluator the monitor runs, not its check type", async () => {
+      const { app } = harness();
+      const judged = { ...created, checkType: "langevals/llm_boolean", level: "trace" as const };
+
+      await expect(
+        refusalOf(app.create({ ...judged, evaluatorId: QUERY_EVALUATOR, query: COSTLY_NO_ID })),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+
+      const saved = await app.create({ ...judged, query: COSTLY_NO_ID });
+      await expect(
+        refusalOf(
+          app.update({ ...judged, id: saved.id, mappings: {}, evaluatorId: QUERY_EVALUATOR }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
+    /** @scenario "A deterministic query may output TraceId through an alias or a star" */
+    it("saves a query outputting TraceId through an alias or a star", async () => {
+      const { app } = harness();
+
+      await expect(app.create({ ...deterministic, query: COSTLY_ALIASED })).resolves.toMatchObject({
+        query: COSTLY_ALIASED,
+      });
+      await expect(app.create({ ...deterministic, query: COSTLY_STAR })).resolves.toMatchObject({
+        query: COSTLY_STAR,
+      });
+    });
+
+    /** @scenario "A draft is described with what a deterministic check would refuse" */
+    it("describes the draft with the deterministic issues beside its plan", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: COSTLY_NO_ID }),
+      ).resolves.toMatchObject({
+        valid: true,
+        deterministicIssues: [{ code: "query_trace_id_missing" }],
+      });
+      await expect(
+        app.describeQuery({ projectId: "project-1", level: "trace", query: COSTLY_ALIASED }),
+      ).resolves.toMatchObject({ valid: true, deterministicIssues: [] });
     });
   });
 
@@ -413,6 +543,25 @@ describe("the online evaluation query on a monitor", () => {
         app.describeQuery({ projectId: "project-1", level: "trace", query: `${ON_WEB} LIMIT 10` }),
       ).resolves.toMatchObject({ valid: false, issues: [{ code: "query_has_limit" }] });
       await expect(repository.findAll({ projectId: "project-1" })).resolves.toHaveLength(0);
+    });
+
+    /** @scenario "A draft query reading the LLM-readable trace with a literal budget runs on arrival" */
+    it("describes the budgeted readable trace as read on the arriving trace", async () => {
+      const { app } = harness();
+
+      await expect(
+        app.describeQuery({
+          projectId: "project-1",
+          level: "trace",
+          query: READS_TRACE,
+        }),
+      ).resolves.toMatchObject({
+        valid: true,
+        matchPlan: {
+          mode: "streaming",
+          variables: [{ name: "trace", source: "trace_digest" }],
+        },
+      });
     });
   });
 

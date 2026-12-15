@@ -470,6 +470,12 @@ export type LangWatchQLTextHydrationInput = Readonly<{
 }> &
   LangWatchQLEvalAnswer;
 
+/** A hydrated page and whether every row fit: past the byte ceiling, trailing rows are dropped. */
+export type LangWatchQLTextPage = Readonly<{
+  rows: readonly Record<string, unknown>[];
+  isComplete: boolean;
+}>;
+
 /**
  * The eval-function gate Analytics hands the engine below it: resolved from the project's
  * rollout on a member's own statement, taken from the caller's {@link LangWatchQLEvalAnswer}

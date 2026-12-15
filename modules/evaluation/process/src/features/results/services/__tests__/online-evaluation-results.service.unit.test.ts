@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
+ * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  * The list and Results tab over the memory twin of the `evaluation_runs` read.
  */
 import {
@@ -269,6 +270,36 @@ describe("OnlineEvaluationResultsService", () => {
       expect(byId.get("idle")?.metric).toBeNull();
     });
 
+    /** @scenario "The match count is exact when older labels push Matched into the grouped tail" */
+    it("counts matches exactly when Matched sits in the grouped labels", async () => {
+      const older = ["billing", "refund", "delivery", "returns", "account", "other"].flatMap(
+        (label) =>
+          Array.from({ length: 10 }, () => run({ evaluatorId: "switched", label, passed: false })),
+      );
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "switched" })],
+        runs: [
+          ...older,
+          run({ evaluatorId: "switched", label: "Matched", passed: false }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+          run({ evaluatorId: "switched", label: "No match", passed: true }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const shown = evaluations[0]?.totals.labels.filter((share) => !share.grouped);
+      expect(shown?.map((share) => share.label)).not.toContain("Matched");
+      expect(evaluations[0]?.totals).toMatchObject({ matched: 1, passCount: 63, passed: 2 });
+
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "switched",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+      expect(results.totals.matched).toBe(1);
+    });
+
     /** @scenario "A project without online evaluations reads nothing" */
     it("answers an empty list without a read", async () => {
       const { service, findBuckets } = await serviceOver({ monitors: [], runs: [] });
@@ -277,6 +308,36 @@ describe("OnlineEvaluationResultsService", () => {
 
       expect(summaries.evaluations).toEqual([]);
       expect(findBuckets).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when evaluate calls are filed under an online evaluation's id", () => {
+    /** @scenario "An evaluate call's run never counts, whichever evaluation id it is filed under" */
+    it("leaves the evaluate runs out of the memory twin, guardrail or not", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "first" }), monitor({ id: "second" })],
+        runs: [
+          run({ evaluatorId: "first", passed: true }),
+          run({ evaluatorId: "second", passed: true }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", costUsd: 0.4 }),
+          run({ evaluatorId: "second", passed: false, origin: "evaluate", isGuardrail: true }),
+        ],
+      });
+
+      const summaries = await service.listSummaries({ projectId: PROJECT });
+      const second = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "second",
+        start: NOW_MS - DAY_MS,
+        end: NOW_MS,
+      });
+
+      const runsOf = (id: string) =>
+        summaries.evaluations
+          .find((summary) => summary.monitorId === id)
+          ?.days.reduce((sum, day) => sum + day.runs, 0);
+      expect([runsOf("first"), runsOf("second")]).toEqual([1, 1]);
+      expect(second.totals).toMatchObject({ runs: 1, passRate: 1, costUsd: null });
     });
   });
 

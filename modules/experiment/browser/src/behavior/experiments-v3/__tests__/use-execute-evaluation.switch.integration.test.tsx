@@ -43,7 +43,7 @@ const open = (id: string) => {
 const startRunOnA = async () => {
   open("exp-a");
   const hook = renderHook(() => useExecuteEvaluation());
-  let running: Promise<void> = Promise.resolve();
+  let running: Promise<unknown> = Promise.resolve();
   await act(async () => {
     running = hook.result.current.execute();
   });

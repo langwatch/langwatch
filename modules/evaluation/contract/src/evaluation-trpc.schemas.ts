@@ -128,6 +128,11 @@ const onlineEvaluationTestInputSchemaDefinition = z
     projectId: z.string().min(1),
     draft: onlineEvaluationDraftSchemaDefinition,
     limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+    /**
+     * The previewed traces to judge, in place of the first `limit` matches. An id the query no
+     * longer matches in the window is not judged and is left out of the answer.
+     */
+    traceIds: z.array(z.string().min(1)).min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).optional(),
   })
   .strict();
 export interface OnlineEvaluationTestInputSchema extends Named<
@@ -136,6 +141,46 @@ export interface OnlineEvaluationTestInputSchema extends Named<
 export const onlineEvaluationTestInputSchema: OnlineEvaluationTestInputSchema =
   onlineEvaluationTestInputSchemaDefinition;
 export type OnlineEvaluationTestInput = z.infer<typeof onlineEvaluationTestInputSchema>;
+
+/** The traces a test would run on, before any judge runs: the draft's query, trace level. */
+const onlineEvaluationTestPreviewInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    query: onlineEvaluationDraftSchemaDefinition.shape.query,
+    limit: z.number().int().min(1).max(ONLINE_EVALUATION_TEST_MAX_TRACES).default(5),
+  })
+  .strict();
+export interface OnlineEvaluationTestPreviewInputSchema extends Named<
+  typeof onlineEvaluationTestPreviewInputSchemaDefinition
+> {}
+export const onlineEvaluationTestPreviewInputSchema: OnlineEvaluationTestPreviewInputSchema =
+  onlineEvaluationTestPreviewInputSchemaDefinition;
+export type OnlineEvaluationTestPreviewInput = z.infer<
+  typeof onlineEvaluationTestPreviewInputSchema
+>;
+
+/** One matched trace and the variables the query selects for it. */
+const onlineEvaluationTestPreviewTraceSchema = z.object({
+  traceId: z.string(),
+  variables: z.record(z.string(), z.unknown()),
+});
+export type OnlineEvaluationTestPreviewTrace = z.infer<
+  typeof onlineEvaluationTestPreviewTraceSchema
+>;
+
+const onlineEvaluationTestPreviewSchemaDefinition = z.object({
+  /** The window the passes read, ISO 8601. */
+  window: z.object({ from: z.string(), to: z.string() }),
+  traces: z.array(onlineEvaluationTestPreviewTraceSchema),
+  /** Whether the query matched more traces than the preview lists. */
+  hasMore: z.boolean(),
+});
+export interface OnlineEvaluationTestPreviewSchema extends Named<
+  typeof onlineEvaluationTestPreviewSchemaDefinition
+> {}
+export const onlineEvaluationTestPreviewSchema: OnlineEvaluationTestPreviewSchema =
+  onlineEvaluationTestPreviewSchemaDefinition;
+export type OnlineEvaluationTestPreview = z.infer<typeof onlineEvaluationTestPreviewSchema>;
 
 /** One trace the draft ran on: its variables and the verdict, never reported. */
 const onlineEvaluationTestTraceSchema = z.object({
@@ -156,8 +201,8 @@ const onlineEvaluationTestResultSchemaDefinition = z.object({
   traces: z.array(onlineEvaluationTestTraceSchema),
   /** Whether the query matched more traces than the test ran on. */
   hasMore: z.boolean(),
-  /** The cost of the calls that answered in time. */
-  totalCostUsd: z.number(),
+  /** The cost of the calls that answered in time; null for a member without `cost:view`. */
+  totalCostUsd: z.number().nullable(),
   /** Whether a call still running at the deadline may write its cost row after this answer. */
   hasLateCosts: z.boolean(),
 });

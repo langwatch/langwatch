@@ -14,6 +14,7 @@ import {
   countMonitorFilterNodes,
   deriveMonitorMatchPlan,
   translateMonitorCondition,
+  deriveMonitorVariableBudget,
   deriveMonitorVariableSource,
 } from "../monitor-query-vocabulary.ts";
 
@@ -286,14 +287,57 @@ describe("deriveMonitorVariableSource", () => {
     ).toBe("streaming");
   });
 
-  /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */
-  it("has no source for a digest with a token budget, which only the ClickHouse render keeps", () => {
+  /** @scenario "The LLM-readable trace with a literal token budget is read on arrival" */
+  it("reads a digest with a whole-number literal budget on arrival, the budget read from its text", () => {
+    const selection = {
+      text: "llm_readable_trace(TraceId, 8000) AS trace",
+      alias: "trace",
+      appFunction: "llm_readable_trace",
+    };
+
+    expect(deriveMonitorVariableSource(selection)).toBe("trace_digest");
+    expect(deriveMonitorVariableBudget(selection)).toBe(8000);
+    const derived = tracePlan([attribute("equals", "metadata.channel", "web")], [selection]);
+    expect(derived.mode).toBe("streaming");
+    expect(derived.variables[0]).toEqual({
+      name: "trace",
+      appFunction: "llm_readable_trace",
+      text: "llm_readable_trace(TraceId, 8000) AS trace",
+      source: "trace_digest",
+    });
+    expect(deriveMonitorVariableBudget(derived.variables[0] ?? selection)).toBe(8000);
+  });
+
+  it("reads no budget from a digest written without one", () => {
+    const derived = tracePlan(
+      [],
+      [
+        {
+          text: "llm_readable_trace(TraceId) AS transcript",
+          alias: "transcript",
+          appFunction: "llm_readable_trace",
+        },
+      ],
+    );
+
+    expect(derived.variables[0]?.source).toBe("trace_digest");
     expect(
-      deriveMonitorVariableSource({
-        text: "llm_readable_trace(TraceId, 1) AS transcript",
+      deriveMonitorVariableBudget(derived.variables[0] ?? { text: "", appFunction: null }),
+    ).toBe(undefined);
+  });
+
+  /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */
+  it("has no source for a digest whose budget is not a whole-number literal", () => {
+    for (const budget of ["4000 * 2", "TotalCost", "0", "1.5", "-1"]) {
+      const selection = {
+        text: `llm_readable_trace(TraceId, ${budget}) AS transcript`,
+        alias: "transcript",
         appFunction: "llm_readable_trace",
-      }),
-    ).toBeUndefined();
+      };
+      expect(deriveMonitorVariableSource(selection)).toBeUndefined();
+      expect(deriveMonitorVariableBudget(selection)).toBeUndefined();
+      expect(tracePlan([], [selection]).mode).toBe("microbatch");
+    }
   });
 
   /** @scenario "A variable only ClickHouse can compute moves the plan to the micro-batch" */

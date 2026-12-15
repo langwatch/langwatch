@@ -68,7 +68,14 @@ Feature: A decision model judge asks several questions in one request, with a re
     Given the judge answers the verdict question true and "tone" polite
     When the result is read
     Then the run passes as the verdict question answered
-    And the details end with a line naming the "tone" answer
+    And the details end with the "tone" answer
+
+  @unit
+  Scenario: Each answer in the details sits under its question's text
+    Given a decision judge asks its verdict question and the extra question "Is the reply polite?"
+    When the judge answers both
+    Then the details show the verdict question's text with its answer first
+    And then "Is the reply polite?" with its answer, never the question's id
 
   @unit
   Scenario: A failed run records the reason the judge picked

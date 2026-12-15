@@ -12,6 +12,8 @@ import {
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
+  QUERY_EVALUATOR_TYPE,
+  queryEngineOfSettings,
 } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 
@@ -84,6 +86,9 @@ export function deriveEvaluatorEngine({
   if (type === "workflow") return { kind: "derived", engine: { kind: "code", source: "workflow" } };
   const fields = recordOf(config);
   const evaluatorType = typeof fields.evaluatorType === "string" ? fields.evaluatorType : null;
+  if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
+  }
   if (
     type !== "evaluator" ||
     !evaluatorType ||
@@ -140,7 +145,7 @@ function judgeEngineAs({
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
 export type EvaluatorTypeAlias =
   | { kind: "alias"; evaluatorType: string }
-  /** The engine has no legacy type yet (agent, query), or its alias needs an id not given. */
+  /** The engine has no legacy type yet (agent), or its alias needs an id not given. */
   | { kind: "no_alias" };
 
 const NO_ALIAS: EvaluatorTypeAlias = { kind: "no_alias" };
@@ -166,8 +171,9 @@ export function evaluatorTypeAliasOfEngine({
       if (engine.source === "workflow")
         return workflowId ? aliasOf(`custom/${workflowId}`) : NO_ALIAS;
       return evaluatorId ? aliasOf(`${CODE_EVALUATOR_CHECK_PREFIX}${evaluatorId}`) : NO_ALIAS;
-    case "agent":
     case "query":
+      return aliasOf(QUERY_EVALUATOR_TYPE);
+    case "agent":
       return NO_ALIAS;
   }
 }
@@ -237,6 +243,17 @@ export function readEvaluatorEngine({
 }
 
 /**
+ * Whether an evaluator version runs the deterministic query engine (ADR-247): the one rule the
+ * run and the monitor save both decide it by.
+ */
+export function evaluatorRunsQueryEngine(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/**
  * The `evaluatorType` a version runs as: the legacy name on its config when it has one, else
  * the alias of its engine (stored, or derived for code and workflow evaluators).
  */
@@ -275,4 +292,26 @@ export function readVerdictEngine(
     return { kind: "no_failing_answers" };
   }
   return { kind: "fails_on_answers", engine: read.engine };
+}
+
+/**
+ * Built-in checks that follow fixed rules (string matching, formats, n-gram overlap) and call no
+ * model. They keep the specialised engine that dispatches them; only how they read changes.
+ */
+export const RULE_BASED_EVALUATOR_TYPES: ReadonlySet<string> = new Set([
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/exact_match",
+  "langevals/valid_format",
+  "ragas/bleu_score",
+  "ragas/rouge_score",
+  "ragas/context_f1",
+  "ragas/context_precision",
+  "ragas/context_recall",
+]);
+
+/** Whether an engine runs code rather than a model: code engines and rule-based built-in checks. */
+export function engineRunsCode(engine: EvaluatorEngine): boolean {
+  if (engine.kind === "code") return true;
+  return engine.kind === "specialised" && RULE_BASED_EVALUATOR_TYPES.has(engine.evaluatorType);
 }

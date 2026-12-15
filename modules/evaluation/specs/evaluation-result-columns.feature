@@ -1,6 +1,7 @@
 Feature: An online evaluation run records its result columns
 
-  Each run records, beside its verdict, why it ran (Origin: online, backfill or audit), the kind
+  Each run records, beside its verdict, why it ran (Origin: online, backfill, audit or evaluate,
+  a plain call to the evaluate route that is never an online run), the kind
   of evaluator that judged it (Engine: llm_judge, decision, agent, code, query or specialised),
   what the judge read (JudgedOn: text, audio or image), the reason code on a fail (Reason), the
   conversation the trace belongs to (ConversationId) and what it cost in US dollars (CostUsd).
@@ -92,3 +93,27 @@ Feature: An online evaluation run records its result columns
     Given the LangWatchQL evaluations view
     Then it exposes Origin, Engine, JudgedOn, Reason, ConversationId and CostUsd
     And Reason needs output content access and CostUsd needs cost:view, as on every other view
+
+  @unit
+  Scenario: A report that names the evaluate origin carries it to its run
+    Given a report command for a plain evaluate call with origin "evaluate"
+    When the command is handled and the run is folded
+    Then the reported event and the run record origin "evaluate"
+
+  @unit
+  Scenario: A report with an origin this release does not know is refused
+    Given a report command with origin "replay"
+    When the command is validated
+    Then it is refused instead of storing a run without its origin
+
+  @integration
+  Scenario: An evaluate run is stored and read back with its origin
+    Given a reported evaluation event with origin "evaluate"
+    When the run is folded and written to ClickHouse
+    Then the stored run reads back with origin "evaluate"
+
+  @integration
+  Scenario: Trace views show a plain evaluate call's run
+    Given a trace with a run whose origin is "evaluate"
+    When the trace list reads the trace's evaluation summaries
+    Then it shows the run

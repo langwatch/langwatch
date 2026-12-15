@@ -419,7 +419,7 @@ Feature: Redacting personal data out of a span at ingestion
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
     And the batch is sent to Presidio, which gets its own full 60 second timeout
-    And with its one retry, a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 160 seconds at most
+    And a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 110 seconds, or 160 when its timeout opened the breaker and was retried
     And a throttled one adds up to two minutes of waits and the time of each refused call
 
   @unit
@@ -432,8 +432,9 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A model call that fails is tried once more before the batch goes to Presidio
     Given an organization allowlisted for the PII redaction model
-    When the one call of a batch of 8,000 characters or less times out or is refused
+    When the one call of a batch of 8,000 characters or less is refused, or is the third timeout in a row
     Then the model is tried once more with a fresh 50 second budget
+    But a timeout before the third in a row is not tried again, so the batch goes to Presidio as timeout
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
     And when the retry fails too, the batch is counted and logged by the first failure's reason
@@ -443,7 +444,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: Calls that fail together while the breaker is open are not retried
     Given many single calls of short batches in flight in this process
     When they all time out
-    Then only the call whose failure opened the breaker is tried once more, as its probe
+    Then only the call whose timeout, the third in a row, opened the breaker is tried once more, as its probe
     And every other call goes to Presidio with its own failure's reason, without a retry
 
   # ADR-207 v9: a throttle says the model is full right now, not that it is down. It comes back at
@@ -481,7 +482,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A failure after a throttle gets the one retry any batch gets
     Given the call of a short batch was throttled
-    When it is sent again and times out or is refused
+    When it is sent again and is refused, or times out for the third time in a row
     Then it is tried once more
     And when that try times out or is refused too, the batch goes to Presidio with the reason throttled and the last failure as retryOutcome
 
@@ -493,7 +494,7 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: A throttle on the try after a cool-down neither closes the breaker nor starts a cool-down
-    Given the two minute cool-down has passed and one short batch tries the model
+    Given the one minute cool-down has passed and one short batch tries the model
     When that try is throttled
     Then the next short batch tries the model alone, without a new cool-down
     And while that one runs, every other goes to Presidio with the reason breaker_open
@@ -501,11 +502,12 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: A throttle on the retry after a timeout keeps the cool-down as the timeout opened it
-    Given a short batch timed out, which opened the breaker, and its retry is throttled
+    Given a short batch timed out, the third timeout in a row, which opened the breaker, and its retry is throttled
     When the batch has waited and is sent again as the same probe
     Then every other short batch goes to Presidio with the reason breaker_open until then
+    And no other batch tries the model while that send runs, even past the cool-down
     And its answer closes the breaker
-    But when it is never answered, another batch tries the model two minutes after the timeout
+    But when it is never answered, another batch tries the model a minute after the timeout
 
   @unit
   Scenario: Long and short batches that need more calls than the model runs at once
@@ -515,7 +517,8 @@ Feature: Redacting personal data out of a span at ingestion
     When they run until every batch is cleared
     Then the model answers every short batch and none goes to Presidio
     And each short batch is priced once
-    And a long span goes to Presidio only at its 15 minutes, never sooner for its throttles
+    And a long span goes to Presidio for its throttles only at its 15 minutes, never sooner
+    And one goes sooner only when it is shed as busy before any call, as the spans before it leave it no time
 
   @unit
   Scenario: A burst of long spans beside short batches is answered by a full model
@@ -531,19 +534,28 @@ Feature: Redacting personal data out of a span at ingestion
     Given an organization allowlisted for the PII redaction model
     When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
     Then the model is not tried again for it
-    And the try after a two minute cool-down is not retried when it times out or is refused
+    And the try after a one minute cool-down is not retried when it times out or is refused
 
   @unit
-  Scenario: A model that times out is skipped for two minutes
+  Scenario: A model that times out three times in a row is skipped for a minute
     Given an organization allowlisted for the PII redaction model
-    When a model call in this process times out, and so does its retry
-    Then for the next two minutes every routed batch of 8,000 characters or less goes straight to Presidio without calling the model
+    When model calls in this process time out three times in a row, with no answer between them
+    Then for the next minute every routed batch of 8,000 characters or less with lines still to send goes straight to Presidio without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
-    And after two minutes one batch tries the model while the others still go to Presidio
+    And a timeout before the third goes to Presidio as timeout without a retry and does not skip the model
+    And an answer after one or two timeouts starts the count again
+    And after a minute one batch tries the model while the others still go to Presidio
     And when that try answers, every batch goes to the model again
-    And when that try times out too, the model is skipped for another two minutes
+    And when that try times out too, the model is skipped for another minute
     And a throttle, a refusal or a bad answer does not skip the model
     And a batch that set off before the timeout and answers late does not end the cool-down
+
+  @unit
+  Scenario: A batch whose every line is held is cleared from the kept answers while the breaker is open
+    Given the model is skipped for a minute after three timeouts in a row
+    And every line of a batch has a kept answer
+    When that batch is cleared
+    Then it is cleared from the kept answers as held, with no call to the model or to Presidio
 
   @unit
   Scenario: A deployment that names no model behaves exactly as today
@@ -602,6 +614,19 @@ Feature: Redacting personal data out of a span at ingestion
     When the model finds each of them in the pieces it sees
     Then the masked text equals the text with each planted value replaced by its marker, and every other character unchanged
     And a name found short in one piece and whole in the next is masked over the widest range, labelled by the higher-scoring finding
+
+  # ADR-207 v15: a cut inside a run with no whitespace repeats 500 characters, so a long token
+  # or minified JSON value across the cut is seen whole.
+
+  @unit
+  Scenario: A whitespace-free value across a hard cut is masked whole
+    Given a split batch with no whitespace near a cut, and a long token or minified JSON value holding an address across it
+    When the model finds the value only in a piece that holds it whole
+    Then one piece holds any such value of up to 501 UTF-16 units
+    And where a next piece, after a hard cut or a cut at whitespace, would be one the model could reshape, it starts up to 8 units later, 200 back staying only as a defensive guard
+    And the value is masked, every piece stays within 4,000 characters, and no cut repeats less than 200 characters unless its start moved for placement
+    And the same holds for a long line with no answer kept, cut on its own beside lines already answered
+    And 1,000,000 characters with no whitespace take 286 pieces where 264 were before, and whitespace-free records of 2,000 to 20,000 take at most 1.2 times the pieces
 
   # ADR-207 decision 7: the model masks a found name everywhere in a text it reads whole; the
   # caller does the same across the pieces of a text it cut.
@@ -809,11 +834,68 @@ Feature: Redacting personal data out of a span at ingestion
     And with two slots at most two of its calls are in flight at once and every piece is sent once
 
   @unit
-  Scenario: Split spans share the slots in turn, so a long one does not hold a short one back
+  Scenario: Every organization's split spans take the slots oldest first
     Given a split batch of 1,000,000 characters is running on every split slot
-    When a split batch of 9,000 characters arrives
-    Then its calls go out as soon as the calls running and waiting before it are answered
-    And it is answered long before the first batch is
+    When a split batch of 9,000 characters arrives, of the same organization or another
+    Then its calls wait until the first batch's calls are all sent
+    And the first batch is answered first, and both by the model
+
+  @unit
+  Scenario: A span admitted later never pushes an older one past its deadline
+    Given one organization's long split span that only just fits in its 15 minutes, already sending its calls
+    When other organizations stream short split spans beside it for ten minutes
+    Then the long span is answered by the model within its 15 minutes
+    And each short span is either answered within its own 15 minutes or shed as busy with the detail backlog before any call
+
+  @unit
+  Scenario: A long span that cannot finish behind the spans before it goes to Presidio before any call
+    Given split spans waiting for the slots that take nearly all of a span's 15 minutes at 2.5 ms a character
+    When a long span arrives that cannot finish in what is left of its own 15 minutes
+    Then Presidio answers it at once and the model is sent none of its calls
+    And it is counted and logged as busy with the detail backlog, and nothing is priced
+    And a span that can still finish is admitted beside it
+
+  @unit
+  Scenario: A failed piece's retry keeps its span's place ahead of newer spans
+    Given an older split span and a newer one waiting for the slots
+    When a piece of the older span is refused, or never answered and cut at its time cap
+    Then its retry is sent before the newer span's waiting calls
+    And its call's slot counts as taken until the model's own deadline has passed, so no call waits behind a held slot
+    But when it is throttled, its wait lets one newer call go, and its retry goes first after the wait
+
+  @unit
+  Scenario: Every turn of a span comes back when it ends at its deadline or for an open breaker
+    Given a split span whose calls are never answered until it ends
+    When a span arrives after it ended and every slot it held came free
+    Then the new span runs eight calls at once and is answered
+
+  @unit
+  Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
+    Given other organizations have split spans on the process's slots, running or waiting
+    When one organization's next split span would leave one that holds less no room to catch up with it: what each holds and a reserve of up to 100,000 characters as sent, the reserves together at most half the backlog
+    Then that span goes to Presidio as busy with the detail backlog, before any call
+    But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
+    And an organization with no span on the slots may admit one span past its room when it fits the backlog
+    And with no other organization's span on the slots, one organization may use the whole backlog
+    And spans other organizations sent lately that already ended never cap it, so idle slots shed no span that fits
+    And many other organizations with one small span each never keep more than half the backlog from it
+
+  @unit
+  Scenario: The room kept for an organization can be used by it while another one floods
+    Given an organization with spans on the process's slots that has filled all the room the others leave it
+    When another organization that holds less sends its next split span, level with it or below and no longer than the reserve kept for it
+    Then the model answers that span within its 15 minutes, as nothing is kept for an organization that holds more
+    And with many smaller organizations on the slots, each one's next short span is answered, and long ones while the room kept lasts
+    And organizations that hold the same may each go ahead by a span, past half the backlog too
+    And the spans admitted never add up to more than the backlog
+
+  @unit
+  Scenario: A waiting span is shed at its first turn when the spans before it took longer than estimated
+    Given a long span admitted behind an older one, on a model slower than 2.5 ms a character
+    When its first turn comes
+    And the span can no longer finish within what is left of its 15 minutes
+    Then it goes to Presidio as busy with the detail backlog before any call
+    But a span that sent a call runs on to its own deadline
 
   @unit
   Scenario: A split span gets 15 minutes for its waits and calls, then goes to Presidio
@@ -870,11 +952,20 @@ Feature: Redacting personal data out of a span at ingestion
     And spans arriving for an hour at 2,700 characters a second are all answered by the model
 
   @unit
-  Scenario: A process given more long text than it can clear sends the rest to Presidio at the deadline
+  Scenario: A process given more long text than it can clear sends the rest to Presidio early
     Given the same model
     When long spans arrive for an hour at 5,000 characters a second on one process
-    Then the spans it cannot clear within their 15 minutes go to Presidio as timeout, each counted
-    And as throttled instead where a piece was throttled and not sent again yet
+    Then the spans it cannot clear within their 15 minutes go to Presidio, each counted
+    And most of them as busy with the detail backlog, before any call
+    And the few that still run out of time as timeout, or throttled where a piece was throttled and not sent again yet
+
+  @unit
+  Scenario: A burst of long spans finishes oldest first, and only the tail goes to Presidio
+    Given the same model
+    When 20 spans of 300,000 characters and one of 1,000,000 arrive at once on one process
+    And, on another process, 29 spans of 100,000 characters arrive at once and one more ten minutes later
+    Then the model answers most of them, the oldest first, within their 15 minutes
+    And those it cannot clear go to Presidio as busy with the detail backlog, having cost little model time
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap

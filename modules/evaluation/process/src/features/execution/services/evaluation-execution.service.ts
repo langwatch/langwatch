@@ -117,9 +117,7 @@ export type EvaluationExecutionCommand = ExecuteEvaluationCommand & {
   monitor?: EvaluationMonitorReference | undefined;
 };
 
-/**
- * What the evaluator dispatch is handed, in the engine's own terms.
- */
+/** What the evaluator dispatch is handed, in the engine's own terms. */
 export type DataForEvaluation =
   | { type: "default"; data: Record<string, unknown> }
   | { type: "custom"; data: Record<string, unknown> };
@@ -135,6 +133,7 @@ type TraceEvaluationParams = {
   /** The evaluator version a code evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
   idempotencyKey?: string;
+  variables?: Record<string, unknown>;
   /** The reader's redactions; a monitor or queued run reads with full access. */
   protections?: ReadProtections;
   monitor?: EvaluationMonitorReference | undefined;
@@ -267,6 +266,7 @@ export class EvaluationExecutionService {
       evaluatorType,
       trace,
       mappings,
+      variables: params.variables,
       isThreadLevel,
       projectId,
       protections,

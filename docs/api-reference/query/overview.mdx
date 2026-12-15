@@ -94,7 +94,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 ```sql
 SELECT ToolName, OutputText
 FROM coding_tool_results
-WHERE TenantId = '<project id>' AND Success = 0
+WHERE TenantId = '<project id>' AND StartTime >= subtractDays(now(), 7) AND Success = 0
 ORDER BY StartTime DESC
 LIMIT 20
 ```

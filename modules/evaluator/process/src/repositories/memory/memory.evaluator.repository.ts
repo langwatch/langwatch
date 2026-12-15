@@ -148,20 +148,20 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     });
     if (!evaluatorVersionChanged({ before: existing, after: updated })) {
       this.#rows.set(updated.id, updated);
-      return structuredClone(updated);
+      return { ...structuredClone(updated), version: null };
     }
     await this.backfillFirstVersion({
       evaluator: existing,
       createdById: existing.createdById ?? null,
     });
     this.#rows.set(updated.id, updated);
-    this.#appendVersion({
+    const version = this.#appendVersion({
       evaluator: updated,
       author: input.author,
       commitMessage: input.commitMessage,
     });
 
-    return structuredClone(updated);
+    return { ...structuredClone(updated), version };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -338,7 +338,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     evaluator: Evaluator;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
-  }): void {
+  }): number {
     const { evaluator } = input;
     const latest = this.#versions
       .filter((row) => row.evaluatorId === evaluator.id)
@@ -358,6 +358,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       authorKind: input.author?.authorKind ?? "system",
       createdAt: nowInstant(),
     });
+    return latest + 1;
   }
 
   /** Archived rows are invisible to every read, as the Postgres filters make them. */

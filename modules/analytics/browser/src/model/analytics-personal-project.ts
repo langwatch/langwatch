@@ -1,4 +1,4 @@
-/** The slice of `organization.getScopeGraph` that says whose workspace a project sits in. */
+/** The slice of `organization.getScopeGraph` naming each project and whose workspace it is. */
 export type AnalyticsScopeGraph = readonly {
   /** The organization's id; absent from a narrowed test graph. */
   id?: string;
@@ -6,7 +6,7 @@ export type AnalyticsScopeGraph = readonly {
     isPersonal: boolean;
     /** The member whose personal team this is, else null; absent from a narrowed test graph. */
     personalOf?: string | null;
-    projects: readonly { id: string }[];
+    projects: readonly { id: string; slug: string; name: string }[];
   }[];
 }[];
 

@@ -3,7 +3,10 @@
  * the draft's statement, a trace's variables and the answer row a verdict becomes. ADR-244.
  */
 import type { LangWatchQLSelection } from "@langwatch/analytics-contract";
-import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationTestResult,
+  OnlineEvaluationTestTrace,
+} from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { MonitorMatchPlan, MonitorQueryIssue } from "@langwatch/monitor-contract";
 
@@ -121,8 +124,25 @@ export const TIMED_OUT: SingleEvaluationResult = {
   traceback: [],
 };
 
+/** The error a trace gets when its texts alone are larger than a test can read. */
+export const TOO_LARGE: SingleEvaluationResult = {
+  status: "error",
+  error_type: "EvaluationTestTraceTooLarge",
+  details: "This trace's texts are larger than a test can read, so it was not judged.",
+  traceback: [],
+};
+
 /** The skip a trace gets when the test's time ran out before its call started. */
 export const OUT_OF_TIME: SingleEvaluationResult = {
   status: "skipped",
   details: "The test ran out of time before this trace was judged.",
 };
+
+/** The answer for a member without `cost:view`: every cost reads null, as on a trace (ADR-245). */
+export function withoutCost(result: OnlineEvaluationTestResult): OnlineEvaluationTestResult {
+  return {
+    ...result,
+    totalCostUsd: null,
+    traces: result.traces.map((trace) => ({ ...trace, costUsd: null })),
+  };
+}
