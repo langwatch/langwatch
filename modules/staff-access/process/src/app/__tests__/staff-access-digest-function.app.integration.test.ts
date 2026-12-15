@@ -51,7 +51,10 @@ describe("the digest.send_test write function", () => {
       const w = world();
       const call = await supportCaller(w);
 
-      const answered = await call({ member: DIGEST_MEMBER, templates: ["auto", "every-row"] });
+      const answered = await call({
+        member: DIGEST_MEMBER,
+        templates: ["auto", "every-row", "stats"],
+      });
 
       expect(answered.output).toEqual({
         userId: DIGEST_MEMBER,
@@ -59,8 +62,9 @@ describe("the digest.send_test write function", () => {
           items: [
             { template: "auto", outcome: "sent", templateId: "digest-week", reason: null },
             { template: "every-row", outcome: "sent", templateId: "digest-week", reason: null },
+            { template: "stats", outcome: "sent", templateId: "digest-traces-week", reason: null },
           ],
-          total: 2,
+          total: 3,
           truncated: false,
           nextCursor: null,
         },
@@ -69,7 +73,7 @@ describe("the digest.send_test write function", () => {
         {
           organizationId: ACME.id,
           member: { userId: DIGEST_MEMBER },
-          templates: ["auto", "every-row"],
+          templates: ["auto", "every-row", "stats"],
           approverUserId: OLIVIA,
           auditRowsBefore: w.state.digestTests[0]?.auditRowsBefore,
         },
@@ -123,7 +127,7 @@ describe("the digest.send_test write function", () => {
         "staff_function_bad_input",
       );
       await expect(
-        codeOf(call({ member: DIGEST_MEMBER, templates: ["auto", "every-row", "auto"] })),
+        codeOf(call({ member: DIGEST_MEMBER, templates: ["auto", "every-row", "stats", "auto"] })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.digestTests).toEqual([]);
       expect(writesOf(w)).toEqual([]);
