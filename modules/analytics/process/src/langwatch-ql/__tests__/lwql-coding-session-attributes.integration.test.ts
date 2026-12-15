@@ -27,7 +27,7 @@ import {
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
 } from "./lwql-clickhouse-harness.ts";
-import { provisionMainDeclarationsView } from "./lwql-session-declarations-main.ts";
+import { provisionArrayDeclarationsView } from "./lwql-session-declarations-array-reference.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
@@ -169,8 +169,8 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
   let postgres: LangWatchQLPostgresHarness;
   let tenantA: ClickHouseClient;
   let database: string;
-  /** Main's view, the per-session list read with `arrayLastIndex`. */
-  let mainDatabase: string;
+  /** The per-session array form, read with `arrayLastIndex`: the reference for row equality. */
+  let arrayReference: string;
 
   beforeAll(async () => {
     postgres = await startLangWatchQLPostgres();
@@ -266,7 +266,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       }),
     );
     await harness.applyAccessModel({ views: LWQL_VIEW_CATALOG, sourceDatabase: facts });
-    mainDatabase = await provisionMainDeclarationsView({ harness });
+    arrayReference = await provisionArrayDeclarationsView({ harness });
     tenantA = await harness.restrictedClient({ keyHash: harness.tenantA.keyHash });
   }, 600_000);
 
@@ -323,7 +323,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
   });
 
   /** @scenario Every row carries the set of the newest declaration that took effect at or before it */
-  it("gives every row, whole and windowed, the set main's per-session list gave it", async () => {
+  it("gives every row, whole and windowed, the set the per-session array form gave it", async () => {
     // Row by row, the history sessions one digest each: a read returns 10,000 rows at most.
     const read = (from: string) =>
       Promise.all([
@@ -349,7 +349,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
       });
     const [[rows, history, count], [mainRows, mainHistory, mainCount]] = await Promise.all([
       read(database),
-      read(mainDatabase),
+      read(arrayReference),
     ]);
     const sourceCount = await selectScalar<string>(
       harness.admin,
@@ -357,7 +357,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
         `WHERE TenantId = '${harness.tenantA.tenantId}'`,
     );
 
-    expect(floored(mainDatabase, WINDOW_START)).toContain(
+    expect(floored(arrayReference, WINDOW_START)).toContain(
       `${flooredViewName("coding_session_events")}(`,
     );
     expect(rows).toEqual(mainRows);
@@ -368,7 +368,7 @@ describe("given one session that talks in a Kanban conversation and a Laze chann
     for (const bound of FLOOR_BOUNDS) {
       const twin = await selectRows(tenantA, floored(database, bound));
       expect(twin.length).toBeGreaterThan(0);
-      expect(twin).toEqual(await selectRows(tenantA, floored(mainDatabase, bound)));
+      expect(twin).toEqual(await selectRows(tenantA, floored(arrayReference, bound)));
       expect(twin).toEqual(await selectRows(tenantA, everyRowFrom(database, bound)));
     }
   });

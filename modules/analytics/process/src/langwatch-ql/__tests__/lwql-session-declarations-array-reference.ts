@@ -1,5 +1,5 @@
 /**
- * coding_session_events as main rendered it before a declaration became a row with its interval:
+ * coding_session_events as it read before a declaration became a row with its interval:
  * one row of arrays a session and a per-row `arrayLastIndex`, frozen here. The reference the
  * row-equality proofs compare the shipped view against, in a database of its own.
  */
@@ -12,8 +12,8 @@ import { pickLwqlViewByName } from "../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
 import type { LangWatchQLClickHouseHarness } from "./lwql-clickhouse-harness.ts";
 
-/** Main's derived relation, verbatim. */
-function mainDeclarationsSql(table: string, floor?: string): string {
+/** The per-session array relation, as it shipped before the interval form. */
+function arrayDeclarationsSql(table: string, floor?: string): string {
   const windowSessions =
     floor === undefined
       ? ""
@@ -39,8 +39,8 @@ FROM (
 )`;
 }
 
-/** The shipped view with main's join and Attributes column put back. */
-function mainView(): LangWatchQLViewDefinition {
+/** The shipped view with the array form's join and Attributes column put back. */
+function arrayView(): LangWatchQLViewDefinition {
   const shipped = pickLwqlViewByName("coding_session_events");
   if (!shipped?.join) throw new Error("coding_session_events no longer joins its declarations");
   const { join } = shipped;
@@ -49,7 +49,7 @@ function mainView(): LangWatchQLViewDefinition {
     join: {
       ...join,
       kind: "LEFT",
-      select: mainDeclarationsSql,
+      select: arrayDeclarationsSql,
       on:
         `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
         `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
@@ -73,23 +73,23 @@ function mainView(): LangWatchQLViewDefinition {
 }
 
 /**
- * Creates `<database>_main` holding main's coding_session_events and its floored twin, readable by
+ * Creates `<database>_arrays` holding the array form's view and its floored twin, readable by
  * the suite's restricted identity, and returns its name. The views read as the invoker, so the
  * identity's own row policies on the fact table still apply.
  */
-export async function provisionMainDeclarationsView({
+export async function provisionArrayDeclarationsView({
   harness,
 }: {
   harness: LangWatchQLClickHouseHarness;
 }): Promise<string> {
-  const database = `${harness.names.database}_main`;
+  const database = `${harness.names.database}_arrays`;
   await harness.applyAsAdmin([
     `DROP DATABASE IF EXISTS ${database}`,
     `CREATE DATABASE ${database}`,
     ...LangWatchQLViewProvisioningService.create().setupStatements({
       names: { ...harness.names, database },
       sourceDatabase: harness.factDatabase,
-      views: [mainView()],
+      views: [arrayView()],
       dedup: SHIPPED_LWQL_DEDUP,
     }),
     `GRANT SELECT ON ${database}.* TO ${harness.names.restrictedUser}`,

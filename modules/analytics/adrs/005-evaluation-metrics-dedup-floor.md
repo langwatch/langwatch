@@ -112,15 +112,16 @@ memory (code 241) on a tenant with long history. The view's `FINAL` dedup needs 
    window's end: a lower bound is all the twin is given, and the extra sessions only cost their own
    declarations.
 
-2026-12-14, one row per declaration. Reason: the relation held each session's declarations as
-arrays, copied onto every row it joined, so memory grew with the square of a session (code 241 at
-2,000 turns). The relation now has one row per declaration: its set, `TimeUnixMs` when it takes
-effect and `Until` when the next one does (NULL for the last). The `ON` adds
-`declared.TimeUnixMs <= src.TimeUnixMs AND src.TimeUnixMs < Until`; a row no declaration governs
-keeps the set stored on it. A start moves back only to a prompt later than the previous
-declaration, and a missing prompt never moves one, so starts never decrease, the intervals never
-overlap and no row joins two. The twin keeps only declarations whose `Until` is after the bound:
-any other one ends before every row the caller's bound keeps.
+## Amendment 2026-12-14: one row per declaration
+
+The relation above held each session's declarations as arrays, copied onto every row it joined, so
+memory grew with the square of a session (code 241 at 2,000 turns). It now has one row per
+declaration: its set, `TimeUnixMs` when it takes effect and `Until` when the next one does (NULL for
+the last). The `ON` adds `declared.TimeUnixMs <= src.TimeUnixMs AND src.TimeUnixMs < Until`; a row
+no declaration governs keeps the set stored on it. A start moves back only to a prompt later than
+the previous declaration, and a missing prompt never moves one, so starts never decrease, the
+intervals never overlap and no row joins two. The twin keeps only declarations whose `Until` is
+after the bound: any other one ends before every row the caller's bound keeps.
 
 ## Amendment 2026-12-11: a keyed floor reuses the hashed set
 

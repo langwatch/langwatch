@@ -2,7 +2,7 @@
  * @vitest-environment node
  * A dashboard's day of coding_session_events Attributes on long sessions, sent as the service
  * sends it under the shipped 1 GB cap: the peak grows with a session, not with its declarations
- * squared or times its rows. Main refused 2,000 and 4,000 turns (code 241) and took 102 MiB at 500.
+ * squared or times its rows. The per-session array form refused 2,000 and 4,000 turns (241).
  * @see specs/coding-agent/session-attributes.feature
  */
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
@@ -26,10 +26,10 @@ const capabilities = LangWatchQLCapabilityService.create();
 const flooredRead = LangWatchQLFlooredReadService.create();
 
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => view.name === "coding_session_events");
-/** The new form peaks near 12 MiB at every size here; main took 102 MiB at 500 turns. */
+/** The interval form peaks near 12 MiB at every size; the array form took 102 MiB at 500 turns. */
 const MEMORY_BUDGET_BYTES = 64 * 2 ** 20;
-/** A doubled session may at most double the peak, plus slack; main's grew 3.8 times. */
-const DOUBLING_GROWTH = 2.5;
+/** A doubled session may at most double the peak; the array form's grew 3.8 times. */
+const DOUBLING_GROWTH = 2;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 const WINDOW_END = Math.floor(Date.now() / MINUTE_MS) * MINUTE_MS;
