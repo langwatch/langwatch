@@ -37,7 +37,7 @@ describe("given the hosted model list", () => {
   it("lists the reviewed prices", () => {
     expect(hosted("langwatch/instant-preview")?.listedPrice).toMatchObject({
       unit: "tokens",
-      inputUsdPer1M: 0.055,
+      inputUsdPer1M: 0.0546,
       outputUsdPer1M: 0,
     });
     for (const id of ["langwatch/evals-preview", "langwatch/judge-preview"]) {

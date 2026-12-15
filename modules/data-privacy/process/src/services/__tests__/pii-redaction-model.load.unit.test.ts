@@ -70,7 +70,7 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
   describe("when 31 long spans of 2,200,000 characters in all arrive together", () => {
     /** @scenario "Long spans of mixed sizes arriving together are all answered by the model" */
     it(
-      "answers every one within the deadline, none by Presidio, the small ones first",
+      "answers every one within the deadline, none by Presidio, the oldest first",
       async () => {
         const process = processUnderLoad();
         const sizes = [
@@ -109,10 +109,13 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
         const perSecond = total / (lastMs / 1_000);
         expect(perSecond).toBeGreaterThan(2_500);
         expect(perSecond).toBeLessThan(3_200);
+        // One organization's spans take the slots oldest first: the first to arrive ends first.
+        const order = [...answeredAfterMs.entries()].toSorted(([, a], [, b]) => a - b);
+        expect(order[0]?.[0]).toBe(0);
         const smallMs = sizes.flatMap((size, span) =>
           size === 10_000 ? [answeredAfterMs.get(span) ?? Infinity] : [],
         );
-        expect(Math.max(...smallMs)).toBeLessThan(lastMs / 2);
+        expect(Math.min(...smallMs)).toBeGreaterThan(answeredAfterMs.get(0) ?? Infinity);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );
@@ -151,16 +154,18 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
   });
 
   describe("when they arrive for an hour at 5,000 characters a second", () => {
-    /** @scenario "A process given more long text than it can clear sends the rest to Presidio at the deadline" */
+    /** @scenario "A process given more long text than it can clear sends the rest to Presidio early" */
     it(
-      "falls behind and answers the spans past their deadline from Presidio",
+      "falls behind and sends the spans it cannot clear to Presidio, most before any call",
       async () => {
         const { process, onPresidio } = await hourAt(5_000);
 
         expect(onPresidio).toBeGreaterThan(0);
         expect(process.fallbacks).toHaveLength(onPresidio);
-        expect(process.fallbacks).toContain("timeout");
-        expect(["timeout", "throttled"]).toEqual(expect.arrayContaining(process.fallbacks));
+        expect(["busy", "timeout", "throttled"]).toEqual(expect.arrayContaining(process.fallbacks));
+        const shed = process.fallbackDetails.filter((detail) => detail === "backlog");
+        expect(shed.length).toBe(process.fallbacks.filter((reason) => reason === "busy").length);
+        expect(shed.length).toBeGreaterThan(onPresidio * 0.8);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );
@@ -278,12 +283,17 @@ describe("given four processes over one model that runs 16 calls at once", () =>
         expect(
           processes.flatMap((one) => one.priced).filter((fact) => fact.characters === 1_000),
         ).toHaveLength(600);
-        // It is asked for twice what it clears, so some long spans run out of time, none of tries.
+        // It is asked for twice what it clears, so some long spans run out of time or are shed
+        // before any call, none for its tries or throttles sooner.
         const longFallbacks = processes
           .flatMap((one) => one.usage)
           .filter((line) => line.characters === 60_000 && line.outcome !== "ok");
         expect(
-          longFallbacks.filter((line) => line.durationMs < PII_REDACTION_MODEL_SPAN_DEADLINE_MS),
+          longFallbacks.filter(
+            (line) =>
+              line.durationMs < PII_REDACTION_MODEL_SPAN_DEADLINE_MS &&
+              !(line.outcome === "busy" && line.detail === "backlog"),
+          ),
         ).toEqual([]);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
@@ -314,6 +324,91 @@ describe("given four processes over one model that runs 16 calls at once", () =>
         expect(processes.flatMap((one) => one.presidioCalls())).toEqual([]);
         expect(processes.flatMap((one) => one.priced)).toHaveLength(batches.length);
         expect(throttles.long).toBeGreaterThan(50);
+      },
+      SIMULATED_HOUR_TIMEOUT_MS,
+    );
+  });
+});
+
+describe("given one process and a burst of more long text than it clears in 15 minutes", () => {
+  /** Spans of `sizes` arriving at `arrivalsMs` (0 when absent); each one's end and outcome. */
+  const burst = async ({ sizes, arrivalsMs = [] }: { sizes: number[]; arrivalsMs?: number[] }) => {
+    const process = processUnderLoad();
+    // Presidio reads a long text in windows, several to a request: an answer for each.
+    for (let batch = 0; batch < 3 * sizes.length; batch++) {
+      process.presidio.answerWith(presidioAnswer(1_000));
+    }
+    const texts = sizes.map((size, span) => distinct(size, span));
+    const started = Date.now();
+    const ends = texts.map(async (text, span) => {
+      const atMs = arrivalsMs[span] ?? 0;
+      if (atMs > 0) await new Promise((wake) => setTimeout(wake, atMs));
+      const [cleared] = await process.clear([text]);
+      const onModel = !cleared?.startsWith(PRESIDIO_MASK);
+      return { span, onModel, doneMs: Date.now() - started - atMs };
+    });
+    await vi.advanceTimersByTimeAsync(
+      Math.max(0, ...arrivalsMs) + 2 * PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+    );
+    const spans = await Promise.all(ends);
+    const answered = new Set(texts.filter((_, span) => spans[span]?.onModel));
+    // What the model ran for spans that still went to Presidio: wasted calls.
+    const sent = process.splitModel.calls.flat();
+    const wasted = sent.filter((piece) => ![...answered].some((text) => text.includes(piece)));
+    const characters = (pieces: string[]) => pieces.reduce((sum, piece) => sum + piece.length, 0);
+    return {
+      process,
+      spans,
+      onModel: spans.filter((span) => span.onModel),
+      wastedShare: characters(wasted) / Math.max(1, characters(sent)),
+    };
+  };
+
+  describe("when 20 spans of 300,000 characters and one of 1,000,000 arrive together", () => {
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    it(
+      "answers the oldest within their deadline and sheds the rest before any call",
+      async () => {
+        const sizes = [1_000_000, ...Array<number>(20).fill(300_000)];
+        const { process, spans, onModel, wastedShare } = await burst({ sizes });
+
+        // 7,000,000 characters at about 3,000 a second need 40 minutes: about a third fits.
+        expect(onModel.length).toBeGreaterThanOrEqual(5);
+        expect(onModel.map((span) => span.span)).toEqual(
+          spans.slice(0, onModel.length).map((span) => span.span),
+        );
+        expect(Math.max(...onModel.map((span) => span.doneMs))).toBeLessThan(
+          PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+        );
+        const fallbacks = process.fallbacks.map((reason, at) => [
+          reason,
+          process.fallbackDetails[at],
+        ]);
+        expect(fallbacks).toEqual(Array(sizes.length - onModel.length).fill(["busy", "backlog"]));
+        expect(wastedShare).toBeLessThan(0.05);
+        expect(process.priced).toHaveLength(onModel.length);
+      },
+      SIMULATED_HOUR_TIMEOUT_MS,
+    );
+  });
+
+  describe("when 29 spans of 100,000 characters arrive together and one more ten minutes later", () => {
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    it(
+      "answers most of them within their deadline and sheds the rest before any call",
+      async () => {
+        const sizes = Array<number>(30).fill(100_000);
+        const arrivalsMs = sizes.map((_, span) => (span === 29 ? 10 * 60_000 : 0));
+        const { process, spans, onModel, wastedShare } = await burst({ sizes, arrivalsMs });
+
+        expect(onModel.length).toBeGreaterThan(sizes.length / 2);
+        expect(spans[29]?.onModel).toBe(true);
+        expect(Math.max(...onModel.map((span) => span.doneMs))).toBeLessThan(
+          PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
+        );
+        expect(process.fallbackDetails.every((detail) => detail === "backlog")).toBe(true);
+        expect(wastedShare).toBeLessThan(0.05);
+        expect(process.priced).toHaveLength(onModel.length);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );
