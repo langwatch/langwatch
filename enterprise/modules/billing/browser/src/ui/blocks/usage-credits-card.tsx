@@ -45,7 +45,7 @@ export function UsageCreditsCard({
       }
     >
       <SettingList variant="boxed">
-        <SettingRow label="Strict PII checks" hint="Used from credits this month">
+        <SettingRow label="Strict checks and model calls" hint="Used from credits this month">
           <Value testId="usage-credits-spent">{formatCreditUsd(spentThisMonthUsd)}</Value>
         </SettingRow>
         <SettingRow label="Balance" hint={CREDITS_LAG_NOTE}>

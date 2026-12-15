@@ -5,6 +5,7 @@
  * memory purchases, a memory ledger and memory checkpoints.
  * @see enterprise/modules/billing/specs/credits.feature
  */
+import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { BILLING_REPORT_COMMAND_TYPES } from "@langwatch/enterprise-billing-contract";
 import { createTenantId } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -100,6 +101,7 @@ describe("the monthly report with prepaid credits", () => {
       await expect(
         world.credits.findCreditSpendInWindow({
           organizationId: ORG,
+          requestType: PII_REDACTION_REQUEST_TYPE,
           fromMs: jan(10, 0),
           toMs: FEBRUARY_1ST,
         }),
@@ -111,6 +113,7 @@ describe("the monthly report with prepaid credits", () => {
       await expect(
         world.credits.findCreditSpendInWindow({
           organizationId: ORG,
+          requestType: PII_REDACTION_REQUEST_TYPE,
           fromMs: jan(1, 0),
           toMs: jan(10, 0),
         }),

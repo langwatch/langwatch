@@ -2364,6 +2364,8 @@ func registerErrorStatusesOnce() {
 	herr.RegisterStatus(domain.ErrHostedServiceUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrRateLimited, http.StatusTooManyRequests)
 	herr.RegisterStatus(domain.ErrBudgetExceeded, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsRequired, http.StatusPaymentRequired)
+	herr.RegisterStatus(domain.ErrCreditsExhausted, http.StatusPaymentRequired)
 	herr.RegisterStatus(domain.ErrGuardrailBlocked, http.StatusForbidden)
 	herr.RegisterStatus(domain.ErrGuardrailUpstreamUnavailable, http.StatusServiceUnavailable)
 	herr.RegisterStatus(domain.ErrPolicyViolation, http.StatusForbidden)

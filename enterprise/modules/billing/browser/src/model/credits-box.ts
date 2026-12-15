@@ -54,6 +54,18 @@ export function euroRateNote(currency: Currency): string | null {
 }
 
 export const CREDITS_EXPIRY_NOTE = `Credits expire ${CREDIT_EXPIRY_MONTHS} months after purchase.`;
+/** Which credits releases are on for the organisation (ADR-252 decision 10). */
+export type CreditUses = Readonly<{ strict: boolean; models: boolean }>;
+
+/** What prepaid credits pay for: only the uses whose release flag is on. */
+export function creditsPromiseOf({ strict, models }: CreditUses): string {
+  const uses = [
+    ...(strict ? ["Strict PII checks"] : []),
+    ...(models ? ["LangWatch models API calls"] : []),
+  ];
+  return `Prepaid credits pay for ${uses.join(" and ")} first. From $10, charged once with a VAT receipt.`;
+}
+
 export const CREDITS_LAG_NOTE = "Balance updates may lag recent usage";
 export const CREDITS_ADMIN_ONLY = "Only admins and Billing members can add credits";
 export const CREDITS_STRICT_AFTER_PAYMENT =

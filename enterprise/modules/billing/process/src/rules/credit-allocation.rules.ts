@@ -4,12 +4,15 @@
  * draws table (ADR-250 decision 4). Money is integer nano-USD, times epoch milliseconds.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
+import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   type CreditPurchaseStatus,
   NANO_USD_PER_CENT,
 } from "@langwatch/enterprise-billing-contract";
 
 import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repository.ts";
+
+const DAY_MS = 86_400_000;
 
 /** A purchase as allocation reads it. */
 export type CreditAllocationPurchase = Readonly<{
@@ -22,11 +25,15 @@ export type CreditAllocationPurchase = Readonly<{
   refundedAtMs: number | null;
 }>;
 
-/** One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance. */
+/**
+ * One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance, or a
+ * `langwatch_models` call (ADR-252). `requestType` absent reads as any type.
+ */
 export type CreditSpendRow = Readonly<{
   requestId: string;
   occurredAtMs: number;
   costNanoUsd: number;
+  requestType?: string;
 }>;
 
 /** What allocation answers: credit paid per request id, and what each purchase has left. */
@@ -114,6 +121,60 @@ export function allocateCredits({
   return { perRow, remainingNanoUsdByPurchase: remaining };
 }
 
+/**
+ * Allocation over stretches only purchases and UTC day starts bound, whatever window asked
+ * (ADR-252 v5): a read cut at a window's edge is summed back into its stretch-day, days are
+ * allocated in time order, and inside one stretch-day Strict's sum pays before model calls'.
+ */
+export function allocateCreditsByStretch({
+  purchases,
+  rows,
+}: {
+  purchases: readonly CreditAllocationPurchase[];
+  rows: readonly CreditSpendRow[];
+}): CreditAllocation {
+  const edgesMs = creditAllocationEdgesMs({ purchases, fromMs: NaN, toMs: NaN });
+  const stretchOf = (atMs: number) => edgesMs.filter((edgeMs) => edgeMs <= atMs).length;
+  const cuts = new Map<string, CreditSpendRow[]>();
+  const stretchDayOf = new Map<string, string>();
+  const stretchDayStartsMs = new Map<string, number>();
+  for (const row of rows) {
+    const stretchDay = `stretch-${stretchOf(row.occurredAtMs)}:${utcDayOf(row.occurredAtMs)}`;
+    const rank = row.requestType === PII_REDACTION_REQUEST_TYPE ? 0 : 1;
+    const key = `${stretchDay}:${rank}:${row.requestType ?? ""}`;
+    cuts.set(key, [...(cuts.get(key) ?? []), row]);
+    stretchDayOf.set(key, stretchDay);
+    const startMs = stretchDayStartsMs.get(stretchDay) ?? row.occurredAtMs;
+    stretchDayStartsMs.set(stretchDay, Math.min(startMs, row.occurredAtMs));
+  }
+  // Both meters' sums of a stretch-day share its first time, so the rank in the key orders them.
+  const merged = [...cuts].map(([key, cut]) => ({
+    requestId: key,
+    occurredAtMs: stretchDayStartsMs.get(stretchDayOf.get(key) ?? "") ?? 0,
+    costNanoUsd: cut.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),
+    ...(cut[0]?.requestType === undefined ? {} : { requestType: cut[0].requestType }),
+  }));
+  const allocated = allocateCredits({ purchases, rows: merged });
+  const perRow = new Map<string, number>();
+  for (const [key, cut] of cuts) {
+    let left = allocated.perRow.get(key) ?? 0;
+    const oldestFirstCuts = cut.toSorted(
+      (a, b) => a.occurredAtMs - b.occurredAtMs || compareIds(a.requestId, b.requestId),
+    );
+    for (const row of oldestFirstCuts) {
+      const paid = Math.min(Math.max(row.costNanoUsd, 0), left);
+      perRow.set(row.requestId, (perRow.get(row.requestId) ?? 0) + paid);
+      left -= paid;
+    }
+  }
+  return { perRow, remainingNanoUsdByPurchase: allocated.remainingNanoUsdByPurchase };
+}
+
+/** The UTC calendar day a time falls in, as its start in epoch milliseconds. */
+function utcDayOf(atMs: number): number {
+  return Math.floor(atMs / DAY_MS) * DAY_MS;
+}
+
 /** The balance at `atMs`: what purchases usable then have left. Never below zero. */
 export function creditBalanceNanoUsdAt({
   purchases,
@@ -160,19 +221,29 @@ export function creditRowsReadStart({
   return { outcome: "from", fromMs: startMs };
 }
 
-/** The billable spend in [fromMs, toMs) and the part of it credits paid. */
+/**
+ * The billable spend in [fromMs, toMs) and the part of it credits paid; with `requestType`, only
+ * that type's rows, so each meter subtracts its own credit-paid part (ADR-252 decision 6).
+ */
 export function creditSpendInWindow({
   rows,
   perRow,
   fromMs,
   toMs,
+  requestType,
 }: {
   rows: readonly CreditSpendRow[];
   perRow: ReadonlyMap<string, number>;
   fromMs: number;
   toMs: number;
+  requestType?: string;
 }): { billableNanoUsd: number; creditPaidNanoUsd: number } {
-  const inWindow = rows.filter(({ occurredAtMs }) => occurredAtMs >= fromMs && occurredAtMs < toMs);
+  const inWindow = rows.filter(
+    (row) =>
+      row.occurredAtMs >= fromMs &&
+      row.occurredAtMs < toMs &&
+      (requestType === undefined || row.requestType === requestType),
+  );
   const ids = new Set(inWindow.map(({ requestId }) => requestId));
   return {
     billableNanoUsd: inWindow.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),

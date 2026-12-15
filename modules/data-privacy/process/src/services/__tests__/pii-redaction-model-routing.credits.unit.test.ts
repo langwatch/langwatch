@@ -230,7 +230,7 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
 describe("given release_strict_credits off for an organization that accepted Strict's price", () => {
   /** @scenario "With the flag off routing is unchanged" */
-  it.each(["none", "unknown"] as const)(
+  it.each(["credits", "none", "unknown"] as const)(
     "routes the batch to the model, priced as before, and never asks billing (payer %s)",
     async (payer) => {
       const { route, payerReads } = setup({ released: false, payer });

@@ -55,4 +55,29 @@ describe("MemoryBillingGatewaySpendRepository.findSpendSumsByRequestType", () =>
       ]);
     });
   });
+
+  describe("given one stretch holding rows on two UTC days", () => {
+    it("answers one sum per day, oldest first", async () => {
+      const day = 86_400_000;
+      const store = MemoryBillingStore.create();
+      store.gatewaySpend.push(
+        spend({ requestId: "req_next_day", occurredAtMs: day + 5, costNanoUsd: 3 }),
+        spend({ requestId: "req_first_late", occurredAtMs: day - 5, costNanoUsd: 2 }),
+        spend({ requestId: "req_first", occurredAtMs: 10, costNanoUsd: 1 }),
+      );
+      const repository = MemoryBillingGatewaySpendRepository.create(store);
+
+      const found = await repository.findSpendSumsByRequestType({
+        tenantIds: ["project-a"],
+        requestType: "pii_redaction",
+        fromMs: 0,
+        edgesMs: [0],
+      });
+
+      expect(found).toEqual([
+        { stretch: 1, firstOccurredAtMs: 10, costNanoUsd: 3 },
+        { stretch: 1, firstOccurredAtMs: day + 5, costNanoUsd: 3 },
+      ]);
+    });
+  });
 });

@@ -218,7 +218,12 @@ describe("given an organization with credits that paid part of February", () => 
 
     expect(result).toEqual({ outcome: "counted", total: 20_000, fromMs: utcMs("2026-02-01") });
     expect(creditReads).toEqual([
-      { organizationId: "org_1", fromMs: utcMs("2026-02-01"), toMs: utcMs("2026-03-01") },
+      {
+        organizationId: "org_1",
+        requestType: "pii_redaction",
+        fromMs: utcMs("2026-02-01"),
+        toMs: utcMs("2026-03-01"),
+      },
     ]);
     expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
   });

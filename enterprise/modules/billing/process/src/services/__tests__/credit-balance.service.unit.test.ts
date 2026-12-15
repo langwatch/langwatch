@@ -4,6 +4,8 @@
  * spend rows (ADR-250 decisions 2, 3, 4 and 8).
  * @see enterprise/modules/billing/specs/credits.feature
  */
+import { PII_REDACTION_REQUEST_TYPE as PII } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { LANGWATCH_MODELS_REQUEST_TYPE } from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -40,7 +42,12 @@ describe("CreditBalanceService", () => {
         balanceNanoUsd: 0,
       });
       await expect(
-        world.credits.findCreditSpendInWindow({ ...ORG, fromMs: 0, toMs: NOW_MS }),
+        world.credits.findCreditSpendInWindow({
+          ...ORG,
+          requestType: PII,
+          fromMs: 0,
+          toMs: NOW_MS,
+        }),
       ).resolves.toEqual({ outcome: "no_credits" });
       await world.credits.summary({ ...ORG, available: true });
       expect(world.rowReads).toEqual([]);
@@ -140,6 +147,7 @@ describe("CreditBalanceService", () => {
       await expect(
         world.credits.findCreditSpendInWindow({
           ...ORG,
+          requestType: PII,
           fromMs: NOW_MS - 14 * DAY_MS,
           toMs: NOW_MS,
         }),
@@ -152,7 +160,7 @@ describe("CreditBalanceService", () => {
   });
 
   describe("given an organisation that never accepted the Strict price", () => {
-    it("keeps the whole purchase, since no row is billable", async () => {
+    it("keeps the whole purchase, reading only model calls, since no Strict row is billable", async () => {
       const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: null });
       await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
       world.spend({ requestId: "guardrail", atMs: NOW_MS - DAY_MS, usd: 3 });
@@ -161,7 +169,10 @@ describe("CreditBalanceService", () => {
         payer: "credits",
         balanceNanoUsd: 5 * DOLLAR_NANO_USD,
       });
-      expect(world.rowReads).toEqual([]);
+      // Model calls need no acceptance (ADR-252 decision 1), so only they are read.
+      expect(world.rowReads.map(({ requestType }) => requestType)).toEqual([
+        LANGWATCH_MODELS_REQUEST_TYPE,
+      ]);
     });
   });
 
@@ -195,7 +206,11 @@ describe("CreditBalanceService", () => {
         at: instantOf(Date.UTC(2026, 0, 20)),
       });
       world.spend({ requestId: "jan-disputed", atMs: Date.UTC(2026, 0, 25), usd: 3 });
-      const janSent = await world.credits.findCreditSpendInWindow({ ...ORG, ...jan });
+      const janSent = await world.credits.findCreditSpendInWindow({
+        ...ORG,
+        requestType: PII,
+        ...jan,
+      });
 
       world.state.nowMs = Date.UTC(2026, 1, 20);
       await world.purchases.markKept({
@@ -210,10 +225,12 @@ describe("CreditBalanceService", () => {
         billableNanoUsd: 5 * DOLLAR_NANO_USD,
         creditPaidNanoUsd: 2 * DOLLAR_NANO_USD,
       });
-      await expect(world.credits.findCreditSpendInWindow({ ...ORG, ...jan })).resolves.toEqual(
-        janSent,
-      );
-      await expect(world.credits.findCreditSpendInWindow({ ...ORG, ...feb })).resolves.toEqual({
+      await expect(
+        world.credits.findCreditSpendInWindow({ ...ORG, requestType: PII, ...jan }),
+      ).resolves.toEqual(janSent);
+      await expect(
+        world.credits.findCreditSpendInWindow({ ...ORG, requestType: PII, ...feb }),
+      ).resolves.toEqual({
         outcome: "allocated",
         billableNanoUsd: 2 * DOLLAR_NANO_USD,
         creditPaidNanoUsd: DOLLAR_NANO_USD,
@@ -240,6 +257,7 @@ describe("CreditBalanceService", () => {
       await expect(
         world.credits.findCreditSpendInWindow({
           ...ORG,
+          requestType: PII,
           fromMs: NOW_MS - 5 * DAY_MS,
           toMs: NOW_MS,
         }),
@@ -252,8 +270,8 @@ describe("CreditBalanceService", () => {
   });
 
   describe("given a purchase every month for 13 months and Strict spend every day", () => {
-    /** @scenario "A year of monthly purchases reads one sum per stretch, not every row" */
-    it("answers at most one sum per stretch, and the same amounts as allocation over every row", async () => {
+    /** @scenario "A year of monthly purchases reads one sum per stretch and day, not every row" */
+    it("answers at most one sum per stretch and day, and the same amounts as allocation over every row", async () => {
       const startMs = Date.UTC(2025, 0, 3);
       const nowMs = Date.UTC(2026, 1, 10);
       const world = creditsWorld({ nowMs, lookup: USAGE_BILLED });
@@ -295,14 +313,20 @@ describe("CreditBalanceService", () => {
       );
       for (let month = 0; month < 13; month++) {
         const window = { fromMs: Date.UTC(2025, month, 1), toMs: Date.UTC(2025, month + 1, 1) };
-        const read = await world.credits.findCreditSpendInWindow({ ...ORG, ...window });
+        const read = await world.credits.findCreditSpendInWindow({
+          ...ORG,
+          requestType: PII,
+          ...window,
+        });
         expect(read).toEqual({
           outcome: "allocated",
           ...creditSpendInWindow({ rows: allRows, perRow: everyRow.perRow, ...window }),
         });
       }
       const stretches = 5 * purchases.length + 3;
-      expect(Math.max(...world.answeredSizes)).toBeLessThanOrEqual(stretches);
+      const days = Math.ceil((nowMs - startMs) / DAY_MS);
+      expect(Math.max(...world.answeredSizes)).toBeLessThanOrEqual(stretches + days);
+      expect(Math.max(...world.answeredSizes)).toBeLessThan(allRows.length);
     });
   });
 

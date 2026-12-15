@@ -127,12 +127,12 @@ export function billing({
         )
         .reduce((sum, row) => sum + row.nanoUsd, 0);
     },
+    findCreditSpendInWindow: async () => ({ outcome: "no_credits" as const }),
   };
   const instantEval = InstantEvalSpendQueryService.create(peers);
   const piiRedaction = PiiRedactionSpendQueryService.create({
     ...peers,
     findPiiRedactionModelAcceptedAtMs: async () => piiAcceptedAtMs,
-    findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
   });
   const handler = ReportUsageForMonthCommandHandler.create({
     organizations: { getOrganizationForBilling: async () => organization },

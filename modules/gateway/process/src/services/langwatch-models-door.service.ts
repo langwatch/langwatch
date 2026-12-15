@@ -9,17 +9,11 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   type InstantEvalJudgeApi,
   type InstantEvalJudgement,
-  type InstantEvalJudgeRefusalCode,
   InstantEvalJudgeStoppedError,
   type InstantEvalQuestion,
-  type InstantEvalSkipReason,
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
-import {
-  findLangWatchHostedModel,
-  type LangWatchHostedModel,
-} from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 import {
@@ -27,6 +21,28 @@ import {
   decisionsAnswersOf,
   judgeQuestionsOfDecisions,
 } from "../rules/langwatch-models-decisions-wire.rules.ts";
+import {
+  BALANCE_UNREAD,
+  CREDITS_REFUSALS,
+  JUDGE_REFUSALS,
+  LANGWATCH_MODELS_REFUSAL_STATUSES,
+  NOT_ANSWERED,
+  type PublicRefusal,
+  type RefusalStatus,
+  unchargedSkipRefusal,
+} from "../rules/langwatch-models-refusals.rules.ts";
+import {
+  checkSystemOne,
+  EVALS_MAX_QUESTIONS,
+  findQuestionModel,
+  judgeQuestionOf,
+  type QuestionModel,
+  routeHeaderOf,
+} from "../rules/langwatch-models-systemone-wire.rules.ts";
+import type {
+  LangwatchModelsPayerService,
+  ModelCallPayment,
+} from "./langwatch-models-payer.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
 const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
@@ -35,17 +51,12 @@ export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[numb
 type LangwatchModelsDoorCollaborators = Readonly<{
   judge: Pick<InstantEvalJudgeApi, "judge">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+  /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
+  payer: Pick<LangwatchModelsPayerService, "paymentOf">;
 }>;
 
-/** Evals sends each question to the router on its own, so one call asks at most this many. */
-const EVALS_MAX_QUESTIONS = 20;
-
-/** The judge's time on one call, under the gateway's 90 s wait, so the door always answers. */
+/** One call's time at the door, payer read and judge together, under the gateway's 90 s wait. */
 const LANGWATCH_MODELS_DOOR_DEADLINE_MS = 75_000;
-
-/** The refusal statuses this door answers with; anything else a peer raises reads as 503. */
-const LANGWATCH_MODELS_REFUSAL_STATUSES = [400, 402, 403, 404, 409, 413, 422, 429, 503] as const;
-type RefusalStatus = (typeof LANGWATCH_MODELS_REFUSAL_STATUSES)[number];
 
 /** One door answer: the status, the JSON body and the headers the gateway relays. */
 type LangwatchModelsDoorAnswer =
@@ -70,31 +81,6 @@ const envelopeSchema = z.object({
 });
 type Envelope = z.infer<typeof envelopeSchema>;
 
-const systemOneQuestionSchema = z.discriminatedUnion("kind", [
-  z.object({ id: z.string().min(1), kind: z.literal("yes_no"), question: z.string().min(1) }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("score"),
-    question: z.string().min(1),
-    min: z.number(),
-    max: z.number(),
-  }),
-  z.object({
-    id: z.string().min(1),
-    kind: z.literal("category"),
-    question: z.string().min(1),
-    categories: z.array(z.string().min(1)).min(2),
-  }),
-]);
-type SystemOneQuestion = z.infer<typeof systemOneQuestionSchema>;
-
-const systemOneSchema = z.object({
-  model: z.string().min(1),
-  text: z.string().min(1),
-  questions: z.array(systemOneQuestionSchema).min(1),
-  stream: z.boolean().optional(),
-});
-
 /** One PII call is one model call, at most the product's batch (the model was sized for it). */
 const piiTooLongSchema = z.object({
   text: z.string().min(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS + 1),
@@ -104,39 +90,6 @@ const piiSchema = z.object({
   text: z.string().min(1),
   entities: z.array(z.string().min(1)).optional(),
 });
-
-type PublicRefusal = Readonly<{ status: RefusalStatus; code: string; message: string }>;
-
-const NOT_ANSWERED: PublicRefusal = {
-  status: 503,
-  code: "hosted_service_unavailable",
-  message: "LangWatch models could not answer this call; nothing was charged",
-};
-
-/** The judge's refusals in LangWatch models' words: no backend or product name leaves the door. */
-const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> = {
-  instant_eval_project_unknown: {
-    ...NOT_ANSWERED,
-    message: "this project is not ready for LangWatch models yet; retry in a few minutes",
-  },
-  classifier_not_configured: { ...NOT_ANSWERED, message: "LangWatch models are not served here" },
-  instant_eval_free_budget_exhausted: {
-    status: 402,
-    code: "budget_exceeded",
-    message: "this organization has used its free LangWatch models allowance",
-  },
-};
-
-/** A skip that charged nothing: a busy or oversized call says so, anything else may be retried. */
-function unchargedSkipRefusal(reason: InstantEvalSkipReason): PublicRefusal {
-  if (reason === "classifier_rate_limited") {
-    return { status: 429, code: "rate_limited", message: "LangWatch models are busy; retry soon" };
-  }
-  if (reason === "classifier_input_too_large") {
-    return { status: 413, code: "payload_too_large", message: "the text is too long" };
-  }
-  return NOT_ANSWERED;
-}
 
 /** A call charged without an answer: 422, which clients do not retry on their own. */
 function incompleteAnswer(usage: SystemOneUsage): LangwatchModelsDoorAnswer {
@@ -179,27 +132,6 @@ function getRequestKey({
   envelope: Envelope;
 }): string {
   return `langwatch-models:${operation}:${envelope.project_id}:${generate("gateway").toString()}`;
-}
-
-function judgeQuestionOf(question: SystemOneQuestion): InstantEvalQuestion {
-  switch (question.kind) {
-    case "yes_no":
-      return { id: question.id, kind: "boolean", instructions: question.question };
-    case "score":
-      return {
-        id: question.id,
-        kind: "score",
-        instructions: question.question,
-        range: { min: question.min, max: question.max },
-      };
-    case "category":
-      return {
-        id: question.id,
-        kind: "category",
-        instructions: question.question,
-        options: question.categories.map((name) => ({ name, description: name })),
-      };
-  }
 }
 
 function verdictWireOf({ questionId, ...answer }: InstantEvalVerdict): Record<string, unknown> {
@@ -254,7 +186,9 @@ export class LangwatchModelsDoorService {
 
   private async systemOne(envelope: Envelope): Promise<LangwatchModelsDoorAnswer> {
     const checked = checkSystemOne(envelope.payload);
-    if (checked.outcome === "refused") return checked.answer;
+    if (checked.outcome === "refused") {
+      return refusal(400, checked.refusal.code, checked.refusal.message);
+    }
     const { model, text, questions } = checked;
     const judged = await this.judgeOnce({
       operation: "systemone",
@@ -325,14 +259,57 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
+    const deadline = startDeadline(LANGWATCH_MODELS_DOOR_DEADLINE_MS);
+    try {
+      return await this.judgeBy({
+        operation,
+        envelope,
+        model,
+        text,
+        questions,
+        signal: deadline.signal,
+      });
+    } finally {
+      deadline.stop();
+    }
+  }
+
+  /** The payer's read and the judge share one deadline, so the door answers before the gateway. */
+  private async judgeBy({
+    operation,
+    envelope,
+    model,
+    text,
+    questions,
+    signal,
+  }: {
+    operation: "systemone" | "decisions";
+    envelope: Envelope;
+    model: QuestionModel;
+    text: string;
+    questions: InstantEvalQuestion[];
+    signal: AbortSignal;
+  }): Promise<JudgedOnce> {
+    // A failed or late payer read is an unreadable balance: never free (ADR-252 decision 3).
+    const payment = await beforeDeadline({
+      promise: this.collaborators.payer.paymentOf({ organizationId: envelope.organization_id }),
+      signal,
+    }).catch((): ModelCallPayment => ({ kind: "unreadable" }));
+    if (payment.kind === "refused") {
+      return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
+    }
+    if (payment.kind === "unreadable") {
+      return { outcome: "refused", answer: publicRefusal(BALANCE_UNREAD) };
+    }
     let answered: Awaited<ReturnType<InstantEvalJudgeApi["judge"]>>;
     try {
       answered = await this.collaborators.judge.judge({
+        ...(payment.kind === "paid" ? { billedAs: "model_call" as const } : {}),
         projectId: envelope.project_id,
         text,
         questions,
         requestKey: getRequestKey({ operation, envelope }),
-        signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
+        signal,
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
       });
     } catch (error) {
@@ -398,77 +375,9 @@ export class LangwatchModelsDoorService {
   }
 }
 
-/** A LangWatch model that answers questions about a text on the gateway: Instant or Evals. */
-type QuestionModel = LangWatchHostedModel & { job: "instant" | "evals" };
-
-function findQuestionModel(requested: string): QuestionModel | undefined {
-  const model = findLangWatchHostedModel(requested);
-  if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals"))
-    return undefined;
-  return { ...model, job: model.job };
-}
-
-function routeHeaderOf(model: QuestionModel): string {
-  return model.job === "instant" ? "decision" : "llm";
-}
-
 type JudgedOnce =
   | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
   | Readonly<{ outcome: "judged"; judgement: InstantEvalJudgement; usage: SystemOneUsage }>;
-
-type CheckedSystemOne =
-  | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
-  | Readonly<{
-      outcome: "valid";
-      model: QuestionModel;
-      text: string;
-      questions: readonly SystemOneQuestion[];
-    }>;
-
-const unboundedScoreQuestionSchema = z.object({
-  id: z.string().min(1),
-  kind: z.literal("score"),
-  min: z.number().optional(),
-  max: z.number().optional(),
-});
-
-/** The ids of the score questions missing `min` or `max`, so a refusal can name them. */
-function findUnboundedScoreQuestions(payload: unknown): string[] {
-  const questions = z.object({ questions: z.array(z.unknown()) }).safeParse(payload);
-  if (!questions.success) return [];
-  return questions.data.questions.flatMap((question) => {
-    const score = unboundedScoreQuestionSchema.safeParse(question);
-    const unbounded =
-      score.success && (score.data.min === undefined || score.data.max === undefined);
-    return unbounded ? [score.data.id] : [];
-  });
-}
-
-/** A System One body the judge may be asked, or the 400 that refuses it before any charge. */
-function checkSystemOne(payload: unknown): CheckedSystemOne {
-  const invalid = (code: string, message: string): CheckedSystemOne => ({
-    outcome: "refused",
-    answer: refusal(400, code, message),
-  });
-  const [unbounded] = findUnboundedScoreQuestions(payload);
-  if (unbounded !== undefined) {
-    return invalid("invalid_request", `score question "${unbounded}" needs min and max`);
-  }
-  const parsed = systemOneSchema.safeParse(payload);
-  if (!parsed.success)
-    return invalid("invalid_request", "a System One call needs a text and its questions");
-  const { model: requested, text, questions, stream } = parsed.data;
-  if (stream) return invalid("operation_unsupported", "System One does not stream");
-  const model = findQuestionModel(requested);
-  if (!model) return invalid("model_not_allowed", `${requested} does not answer System One`);
-  if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
-    return invalid("invalid_request", `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`);
-  }
-  if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
-    return invalid("invalid_request", "a score question's min must be below its max");
-  }
-  return { outcome: "valid", model, text, questions };
-}
 
 /**
  * The judge stopped at the door's deadline: legs it paid for are named in usage, a stop that paid
@@ -487,6 +396,37 @@ function stoppedAnswer(error: unknown): LangwatchModelsDoorAnswer {
     return publicRefusal(NOT_ANSWERED);
   }
   throw error;
+}
+
+/** The call's one deadline, on the process clock; `stop` releases its timer once answered. */
+function startDeadline(ms: number): { signal: AbortSignal; stop: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new DOMException("deadline", "TimeoutError")),
+    ms,
+  );
+  return { signal: controller.signal, stop: () => clearTimeout(timer) };
+}
+
+/** The promise's answer, or the signal's reason once it fires first. */
+async function beforeDeadline<T>({
+  promise,
+  signal,
+}: {
+  promise: Promise<T>;
+  signal: AbortSignal;
+}): Promise<T> {
+  let onAbort = () => {};
+  const late = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 /** `AbortSignal.timeout` aborts with a TimeoutError, a plain abort with an AbortError. */

@@ -19,7 +19,7 @@ export const CREDIT_EUR_PER_USD = 0.85;
 export const CREDIT_RUNNING_LOW_USD = 2;
 /** The amounts the Add credits dialog offers before a custom one. */
 export const CREDIT_PRESET_USD = [10, 25, 50, 100] as const;
-/** The release flag every credits path reads; off is today's behaviour exactly. */
+/** The Strict credits release flag; buying and the Credits box also open with the model one. */
 export const STRICT_CREDITS_FLAG = "release_strict_credits" as const;
 /** 1 cent = 10,000,000 nano-USD. */
 export const NANO_USD_PER_CENT = 10_000_000;
@@ -38,6 +38,28 @@ const creditPayerReadSchemaDefinition = z
 export interface CreditPayerReadSchema extends Named<typeof creditPayerReadSchemaDefinition> {}
 export const creditPayerReadSchema: CreditPayerReadSchema = creditPayerReadSchemaDefinition;
 export type CreditPayerRead = z.infer<typeof creditPayerReadSchema>;
+
+/** The release flag for credits paying API calls to LangWatch models (ADR-252); off by default. */
+export const MODEL_CREDITS_FLAG = "release_model_credits" as const;
+
+/**
+ * Who pays for an API call to LangWatch models (ADR-252 decision 2): a Strict payer, or `licence`
+ * off LangWatch Cloud, where no balance is read. `hasPurchased` tells never bought from spent.
+ */
+const modelCallPayerReadSchemaDefinition = z
+  .object({
+    payer: z.enum([...creditPayerSchema.options, "licence"]),
+    balanceNanoUsd: z.number().int().nonnegative().nullable(),
+    hasPurchased: z.boolean(),
+  })
+  .strict();
+export interface ModelCallPayerReadSchema extends Named<
+  typeof modelCallPayerReadSchemaDefinition
+> {}
+export const modelCallPayerReadSchema: ModelCallPayerReadSchema =
+  modelCallPayerReadSchemaDefinition;
+export type ModelCallPayerRead = z.infer<typeof modelCallPayerReadSchema>;
+export type ModelCallPayer = ModelCallPayerRead["payer"];
 
 /** A purchase as the screens show it: still paying, spent, past its 12 months, disputed or refunded. */
 export const creditPurchaseStatusSchema = z.enum([

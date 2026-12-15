@@ -5,8 +5,9 @@ Feature: Prepaid credits are bought once and spent first
   drops to the basic check. ADR-250 (dev/docs/adr/250-prepaid-credits-are-spent-first.md).
 
   Amounts are whole US cents on a purchase and nano-USD in allocation (1 cent = 10,000,000
-  nano-USD). The release flag release_strict_credits is off by default; off, nothing is sold and
-  routing is as before, but credit already bought still pays the bill (ADR-250 decision 17).
+  nano-USD). The release flag release_strict_credits is off by default; off, Strict routing is as
+  before, but credit already bought still pays the bill (ADR-250 decision 17). Credits are sold
+  while it or release_model_credits is on (ADR-252); with both off, nothing is sold.
 
   Rule: Buying credits opens a one-off checkout
 
@@ -49,7 +50,7 @@ Feature: Prepaid credits are bought once and spent first
 
     @unit
     Scenario: Buying is refused while credits are unavailable
-      Given the release flag is off for the organisation, or the install is not LangWatch Cloud
+      Given both release flags are off for the organisation, or the install is not LangWatch Cloud
       When a member tries to buy credits
       Then it is refused with credits_unavailable
 
@@ -267,14 +268,14 @@ Feature: Prepaid credits are bought once and spent first
     Scenario: Billing sums priced spend between allocation edges on ClickHouse
       Given priced, free and unconfirmed Strict spend rows in the ledger
       When billing reads the spend credits are allocated over, cut at the times allocation can change
-      Then it gets one sum per stretch between those times, of only the priced confirmed rows, oldest first
+      Then it gets one sum per stretch between those times and UTC day, of only the priced confirmed rows, oldest first
 
     @unit
-    Scenario: A year of monthly purchases reads one sum per stretch, not every row
+    Scenario: A year of monthly purchases reads one sum per stretch and day, not every row
       Given an organisation that bought credits every month for 13 months and runs Strict every day
       And one purchase was disputed and won, and one was refunded
       When its balance and each month's credit-paid part are read
-      Then the spend read answers at most one sum per stretch between purchase, expiry, dispute and refund times
+      Then the spend read answers at most one sum per UTC day and stretch between purchase, expiry, dispute and refund times
       And every answer equals allocation over each row
 
     @unit

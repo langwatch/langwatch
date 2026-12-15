@@ -46,6 +46,7 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   @unit
   Scenario: A System One call counts toward Instant Evals usage like any judgement
     Given the organization has used its free Instant Evals budget and no subscription prices Instant Evals
+    And the release flag "release_model_credits" is off for the organization (credits-required.feature covers it on)
     When the client POSTs /v1/systemone
     Then the response is 402 with code "budget_exceeded"
     And the message names LangWatch models, not Instant Evals or a classifier

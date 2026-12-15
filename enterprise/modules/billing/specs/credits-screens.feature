@@ -2,7 +2,8 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
 
   What an organisation sees of its prepaid credits on LangWatch Cloud (ADR-250,
   dev/docs/adr/250-prepaid-credits-are-spent-first.md; money rules in credits.feature).
-  Everything here shows only when release_strict_credits is on and the install is Cloud.
+  Everything here shows only on Cloud with release_strict_credits or release_model_credits on
+  (ADR-252: nobody is refused for credits they cannot buy).
 
   Rule: Plan & billing has one Credits box for every organisation
 
@@ -47,10 +48,23 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       Then an error banner says the credits could not be loaded, with Try again
 
     @integration
-    Scenario: With the release flag off there is no Credits box
-      Given release_strict_credits is off for the organisation
+    Scenario: With both release flags off there is no Credits box
+      Given release_strict_credits and release_model_credits are off for the organisation
       When an admin opens Plan & billing
       Then no Credits box is shown
+
+    @integration
+    Scenario: With only release_model_credits on the Credits box shows
+      Given release_model_credits is on and release_strict_credits is off for the organisation
+      When an admin opens Plan & billing
+      Then the Credits box is shown with Add credits
+
+    @integration
+    Scenario: The box promises only what released credits pay for
+      Given only release_strict_credits is on, then only release_model_credits, then both
+      When an admin opens Plan & billing
+      Then the box says credits pay for Strict PII checks, then for LangWatch models API calls, then for both
+      And it never promises a use whose release flag is off
 
   Rule: The Add credits dialog charges in the page's currency
 

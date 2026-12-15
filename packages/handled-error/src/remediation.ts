@@ -55,8 +55,8 @@ const registry = {
   },
   credits_unavailable: {
     tips: [
-      "Credits are sold on LangWatch Cloud with the release_strict_credits flag on for the organization",
-      "On Cloud, turn the flag on for the organization through an operator rule in /ops/feature-flags",
+      "Credits are sold on LangWatch Cloud with the release_strict_credits or release_model_credits flag on for the organization",
+      "On Cloud, turn either flag on for the organization through an operator rule in /ops/feature-flags",
     ],
   },
   billing_only_keeps_billing: {
@@ -1111,6 +1111,20 @@ const registry = {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  credits_required: {
+    tips: [
+      "An organization admin or billing member buys credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are bought",
+    ],
+  },
+
+  credits_exhausted: {
+    tips: [
+      "An organization admin or billing member buys more credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are added",
     ],
   },
 

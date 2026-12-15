@@ -210,7 +210,15 @@ export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled
 export interface InstantEvalJudgeCall extends InstantEvalClassification {
   /** The evaluation's retry key: the same key gives the same spend id (ADR-174 decision 9). */
   readonly requestKey?: string;
+  /**
+   * `model_call`: a LangWatch models API call someone pays for (ADR-252). The free allowance is
+   * not checked and the priced fact is marked, so the ledger row is `langwatch_models`.
+   */
+  readonly billedAs?: InstantEvalBilledAs;
 }
+
+/** How a judge call is billed when it is not in-platform Instant Evals (ADR-252). */
+export type InstantEvalBilledAs = "model_call";
 
 /** What one Instant Evals run or judged query spent, as its caller records it. */
 export interface InstantEvalJudgeSpendRecord {

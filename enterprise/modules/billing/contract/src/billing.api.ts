@@ -23,7 +23,7 @@ import type {
   ConnectedRenewRequest,
 } from "./connected-billing.schemas.ts";
 import type { RenewalCompletion } from "./connected-billing.ts";
-import type { CreditPayerRead } from "./credits.ts";
+import type { CreditPayerRead, ModelCallPayerRead } from "./credits.ts";
 import type { RetentionStorageOutcome, RetentionStorageReport } from "./growth-seat-event.ts";
 import type { SubscriptionWrite } from "./one-live-plan.ts";
 import type { Currency } from "./pricing.ts";
@@ -194,6 +194,12 @@ export interface BillingApi {
    * once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
    */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
+  /**
+   * Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a
+   * usage-billed organisation, nobody, `unknown` when the balance could not be read, or the
+   * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
+   */
+  getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 }
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

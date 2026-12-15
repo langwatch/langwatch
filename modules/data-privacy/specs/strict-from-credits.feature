@@ -48,8 +48,9 @@ Feature: Strict PII checks are routed by who pays for them
     @unit
     Scenario: With the flag off routing is unchanged
       Given release_strict_credits is off for an organisation that accepted Strict's price
+      And it has credits left
       When a Strict check runs
-      Then billing is not asked who pays
+      Then billing is not asked who pays, so routing draws no credits
       And the check is routed exactly as before
 
     @unit

@@ -24,7 +24,7 @@ const logger = createLogger("langwatch:billing:creditCheckout");
 /** The name of the one line on the checkout and its receipt. */
 export const CREDIT_LINE_NAME = "LangWatch credits";
 
-/** Whether credits are sold to this organisation: LangWatch Cloud, with the release flag on. */
+/** Whether credits are sold to this organisation: LangWatch Cloud, with a release flag on. */
 export type CreditAvailability = Readonly<{
   isSaas: boolean;
   isReleased(input: { organizationId: string }): Promise<boolean>;

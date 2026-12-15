@@ -4,7 +4,10 @@ import type {
   GATEWAY_SPEND_CONFIRMED_EVENT_TYPE,
   GatewaySpendEvent,
 } from "@langwatch/gateway-contract";
-import { INSTANT_EVAL_REQUEST_TYPE } from "@langwatch/instant-eval-judge-contract";
+import {
+  INSTANT_EVAL_REQUEST_TYPE,
+  LANGWATCH_MODELS_REQUEST_TYPE,
+} from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
 
 import { billingMonthOf } from "./billing-month.rules.ts";
@@ -12,6 +15,7 @@ import { billingMonthOf } from "./billing-month.rules.ts";
 /** The request types whose confirmed spend a Stripe meter bills (ADR-174 decision 20). */
 const METERED_SPEND_REQUEST_TYPES: ReadonlySet<string> = new Set([
   INSTANT_EVAL_REQUEST_TYPE,
+  LANGWATCH_MODELS_REQUEST_TYPE,
   PII_REDACTION_REQUEST_TYPE,
 ]);
 

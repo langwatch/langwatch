@@ -1,6 +1,6 @@
 /**
  * The Credits box with its Add credits dialog and checkout's answer, on Plan & billing for every
- * Cloud organisation while release_strict_credits is on (ADR-250). Spec:
+ * Cloud organisation while either credits release flag is on (ADR-250, ADR-252). Spec:
  * enterprise/modules/billing/specs/credits-screens.feature
  */
 
@@ -12,6 +12,7 @@ import { useState } from "react";
 
 import {
   useBuyCredits,
+  useCreditUses,
   useCreditsReleased,
   useCreditsSummary,
   useCreditsWaitEnded,
@@ -112,6 +113,7 @@ function ReleasedCreditsSection({
     since: address.outcome === "paid" ? openedAt : undefined,
   });
   const buy = useBuyCredits({ organizationId });
+  const uses = useCreditUses();
   if (failed) return <CreditsUnavailable onRetry={retry} />;
   if (!summary) return null;
 
@@ -147,6 +149,7 @@ function ReleasedCreditsSection({
         purchases={creditPurchaseRows(summary.purchases)}
         canBuy={canBuy}
         onAddCredits={() => setIsDialogOpen(true)}
+        uses={uses}
       />
       <AddCreditsDialog
         open={isDialogOpen && canBuy}

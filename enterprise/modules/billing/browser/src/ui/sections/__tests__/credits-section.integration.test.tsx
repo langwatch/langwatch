@@ -105,12 +105,39 @@ describe("the Credits box on Plan & billing", () => {
     });
   });
 
-  describe("given release_strict_credits is off", () => {
-    /** @scenario With the release flag off there is no Credits box */
+  describe("given release_strict_credits and release_model_credits are off", () => {
+    /** @scenario With both release flags off there is no Credits box */
     it("shows no Credits box", () => {
-      render_({ flagOn: false });
+      render_({ flagOn: false, modelFlagOn: false });
 
       expect(screen.queryByTestId("credits-box")).toBeNull();
+    });
+  });
+
+  describe("given only release_model_credits is on", () => {
+    /** @scenario With only release_model_credits on the Credits box shows */
+    it("shows the Credits box with Add credits", () => {
+      render_({ flagOn: false, modelFlagOn: true });
+
+      expect(box()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add credits" })).toBeEnabled();
+    });
+  });
+
+  describe("given which credits release flags are on", () => {
+    /** @scenario "The box promises only what released credits pay for" */
+    it.each([
+      [true, false, "Prepaid credits pay for Strict PII checks first."],
+      [false, true, "Prepaid credits pay for LangWatch models API calls first."],
+      [
+        true,
+        true,
+        "Prepaid credits pay for Strict PII checks and LangWatch models API calls first.",
+      ],
+    ])("with Strict %s and model calls %s says %s", (flagOn, modelFlagOn, promise) => {
+      render_({ flagOn, modelFlagOn });
+
+      expect(within(box()).getByTestId("credits-promise").textContent).toContain(promise);
     });
   });
 

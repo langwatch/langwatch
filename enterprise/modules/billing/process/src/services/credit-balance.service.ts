@@ -8,12 +8,15 @@
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   CREDIT_RUNNING_LOW_USD,
+  type CreditPayer,
   type CreditPayerRead,
   type CreditsSummary,
   type Currency,
   type CurrencyRequest,
+  type ModelCallPayerRead,
   parseGrowthSeatPlanType,
 } from "@langwatch/enterprise-billing-contract";
+import { LANGWATCH_MODELS_REQUEST_TYPE } from "@langwatch/instant-eval-judge-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
 
@@ -26,6 +29,7 @@ import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repos
 import { billingMonthOf } from "../rules/billing-month.rules.ts";
 import {
   allocateCredits,
+  allocateCreditsByStretch,
   type CreditAllocation,
   type CreditAllocationPurchase,
   creditAllocationEdgesMs,
@@ -75,6 +79,11 @@ interface CreditBalancePeers {
   now?: () => Instant;
 }
 
+/** The spend types credits pay, each billed by its own meter for what credits did not pay. */
+export type CreditPaidRequestType =
+  | typeof PII_REDACTION_REQUEST_TYPE
+  | typeof LANGWATCH_MODELS_REQUEST_TYPE;
+
 /** The credit-paid part of a report window, or `no_credits` when no purchase could pay in it. */
 export type CreditSpendInWindow =
   | { outcome: "no_credits" }
@@ -118,6 +127,39 @@ export class CreditBalanceService {
   }
 
   /**
+   * Who pays for an API call to LangWatch models now (ADR-252 decision 2): credits, then the
+   * monthly bill for any usage-billed organisation (no price line is asked), else nobody. A
+   * failed purchases or balance read is `unknown`, never free. Throws only when the organisation
+   * lookup fails.
+   */
+  async getModelCallPayer({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<Omit<ModelCallPayerRead, "payer"> & { payer: CreditPayer }> {
+    const records = await this.peers.findPurchases({ organizationId }).catch((error: unknown) => {
+      logger.error({ organizationId, error }, "could not read the credit purchases");
+      return null;
+    });
+    // Unread purchases never answer `none`, so `hasPurchased` is not asked of them.
+    const hasPurchased = (records?.length ?? 0) > 0;
+    const balanceNanoUsd =
+      records === null
+        ? null
+        : await this.#balanceNanoUsd({ organizationId, records }).catch((error: unknown) => {
+            logger.error({ organizationId, error }, "could not read the credit balance");
+            return null;
+          });
+    if (balanceNanoUsd !== null && balanceNanoUsd > 0) {
+      return { payer: "credits", balanceNanoUsd, hasPurchased };
+    }
+    const { usageBilled } = usageBilledOf({
+      lookup: await this.peers.getOrganizationForBilling(organizationId),
+    });
+    return { payer: creditPayerOf({ balanceNanoUsd, usageBilled }), balanceNanoUsd, hasPurchased };
+  }
+
+  /**
    * Strict routing found nobody paying: the one credits ran out email goes, when the payer read
    * again answers `none`. Never throws.
    */
@@ -138,15 +180,21 @@ export class CreditBalanceService {
     organizationId,
     fromMs,
     toMs,
+    requestType,
   }: {
     organizationId: string;
     fromMs: number;
     toMs: number;
+    /** The meter asking: only its own rows are summed (ADR-252 decision 6). */
+    requestType: CreditPaidRequestType;
   }): Promise<CreditSpendInWindow> {
     const records = await this.peers.findPurchases({ organizationId });
     const ledger = await this.#ledger({ organizationId, records, fromMs, toMs });
     if (ledger === "no_credits") return { outcome: "no_credits" };
-    return { outcome: "allocated", ...creditSpendInWindow({ ...ledger, fromMs, toMs }) };
+    return {
+      outcome: "allocated",
+      ...creditSpendInWindow({ ...ledger, fromMs, toMs, requestType }),
+    };
   }
 
   /**
@@ -222,9 +270,15 @@ export class CreditBalanceService {
   }
 
   /** The balance now; zero without a purchase that is still alive, reading no row then. */
-  async #balanceNanoUsd({ organizationId }: { organizationId: string }): Promise<number> {
+  async #balanceNanoUsd({
+    organizationId,
+    records: read,
+  }: {
+    organizationId: string;
+    records?: readonly CreditPurchaseRecord[];
+  }): Promise<number> {
     const nowMs = this.now().epochMilliseconds;
-    const records = await this.peers.findPurchases({ organizationId });
+    const records = read ?? (await this.peers.findPurchases({ organizationId }));
     const ledger = await this.#ledger({ organizationId, records, fromMs: nowMs, toMs: Infinity });
     if (ledger === "no_credits") return 0;
     return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs });
@@ -281,19 +335,25 @@ export class CreditBalanceService {
     const start = creditRowsReadStart({ purchases, fromMs, toMs });
     if (start.outcome === "none") return "no_credits";
     // The window's own rows are read too: its billable total counts spend from before a purchase.
+    const readFromMs = Math.min(start.fromMs, fromMs);
     const rows = await this.#billableRows({
       organizationId,
-      fromMs: Math.min(start.fromMs, fromMs),
+      fromMs: readFromMs,
       toMs,
-      edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs, splitsMs }),
+      edgesMs: creditAllocationEdgesMs({
+        purchases,
+        fromMs,
+        toMs,
+        splitsMs,
+      }),
     });
-    return { ...allocateCredits({ purchases, rows }), purchases, rows };
+    return { ...allocateCreditsByStretch({ purchases, rows }), purchases, rows };
   }
 
   /**
-   * The one billable-spend read (ADR-250 decision 3): priced, confirmed `pii_redaction` spend from
-   * the later of `fromMs` and the acceptance, one sum per stretch between `edgesMs` (decision 4).
-   * With no acceptance nothing is billable.
+   * The one billable-spend read (ADR-250 decision 3, ADR-252 decision 1): priced, confirmed
+   * `pii_redaction` spend from the later of `fromMs` and the acceptance (none without one), and
+   * `langwatch_models` spend from `fromMs`, each one sum per stretch between `edgesMs` and UTC day.
    */
   async #billableRows({
     organizationId,
@@ -310,21 +370,31 @@ export class CreditBalanceService {
       throw new Error("No spend ledger is composed, so credits cannot be allocated");
     }
     const acceptedAtMs = await this.peers.findPiiRedactionModelAcceptedAtMs({ organizationId });
-    if (acceptedAtMs === null) return [];
-    const from = Math.max(fromMs, acceptedAtMs);
-    if (from >= toMs) return [];
-    const sums = await this.peers.findSpendSumsByRequestType({
-      tenantIds: await this.peers.listProjectIds({ organizationId }),
-      requestType: PII_REDACTION_REQUEST_TYPE,
-      fromMs: from,
-      ...(Number.isFinite(toMs) ? { toMs } : {}),
-      edgesMs,
-    });
-    return sums.map(({ stretch, firstOccurredAtMs, costNanoUsd }) => ({
-      requestId: `stretch-${stretch}`,
-      occurredAtMs: firstOccurredAtMs,
-      costNanoUsd,
-    }));
+    const tenantIds = await this.peers.listProjectIds({ organizationId });
+    const read = async ({ requestType, from }: { requestType: string; from: number }) => {
+      if (from >= toMs) return [];
+      const sums = await this.peers.findSpendSumsByRequestType({
+        tenantIds,
+        requestType,
+        fromMs: from,
+        ...(Number.isFinite(toMs) ? { toMs } : {}),
+        edgesMs,
+      });
+      const prefix = requestType === PII_REDACTION_REQUEST_TYPE ? "" : "models-";
+      return sums.map(({ stretch, firstOccurredAtMs, costNanoUsd }) => ({
+        requestId: `${prefix}stretch-${stretch}@${firstOccurredAtMs}`,
+        occurredAtMs: firstOccurredAtMs,
+        costNanoUsd,
+        requestType,
+      }));
+    };
+    const [strict, modelCalls] = await Promise.all([
+      acceptedAtMs === null
+        ? []
+        : read({ requestType: PII_REDACTION_REQUEST_TYPE, from: Math.max(fromMs, acceptedAtMs) }),
+      read({ requestType: LANGWATCH_MODELS_REQUEST_TYPE, from: fromMs }),
+    ]);
+    return [...strict, ...modelCalls];
   }
 }
 

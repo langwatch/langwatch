@@ -198,7 +198,14 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check (Presidio); the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, there is no Credits box, buying is refused with credits_unavailable, routing and the monthly report are exactly as before, and purchases already made stay recorded but are not spent. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
+      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check (Presidio); the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
+  },
+  {
+    key: "release_model_credits",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Prepaid credits pay for API calls to LangWatch models (ADR-252, spec: enterprise/modules/billing/specs/model-credits.feature). On, a System One or Decisions call on a langwatch/* model is paid from the organization's credits first, then by the monthly bill for usage-billed organizations; anyone else is refused with credits_required (never bought) or credits_exhausted (402), and API calls never draw the $1 Instant Evals free allowance. On also shows the Credits box and sells credits on LangWatch Cloud, as release_strict_credits does, so nobody is refused for credits they cannot buy; any credit bought pays for both. Off by default until launch, self-hosted included (where the licence decides and no balance is read); enable per organization through an operator rule. Off, a model call is admitted, priced and billed exactly as before. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_model_credits.",
   },
   {
     key: "release_instant_evals",

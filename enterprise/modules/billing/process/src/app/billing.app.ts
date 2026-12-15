@@ -53,6 +53,7 @@ import {
   type BillingPricingModel,
   type BillingStripePriceFact,
   type CreditPayerRead,
+  type ModelCallPayerRead,
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
@@ -1270,6 +1271,12 @@ export class BillingModule
     return this.#creditBalance.getCreditPayer(input);
   }
 
+  /** Who pays for an API call to LangWatch models (ADR-252); off LangWatch Cloud, the licence. */
+  async getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead> {
+    if (!this.#isSaas) return { payer: "licence", balanceNanoUsd: null, hasPurchased: false };
+    return this.#creditBalance.getModelCallPayer(input);
+  }
+
   /** The one credits ran out email, when routing found nobody paying (ADR-250 decision 7). */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void> {
     return this.#creditBalance.noticeRanOut(input);
@@ -1502,6 +1509,7 @@ export class BillingModule
       listProjectIds: ({ organizationId }) => projects.findProjectIds(organizationId),
       sumSpendNanoUsdByRequestType: (input) =>
         repositories.gatewaySpend.sumSpendNanoUsdByRequestType(input),
+      findCreditSpendInWindow: (input) => creditBalance.findCreditSpendInWindow(input),
     });
     const piiRedactionSpend = PiiRedactionSpendQueryService.create({
       isSpendSourceAvailable: () => repositories.gatewaySpend.isSpendSourceAvailable(),

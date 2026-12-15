@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
  * @vitest-environment node
- * The one reader of `release_strict_credits` that buying and the Credits box share (ADR-250).
- * @see enterprise/modules/billing/specs/credits.feature
+ * The one reader of release_strict_credits or release_model_credits for buying and the box.
+ * @see enterprise/modules/billing/specs/model-credits.feature and credits.feature
  */
-import { STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
+import { MODEL_CREDITS_FLAG, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import { describe, expect, it } from "vitest";
 
 import { MemoryReleaseFlagsChannel } from "../../channels/memory/memory.release-flags.channel.ts";
@@ -21,6 +21,46 @@ describe("CreditReleaseService", () => {
 
       await expect(release.isReleased({ organizationId: ORG })).resolves.toBe(true);
       await expect(release.isReleased({ organizationId: "org_other" })).resolves.toBe(false);
+    });
+  });
+
+  describe("given the two release flags in each combination", () => {
+    it.each([
+      { strict: false, model: false, released: false },
+      { strict: true, model: false, released: true },
+      { strict: false, model: true, released: true },
+      { strict: true, model: true, released: true },
+    ])(
+      "answers released $released with Strict $strict and model credits $model",
+      async ({ strict, model, released }) => {
+        const flags = MemoryReleaseFlagsChannel.create();
+        if (strict) flags.release({ flag: STRICT_CREDITS_FLAG, organizationId: ORG });
+        if (model) flags.release({ flag: MODEL_CREDITS_FLAG, organizationId: ORG });
+
+        await expect(
+          CreditReleaseService.create({ flags }).isReleased({ organizationId: ORG }),
+        ).resolves.toBe(released);
+      },
+    );
+
+    /** @scenario "Credits are sold when only release_model_credits is on" */
+    it("sells credits to an organisation with only release_model_credits on", async () => {
+      const flags = MemoryReleaseFlagsChannel.create();
+      flags.release({ flag: MODEL_CREDITS_FLAG, organizationId: ORG });
+
+      await expect(
+        CreditReleaseService.create({ flags }).isReleased({ organizationId: ORG }),
+      ).resolves.toBe(true);
+    });
+
+    /** @scenario "Credits are not sold with both release flags off" */
+    it("sells nothing to an organisation with both flags off", async () => {
+      const flags = MemoryReleaseFlagsChannel.create();
+      flags.release({ flag: MODEL_CREDITS_FLAG, organizationId: "org_other" });
+
+      await expect(
+        CreditReleaseService.create({ flags }).isReleased({ organizationId: ORG }),
+      ).resolves.toBe(false);
     });
   });
 
