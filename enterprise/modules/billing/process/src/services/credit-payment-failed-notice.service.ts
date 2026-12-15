@@ -53,7 +53,7 @@ export class CreditPaymentFailedNoticeService {
       amount: amountOf(failed),
       actionUrl: creditPageUrlOf({
         publicBaseUrl: this.options.publicBaseUrl,
-        returnTo: checkout.returnTo,
+        returnTo: "billing",
       }),
     };
     for (const to of recipients) {
