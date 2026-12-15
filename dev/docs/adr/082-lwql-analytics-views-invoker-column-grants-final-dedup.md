@@ -247,6 +247,39 @@ exposed sources, so per-user access is enforced in the application and the
 grants stay the tenant- and catalogue-scoped backstop. The shape and the rulings
 around it are in `dev/docs/ARCHITECTURE.md` §3.5.
 
+## Amendment: `metric_points` takes `FINAL` (2026-12-15)
+
+A derived view's grain is its source's sort key without the tenant, so the
+derivation counted every derived view as narrower than its key and pinned
+`in-tuple`, whose `max()` subquery groups the tenant's whole history on every
+read. On `metric_points` that is about 250 bytes a point: a one-week dashboard
+read peaked at 269 MiB behind one week of history and 732 MiB behind four, and
+was refused at the 1 GB cap behind eight (four million points, fifty series a
+minute). Production saw these refusals.
+
+`metric_data_points` now declares its grain as its whole sort key, so it takes
+the shipped `FINAL`. That is exact here: the engine is
+`ReplacingMergeTree(DedupVersion)`, the view's version, on the view's key, and
+`TimeUnixMs` sits in the key and fixes the partition, so no key's versions span
+partitions a bound prunes. It is stricter than `in-tuple` on one case: a point
+replayed with the same version counts once, where the `IN` kept both copies
+until a merge. The same reads, measured on ClickHouse 26.8 as the restricted
+reader: 5 to 12 MiB once parts are merged, 39 to 378 MiB over 91 unmerged parts,
+and 113 to 148 MiB for a tenant with ten times the series written as production
+writes it (time-ordered inserts, merges running), where #10580's floored
+`in-tuple` twin peaked at 800 MiB and still refused a read with no time bound.
+`FINAL`'s peak follows the parts a read merges, not the points: about 25 MiB a
+part holding more than a block of one tenant's rows, so a read across some forty
+such unmerged parts would still refuse.
+
+Every other derived view is still `in-tuple` this way. The ones whose partition
+column cannot move between versions (`logs`, `metric_rollups`,
+`langy_usage_events`, the governance cost and KPI rollups among them) can take
+the same change after their writers are checked. The ones whose partition
+column moves between versions (`metric_series_definitions`, `session_metrics`,
+the usage estimates) cannot: a bound that prunes the newest version's partition
+would leave `FINAL` an older one.
+
 ## Alternatives considered
 
 **`DEFINER` view with a policed definer.** Would let the caller hold no grant on

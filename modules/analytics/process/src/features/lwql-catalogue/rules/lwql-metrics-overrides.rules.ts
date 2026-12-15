@@ -17,6 +17,10 @@ export const METRICS_OVERRIDES: Record<string, Partial<DatasetOverride>> = {
   metric_data_points: {
     description: "Individual metric data points with gauges, sums, histograms, and summaries",
     grain: "one row per (SeriesId, TimeUnixMs, PointId)",
+    // The whole sort key: no narrower grain pins in-tuple, whose IN read the tenant's whole
+    // history per read. FINAL collapses on this key and version, and TimeUnixMs fixes the
+    // partition, so it is exact (ADR-082, amendment 2026-12-15).
+    grainColumns: ["TenantId", "SeriesId", "TimeUnixMs", "TimeUnixNano", "PointId"],
     timeColumn: "TimeUnixMs",
     dedup: {
       versionColumn: "DedupVersion",
