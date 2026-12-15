@@ -4,6 +4,7 @@
  */
 
 import type { LangWatchQLPassInput, LangWatchQLQueryResult } from "@langwatch/analytics-contract";
+import { InstantEvalEstimateUnavailableError } from "@langwatch/instant-eval-contract";
 import {
   estimateJudgedTextTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
@@ -21,6 +22,10 @@ import {
   type InstantEvalStatementRunner,
 } from "../instant-eval-row-source.service.ts";
 import type { AcceptedInstantEvalStatement } from "../instant-eval-statement.service.ts";
+
+type InstantEvalRoutingRead = NonNullable<
+  Parameters<typeof InstantEvalEstimateService.create>[0]["routing"]
+>;
 
 /** Instant Evals released for every project: the gate a pass states, open. */
 const OPEN_GATE = { isEnabled: () => Promise.resolve(true) };
@@ -84,10 +89,12 @@ function harness({
   total,
   bytesPerText = 400,
   limits = INSTANT_EVAL_CLASSIFIER_LIMITS,
+  routing = { routedSearchCall: async () => ({ outcome: "unrouted" as const }) },
 }: {
   total: number;
   bytesPerText?: number;
   limits?: typeof INSTANT_EVAL_CLASSIFIER_LIMITS;
+  routing?: InstantEvalRoutingRead;
 }) {
   const textSource = new ScriptedTexts(bytesPerText);
   const estimates = InstantEvalEstimateService.create({
@@ -97,6 +104,7 @@ function harness({
     }),
     textSource,
     judge: { limits, pricing: INSTANT_EVAL_PRICING },
+    routing,
   });
 
   return { estimates, textSource };
@@ -191,6 +199,7 @@ describe("given a statement a run was accepted for", () => {
   describe("when a read behind the estimate fails", () => {
     it("answers that the estimate is unavailable rather than a wrong price", async () => {
       const estimates = InstantEvalEstimateService.create({
+        routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
         rowSource: InstantEvalRowSourceService.create({
           analytics: {
             executeLangWatchQLPass: () => Promise.reject(new Error("clickhouse is down")),
@@ -210,5 +219,96 @@ describe("given a statement a run was accepted for", () => {
         }),
       ).rejects.toMatchObject({ code: "instant_eval_estimate_unavailable" });
     });
+  });
+});
+
+describe("given a routed run's estimate", () => {
+  const HEADROOM_NANO_USD = 5_000_000;
+  const routed: InstantEvalRoutingRead = {
+    routedSearchCall: async () => ({ outcome: "routed", ceilingNanoUsd: HEADROOM_NANO_USD }),
+  };
+  const estimate = ({ routing = routed, rowLimit = 10_000 } = {}, total = 200) =>
+    harness({ total, routing }).estimates.estimateRun({
+      caller: CALLER,
+      protections: PROTECTIONS,
+      accepted: ACCEPTED,
+      rowLimit,
+      isRouted: true,
+    });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("prices the run at its ceiling at the markup and says the price is a maximum", async () => {
+    const result = await estimate();
+
+    // 200 rows of one question: the judged tokens at 0.15 per million, plus one row's headroom.
+    const ceilingNanoUsd = Math.round(result.totalTokens * 0.15 * 1_000) + HEADROOM_NANO_USD;
+    expect(result.routedCeilingNanoUsd).toBe(ceilingNanoUsd);
+    expect(result.costUsd).toBeCloseTo(ceilingNanoUsd / 1e9, 9);
+    expect(result.priceUsd).toBeCloseTo((ceilingNanoUsd / 1e9) * 1.3, 8);
+    expect(result.isPriceMaximum).toBe(true);
+    expect(result.requests).toBe(200);
+    expect(result.totalTokens).toBe(result.avgTokens * 200);
+  });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("fails loudly when a routed estimate is asked for and the judge leaf read fails", async () => {
+    const routing = {
+      routedSearchCall: async () => {
+        throw new Error("leaf down");
+      },
+    };
+    await expect(
+      harness({ total: 200, routing }).estimates.estimateRun({
+        caller: CALLER,
+        protections: PROTECTIONS,
+        accepted: ACCEPTED,
+        rowLimit: 10_000,
+        isRouted: true,
+      }),
+    ).rejects.toBeInstanceOf(InstantEvalEstimateUnavailableError);
+  });
+
+  /** @scenario "A routed run of one row can hold its first send" */
+  it("gives a one-row run room for its own first send through the one-row headroom", async () => {
+    const result = await estimate({}, 1);
+
+    expect(result.routedCeilingNanoUsd).toBeGreaterThanOrEqual(HEADROOM_NANO_USD);
+  });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("counts the text once per question, so more questions raise the maximum", async () => {
+    const one = await estimate();
+    const second = {
+      ...ACCEPTED.questions[0]!,
+      id: "rude",
+      question: { id: "rude", kind: "boolean", instructions: "rude?" } as const,
+    };
+    const two = await harness({ total: 200, routing: routed }).estimates.estimateRun({
+      caller: CALLER,
+      protections: PROTECTIONS,
+      accepted: { ...ACCEPTED, questions: [ACCEPTED.questions[0]!, second] },
+      rowLimit: 10_000,
+      isRouted: true,
+    });
+
+    expect(two.routedCeilingNanoUsd).toBeGreaterThan(one.routedCeilingNanoUsd ?? 0);
+  });
+
+  /** @scenario "A run that is not routed is created exactly as before" */
+  it("is the unrouted estimate when the leaf no longer routes, or no row matches", async () => {
+    const plain = await harness({ total: 200 }).estimates.estimateRun({
+      caller: CALLER,
+      protections: PROTECTIONS,
+      accepted: ACCEPTED,
+      rowLimit: 10_000,
+    });
+    const unrouted = await estimate({
+      routing: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    });
+    const empty = await estimate({}, 0);
+
+    expect(unrouted).toEqual(plain);
+    expect(unrouted).not.toHaveProperty("isPriceMaximum");
+    expect(empty).not.toHaveProperty("routedCeilingNanoUsd");
   });
 });

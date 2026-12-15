@@ -81,6 +81,7 @@ const readsByProcedure: Record<string, (input: { runId?: string }) => unknown> =
     ],
   }),
   getExperimentBatchEvaluationRun: ({ runId }) => (runId === "run-1" ? largeRun : undefined),
+  listResultFeedback: () => ({ entries: [], isTruncated: false }),
 };
 
 const readOf = (procedure: string, input: { runId?: string }): unknown => {
@@ -116,6 +117,9 @@ vi.mock("../../../../behavior/batch-evaluation-results/use-show-comparison-leade
 vi.mock("../../../../behavior/lent-trace.tsx", () => ({
   TraceIdPeek: () => null,
   RenderInputOutput: () => null,
+}));
+vi.mock("@langwatch/browser-host/session", () => ({
+  useSession: () => ({ user: { id: "user-1", name: "Ada" } }),
 }));
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer: vi.fn(), closeDrawer: vi.fn() }),

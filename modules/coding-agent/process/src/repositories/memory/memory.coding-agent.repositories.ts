@@ -2,6 +2,7 @@ import type { FoldProjectionStore } from "@langwatch/eventing";
 
 import type { CodingAgentSessionFoldCacheRepository } from "../coding-agent-session-fold-cache.repository.ts";
 import type { CodingAgentRepositories } from "../coding-agent.repositories.ts";
+import { MemoryCodingAgentSessionDeclarationsRepository } from "./memory.coding-agent-session-declarations.repository.ts";
 import { MemoryCodingAgentSessionEventRepository } from "./memory.coding-agent-session-event.repository.ts";
 import { MemoryCodingAgentSessionRepository } from "./memory.coding-agent-session.repository.ts";
 import { MemoryCodingAgentTraceSessionRepository } from "./memory.coding-agent-trace-session.repository.ts";
@@ -39,6 +40,7 @@ export class MemoryCodingAgentRepositories {
       sessionEvents: MemoryCodingAgentSessionEventRepository.create(memory),
       sessionContextMemo: MemorySessionContextMemoRepository.create(),
       sessionFoldCache: MemoryCodingAgentSessionFoldCacheRepository.create(),
+      sessionDeclarations: MemoryCodingAgentSessionDeclarationsRepository.create(),
     };
   }
 }
