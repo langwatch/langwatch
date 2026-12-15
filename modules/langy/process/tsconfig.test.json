@@ -26,6 +26,9 @@
       "path": "./tsconfig.build.json"
     },
     {
+      "path": "../../feature-flag/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/plans/tsconfig.build.json"
     },
     {

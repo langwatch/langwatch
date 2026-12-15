@@ -8,10 +8,14 @@ import type { LangyConversationStateData } from "@langwatch/langy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { langyTurnDeps } from "../../../../__tests__/support/langy-turn-deps.ts";
 import type { LangyConversationCommands } from "../../../../eventing/langy-conversation.commands.ts";
+import type { LangyConversationListCursor } from "../../../../repositories/langy-conversation-projection.repository.ts";
 import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
+import { toDetailDto } from "../../../../rules/langy-panel-conversation-dto.rules.ts";
 import { LangyMessageService } from "../../../../services/langy-message.service.ts";
 import { LangyTeamReadGateService } from "../../../../services/langy-team-read-gate.service.ts";
+import { LangyTurnService } from "../../../turn/services/langy-turn.service.ts";
 import { LangyConversationService } from "../langy-conversation.service.ts";
 
 const PROJECT_ID = "project_1";
@@ -70,7 +74,8 @@ async function setup({
         state: conversationState(state),
         cursor: { acceptedAt: 1_000, eventId: `evt_${state.ConversationId}` },
         occurredAt: 1_000,
-        createdAt: 1_000,
+        // The row's creation time is the stored record's, as the projection table keeps it.
+        createdAt: state.CreatedAt ?? 1_000,
         updatedAt: 1_000,
         version: "v1",
       },
@@ -88,6 +93,7 @@ async function setup({
 
   /** Who holds the team key right now: an administrator edits it mid-test. */
   const team = new Set([STARTER, TEAMMATE]);
+  let isReleased = released;
   const asked: string[] = [];
   const releaseAsks: string[] = [];
   const teamGate = LangyTeamReadGateService.create({
@@ -95,7 +101,7 @@ async function setup({
     team: {
       isTeamReleasedFor: async ({ userId, organizationId }) => {
         releaseAsks.push(`${userId}@${organizationId}`);
-        return released;
+        return isReleased;
       },
       isTeamMember: async ({ userId }) => {
         asked.push(userId);
@@ -127,11 +133,46 @@ async function setup({
     messages,
     store,
     team,
+    setReleased: (next: boolean) => {
+      isReleased = next;
+    },
+    teamGate,
     asked,
     releaseAsks,
     commands,
     updateConversationMetadata: commands.updateConversationMetadata,
   };
+}
+
+/** Every page of a person's list read with `limit: 1`: what each page showed and its cursor. */
+async function pageOneByOne({
+  conversations,
+  userId,
+}: {
+  conversations: LangyConversationService;
+  userId: string;
+}) {
+  const listed: { id: string; atMs: number; access: string }[] = [];
+  const cursors: (LangyConversationListCursor | null)[] = [];
+  let cursor: LangyConversationListCursor | undefined;
+  do {
+    const page = await conversations.getPage({
+      projectId: PROJECT_ID,
+      userId,
+      limit: 1,
+      ...(cursor ? { cursor } : {}),
+    });
+    listed.push(
+      ...page.items.map(({ id, lastActivityAt, access }) => ({
+        id,
+        atMs: lastActivityAt.epochMilliseconds,
+        access,
+      })),
+    );
+    cursors.push(page.nextCursor);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor && cursors.length < 20);
+  return { listed, cursors };
 }
 
 /** A read the dispatch window retries before answering not found, run past its waits. */
@@ -143,6 +184,55 @@ async function settled<T>(read: Promise<T>): Promise<PromiseSettledResult<T>> {
 
 const readBy = (userId: string, id = TEAM_CONVERSATION) => ({ id, projectId: PROJECT_ID, userId });
 
+/**
+ * A message to the team conversation sent through the turn service, with every turn step
+ * watched.
+ */
+function sendToTeamConversation({
+  conversations,
+  teamGate,
+  userId,
+}: {
+  conversations: LangyConversationService;
+  teamGate: LangyTeamReadGateService;
+  userId: string;
+}) {
+  const acceptTurn = vi.fn(async () => ({ turnId: "turn_1" }));
+  const claim = vi.fn();
+  const mint = vi.fn();
+  const dispatch = vi.fn();
+  const turns = LangyTurnService.create(
+    langyTurnDeps({
+      // Own members only: the fixture copies them, not a class's prototype methods.
+      conversations: {
+        ensureConversation: (input) => conversations.ensureConversation(input),
+        acceptTurn,
+      },
+      teamGate: { ask: (input) => teamGate.ask(input) },
+      admission: { claim },
+      sessionKeys: { mint },
+      worker: { dispatch },
+    }),
+  );
+  const send = () =>
+    turns.startConversationTurn({
+      projectId: PROJECT_ID,
+      idempotencyKey: "00000000-0000-4000-8000-000000000001",
+      session: { user: { id: userId } },
+      requestedConversationId: TEAM_CONVERSATION,
+      messages: [{ role: "user", parts: [{ type: "text", text: "hello" }] }],
+      isRetry: false,
+      turnContext: {},
+    });
+  const expectNoTurnStarted = () => {
+    expect(claim).not.toHaveBeenCalled();
+    expect(acceptTurn).not.toHaveBeenCalled();
+    expect(mint).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  };
+  return { send, expectNoTurnStarted };
+}
+
 describe("given a team conversation in the project", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -152,6 +242,7 @@ describe("given a team conversation in the project", () => {
   });
 
   describe("when a team member who did not start it reads it", () => {
+    /** @scenario "Picking team starts an empty team conversation" */
     it("opens it and lists it with its messages counted", async () => {
       const { conversations } = await setup();
 
@@ -170,10 +261,33 @@ describe("given a team conversation in the project", () => {
     });
   });
 
+  describe("when a teammate looks for a private conversation another member started", () => {
+    /** @scenario "Picking private starts a conversation only its owner sees" */
+    it("lists nothing of it and answers not found for it and its messages", async () => {
+      const { conversations, messages } = await setup();
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: TEAMMATE });
+
+      expect(page.items.map(({ id }) => id)).not.toContain(STARTER_PRIVATE);
+      expect(await settled(conversations.getById(readBy(TEAMMATE, STARTER_PRIVATE)))).toMatchObject(
+        { status: "rejected", reason: NOT_FOUND },
+      );
+      expect(
+        await settled(
+          messages.getAllByConversation({
+            conversationId: STARTER_PRIVATE,
+            projectId: PROJECT_ID,
+            userId: TEAMMATE,
+          }),
+        ),
+      ).toMatchObject({ status: "rejected", reason: NOT_FOUND });
+    });
+  });
+
   describe("when an administrator removes a permission between two reads", () => {
     /** @scenario "Membership is asked again on every read" */
-    it("refuses the next read", async () => {
-      const { conversations, team, asked } = await setup();
+    it("refuses the next read of the conversation and of its messages", async () => {
+      const { conversations, messages, team, asked } = await setup();
       await expect(conversations.getById(readBy(TEAMMATE))).resolves.toMatchObject({
         access: "open",
       });
@@ -184,12 +298,22 @@ describe("given a team conversation in the project", () => {
         status: "rejected",
         reason: NOT_FOUND,
       });
-      expect(asked.filter((userId) => userId === TEAMMATE)).toHaveLength(2);
+      expect(
+        await settled(
+          messages.getAllByConversation({
+            conversationId: TEAM_CONVERSATION,
+            projectId: PROJECT_ID,
+            userId: TEAMMATE,
+          }),
+        ),
+      ).toMatchObject({ status: "rejected", reason: NOT_FOUND });
+      expect(asked.filter((userId) => userId === TEAMMATE)).toHaveLength(3);
     });
   });
 
   describe("when a member who is not on the team asks for it by id", () => {
     /** @scenario "A member who is not on the team cannot read a team conversation" */
+    /** @scenario "Someone off the team who never took part in a team conversation sees none" */
     it("answers exactly as for a conversation that does not exist", async () => {
       const { conversations, messages } = await setup();
 
@@ -227,32 +351,35 @@ describe("given a team conversation in the project", () => {
   describe("when the member who is not on the team sends a message to it", () => {
     /** @scenario "A member who is not on the team cannot write in a team conversation" */
     it("asks their membership and refuses as for a missing conversation, before any turn", async () => {
-      const { conversations, asked } = await setup();
-      const send = (conversationId: string) =>
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: OUTSIDER,
-          conversationId,
-        });
+      const { conversations, teamGate, asked } = await setup();
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: OUTSIDER,
+      });
 
       // The not-found a read of a missing id gets: same code, nothing but the id it was asked.
-      await expect(send(TEAM_CONVERSATION)).rejects.toMatchObject({
+      await expect(send()).rejects.toMatchObject({
         ...NOT_FOUND,
         meta: { conversationId: TEAM_CONVERSATION },
       });
       expect(asked).toEqual([OUTSIDER]);
+      expectNoTurnStarted();
     });
+  });
 
-    it("still refuses a team member who did not start it, until teammates can post", async () => {
-      const { conversations } = await setup();
+  describe("when a team member who did not start it sends a message to it", () => {
+    /** @scenario "A team member who did not start a team conversation cannot post in it yet" */
+    it("refuses it as not owned, before any turn, until teammates can post", async () => {
+      const { conversations, teamGate } = await setup();
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: TEAMMATE,
+      });
 
-      await expect(
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: TEAMMATE,
-          conversationId: TEAM_CONVERSATION,
-        }),
-      ).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      await expect(send()).rejects.toMatchObject({ code: "langy_conversation_not_owned" });
+      expectNoTurnStarted();
     });
   });
 
@@ -322,6 +449,7 @@ describe("given a team conversation in the project", () => {
 
   describe("when its starter is no longer a team member", () => {
     /** @scenario "A closed team conversation is read without its messages" */
+    /** @scenario "A team conversation shows as closed to someone who lost access" */
     it("lists it as closed with its title only and refuses its messages", async () => {
       const { conversations, messages, team } = await setup();
       team.delete(STARTER);
@@ -360,6 +488,93 @@ describe("given a team conversation in the project", () => {
       await expect(conversations.getById(readBy(STARTER, STARTER_PRIVATE))).resolves.toMatchObject({
         access: "open",
       });
+    });
+
+    /** @scenario "A closed team conversation does not show when the team last worked in it" */
+    it("shows neither when the team last worked in it nor whether a turn is running", async () => {
+      const { conversations, store, team } = await setup();
+      await store({
+        ConversationId: TEAM_CONVERSATION,
+        Visibility: "team",
+        Title: "Release checklist",
+        Status: "running",
+        LastActivityAt: 90_000,
+      });
+      team.delete(STARTER);
+
+      const page = await conversations.getPage({ projectId: PROJECT_ID, userId: STARTER });
+      const shown = await conversations.findShownById(readBy(STARTER));
+      const listed = page.items.find(({ id }) => id === TEAM_CONVERSATION);
+
+      expect(listed?.lastActivityAt.epochMilliseconds).toBe(1_000);
+      expect(shown?.lastActivityAt.epochMilliseconds).toBe(1_000);
+      expect(shown && toDetailDto(shown)).not.toHaveProperty("status");
+    });
+
+    /** @scenario "A closed team conversation does not show when the team last worked in it" */
+    it("pages the list one row at a time with neither order nor cursor following the team's activity", async () => {
+      const { conversations, store, team } = await setup();
+      await store({
+        ConversationId: "conv_private_late",
+        Title: "Later notes",
+        LastActivityAt: 3_000,
+      });
+      const teamRows = async ({ first, second }: { first: number; second: number }) => {
+        await store({
+          ConversationId: TEAM_CONVERSATION,
+          Visibility: "team",
+          LastActivityAt: first,
+        });
+        await store({
+          ConversationId: "conv_team_second",
+          Visibility: "team",
+          LastActivityAt: second,
+          CreatedAt: 2_000,
+        });
+      };
+      await teamRows({ first: 5_000, second: 50 });
+      team.delete(STARTER);
+
+      const before = await pageOneByOne({ conversations, userId: STARTER });
+      await teamRows({ first: 9_000_000, second: 1 });
+      const after = await pageOneByOne({ conversations, userId: STARTER });
+
+      expect(after).toEqual(before);
+      expect(before.listed).toEqual([
+        { id: "conv_private_late", atMs: 3_000, access: "open" },
+        { id: "conv_team_second", atMs: 2_000, access: "closed" },
+        { id: TEAM_CONVERSATION, atMs: 1_000, access: "closed" },
+        { id: STARTER_PRIVATE, atMs: 10, access: "open" },
+      ]);
+      expect(before.cursors).toEqual([
+        { lastActivityAtMs: 3_000, id: "conv_private_late" },
+        { lastActivityAtMs: 2_000, id: "conv_team_second" },
+        { lastActivityAtMs: 1_000, id: TEAM_CONVERSATION },
+        null,
+      ]);
+    });
+
+    it("lists every row once, in a stable order, through ties within and across both halves", async () => {
+      const { conversations, store, team } = await setup();
+      await store({ ConversationId: "conv_p_a", LastActivityAt: 2_000 });
+      await store({ ConversationId: "conv_p_b", LastActivityAt: 2_000 });
+      await store({ ConversationId: "conv_p_quiet", LastActivityAt: null });
+      await store({ ConversationId: "conv_t_a", Visibility: "team", CreatedAt: 2_000 });
+      await store({ ConversationId: "conv_t_b", Visibility: "team", CreatedAt: 2_000 });
+      team.delete(STARTER);
+
+      const { listed } = await pageOneByOne({ conversations, userId: STARTER });
+
+      // At one time the person's own rows list before their closed ones; each half by id.
+      expect(listed.map(({ id }) => id)).toEqual([
+        "conv_p_b",
+        "conv_p_a",
+        "conv_t_b",
+        "conv_t_a",
+        TEAM_CONVERSATION,
+        STARTER_PRIVATE,
+        "conv_p_quiet",
+      ]);
     });
 
     it("takes no new message from them", async () => {
@@ -417,6 +632,27 @@ describe("given a team conversation in the project", () => {
 
       expect(asked).toEqual([]);
       expect(releaseAsks).toEqual([]);
+    });
+  });
+});
+
+describe("given a team conversation its starter archived", () => {
+  describe("when a resent message's read asks to carry its send there", () => {
+    it("refuses it as an archived id instead of minting a fresh conversation", async () => {
+      const { conversations, store } = await setup();
+      await store({ ConversationId: TEAM_CONVERSATION, Visibility: "team", ArchivedAt: 2_000 });
+
+      await expect(
+        conversations.ensureConversation({
+          projectId: PROJECT_ID,
+          userId: STARTER,
+          conversationId: TEAM_CONVERSATION,
+          adoptUnknownId: true,
+        }),
+      ).rejects.toMatchObject({
+        code: "langy_conversation_id_unadoptable",
+        meta: { reason: "archived" },
+      });
     });
   });
 });
@@ -483,19 +719,21 @@ describe("given a team conversation and the starter's own private ones", () => {
   });
 
   describe("when team Langy is not released for the organisation", () => {
-    it("refuses the starter's message to their team conversation, failing closed", async () => {
-      const { conversations, asked } = await setup({ released: false });
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
+    it("refuses the starter's message to their team conversation, failing closed, before any turn", async () => {
+      const { conversations, teamGate, asked } = await setup({ released: false });
+      const { send, expectNoTurnStarted } = sendToTeamConversation({
+        conversations,
+        teamGate,
+        userId: STARTER,
+      });
 
-      await expect(
-        conversations.ensureConversation({
-          projectId: PROJECT_ID,
-          userId: STARTER,
-          conversationId: TEAM_CONVERSATION,
-        }),
-      ).rejects.toMatchObject(NOT_FOUND);
+      await expect(send()).rejects.toMatchObject(NOT_FOUND);
       expect(asked).toEqual([]);
+      expectNoTurnStarted();
     });
 
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
     it("never asks membership and reads every team row as absent", async () => {
       const { conversations, messages, asked, releaseAsks } = await setup({ released: false });
 
@@ -522,6 +760,35 @@ describe("given a team conversation and the starter's own private ones", () => {
         `${STARTER}@organization_1`,
         `${STARTER}@organization_1`,
       ]);
+    });
+
+    /** @scenario "Switching team Langy off hides team conversations and deletes none" */
+    /** @scenario "Switching team Langy back on shows team conversations again" */
+    it("hides the team row on read only: switching back on lists and reads it again", async () => {
+      const { conversations, messages, setReleased, commands } = await setup({ released: true });
+      const listed = async (userId: string) =>
+        (await conversations.getPage({ projectId: PROJECT_ID, userId })).items;
+
+      setReleased(false);
+      expect((await listed(STARTER)).map(({ id }) => id)).toEqual([STARTER_PRIVATE]);
+      setReleased(true);
+
+      expect(await listed(TEAMMATE)).toContainEqual(
+        expect.objectContaining({ id: TEAM_CONVERSATION, messageCount: 4, access: "open" }),
+      );
+      expect(await conversations.getById(readBy(TEAMMATE))).toMatchObject({
+        title: "Release checklist",
+      });
+      expect(
+        await settled(
+          messages.getAllByConversation({
+            conversationId: TEAM_CONVERSATION,
+            projectId: PROJECT_ID,
+            userId: TEAMMATE,
+          }),
+        ),
+      ).toMatchObject({ status: "fulfilled" });
+      expect(commands.archiveConversation).not.toHaveBeenCalled();
     });
   });
 });

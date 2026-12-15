@@ -1,4 +1,7 @@
-import type { InstantEvalJudgement } from "@langwatch/instant-eval-judge-contract";
+import {
+  type InstantEvalJudgement,
+  instantEvalSkipped,
+} from "@langwatch/instant-eval-judge-contract";
 import type { Dispatcher } from "undici";
 
 import type { InstantEvalDecisionModelChannel } from "../instant-eval-decision-model.channel.ts";
@@ -9,6 +12,7 @@ import type {
 import { HttpInstantEvalDecisionModelChannel } from "./http.instant-eval-decision-model.channel.ts";
 
 const DECISIONS_ENDPOINT = "https://api.openai.com/v1/decisions";
+const LANGWATCH_MODEL_PREFIX = "langwatch/";
 
 /**
  * The own decision model channel, held with LangWatch's key and its billed tokens kept. One send
@@ -40,6 +44,10 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     { text, questions, model }: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
+    // A LangWatch model would loop back into the gateway's models door; the table names none.
+    if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
+      return Promise.resolve(instantEvalSkipped("classifier_not_configured"));
+    }
     return this.decisionModels.classify(
       {
         text,

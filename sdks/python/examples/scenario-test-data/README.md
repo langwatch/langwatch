@@ -1,6 +1,6 @@
 # Scenario test data example
 
-A pytest fixture that creates a customer and an order through an in-memory support app, passes them to a scenario and deletes them afterwards. The matching guide is the cookbook "Test an Agent Fully in Code".
+A test that creates a customer and an order through an in-memory support app with a plain helper, passes them to a scenario and deletes them in a `finally` block, whether the test passes or fails. The matching guide is the cookbook "Test an Agent Fully in Code".
 
 The test data is plain JSON with the app's own field names:
 
@@ -11,7 +11,7 @@ REFUND_CASE = {
 }
 ```
 
-Setup creates the customer, then the order for that customer, fills in the defaults and returns both records with their real ids. Teardown deletes the order, then the customer, and returns what it deleted, for example `{"deleted": {"orders": 1, "customers": 1}}`.
+Setup creates the customer, then the order for that customer, fills in the defaults and returns both records with their real ids. Teardown deletes the order, then the customer, and returns what it deleted, for example `{"deleted": {"orders": 1, "customers": 1}}`. The test calls setup before its `try` block, since a failed setup already deletes what it created, and teardown in its `finally` block.
 
 ## Files
 
