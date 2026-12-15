@@ -7,7 +7,7 @@ import type {
   ResultFeedbackWrite,
 } from "../experiment-result-feedback.repository.ts";
 
-/** Only the table this repository owns, so composition names the slice it needs. */
+/** The table this repository owns, and the raw SQL an erasure across projects needs. */
 export type ExperimentResultFeedbackDatabase = Pick<
   PrismaClient,
   "experimentResultFeedback" | "$executeRaw"
@@ -34,13 +34,22 @@ export class PrismaExperimentResultFeedbackRepository
   extends PrismaRepository.for("ExperimentResultFeedback")
   implements ExperimentResultFeedbackRepository
 {
-  static readonly create = this.factory(
-    (prisma) => new PrismaExperimentResultFeedbackRepository(prisma),
-  );
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$executeRaw`.
+  static create({
+    prisma,
+  }: {
+    prisma: ExperimentResultFeedbackDatabase;
+  }): PrismaExperimentResultFeedbackRepository {
+    return new PrismaExperimentResultFeedbackRepository(prisma);
+  }
+
+  private constructor(private readonly database: ExperimentResultFeedbackDatabase) {
+    super(database);
+  }
 
   async upsert(input: ResultFeedbackWrite): Promise<ResultFeedbackRow> {
     const { projectId, experimentId, resultKey, userId, ...changeable } = input;
-    const row = await this.prisma.experimentResultFeedback.upsert({
+    const row = await this.database.experimentResultFeedback.upsert({
       where: {
         projectId_experimentId_resultKey_userId: { projectId, experimentId, resultKey, userId },
       },
@@ -64,7 +73,7 @@ export class PrismaExperimentResultFeedbackRepository
     id: string;
     userId: string;
   }): Promise<boolean> {
-    const { count } = await this.prisma.experimentResultFeedback.deleteMany({ where: input });
+    const { count } = await this.database.experimentResultFeedback.deleteMany({ where: input });
     return count > 0;
   }
 
@@ -73,7 +82,7 @@ export class PrismaExperimentResultFeedbackRepository
     experimentId: string;
     limit: number;
   }): Promise<ResultFeedbackRow[]> {
-    const rows = await this.prisma.experimentResultFeedback.findMany({
+    const rows = await this.database.experimentResultFeedback.findMany({
       where: { projectId: input.projectId, experimentId: input.experimentId },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: input.limit,
@@ -83,14 +92,14 @@ export class PrismaExperimentResultFeedbackRepository
 
   async deleteOfTraces(input: { projectId: string; traceIds: readonly string[] }): Promise<void> {
     if (input.traceIds.length === 0) return;
-    await this.prisma.experimentResultFeedback.deleteMany({
+    await this.database.experimentResultFeedback.deleteMany({
       where: { projectId: input.projectId, traceId: { in: [...input.traceIds] } },
     });
   }
 
   async deleteOfProject({ projectId }: { projectId: string }): Promise<void> {
     await untilNoneLeft(async () => {
-      const { count } = await this.prisma.experimentResultFeedback.deleteMany({
+      const { count } = await this.database.experimentResultFeedback.deleteMany({
         where: { projectId },
         limit: FEEDBACK_ERASURE_BATCH,
       });
@@ -100,7 +109,7 @@ export class PrismaExperimentResultFeedbackRepository
 
   async forgetAuthor({ userId }: { userId: string }): Promise<void> {
     await untilNoneLeft(
-      () => this.prisma.$executeRaw`${skipTenantCheck({
+      () => this.database.$executeRaw`${skipTenantCheck({
         // An erased person's name goes from their verdicts in every project.
         SKIP_TENANT_CHECK: true,
       })}
