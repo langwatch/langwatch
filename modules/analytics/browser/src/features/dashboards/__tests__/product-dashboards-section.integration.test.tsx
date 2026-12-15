@@ -330,7 +330,7 @@ describe("a product's Dashboards section", () => {
       });
 
     describe("when they open its row's menu", () => {
-      /** @scenario "A sidebar row shows the library's menu on hover" */
+      /** @scenario "A sidebar row's menu follows the library row's rules" */
       it("offers the library's Rename, Star on…, Duplicate, Remove from Gateway and Delete", async () => {
         const { host, user } = render({
           element: <ProductDashboardsSection product="gateway" />,
@@ -353,7 +353,7 @@ describe("a product's Dashboards section", () => {
     });
 
     describe("when they rename it from the menu", () => {
-      /** @scenario "A sidebar row shows the library's menu on hover" */
+      /** @scenario "A sidebar row's menu follows the library row's rules" */
       it("edits the name in place and saves it in the owning project on Enter", async () => {
         const { calls, user } = render({
           element: <ProductDashboardsSection product="gateway" />,
@@ -377,7 +377,7 @@ describe("a product's Dashboards section", () => {
   });
 
   describe("given a board of a project where the member may only view", () => {
-    /** @scenario "A sidebar row shows the library's menu on hover" */
+    /** @scenario "A sidebar row's menu follows the library row's rules" */
     it("offers no Rename and no Delete, and Star on… as on any board", async () => {
       const { user } = render({
         element: <ProductDashboardsSection product="gateway" />,

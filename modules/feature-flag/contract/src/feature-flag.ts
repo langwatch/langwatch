@@ -36,6 +36,12 @@ export interface FeatureFlagDefinition {
    */
   envOverridable?: false;
   /**
+   * What the flag resolves to while its operator row can't be read. Unset, the registry default
+   * answers; `"off"` makes a kill switch fail closed, so an operator's off is never undone by an
+   * outage. The env override and FEATURE_FLAG_FORCE_ENABLE still win first.
+   */
+  whenUnreadable?: "off";
+  /**
    * Present when the flag is a user-selectable experiment. Its effective
    * value is then base availability combined with tenant policy and the
    * individual's opt-in, rather than availability alone.
@@ -243,7 +249,7 @@ export const FEATURE_FLAGS = [
     defaultValue: true,
     selfHostedDefaultValue: false,
     description:
-      "Routes an organization's Instant Evals judgements through the LangWatch Judge router: a decision model answers what it is sure of and an LLM answers the rest, priced by the summed cost of every call. On by default on LangWatch Cloud; turn it off per organization via a targeting rule. Off by default on a self-hosted install, whose judgements through Connect carry no route, so it never offers routing unless an operator switches it on. On, the judge picker names LangWatch's hosted model LangWatch Evals (preview), and an LLM judge on it (saved as langwatch/instant-evals, or on langwatch/evals-preview) sends the llm_judge route where the project's Instant Evals column is LangWatch's; a judge on langwatch/instant-preview, and any judge answered by an own decision model, is never routed. Off, the picker names it LangWatch Instant (preview), no caller sends a route, and every judgement is the single hosted classifier call it is today. The route table and prices are deploy-time configuration; with none set, as on a self-hosted install, every slot goes to the hosted classifier at its published rate, so the answer and the cost are today's.",
+      "Routes an organization's Instant Evals judgements through the LangWatch Judge router: a decision model answers what it is sure of and an LLM answers the rest, priced by the summed cost of every call. On by default on LangWatch Cloud; turn it off per organization via a targeting rule. Off by default on a self-hosted install, whose judgements through Connect carry no route, so it never offers routing unless an operator switches it on. On, the judge picker names LangWatch's hosted model LangWatch Evals (preview), and an LLM judge on it (saved as langwatch/instant-evals, or on langwatch/evals-preview) sends the llm_judge route where the project's Instant Evals column is LangWatch's; a judge on langwatch/instant-preview is never sent the llm_judge route by this flag (release_instant_evals_routed may route its yes or no questions), and any judge answered by an own decision model is never routed. Off, the picker names it LangWatch Instant (preview), no caller sends a route, and every judgement is the single hosted classifier call it is today. The route table and prices are deploy-time configuration; with none set, as on a self-hosted install, every slot goes to the hosted classifier at its published rate, so the answer and the cost are today's.",
   },
   {
     key: "release_instant_evals_search_router",
@@ -251,7 +257,15 @@ export const FEATURE_FLAGS = [
     defaultValue: false,
     selfHostedDefaultValue: false,
     description:
-      "Sends an organization's judged LangWatchQL queries through the LangWatch Judge router with the search route (ADR-190 decision 13): a decision model answers each question and an LLM answers the ones it is least sure of. Off by default everywhere; enable per organization with a targeting rule. A project on its own decision model, and an install judging through Connect, never send the route; a self-hosted install with its own classifier key routes once an operator switches the flag on. On, each query is held at its cost ceiling and charged at the summed cost of its calls plus the one markup, never past the ceiling. Off, a judged query is the single hosted classifier call at its published rate. Instant Eval runs are never routed by this flag. Separate from release_instant_evals_judge_router, which routes LLM-judge evaluations only.",
+      "Sends an organization's judged LangWatchQL queries through the LangWatch Judge router with the search route (ADR-190 decision 13): a decision model answers each question and an LLM answers the ones it is least sure of. Off by default everywhere; enable per organization with a targeting rule. A project on its own decision model, and an install judging through Connect, never send the route; a self-hosted install with its own classifier key routes once an operator switches the flag on. On, each query is held at its cost ceiling and charged at the summed cost of its calls plus the one markup, never past the ceiling. Off, a judged query is the single hosted classifier call at its published rate. Instant Eval runs are never routed by this flag; release_instant_evals_routed routes judged queries too, so a query routes when either flag is on. Separate from release_instant_evals_judge_router, which routes LLM-judge evaluations only.",
+  },
+  {
+    key: "release_instant_evals_routed",
+    scope: "PRODUCT",
+    defaultValue: false,
+    selfHostedDefaultValue: false,
+    description:
+      "Routes every use of LangWatch Instant (preview) through the LangWatch Judge router for an organization, with the search route: Instant Eval runs, judged LangWatchQL queries, LLM judges shown as LangWatch Instant (preview), and the yes or no calls of /v1/decisions (predicate) and /v1/systemone (yes_no). Off by default everywhere; enable per organization with a targeting rule { organizationId }. Only calls whose questions are all yes or no, at most 20 of them, are routed; score, category and mixed calls, an own decision model, a guardrail, an install judging through Connect, and the search-bar sentence routing keep today's single hosted classifier call. A run is created with a cost ceiling, and its shown maximum, its free-budget hold and the most it can be charged are that ceiling at the markup; a run keeps the decision it was created with, so turning the flag off never changes a run in flight. A single routed call is admitted on the free plan only when its own worst case fits in the free dollar beside the holds already taken, and it holds that worst case until it settles to its real charge; otherwise it is answered by today's single call, until the free dollar is spent, and so is a run whose maximum does not fit. Charged at the summed cost of the calls plus the one markup. Before the first organization, change the listed Instant price (0.0546 USD per million input tokens) or mark it as an average, since a routed call costs about 2.6 times that. Turn it on only after the release is fully rolled out and the search slots are in the deployed route table, since a table with none keeps every call on the hosted classifier, and after the online evaluation editor's cost estimate for a yes or no judge on LangWatch Instant is priced at the routed rate, since it still shows the classifier rate, about 2.6 times too low. A person must also confirm every routed provider is on the sub-processor list. release_instant_evals_search_router still routes judged queries alone.",
   },
   {
     key: "release_langwatch_judge_preview",
@@ -268,13 +282,6 @@ export const FEATURE_FLAGS = [
     selfHostedDefaultValue: true,
     description:
       "Gates the whole LangWatchQL surface: the Custom query workbench UI, the analytics.lwql tRPC endpoints and building widgets on a dashboard. Off by default on LangWatch Cloud, where targeting rules and the operator store roll it out. On by default on a self-hosted install; an operator switches it off per project or organization with a targeting rule. An install whose LangWatchQL backend is not provisioned refuses each query by name (lwql_not_provisioned) instead of running it.",
-  },
-  {
-    key: "release_lwql_keyed_floor",
-    scope: "PRODUCT",
-    defaultValue: false,
-    description:
-      "Sends a LangWatchQL read of traces bounded below on OccurredAt to its keyed floored twin, which reads only the traces with a version from that bound instead of the project's whole history (analytics ADR-006, amendment 2026-12-11). On for a run only when on for every project it reads; a lookup that fails or takes over a second reads as off. Off: every read of traces is sent as written, as before.",
   },
   {
     key: "release_lwql_keyed_floor_more_views",
@@ -295,7 +302,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One, Decisions and the PII endpoints. Off by default; enable per organization with a targeting rule.",
   },
   {
     key: "release_ui_ai_gateway_menu_enabled",
@@ -417,11 +424,11 @@ export const FEATURE_FLAGS = [
   {
     key: "release_langy_team_enabled",
     scope: "SYSTEM",
-    defaultValue: false,
-    envOverridable: false,
+    defaultValue: true,
+    whenUnreadable: "off",
     family: "Langy",
     description:
-      "Opens team Langy (ADR-232, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. Strictly narrower than release_langy_enabled and only read where Langy is already open. Off = every new conversation is private and records nothing new, exactly as before, which is the rollback position. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+      "Team Langy (ADR-232 decision 17, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. On by default on cloud and self-hosted, so team Langy is on wherever release_langy_enabled is on; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_LANGY_TEAM_ENABLED=0. Off, every new conversation is private and records nothing new, team conversations are hidden and none is deleted, exactly as before team Langy.",
   },
   {
     key: "release_langy_ui_actions",

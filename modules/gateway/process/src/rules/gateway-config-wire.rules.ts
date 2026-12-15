@@ -16,6 +16,7 @@ import {
   type GatewayResolvedBudget,
   effectiveBudgetPeriod,
   type GatewayBudgetResource,
+  GatewayHostedPriceTiersUnsupportedError,
 } from "@langwatch/gateway-contract";
 /**
  * The wire shapes the Go data plane reads, and the pure mapping from control-plane rows onto them.
@@ -664,18 +665,24 @@ export function langwatchModelsBundleWire({
         id: model.id,
         aliases: [...model.aliases],
         owned_by: "langwatch",
-        pricing:
-          model.listedPrice.unit === "tokens"
-            ? {
-                input_per_1m_tokens_usd: model.listedPrice.inputUsdPer1M,
-                output_per_1m_tokens_usd: model.listedPrice.outputUsdPer1M,
-                is_average: model.listedPrice.isAverage,
-                ...(model.listedPrice.routePricingVersion
-                  ? { pricing_version: model.listedPrice.routePricingVersion }
-                  : {}),
-              }
-            : { per_1m_characters_usd: model.listedPrice.usdPer1M, is_average: false },
+        pricing: hostedPricingWire(model),
       })),
+  };
+}
+
+/** A listed price as the gateway reads it; a tiered one is refused until the gateway reads them. */
+function hostedPricingWire({ id, listedPrice }: LangWatchHostedModel): HostedModelWire["pricing"] {
+  if (listedPrice.unit === "characters") {
+    return { per_1m_characters_usd: listedPrice.usdPer1M, is_average: false };
+  }
+  if (listedPrice.tiers) throw new GatewayHostedPriceTiersUnsupportedError(id);
+  return {
+    input_per_1m_tokens_usd: listedPrice.inputUsdPer1M,
+    output_per_1m_tokens_usd: listedPrice.outputUsdPer1M,
+    is_average: listedPrice.isAverage,
+    ...(listedPrice.routePricingVersion
+      ? { pricing_version: listedPrice.routePricingVersion }
+      : {}),
   };
 }
 

@@ -2367,10 +2367,6 @@ export interface operations {
                         };
                         /** @default [] */
                         secretNames?: string[];
-                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
-                        fixturesDatasetId?: string;
-                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
-                        fixtureTypes?: unknown[];
                         timeoutMs?: number;
                     };
                 };
@@ -10726,6 +10722,8 @@ export interface operations {
                     name?: string;
                     /** @description Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand on a plan that lifts the cap. */
                     limit?: number;
+                    /** @description The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it. */
+                    confirmedMaxPriceUsd?: number;
                 };
             };
         };
@@ -10871,6 +10869,8 @@ export interface operations {
                     name?: string;
                     /** @description Rows the run may judge. Ten thousand by default on every plan, up to one hundred thousand on a plan that lifts the cap. */
                     limit?: number;
+                    /** @description The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it. */
+                    confirmedMaxPriceUsd?: number;
                 };
             };
         };
@@ -10892,8 +10892,10 @@ export interface operations {
                         totalTokens: number;
                         /** @description Classifications the run would make, one per judged row. */
                         requests: number;
-                        /** @description What the run would cost you, in United States dollars. */
+                        /** @description What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true. */
                         priceUsd: number;
+                        /** @description True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between. */
+                        isPriceMaximum?: boolean;
                         /** @description What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan. */
                         freeBudgetRemainingUsd?: number;
                     };
