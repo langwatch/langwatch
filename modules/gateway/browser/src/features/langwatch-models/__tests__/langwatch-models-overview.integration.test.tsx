@@ -6,10 +6,10 @@ import { LANGWATCH_MODELS_QUICKSTART_BODY } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fakeGatewayHost } from "../../../testing.tsx";
-import { hostedModelPriceText } from "../model/hosted-model-price.ts";
+import { hostedModelPriceOf } from "../model/hosted-model-price.ts";
 import { QUICKSTART_BODY_TEXT, quickstartSnippetsOf } from "../model/quickstart-snippets.ts";
 import LangWatchModelsOverviewScreen from "../ui/sections/langwatch-models-overview.screen.tsx";
 import { type ProcedureAnswer, renderModelsScreen } from "./support/models-test-providers.tsx";
@@ -60,7 +60,10 @@ function open({
   });
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("given an administrator opens the Models overview", () => {
   /** @scenario "The cards equal the hosted model list" */
@@ -78,15 +81,40 @@ describe("given an administrator opens the Models overview", () => {
   });
 
   /** @scenario "A price that is an average says it is an average" */
-  it("words each price as its model's listing is", () => {
+  it("shows each model's price as the list has it, and says which are averages", () => {
     open();
 
-    const text = (job: string) => screen.getByTestId(`hosted-model-${job}`).textContent;
     for (const model of LANGWATCH_HOSTED_MODELS) {
-      expect(text(model.job)).toContain(hostedModelPriceText({ model }));
+      const card = within(screen.getByTestId(`hosted-model-${model.job}`));
+      const { amounts, per } = hostedModelPriceOf({
+        price: model.listedPrice,
+        today: "2026-12-15",
+      });
+      for (const { amount } of amounts) expect(card.getByText(amount)).toBeVisible();
+      expect(card.getByText(per)).toBeVisible();
     }
-    expect(text("evals")).toContain("average per 1M input / output tokens");
-    expect(text("judge")).toContain("average per 1M input / output tokens");
+    for (const job of ["evals", "judge"]) {
+      expect(
+        within(screen.getByTestId(`hosted-model-${job}`)).getByText(
+          "Average per 1M input tokens, output included",
+        ),
+      ).toBeVisible();
+    }
+  });
+
+  /** @scenario "A price not charged yet says when it starts" */
+  it("dates Judge's price for long calls while it is not charged, and drops the date after", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-31T23:59:59Z"), toFake: ["Date"] });
+    open();
+    const note = "Starts 1 January 2027. Costs less until then.";
+    const judge = () => within(screen.getByTestId("hosted-model-judge"));
+    expect(judge().getByText(note)).toBeVisible();
+
+    cleanup();
+    vi.setSystemTime(new Date("2027-01-01T00:00:00Z"));
+    open();
+    expect(judge().queryByText(note)).toBeNull();
+    expect(judge().getByText("from 8,000 input tokens")).toBeVisible();
   });
 
   /** @scenario "Judge has no API affordance" */
