@@ -7,6 +7,7 @@ import {
   EventingClickHouseEventRepository,
   type EventingClickHouseClient,
 } from "@langwatch/eventing/server";
+import { clickHouseClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { describe, expect, it, vi } from "vitest";
 
 import type { EventRecord } from "../../../../stores/repositories/eventRepository.types.ts";
@@ -42,18 +43,52 @@ function recordAt({
   };
 }
 
+type ClickHouseInsert = Parameters<ReturnType<typeof clickHouseClientDouble>["insert"]>[0];
+
+/** What the repository sent: JSON rows, with the tenant set it declared. */
+function sentInsert(insert: ClickHouseInsert): SentInsert {
+  const { table, values, format, clickhouse_settings: settings = {} } = insert;
+  if (!Array.isArray(values) || format !== "JSONEachRow") {
+    throw new Error("expected an insert of JSONEachRow rows");
+  }
+  const clickhouseSettings = Object.fromEntries(
+    Object.entries(settings).filter(
+      (entry): entry is [string, number] => typeof entry[1] === "number",
+    ),
+  );
+  const tenantIds = "tenantIds" in insert ? insert.tenantIds : undefined;
+  if (
+    tenantIds !== undefined &&
+    !(Array.isArray(tenantIds) && tenantIds.every((id) => typeof id === "string"))
+  ) {
+    throw new Error("expected tenantIds to be a list of tenant ids");
+  }
+  return { table, values, format, clickhouse_settings: clickhouseSettings, tenantIds };
+}
+
+/** The ClickHouse double, recording each insert it is sent; any other call fails the test. */
+function recordingClient(
+  onInsert: (insert: SentInsert) => Promise<void> | void,
+): EventingClickHouseClient {
+  return clickHouseClientDouble({
+    insert: async (insert: ClickHouseInsert) => {
+      await onInsert(sentInsert(insert));
+      return undefined;
+    },
+  });
+}
+
 async function inserted(records: EventRecord[]): Promise<SentInsert[]> {
-  const insert = vi.fn(async (_insert: SentInsert): Promise<unknown> => undefined);
-  const client: EventingClickHouseClient = {
-    insert,
-    query: async () => ({ json: async <Row>(): Promise<Row[]> => [] }),
-  };
+  const sent: SentInsert[] = [];
+  const client = recordingClient((insert) => {
+    sent.push(insert);
+  });
   const repository = EventingClickHouseEventRepository.create({
     resolveClient: async () => client,
     retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
   });
   await repository.insertEventRecords(records);
-  return insert.mock.calls.map(([sent]) => sent);
+  return sent;
 }
 
 describe("EventingClickHouseEventRepository.insertEventRecords", () => {
@@ -141,18 +176,15 @@ describe("EventingClickHouseEventRepository folded appends across many weeks", (
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const clientOf = (resolvedFor: string): EventingClickHouseClient => ({
-      query: async () => ({ json: async <Row>(): Promise<Row[]> => [] }),
-      insert: async (request) => {
+    const clientOf = (resolvedFor: string) =>
+      recordingClient(async (request) => {
         sent.push({
           resolvedFor,
           tenants: [...new Set(request.values.map((row) => String(row.TenantId)))],
           tenantIds: request.tenantIds,
         });
         await released;
-        return undefined;
-      },
-    });
+      });
     const repository = EventingClickHouseEventRepository.create({
       resolveClient: async (tenantId) => clientOf(tenantId),
       retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
