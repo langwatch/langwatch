@@ -3,17 +3,18 @@
  * Spec: modules/gateway/specs/langwatch-models-usage.feature
  */
 import { PermissionDeniedError } from "@langwatch/authorization";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
+import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { seedModelsSpend } from "../../../../repositories/__tests__/support/langwatch-models-spend.seed.ts";
 import { MemoryGatewayLangWatchModelsSpendRepository } from "../../../../repositories/memory/memory.gateway-langwatch-models-spend.repository.ts";
 import { MemoryGatewaySpendEventsRepository } from "../../../../repositories/memory/memory.gateway-spend-events.repository.ts";
-import {
-  type Dependencies,
-  GatewayLangWatchModelsSpendService,
-} from "../gateway-langwatch-models-spend.service.ts";
+import { GatewayLangWatchModelsSpendService } from "../gateway-langwatch-models-spend.service.ts";
 
 class NotAMemberError extends HandledError {
   constructor() {
@@ -68,12 +69,12 @@ async function service({
     canBatchByIds,
     service: GatewayLangWatchModelsSpendService.create({
       repository: MemoryGatewayLangWatchModelsSpendRepository.create(spendEvents),
-      projects: {
+      projects: createApiFixture<ProjectApi>({
         listIdsByOrganization: async () => projectIds,
         listNamesByIds: async () => identities.filter(({ id }) => projectIds.includes(id)),
-      } satisfies Dependencies["projects"],
-      authz: { canBatchByIds } satisfies Dependencies["authz"],
-      organizations: {
+      }),
+      authz: createApiFixture<AuthzApi>({ canBatchByIds }),
+      organizations: createApiFixture<OrganizationApi>({
         getMember: async () => {
           if (role === "NONE") {
             throw new NotAMemberError();
@@ -89,7 +90,7 @@ async function service({
             teams: [],
           };
         },
-      } satisfies Dependencies["organizations"],
+      }),
     }),
   };
 }
