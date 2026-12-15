@@ -1215,6 +1215,41 @@ describe("GroupQueueMetricsCollector — oldest blocked age", () => {
       });
     });
   });
+
+  describe("given a cycle published an age and the next cycle cannot read blocked times", () => {
+    describe("when the next cycle runs", () => {
+      /** @scenario "A failed read keeps the last age instead of reading zero" */
+      it("leaves the age at its last value and warns", async () => {
+        const opts = {
+          blocked: ["t1/a"],
+          routing: { "t1/a": ["trace_processing", "projection", "traceSummary"] } as Record<
+            string,
+            [string, string, string]
+          >,
+          blockedSince: { "t1/a": [ago(DAY), "", ""] } as Record<string, [string, string, string]>,
+          blockedSinceRejects: false,
+        };
+        const { redis } = makeRedis(opts);
+        const logger = makeLogger();
+        const collector = makeCollector({ redis, logger });
+        await collector.collect();
+        expect(blockedAgeFor(traceFold)).toBe(DAY);
+        const ageWrites = () => meter.valuesOf("gq_oldest_blocked_age_milliseconds").length;
+        const writesBefore = ageWrites();
+
+        opts.blockedSinceRejects = true;
+        await collector.collect();
+
+        // No write at all: not a 0 under the job, not a 0 under the queue alone.
+        expect(ageWrites()).toBe(writesBefore);
+        expect(blockedAgeFor(traceFold)).toBe(DAY);
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.objectContaining({ queueName: QUEUE, groups: 1 }),
+          expect.stringContaining("blocked ages keep their last value"),
+        );
+      });
+    });
+  });
 });
 
 describe("GroupQueueMetricsCollector — oldest pending age by pipeline and job", () => {

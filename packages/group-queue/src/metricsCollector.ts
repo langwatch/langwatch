@@ -415,26 +415,32 @@ export class GroupQueueMetricsCollector {
       gqBlockedGroups.set(count, { queue_name, ...labels });
     }
     this.blockedSeries = new Map([...counts].map(([key, { labels }]) => [key, labels]));
-    await this.publishOldestBlockedAges({ keyPrefix, members });
+    await this.publishOldestBlockedAges({
+      keyPrefix,
+      members,
+      scanned: total === 0 || members.length > 0,
+    });
   }
 
   /**
-   * The longest-blocked group's age per pipeline/job; a group whose blocked time cannot be read
-   * this cycle adds no age. Series that emptied since last cycle are set to 0.
+   * The longest-blocked group's age per pipeline/job; series that emptied since last cycle are set
+   * to 0. A cycle that could not read every blocked group publishes nothing, so a failed read
+   * leaves the last ages in place rather than reporting that nothing is blocked.
    */
   private async publishOldestBlockedAges({
     keyPrefix,
     members,
+    scanned,
   }: {
     keyPrefix: string;
     members: string[];
+    scanned: boolean;
   }): Promise<void> {
     const nowMs = nowEpochMs();
+    const { since, complete } = await this.readBlockedSince({ keyPrefix, groupIds: members });
+    if (!scanned || !complete) return;
     const oldest = new Map<string, { labels: GroupLabels; sinceMs: number }>();
-    for (const [groupId, sinceMs] of await this.readBlockedSince({
-      keyPrefix,
-      groupIds: members,
-    })) {
+    for (const [groupId, sinceMs] of since) {
       const labels = this.blockedGroupLabels.get(groupId) ?? UNKNOWN_LABELS;
       const key = seriesKey(labels);
       const current = oldest.get(key);
@@ -454,8 +460,8 @@ export class GroupQueueMetricsCollector {
 
   /**
    * When each group was blocked: `blockedAt`, else (blocked before it was recorded) the blocked
-   * job's score, else the head job's score; neither is later than the block. A failed batch
-   * leaves its groups out for this cycle.
+   * job's score, else the head job's score; neither is later than the block. `complete` is false
+   * when a batch failed.
    */
   private async readBlockedSince({
     keyPrefix,
@@ -463,8 +469,9 @@ export class GroupQueueMetricsCollector {
   }: {
     keyPrefix: string;
     groupIds: string[];
-  }): Promise<Map<string, number>> {
+  }): Promise<{ since: Map<string, number>; complete: boolean }> {
     const since = new Map<string, number>();
+    let complete = true;
     for (let start = 0; start < groupIds.length; start += LABEL_RESOLVE_BATCH) {
       const batch = groupIds.slice(start, start + LABEL_RESOLVE_BATCH);
       try {
@@ -484,17 +491,18 @@ export class GroupQueueMetricsCollector {
           if (sinceMs !== null) since.set(groupId, sinceMs);
         }
       } catch (error) {
-        this.params.logger.debug(
+        complete = false;
+        this.params.logger.warn(
           {
             queueName: this.params.queueName,
             groups: batch.length,
             error: error instanceof Error ? error.message : String(error),
           },
-          "Failed to read when blocked groups were blocked for metrics",
+          "Failed to read when blocked groups were blocked; blocked ages keep their last value",
         );
       }
     }
-    return since;
+    return { since, complete };
   }
 
   /** Distinct blocked members, up to {@link BLOCKED_LABEL_LIMIT}. */

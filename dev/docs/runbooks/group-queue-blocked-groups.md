@@ -77,6 +77,17 @@ Read the error first. Then:
 | One poisoned job in an otherwise healthy group                                 | Read it first; if the job can never succeed and losing it is acceptable, **Drain Group** (projections only, see below) | Drain deletes every staged job of the group          |
 | A job that must not be lost and will not succeed soon                          | Leave it blocked, page its owner                                                                                       | Blocked keeps the work; the DLQ expires it           |
 
+### Known causes
+
+- **A trace id that is empty or only NUL bytes** (groups on a `trace:`
+  aggregate whose error names a blank or missing trace id, across several
+  trace, automation, evaluation and experiment jobs at once): the work
+  addresses no trace and can never succeed. Once langwatch/langwatch#10606
+  lands, new events like this are skipped instead of blocking; the groups
+  already blocked can be moved to the DLQ.
+- **A retention raise waiting on a rewrite still running**: see
+  [Never dead-letter these](#never-dead-letter-these).
+
 ### The actions
 
 All are on the Ops pages and need the `ops:manage` platform permission. Group-wide and
@@ -117,8 +128,9 @@ aggregate run **without** the failed one, out of order.
   `applyRetentionExtension`): a raise that never applies leaves the old, shorter
   retention in force, and that period deletes the customer's rows early. Fix
   the cause and unblock; never move to the DLQ, never drain, never discard.
-  After langwatch/langwatch#10607 a raise that waits on a rewrite still running
-  re-stages without spending an attempt, so it should no longer block on that.
+  Once langwatch/langwatch#10607 lands, a raise that waits on a rewrite still
+  running re-stages without spending an attempt, so it should no longer block on
+  that.
 - **Commands and subscribers** in general (`job_type` other than a projection):
   their job is the only copy of the work. A replay of the event log does not
   re-run them (`gq_retry_encode_failures_total` notes the same for subscribers).

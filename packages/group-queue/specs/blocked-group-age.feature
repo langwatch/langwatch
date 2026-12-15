@@ -62,3 +62,11 @@ Feature: The age of the oldest blocked group is a metric an alert can read
     When the metrics collector runs a cycle
     Then no blocked age is published for those groups
     And gq_blocked_groups still counts them
+
+  @unit
+  Scenario: A failed read keeps the last age instead of reading zero
+    Given a cycle reported a job's oldest blocked age
+    And the next cycle cannot read when its groups were blocked
+    When that cycle runs
+    Then the job's series keeps its last age rather than reading 0
+    And a warning names the queue

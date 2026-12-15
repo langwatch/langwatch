@@ -91,6 +91,31 @@ describe("GroupQueueProcessor — blocked group age", () => {
     return { name, scripts, logger, errorKey, sentAtMs };
   }
 
+  function startCollector({
+    name,
+    scripts,
+    logger,
+  }: {
+    name: string;
+    scripts: GroupStagingScripts;
+    logger: ReturnType<typeof createTestLogger>["logger"];
+  }) {
+    const collector = new GroupQueueMetricsCollector({
+      scripts,
+      processingQueue: { length: () => 0 } as never,
+      redisConnection: redis,
+      queueName: name,
+      activeJobCountFn: () => 0,
+      metricsIntervalMs: 100,
+      logger,
+    });
+    collectors.push(collector);
+    collector.start();
+  }
+
+  const agesOf = (name: string) =>
+    meter.valuesOf("gq_oldest_blocked_age_milliseconds", { queue_name: name, ...ROUTING });
+
   describe("given a handler that throws a non-retryable error", () => {
     describe("when the job fails and its group is blocked", () => {
       /** @scenario "A blocked group's age grows from when it was blocked" */
@@ -103,20 +128,8 @@ describe("GroupQueueProcessor — blocked group age", () => {
         expect(blockedAtMs).toBeGreaterThanOrEqual(sentAtMs - 1_000);
         expect(blockedAtMs).toBeLessThanOrEqual(Date.now() + 1_000);
 
-        const collector = new GroupQueueMetricsCollector({
-          scripts,
-          processingQueue: { length: () => 0 } as never,
-          redisConnection: redis,
-          queueName: name,
-          activeJobCountFn: () => 0,
-          metricsIntervalMs: 100,
-          logger,
-        });
-        collectors.push(collector);
-        collector.start();
-
-        const ages = () =>
-          meter.valuesOf("gq_oldest_blocked_age_milliseconds", { queue_name: name, ...ROUTING });
+        startCollector({ name, scripts, logger });
+        const ages = () => agesOf(name);
         await vi.waitFor(() => expect(ages().at(-1)).toBeGreaterThan(0), {
           timeout: 15_000,
           interval: 50,
@@ -127,6 +140,36 @@ describe("GroupQueueProcessor — blocked group age", () => {
           interval: 50,
         });
         expect(ages().at(-1)).toBeLessThanOrEqual(Date.now() - blockedAtMs + 1_000);
+      });
+    });
+  });
+
+  describe("given a group blocked before the blocked time was recorded", () => {
+    describe("when the collector reads it", () => {
+      it("ages it from the blocked job's time, else from its head job's score", async () => {
+        const DAY = 24 * 60 * 60 * 1_000;
+        const { name, scripts, logger, errorKey } = await blockOneGroup({
+          error: new NonRetryableGroupQueueError("bad payload"),
+        });
+        await redis.hdel(errorKey, "blockedAt");
+        await redis.hset(errorKey, "timestamp", String(Date.now() - DAY));
+
+        startCollector({ name, scripts, logger });
+        await vi.waitFor(() => expect(agesOf(name).at(-1)).toBeGreaterThanOrEqual(DAY), {
+          timeout: 15_000,
+          interval: 50,
+        });
+        expect(agesOf(name).at(-1)).toBeLessThan(DAY + 10_000);
+
+        const jobsKey = `${scripts.getKeyPrefix()}group:${GROUP_ID}:jobs`;
+        const [head] = await redis.zrange(jobsKey, 0, 0);
+        await redis.zadd(jobsKey, "XX", String(Date.now() - 2 * DAY), head!);
+        await redis.del(errorKey);
+        await vi.waitFor(() => expect(agesOf(name).at(-1)).toBeGreaterThanOrEqual(2 * DAY), {
+          timeout: 15_000,
+          interval: 50,
+        });
+        expect(agesOf(name).at(-1)).toBeLessThan(2 * DAY + 10_000);
       });
     });
   });
