@@ -1940,7 +1940,7 @@ When a scenario needs records to exist, such as a gold customer with a delivered
 1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
 2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
 3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
-4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+4. **Teardown deletes in reverse**, only records tagged with this run, and returns `{ changes }`, what it deleted or skipped. It is safe on partial data and safe to run twice.
 
 ```python
 return {
@@ -1950,6 +1950,8 @@ return {
 ```
 
 The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
 In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 
@@ -2291,7 +2293,7 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
     return {
         "changes": [
             f"Created customer {created['customer']['id']}: {created['customer']['name']}",
-            f"Created order {created['order']['id']}: {created['order']['status']}, total {float(created['order']['total']):.2f}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {created['order']['total']}",
         ],
         "state": created,
     }
@@ -2301,19 +2303,19 @@ async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -
 async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
     if not state:  # None when setup failed, unless only its changes had the wrong shape
         return None
-    # delete_test_data reads ids with .get, deletes only the records it finds,
-    # and returns {"deleted": ["Deleted order ord_1", "Deleted customer cus_1"]}
-    result = await delete_test_data(state)
-    return {"changes": result["deleted"]}
+    # delete_test_data reads ids with .get, deletes only records tagged with this run, and returns
+    # {"changes": ["Deleted order ord_1", "Skipped customer cus_9: not tagged with this run"]}
+    return await delete_test_data(state, run.scenario_run_id or "unknown-run")
 ```
 
-- The judge and the simulated user read setup's `changes` on every turn, never the state. In a red team run, only the judge gets them: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- The judge and the simulated user read setup's `changes` on every turn, not the state. The exception: a setup that returns a state and no `changes` still shows the run's current state to both, until the next major release. In a red team run, only the judge gets the changes: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- Return only `changes` and `state`; any other key makes the whole object the state.
 - Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
 - A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
 - Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still gets the state setup returned.
 - Keep secrets out of `changes` and the state. Anyone with access to the run sees both on the run page, and `changes` go into the judge's prompt and reach the model provider.
 
-The TypeScript form is `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
+In TypeScript, keep what `connectAgent` returns (`const supportAgent = connectAgent(...)` in Step 3), then register `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
 
 ## Step 4: Start the service and confirm the agent is Online
 
@@ -5561,7 +5563,7 @@ When a scenario needs records to exist, such as a gold customer with a delivered
 1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
 2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
 3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
-4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+4. **Teardown deletes in reverse**, only records tagged with this run, and returns `{ changes }`, what it deleted or skipped. It is safe on partial data and safe to run twice.
 
 ```python
 return {
@@ -5571,6 +5573,8 @@ return {
 ```
 
 The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
 In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 

@@ -949,7 +949,7 @@ When a scenario needs records to exist, such as a gold customer with a delivered
 1. **The scenario holds the test data** as fictional JSON run parameters, never copied from production, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
 2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
 3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
-4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+4. **Teardown deletes in reverse**, only records tagged with this run, and returns `{ changes }`, what it deleted or skipped. It is safe on partial data and safe to run twice.
 
 ```python
 return {
@@ -959,6 +959,8 @@ return {
 ```
 
 The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+Keep secrets out of `changes` and the state: both show on the run page to anyone with access to the run.
 
 In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
 

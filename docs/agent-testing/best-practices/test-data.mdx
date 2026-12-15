@@ -51,7 +51,7 @@ Put the tag in a field the test data never sets, such as an `externalRef`, so a 
 
 **Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown.
 
-A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A setup that returns no `changes` still sends its whole state to the judge, and so to your model provider. A state over 64 KiB fails the hook.
+A hook's state and changes show on the run page as returned, with no redaction, to anyone who can open the run. A state over 64 KiB fails the hook.
 
 ## Setup and teardown report what changed
 
@@ -93,7 +93,7 @@ The changes have limits:
 Teardown's changes show on the run, under **Changed by teardown**, so anyone can see whether something needs cleaning up by hand. The score never reads them. pytest and vitest do not report teardown's changes.
 
 <Note>
-  A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release. An empty list means setup made no changes: the judge then sees neither changes nor state.
+  A setup that returns a state and no `changes` still shows the run's current state, including a call's updates, to the judge and the simulated user, and the run asks for `changes`. This ends in the next major release. That state then reaches your model provider too, so keep secrets out of it. An empty list means setup made no changes: the judge then sees neither changes nor state.
 </Note>
 
 ## Where to create the test data

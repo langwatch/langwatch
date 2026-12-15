@@ -162,9 +162,9 @@ async def test_agent_quotes_the_refund():
         delete_refund_case(refund_case)
 ```
 
-`state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. In code, the judge reads the `state` the test hands `scenario.run`, so keep it to the records the criteria check, with no secrets.
+`state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. Keep it to the records the criteria check, with no secrets. The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
 
-Setup and teardown hooks and Scenario Connector blocks, which run platform scenarios, return `{ changes, state }` instead, and there the judge reads only the changes: see [Test data](/agent-testing/best-practices/test-data#setup-and-teardown-report-what-changed). The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
+Platform scenarios work differently: setup and teardown hooks and Scenario Connector blocks return `{ changes, state }`, and there the judge reads only the changes. See [Test data](/agent-testing/best-practices/test-data#setup-and-teardown-report-what-changed).
 
 Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 

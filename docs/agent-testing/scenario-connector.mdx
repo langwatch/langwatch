@@ -121,11 +121,11 @@ return {"changes": ["Deleted order ord_1", "Deleted customer cus_1"]}
 
 In a red team run, the call blocks' changes show after the conversation, under the turn they were reported on, and only the judge gets setup's changes: the attacker plays the user without them.
 
-Setup fails when its `changes` is not a list of strings. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
+Setup fails when its `changes` is set and is not a list of strings; `null` counts as no changes. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
 
-A block's changes over a limit (see [What are the limits](#what-are-the-limits)) do not fail it. The run keeps none of that block's changes and marks them as too large, and a call block's reply stands. When setup's changes are over a limit, the judge and the simulated user see neither them nor the state.
+For the limits on changes and what happens over one, see [What are the limits](#what-are-the-limits) and [What happens when something fails](#what-happens-when-a-block-fails).
 
-A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release.
+A setup that returns a state and no `changes` still shows the run's current state, including a call's updates, to the judge and the simulated user, and the run asks for `changes`. This ends in the next major release.
 
 ## How do secrets work in a Scenario Connector
 
@@ -204,7 +204,7 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
 | A block's changes break a limit | The block still succeeds. The run keeps none of its changes and marks them as too large. |
-| Setup's `changes` is not a list of strings | Setup fails, as for any other setup error. Teardown still runs, with the state setup returned. |
+| Setup's `changes` is set and is not a list of strings (`null` counts as none) | Setup fails, as for any other setup error. Teardown still runs, with the state setup returned. |
 | The connector names a missing secret or more than 50 secrets | Setup fails and no block runs. |
 
 The run page shows setup and teardown the same way as hooks: see [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did), which also covers **Rerun and keep data**.
