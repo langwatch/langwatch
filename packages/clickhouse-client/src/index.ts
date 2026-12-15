@@ -285,6 +285,7 @@ export {
   fillStatement,
   IdIndexFillIncompleteError,
   idIndexFillTargets,
+  isBatchTooLarge,
   sortKeyLeadsWith,
 } from "./idIndexFill.ts";
 export type { ClickHouseClientResolver, ReadResource } from "./authorized-reads.ts";

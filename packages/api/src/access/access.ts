@@ -771,7 +771,7 @@ export async function assertAccountGates({
 }: {
   /** As identified, before ids are required: a system caller stays one, not an ownerless key. */
   actor: Actor | null;
-  /** The scope access resolved first, then the caller's own. */
+  /** The scope access resolved first, the caller's own, then a deployment secret's signed one. */
   scopes: readonly (AuthzDeclaredScopeId | null | undefined)[];
   marks: AccountGateMarks;
   input: unknown;
