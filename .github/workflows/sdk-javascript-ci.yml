@@ -115,7 +115,7 @@ jobs:
 
       - uses: ./.github/actions/setup-pnpm-node
         with:
-          install: "langwatch... @langwatch/workspace"
+          install: "langwatch... @langwatch/docs-snippets-example... @langwatch/workspace"
 
       # The "Install TypeScript Native Preview" step that used to sit here is
       # gone. It ran `pnpm install -D -w @typescript/native-preview`, and `-w`
@@ -154,9 +154,9 @@ jobs:
 
       # The docs' TypeScript snippets, run against the SDK just built: in-memory
       # spans, no network, no key. A snippet the SDK no longer runs fails here.
+      # A workspace package, so it installs from the one lockfile above.
       - name: Run the docs snippets
-        working-directory: sdks/typescript/examples/docs-snippets
-        run: npm install --no-audit --no-fund && npm start
+        run: pnpm --filter @langwatch/docs-snippets-example start
 
       - name: Run tests
         # Fork and Dependabot PRs don't receive repository secrets, so a

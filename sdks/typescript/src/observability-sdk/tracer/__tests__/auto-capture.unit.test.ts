@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../../semconv/attributes";
 import type { LangWatchSpan } from "../../span";
 import { getLangWatchTracerFromProvider } from "../implementation";
-import { failure, useCaptureTracer } from "./capture-fixture";
+import { failure, legacyCall, useCaptureTracer } from "./capture-fixture";
 
 describe("withActiveSpan() automatic input and output capture", () => {
   const { tracer, processor, useGlobalDataCapture, finishedSpan, inputOf, outputOf } =
@@ -135,9 +135,8 @@ describe("withActiveSpan() automatic input and output capture", () => {
     });
 
     it("honours the 3.1 docs form that put the options after the callback", async () => {
-      // TypeScript rejects this form; a JavaScript caller copying the 3.1 docs still writes it
-      const untyped = tracer() as unknown as { withActiveSpan: (...call: unknown[]) => unknown };
-      await untyped.withActiveSpan("Legacy", async () => ({ status: "processed" }), {
+      // TypeScript accepts this only when fn declares the parameter; JavaScript callers write it
+      await legacyCall(tracer())("Legacy", async () => ({ status: "processed" }), {
         dataCapture: "none",
       });
 

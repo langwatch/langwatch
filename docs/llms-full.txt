@@ -65565,7 +65565,10 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
   and its return value is recorded as the span output, as `dataCapture` allows.
   Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
   fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
-  overrides the global setting for one span. See [Capturing Inputs &
+  overrides the global setting for one span.
+
+  A single argument after `fn` that is only `{ dataCapture }` is read as span options, as the 3.1
+  docs wrote it, and is not passed to `fn`. See [Capturing Inputs &
   Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 

@@ -1,21 +1,20 @@
 {
-  "name": "docs-snippets-example",
+  "name": "@langwatch/docs-snippets-example",
   "version": "1.0.0",
+  "private": true,
   "description": "Runs the TypeScript docs snippets against the local SDK build, with no network and no API key",
   "license": "MIT",
   "author": "LangWatch",
   "type": "module",
   "scripts": {
-    "start": "node src/run-all.ts",
-    "typecheck": "tsc --noEmit"
+    "start": "node --no-warnings src/capturing-input-output.ts && node --no-warnings src/capturing-rag.ts && node --no-warnings src/manual-instrumentation.ts && node --no-warnings src/filtering-spans.ts && node --no-warnings src/reference-logger.ts && node --no-warnings src/experiments-ci-cd.ts"
   },
   "dependencies": {
-    "@opentelemetry/api": "~1.10.0",
-    "@opentelemetry/sdk-trace": "^3.1.1",
-    "langwatch": "file:../../"
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
+    "langwatch": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0",
-    "typescript": "^5.9.2"
+    "@types/node": "catalog:"
   }
 }

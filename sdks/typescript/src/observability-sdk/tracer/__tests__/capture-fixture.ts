@@ -58,6 +58,13 @@ export function useCaptureTracer() {
   };
 }
 
+/** withActiveSpan(name, fn, { dataCapture }): the 3.1 docs form a JavaScript caller writes. */
+export function legacyCall(tracer: LangWatchTracer) {
+  const untyped = tracer as unknown as { withActiveSpan: (...call: unknown[]) => unknown };
+  return (name: string, fn: () => unknown, options: { dataCapture: DataCaptureMode }) =>
+    untyped.withActiveSpan(name, fn, options);
+}
+
 export function parsed(attribute: unknown): unknown {
   if (typeof attribute !== "string") throw new Error(`expected a string, got ${typeof attribute}`);
   return JSON.parse(attribute);
@@ -73,59 +80,44 @@ export function failure({
   return Object.assign(new Error(message), { code });
 }
 
-/** A span that records, but, like some vendor SDKs' spans, exposes no `attributes`. */
-class OpaqueSpan implements Span {
-  constructor(private readonly written: Map<string, AttributeValue>) {}
-  spanContext() {
-    return { traceId: "1".repeat(32), spanId: "1".repeat(16), traceFlags: 1 };
-  }
-  setAttribute(key: string, value: AttributeValue): this {
-    this.written.set(key, value);
-    return this;
-  }
-  setAttributes(attributes: Attributes): this {
-    for (const [key, value] of Object.entries(attributes)) {
-      if (value !== undefined) this.written.set(key, value);
-    }
-    return this;
-  }
-  addEvent(): this {
-    return this;
-  }
-  addLink(): this {
-    return this;
-  }
-  addLinks(): this {
-    return this;
-  }
-  setStatus(): this {
-    return this;
-  }
-  updateName(): this {
-    return this;
-  }
-  end(): void {
-    /* nothing to flush */
-  }
-  isRecording(): boolean {
-    return true;
-  }
-  recordException(): void {
-    /* not under test */
-  }
+/** A double that throws by name on any member the test did not configure. */
+function failFast<T extends object>(name: string, members: Partial<T>): T {
+  return new Proxy(members, {
+    get(target, key, receiver) {
+      if (typeof key === "symbol" || key in target) return Reflect.get(target, key, receiver);
+      throw new Error(`${name}.${key} was called but not configured`);
+    },
+  }) as T;
 }
 
-export class OpaqueSpanTracerProvider implements OtelTracerProvider {
-  readonly written = new Map<string, AttributeValue>();
-
-  getTracer(): Tracer {
-    const span = new OpaqueSpan(this.written);
-    return {
-      startSpan: () => span,
-      startActiveSpan: (...args: unknown[]) => {
-        const fn = args.at(-1) as (span: Span) => unknown;
-        return fn(span);
-      },
-    } as Tracer;
-  }
+/** A recording span that, like some vendor SDKs' spans, exposes no `attributes`. */
+export function opaqueSpanTracerProvider(): {
+  provider: OtelTracerProvider;
+  written: Map<string, AttributeValue>;
+} {
+  const written = new Map<string, AttributeValue>();
+  const span: Span = failFast<Span>("OpaqueSpan", {
+    spanContext: () => ({ traceId: "1".repeat(32), spanId: "1".repeat(16), traceFlags: 1 }),
+    isRecording: () => true,
+    setAttribute: (key, value) => {
+      written.set(key, value);
+      return span;
+    },
+    setAttributes: (attributes: Attributes) => {
+      for (const [key, value] of Object.entries(attributes)) {
+        if (value !== undefined) written.set(key, value);
+      }
+      return span;
+    },
+    setStatus: () => span,
+    end: () => undefined,
+  });
+  const tracer = failFast<Tracer>("OpaqueTracer", {
+    startActiveSpan: ((...args: unknown[]) =>
+      (args.at(-1) as (s: Span) => unknown)(span)) as Tracer["startActiveSpan"],
+  });
+  return {
+    provider: failFast<OtelTracerProvider>("OpaqueProvider", { getTracer: () => tracer }),
+    written,
+  };
 }

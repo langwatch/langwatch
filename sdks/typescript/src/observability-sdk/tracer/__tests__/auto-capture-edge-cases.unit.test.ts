@@ -1,27 +1,28 @@
 import { SpanStatusCode } from "@opentelemetry/api";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { resetObservabilitySdkConfig } from "../../config";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../../semconv/attributes";
 import { getLangWatchTracerFromProvider } from "../implementation";
-import { OpaqueSpanTracerProvider, useCaptureTracer } from "./capture-fixture";
+import { legacyCall, opaqueSpanTracerProvider, useCaptureTracer } from "./capture-fixture";
 
 describe("withActiveSpan() automatic capture at the edges", () => {
   const { tracer, finishedSpan, inputOf, outputOf } = useCaptureTracer();
 
   describe("when the span does not expose its attributes", () => {
     it("keeps an output set with setAttributes", () => {
-      const provider = new OpaqueSpanTracerProvider();
+      const { provider, written } = opaqueSpanTracerProvider();
 
       getLangWatchTracerFromProvider(provider, "opaque").withActiveSpan("ViaAttributes", (span) => {
         span.setAttributes({ [ATTR_LANGWATCH_OUTPUT]: "manual" });
         return "ok";
       });
 
-      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe("manual");
+      expect(written.get(ATTR_LANGWATCH_OUTPUT)).toBe("manual");
     });
 
     it("still records the result when the output key is not an own enumerable property", () => {
-      const provider = new OpaqueSpanTracerProvider();
+      const { provider, written } = opaqueSpanTracerProvider();
       const hidden = Object.defineProperty({}, ATTR_LANGWATCH_OUTPUT, { value: "manual" });
 
       getLangWatchTracerFromProvider(provider, "opaque").withActiveSpan("Hidden", (span) => {
@@ -29,13 +30,13 @@ describe("withActiveSpan() automatic capture at the edges", () => {
         return "ok";
       });
 
-      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
+      expect(written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
         JSON.stringify({ type: "text", value: "ok" }),
       );
     });
 
     it("keeps an explicit output on a span that does not expose its attributes", () => {
-      const provider = new OpaqueSpanTracerProvider();
+      const { provider, written } = opaqueSpanTracerProvider();
       const opaqueTracer = getLangWatchTracerFromProvider(provider, "opaque");
 
       opaqueTracer.withActiveSpan("Opaque", (span) => {
@@ -43,20 +44,20 @@ describe("withActiveSpan() automatic capture at the edges", () => {
         return "full result";
       });
 
-      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
+      expect(written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
         JSON.stringify({ type: "text", value: "redacted" }),
       );
     });
 
     it("still records the result after an ignored undefined output write", () => {
-      const provider = new OpaqueSpanTracerProvider();
+      const { provider, written } = opaqueSpanTracerProvider();
 
       getLangWatchTracerFromProvider(provider, "opaque").withActiveSpan("IgnoredWrite", (span) => {
         span.setAttributes({ [ATTR_LANGWATCH_OUTPUT]: undefined });
         return "ok";
       });
 
-      expect(provider.written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
+      expect(written.get(ATTR_LANGWATCH_OUTPUT)).toBe(
         JSON.stringify({ type: "text", value: "ok" }),
       );
     });
@@ -165,6 +166,38 @@ describe("withActiveSpan() automatic capture at the edges", () => {
       expect(result).toBe("done");
       expect(span.status.code).toBe(SpanStatusCode.OK);
       expect(typeof span.attributes[ATTR_LANGWATCH_INPUT]).toBe("string");
+    });
+  });
+
+  describe("when the only trailing argument could be the 3.1 options", () => {
+    it("passes a value whose shape cannot be read to the callback", () => {
+      const hostile = new Proxy(
+        {},
+        {
+          getPrototypeOf() {
+            throw new Error("no peeking");
+          },
+        },
+      );
+
+      const result = tracer().withActiveSpan("Proxied", (_span, value: object) => value, hostile);
+
+      expect(result).toBe(hostile);
+    });
+
+    it("runs the callback in development before setupObservability", async () => {
+      vi.stubEnv("NODE_ENV", "development");
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
+      resetObservabilitySdkConfig();
+
+      const result = await legacyCall(tracer())("EarlyLegacy", async () => "ran", {
+        dataCapture: "none",
+      });
+
+      expect(result).toBe("ran");
+      expect((await finishedSpan("EarlyLegacy")).attributes[ATTR_LANGWATCH_OUTPUT]).toBeUndefined();
     });
   });
 });

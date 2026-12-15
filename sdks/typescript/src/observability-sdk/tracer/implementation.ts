@@ -9,7 +9,7 @@ import {
   trace,
 } from "@opentelemetry/api";
 
-import { getObservabilitySdkLogger } from "../config";
+import { getObservabilitySdkConfig } from "../config";
 import { emitEvaluationEvent, type AddEvaluationParams } from "../evaluation";
 import { type DataCaptureMode } from "../features/data-capture/types";
 import { validateDataCaptureMode } from "../features/data-capture/utils";
@@ -174,9 +174,13 @@ function normalizeSpanArgs(call: readonly unknown[]): SpanCall {
  */
 function isLegacyTrailingOptions(value: unknown): value is LangWatchSpanOptions {
   if (typeof value !== "object" || value === null) return false;
-  if (Object.getPrototypeOf(value) !== Object.prototype) return false;
-  const keys = Object.keys(value);
-  return keys.length === 1 && keys[0] === "dataCapture" && isDataCaptureMode(value);
+  try {
+    if (Object.getPrototypeOf(value) !== Object.prototype) return false;
+    const keys = Object.keys(value);
+    return keys.length === 1 && keys[0] === "dataCapture" && isDataCaptureMode(value);
+  } catch {
+    return false; // a shape that throws when read is an argument, never options
+  }
 }
 
 function isDataCaptureMode(value: object): boolean {
@@ -189,7 +193,7 @@ let legacyTrailingOptionsWarned = false;
 function warnLegacyTrailingOptionsOnce(): void {
   if (legacyTrailingOptionsWarned) return;
   legacyTrailingOptionsWarned = true;
-  getObservabilitySdkLogger().warn(
+  getObservabilitySdkConfig({ throwOnUninitialized: false }).logger.warn(
     "[LangWatch] withActiveSpan(name, fn, { dataCapture }) is read as options; " +
       "write withActiveSpan(name, { dataCapture }, fn) instead.",
   );
