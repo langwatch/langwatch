@@ -166,7 +166,12 @@ export class InstantEvalFreeBudgetService {
 
     // A row that landed after the first read released its hold before ours counted the holds:
     // read the spend again, after the hold, so it counts here (ADR-174 decision 8).
-    const settledNanoUsd = await this.#readSpentNanoUsd(organizationId);
+    const settledNanoUsd = await this.#readSpentNanoUsd(organizationId).catch(
+      async (error: unknown) => {
+        await this.reservations.release({ organizationId, reservationId });
+        throw error;
+      },
+    );
     const othersNanoUsd = outcome.heldNanoUsd - nanoUsd;
     if (nanoUsd <= instantEvalBudgetRoomNanoUsd({ spentNanoUsd: settledNanoUsd + othersNanoUsd })) {
       return;

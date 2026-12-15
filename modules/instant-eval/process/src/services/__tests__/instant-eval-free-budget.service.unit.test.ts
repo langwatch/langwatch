@@ -401,3 +401,33 @@ describe("given a single judge call's charge the judge's spend counts and the ga
     });
   });
 });
+
+describe("given a free organization whose spend cannot be read again once a run holds", () => {
+  describe("when the run's hold is taken and the second spend read fails", () => {
+    /** @scenario "A hold whose second spend read fails is given back" */
+    it("gives the hold back and raises the read's failure", async () => {
+      const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
+        now: () => Temporal.Instant.fromEpochMilliseconds(0),
+      });
+      let reads = 0;
+      const service = InstantEvalFreeBudgetService.create({
+        peers: {
+          findOrganizationId: async () => "org_1",
+          isFreePlan: async () => true,
+          getSpendTotal: async () => {
+            reads += 1;
+            if (reads > 1) throw new Error("the judge's spend could not be read");
+            return { spendNanoUsd: 0.5 * NANO };
+          },
+        },
+        reservations,
+        now: () => Temporal.Instant.fromEpochMilliseconds(0),
+      });
+
+      await expect(
+        service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.1 }),
+      ).rejects.toThrow("the judge's spend could not be read");
+      expect(await reservations.heldNanoUsd({ organizationId: "org_1" })).toBe(0);
+    });
+  });
+});

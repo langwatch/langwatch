@@ -509,6 +509,12 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And a page check that reads the spend while the row lands counts the charge
 
     @unit
+    Scenario: A hold whose second spend read fails is given back
+      Given a free organization whose run has taken its hold
+      When the spend read after the hold fails
+      Then the hold is released and the read's failure is raised, so nothing is held for a day
+
+    @unit
     Scenario: The free budget figure is cached per organization for one minute
       Given an organization whose spend was read a moment ago for its standing
       When its standing is asked again
