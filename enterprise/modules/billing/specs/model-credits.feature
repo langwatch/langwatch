@@ -7,8 +7,30 @@ Feature: Prepaid credits pay for calls to LangWatch models
   refused. The $1 Instant Evals free allowance stays inside the platform and API calls never
   draw from it. ADR-252 (dev/docs/adr/252-prepaid-credits-pay-for-langwatch-models-calls.md).
 
-  The release flag release_model_credits is on by default. Off, a model call is admitted,
-  priced and billed exactly as before: it draws the free allowance and the Instant Evals meter.
+  The release flag release_model_credits is off by default until launch. Off, a model call is
+  admitted, priced and billed exactly as before: it draws the free allowance and the Instant
+  Evals meter. Credits are sold, and the Credits box shows, when either release_model_credits or
+  release_strict_credits is on, so nobody is refused for credits they cannot buy.
+
+  Rule: Nobody is refused for credits they cannot buy
+
+    @unit
+    Scenario: The model credits flag is off by default, on Cloud and self-hosted
+      When the release flags are read with no operator rule
+      Then release_model_credits is off on LangWatch Cloud and on a self-hosted install
+      And the browser may read it
+
+    @unit
+    Scenario: Credits are sold when only release_model_credits is on
+      Given release_model_credits is on and release_strict_credits is off for an organisation
+      When billing asks whether credits are released for it
+      Then they are released, so a purchase opens and the Credits box is available
+
+    @unit
+    Scenario: Credits are not sold with both release flags off
+      Given release_model_credits and release_strict_credits are both off for an organisation
+      When billing asks whether credits are released for it
+      Then they are not released
 
   Rule: Billing names who pays for a model call
 
@@ -41,6 +63,13 @@ Feature: Prepaid credits pay for calls to LangWatch models
       Given a free organisation whose balance cannot be read
       When billing is asked who pays for a model call
       Then the payer is unknown
+
+    @unit
+    Scenario: A purchases read that fails follows the failed balance rule
+      Given an organisation whose credit purchases cannot be read
+      When billing is asked who pays for a model call
+      Then the payer is the monthly bill when it is usage-billed and unknown otherwise
+      And no error reaches the caller
 
     @unit
     Scenario: Off LangWatch Cloud the licence decides, not credits

@@ -64,13 +64,17 @@ export function creditsWorld({
     acceptedAtMs,
     plan,
     ledgerFails: false,
+    purchasesFails: false,
     lookupFails: false,
     /** The subscription's PII price line: carried since the epoch unless a test moves it. */
     piiLine: LINE_SINCE_EPOCH,
     piiLineFails: false,
   };
   const credits = CreditBalanceService.create({
-    findPurchases: (input) => purchases.findByOrganization(input),
+    findPurchases: async (input) => {
+      if (state.purchasesFails) throw new Error("Postgres is unreachable");
+      return purchases.findByOrganization(input);
+    },
     isSpendSourceAvailable: () => ledger.isSpendSourceAvailable(),
     listProjectIds: async () => [PROJECT],
     findPiiRedactionModelAcceptedAtMs: async () => state.acceptedAtMs,

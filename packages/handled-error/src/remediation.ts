@@ -55,8 +55,8 @@ const registry = {
   },
   credits_unavailable: {
     tips: [
-      "Credits are sold on LangWatch Cloud with the release_strict_credits flag on for the organization",
-      "On Cloud, turn the flag on for the organization through an operator rule in /ops/feature-flags",
+      "Credits are sold on LangWatch Cloud with the release_strict_credits or release_model_credits flag on for the organization",
+      "On Cloud, turn either flag on for the organization through an operator rule in /ops/feature-flags",
     ],
   },
   billing_only_keeps_billing: {

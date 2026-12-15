@@ -1,6 +1,6 @@
 /**
  * The organisation's credits for the Credits box and the Usage card: read only on Cloud with
- * release_strict_credits on, and shown only when billing says they are available (ADR-250).
+ * release_strict_credits or release_model_credits on, shown only when billing says available.
  */
 
 import { useUiFlags } from "@langwatch/browser-host/feature-flag";
@@ -21,10 +21,13 @@ import {
 } from "../model/credits-box.ts";
 import { billingApi } from "./billing-api.ts";
 
-/** Credits show on Cloud with release_strict_credits on; a gate renders their reads only then. */
+/** Credits show on Cloud with either credits release flag on (ADR-252); reads render only then. */
 export function useCreditsReleased(): boolean {
   const host = useBillingHost();
-  const released = useUiFlags().flag(FrontendFlags.release_strict_credits) === true;
+  const flags = useUiFlags();
+  const released =
+    flags.flag(FrontendFlags.release_strict_credits) === true ||
+    flags.flag(FrontendFlags.release_model_credits) === true;
   return released && host.isSaaS();
 }
 

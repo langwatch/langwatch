@@ -99,6 +99,24 @@ describe("CreditBalanceService.getModelCallPayer", () => {
       });
     });
   });
+
+  describe("given an organisation whose credit purchases cannot be read", () => {
+    /** @scenario "A purchases read that fails follows the failed balance rule" */
+    it.each([
+      { kind: "usage-billed", lookup: USAGE_BILLED, payer: "monthly_bill" },
+      { kind: "free", lookup: NOT_USAGE_BILLED, payer: "unknown" },
+    ])("answers $payer for a $kind organisation, never throwing", async ({ lookup, payer }) => {
+      const world = creditsWorld({ nowMs: NOW_MS, lookup });
+      await world.buy({ usd: 5, atMs: NOW_MS - 2 * DAY_MS });
+      world.state.purchasesFails = true;
+
+      await expect(world.credits.getModelCallPayer(ORG)).resolves.toEqual({
+        payer,
+        balanceNanoUsd: null,
+        hasPurchased: false,
+      });
+    });
+  });
 });
 
 describe("one balance for Strict checks and model calls", () => {

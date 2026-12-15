@@ -5,8 +5,9 @@ Feature: Prepaid credits are bought once and spent first
   drops to the basic check. ADR-250 (dev/docs/adr/250-prepaid-credits-are-spent-first.md).
 
   Amounts are whole US cents on a purchase and nano-USD in allocation (1 cent = 10,000,000
-  nano-USD). The release flag release_strict_credits is off by default; off, nothing is sold and
-  routing is as before, but credit already bought still pays the bill (ADR-250 decision 17).
+  nano-USD). The release flag release_strict_credits is off by default; off, Strict routing is as
+  before, but credit already bought still pays the bill (ADR-250 decision 17). Credits are sold
+  while it or release_model_credits is on (ADR-252); with both off, nothing is sold.
 
   Rule: Buying credits opens a one-off checkout
 
@@ -49,7 +50,7 @@ Feature: Prepaid credits are bought once and spent first
 
     @unit
     Scenario: Buying is refused while credits are unavailable
-      Given the release flag is off for the organisation, or the install is not LangWatch Cloud
+      Given both release flags are off for the organisation, or the install is not LangWatch Cloud
       When a member tries to buy credits
       Then it is refused with credits_unavailable
 

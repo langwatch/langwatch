@@ -49,19 +49,26 @@ function testBillingHost({ query }: { query: Record<string, string> }) {
 
 export function render_({
   flagOn = true,
+  modelFlagOn = false,
   canBuy = true,
   currency = "USD",
   query = {},
   usage = false,
 }: {
   flagOn?: boolean;
+  /** release_model_credits; `flagOn` is release_strict_credits. */
+  modelFlagOn?: boolean;
   canBuy?: boolean;
   currency?: Currency;
   query?: Record<string, string>;
   usage?: boolean;
 } = {}) {
   const { host, left, replaced } = testBillingHost({ query });
-  const flags: UiFlags = { flag: ({ name }) => name === "release_strict_credits" && flagOn };
+  const flags: UiFlags = {
+    flag: ({ name }) =>
+      (name === "release_strict_credits" && flagOn) ||
+      (name === "release_model_credits" && modelFlagOn),
+  };
   const section = usage ? (
     <UsageCreditsSection organizationId="org-1" />
   ) : (

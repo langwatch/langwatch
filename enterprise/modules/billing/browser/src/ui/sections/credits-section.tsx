@@ -1,6 +1,6 @@
 /**
  * The Credits box with its Add credits dialog and checkout's answer, on Plan & billing for every
- * Cloud organisation while release_strict_credits is on (ADR-250). Spec:
+ * Cloud organisation while either credits release flag is on (ADR-250, ADR-252). Spec:
  * enterprise/modules/billing/specs/credits-screens.feature
  */
 

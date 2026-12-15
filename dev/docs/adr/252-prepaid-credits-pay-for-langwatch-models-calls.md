@@ -4,6 +4,8 @@
 
 **Status:** Proposed. Extends [ADR-250](./250-prepaid-credits-are-spent-first.md) from Strict PII checks to API calls on LangWatch models; changes [ADR-174](./174-instant-evals-judge-call-is-metered.md) decision 12 for those calls only.
 
+**Revised 2026-12-15 (v2):** `release_model_credits` is off by default until launch, and buying credits and the Credits box open when either `release_strict_credits` or `release_model_credits` is on, so nobody is refused for credits they cannot buy (decisions 8 and 10). A failed purchases read follows the failed balance rule (decision 2). Details in Revisions.
+
 > One line: a System One or Decisions call on a `langwatch/*` model is paid from the **same prepaid credits** as Strict, then by the **monthly bill** for usage-billed organisations; anyone else is refused with **402 `credits_required`** (never bought) or **402 `credits_exhausted`** (bought, none left). The $1 Instant Evals free allowance is never drawn by an API call.
 
 ## Context
@@ -15,14 +17,15 @@
 ## Decision
 
 1. **One balance.** The balance is credit purchases minus everything they paid: billable `pii_redaction` rows from the Strict acceptance (ADR-250 decision 3) and `langwatch_models` rows from the purchase, with no acceptance needed. Allocation is ADR-250's: oldest purchase first, a row bigger than what is left split, sums per stretch.
-2. **Who pays for a model call** is billing's rule, `getModelCallPayer`: `credits` while the balance is above $0; else `monthly_bill` when the organisation is usage-billed (no price line is asked: usage-billed organisations were never capped for these calls); else `none`, with whether the organisation ever bought credits. A balance that cannot be read is `unknown` (`monthly_bill` when usage-billed). Off LangWatch Cloud the answer is `licence`, and no balance is read.
+2. **Who pays for a model call** is billing's rule, `getModelCallPayer`: `credits` while the balance is above $0; else `monthly_bill` when the organisation is usage-billed (no price line is asked: usage-billed organisations were never capped for these calls); else `none`, with whether the organisation ever bought credits. A balance or purchases list that cannot be read is `unknown` (`monthly_bill` when usage-billed), never an error. Off LangWatch Cloud the answer is `licence`, and no balance is read.
 3. **The door asks before the judge.** With `release_model_credits` on for the organisation, the models door asks billing who pays before a System One or Decisions call reaches the judge. `none` refuses with 402 `credits_required` (no purchase ever) or 402 `credits_exhausted` (purchased, nothing usable: spent, expired, refunded or disputed). `unknown` refuses with 503 `hosted_service_unavailable` and a retry: never free, never charged (ADR-250 decision 8). Nothing is charged on any refusal.
 4. **The gateway owns the two codes.** `credits_required` and `credits_exhausted` sit next to `budget_exceeded` in `services/aigateway/domain/errors.go`, at 402, counted as the customer's to fix. The gateway turns the door's refusal into its own answer with the tip to buy credits on Plan & billing, so every client reads the same envelope as a budget refusal.
 5. **A paid call is recorded as `langwatch_models`, never `instant_eval`.** The judge skips the free allowance for it and marks its priced fact; gateway writes the ledger row under request type `langwatch_models`, and the judge's own allowance total ignores it. So an API call never draws the $1, and in-platform Instant Evals never lose it to API calls.
 6. **The monthly bill charges only what credits did not pay.** The Instant Evals meter (`langwatch_instant_eval_usd`, no new Stripe meter) reports `instant_eval` spend plus `langwatch_models` spend minus the part credits paid, in the meter's own window; the Strict meter subtracts only what credits paid of Strict. A confirmed `langwatch_models` row dispatches the month's report like the other metered types. The Instant Evals meter keeps its own correction rule (a lower corrected total is sent, which only ever favours the customer); credits cannot lower a sent total, since a purchase pays only rows after it is recorded (ADR-250 decision 5).
 7. **Caching** (design choice): a paying answer (`credits`, `monthly_bill`, `licence`) is kept a minute per organisation, like Strict routing; a refusal is kept ten seconds, so a purchase is honoured within seconds and a refused caller cannot make billing read ClickHouse on every call. Spend inside the paying minute after the balance reaches $0 goes to the bill for usage-billed organisations and is absorbed by LangWatch for the rest (ADR-250 decision 9); the balance never shows below $0.00.
-8. **`release_model_credits` is on by default**, self-hosted included (design choice, owner's plan). Off for an organisation, a model call is admitted, priced and billed exactly as before: it draws the free allowance and is recorded as `instant_eval`. On a self-hosted install billing answers `licence`, so the door goes on to the judge as before; the judge serves LangWatch models on Cloud only today.
+8. **`release_model_credits` is off by default until launch**, self-hosted included (revised 2026-12-15, review: on by default refused every organisation not usage-billed while nobody could buy credits). It is turned on per organisation through an operator rule, then by default at launch. Off for an organisation, a model call is admitted, priced and billed exactly as before: it draws the free allowance and is recorded as `instant_eval`. On a self-hosted install billing answers `licence`, so the door goes on to the judge as before; the judge serves LangWatch models on Cloud only today.
 9. **PII calls are unchanged.** `/v1/pii/*` keeps its Strict payer and `pii_credits_required` (ADR-250 decision 7); the model call payer is never asked for them.
+10. **Nobody is refused for credits they cannot buy** (2026-12-15, review). Buying credits and the Credits box on Plan & billing open on LangWatch Cloud when either `release_strict_credits` or `release_model_credits` is on for the organisation: billing's one release read (`CreditReleaseService`) and the browser's gate ask both. This amends ADR-250's "off, nothing is sold" to "both off, nothing is sold"; Strict routing still reads `release_strict_credits` alone. Trade-off: an organisation with only `release_model_credits` on sees the Credits box and buys credits that do not pay for Strict checks until `release_strict_credits` is on too.
 
 ## Split between the two meters within one stretch
 
@@ -30,17 +33,17 @@ Credits are allocated over sums per stretch (ADR-250 decision 4), one sum per re
 
 ## Constants
 
-| Name               | Value                   | Purpose                                      | Source        |
-| ------------------ | ----------------------- | -------------------------------------------- | ------------- |
-| Release flag       | `release_model_credits` | on by default; off is today's behaviour      | owner's plan  |
-| Request type       | `langwatch_models`      | a model call's ledger row                    | design choice |
-| Paying answer kept | 60 s                    | billing asked once a minute per organisation | ADR-250 d9    |
-| Refusal kept       | 10 s                    | a purchase is honoured within seconds        | design choice |
+| Name               | Value                   | Purpose                                               | Source             |
+| ------------------ | ----------------------- | ----------------------------------------------------- | ------------------ |
+| Release flag       | `release_model_credits` | off by default until launch; off is today's behaviour | review, 2026-12-15 |
+| Request type       | `langwatch_models`      | a model call's ledger row                             | design choice      |
+| Paying answer kept | 60 s                    | billing asked once a minute per organisation          | ADR-250 d9         |
+| Refusal kept       | 10 s                    | a purchase is honoured within seconds                 | design choice      |
 
 ## Consequences
 
 - Positive: free organisations can pay for LangWatch models with the credits they already buy for Strict; the $1 allowance stays for in-platform Instant Evals.
-- Negative: with the flag on by default, a free organisation that used its dollar on API calls is now refused until it buys credits; one that had not used it is refused too (the dollar never paid for API calls in this design). The rows of a rolling deploy's old worker carry no mark, so a model call priced by an old worker in that window is recorded as `instant_eval` as before.
+- Negative: once the flag is on for an organisation (by default at launch), a free organisation that used its dollar on API calls is now refused until it buys credits; one that had not used it is refused too (the dollar never paid for API calls in this design). The rows of a rolling deploy's old worker carry no mark, so a model call priced by an old worker in that window is recorded as `instant_eval` as before.
 - Neutral: no new table, no new Stripe meter. Instant Evals run inside the platform are still not paid from credits.
 
 ## Open questions
@@ -53,3 +56,8 @@ Credits are allocated over sums per stretch (ADR-250 decision 4), one sum per re
 - [ADR-250](./250-prepaid-credits-are-spent-first.md): credits are spent first; allocation; overspend; unknown is never free.
 - [ADR-174](./174-instant-evals-judge-call-is-metered.md): the judge call is metered; the $1 allowance; the Instant Evals meter.
 - Specs: `enterprise/modules/billing/specs/model-credits.feature`, `specs/ai-gateway/credits-required.feature`, `specs/ai-gateway/credits-exhausted.feature`.
+
+## Revisions
+
+- v1, 2026-12-15, captain Sergio: credits pay for API calls to LangWatch models, `release_model_credits` on by default.
+- v2, 2026-12-15, captain Sergio: review answers. Decision 8: `release_model_credits` is off by default until launch (on by default refused every organisation not usage-billed while credits were sold only under `release_strict_credits`, off by default). Decision 10 added: buying and the Credits box open with either release flag on. Decision 2: a failed purchases read answers as a failed balance read does (`monthly_bill` or `unknown`), never a 503 from the read itself.

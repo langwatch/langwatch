@@ -85,6 +85,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   // The Credits box on Plan & billing and the Strict dialogs' credits copy (ADR-250,
   // enterprise/modules/billing/specs/credits.feature).
   "release_strict_credits",
+  // Either credits flag shows the Credits box: credits pay for LangWatch models calls too (ADR-252,
+  // enterprise/modules/billing/specs/model-credits.feature).
+  "release_model_credits",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",

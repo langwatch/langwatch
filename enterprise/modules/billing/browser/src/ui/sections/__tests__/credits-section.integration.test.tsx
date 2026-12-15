@@ -105,12 +105,22 @@ describe("the Credits box on Plan & billing", () => {
     });
   });
 
-  describe("given release_strict_credits is off", () => {
-    /** @scenario With the release flag off there is no Credits box */
+  describe("given release_strict_credits and release_model_credits are off", () => {
+    /** @scenario With both release flags off there is no Credits box */
     it("shows no Credits box", () => {
-      render_({ flagOn: false });
+      render_({ flagOn: false, modelFlagOn: false });
 
       expect(screen.queryByTestId("credits-box")).toBeNull();
+    });
+  });
+
+  describe("given only release_model_credits is on", () => {
+    /** @scenario With only release_model_credits on the Credits box shows */
+    it("shows the Credits box with Add credits", () => {
+      render_({ flagOn: false, modelFlagOn: true });
+
+      expect(box()).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add credits" })).toBeEnabled();
     });
   });
 

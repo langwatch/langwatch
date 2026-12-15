@@ -128,21 +128,27 @@ export class CreditBalanceService {
   /**
    * Who pays for an API call to LangWatch models now (ADR-252 decision 2): credits, then the
    * monthly bill for any usage-billed organisation (no price line is asked), else nobody. A
-   * failed balance read is `unknown`, never free. Throws only when the organisation lookup fails.
+   * failed purchases or balance read is `unknown`, never free. Throws only when the organisation
+   * lookup fails.
    */
   async getModelCallPayer({
     organizationId,
   }: {
     organizationId: string;
   }): Promise<Omit<ModelCallPayerRead, "payer"> & { payer: CreditPayer }> {
-    const records = await this.peers.findPurchases({ organizationId });
-    const hasPurchased = records.length > 0;
-    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId, records }).catch(
-      (error: unknown) => {
-        logger.error({ organizationId, error }, "could not read the credit balance");
-        return null;
-      },
-    );
+    const records = await this.peers.findPurchases({ organizationId }).catch((error: unknown) => {
+      logger.error({ organizationId, error }, "could not read the credit purchases");
+      return null;
+    });
+    // Unread purchases never answer `none`, so `hasPurchased` is not asked of them.
+    const hasPurchased = (records?.length ?? 0) > 0;
+    const balanceNanoUsd =
+      records === null
+        ? null
+        : await this.#balanceNanoUsd({ organizationId, records }).catch((error: unknown) => {
+            logger.error({ organizationId, error }, "could not read the credit balance");
+            return null;
+          });
     if (balanceNanoUsd !== null && balanceNanoUsd > 0) {
       return { payer: "credits", balanceNanoUsd, hasPurchased };
     }

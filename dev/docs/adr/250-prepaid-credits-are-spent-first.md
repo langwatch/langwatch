@@ -38,14 +38,14 @@
 
 ## Constants
 
-| Name                   | Value                    | Purpose                              | Source            |
-| ---------------------- | ------------------------ | ------------------------------------ | ----------------- |
-| CREDIT_MIN_USD         | 10                       | smallest purchase                    | owner, 2026-12-09 |
-| CREDIT_MAX_USD         | 5000                     | largest purchase                     | owner, 2026-12-09 |
-| CREDIT_EXPIRY_MONTHS   | 12                       | a purchase stops counting after this | owner, 2026-12-09 |
-| CREDIT_EUR_PER_USD     | 0.85                     | $10 = €8.50, the seat ratio          | owner, 2026-12-09 |
-| CREDIT_RUNNING_LOW_USD | 2                        | "running low" on screens             | design choice     |
-| Release flag           | `release_strict_credits` | off by default, on per organisation  | design choice     |
+| Name                   | Value                    | Purpose                                                                                                                      | Source            |
+| ---------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| CREDIT_MIN_USD         | 10                       | smallest purchase                                                                                                            | owner, 2026-12-09 |
+| CREDIT_MAX_USD         | 5000                     | largest purchase                                                                                                             | owner, 2026-12-09 |
+| CREDIT_EXPIRY_MONTHS   | 12                       | a purchase stops counting after this                                                                                         | owner, 2026-12-09 |
+| CREDIT_EUR_PER_USD     | 0.85                     | $10 = €8.50, the seat ratio                                                                                                  | owner, 2026-12-09 |
+| CREDIT_RUNNING_LOW_USD | 2                        | "running low" on screens                                                                                                     | design choice     |
+| Release flag           | `release_strict_credits` | off by default, on per organisation; buying and the Credits box also open with `release_model_credits` (ADR-252 decision 10) | design choice     |
 
 ## Invariants
 

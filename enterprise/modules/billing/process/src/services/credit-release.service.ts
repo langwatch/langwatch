@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import { STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
+import { MODEL_CREDITS_FLAG, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { ReleaseFlagsChannel } from "../channels/release-flags.channel.ts";
@@ -7,8 +7,9 @@ import type { ReleaseFlagsChannel } from "../channels/release-flags.channel.ts";
 const logger = createLogger("langwatch:billing:creditRelease");
 
 /**
- * The one read of `release_strict_credits` that buying and the Credits box share (ADR-250).
- * A failed read is not released: nothing is sold and the box shows unavailable.
+ * The one read that buying and the Credits box share: released while `release_strict_credits`
+ * or `release_model_credits` is on, so nobody is refused for credits they cannot buy (ADR-250,
+ * ADR-252). A failed read is not released: nothing is sold and the box shows unavailable.
  */
 export class CreditReleaseService {
   private constructor(private readonly deps: { flags: ReleaseFlagsChannel }) {}
@@ -18,11 +19,14 @@ export class CreditReleaseService {
   }
 
   async isReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const target = { kind: "organization", organizationId } as const;
     try {
-      return await this.deps.flags.isEnabled(STRICT_CREDITS_FLAG, {
-        kind: "organization",
-        organizationId,
-      });
+      const released = await Promise.all(
+        [STRICT_CREDITS_FLAG, MODEL_CREDITS_FLAG].map((flag) =>
+          this.deps.flags.isEnabled(flag, target),
+        ),
+      );
+      return released.some(Boolean);
     } catch (error) {
       logger.error({ error, organizationId }, "release flag read failed; credits unavailable");
       return false;
