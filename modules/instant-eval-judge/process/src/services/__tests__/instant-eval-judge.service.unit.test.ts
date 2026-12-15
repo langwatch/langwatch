@@ -513,6 +513,46 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when the hold store stops answering after a routed call's first send was held", () => {
+    /** @scenario "A hold store that cannot be reached refuses a free organization's call" */
+    it("keeps the verdict and the charge of the send it held, sending nothing more", async () => {
+      // The store holds the paid, unsure Decisions leg, then fails every later hold.
+      let asked = 0;
+      const failsAfterFirst = RedisInstantEvalJudgeHoldRepository.create({
+        redis: {
+          eval: (_script, _keys, ...args) => {
+            asked += 1;
+            if (asked > 1) return Promise.reject(new Error("the store is away"));
+            return Promise.resolve([1, Number(args[3])]);
+          },
+        },
+      });
+      const escalation = vi.fn(() => ({
+        outcome: "answered" as const,
+        verdict: true,
+        inputTokens: 1,
+        outputTokens: 1,
+      }));
+      const { service, hostedDecisions, recorded, seed } = harness({
+        holdStore: failsAfterFirst,
+        decisionsInputTokens: 5000,
+        decisionsProbability: 0.5,
+        llmUsdPerMillion: 1,
+        llmAnswer: escalation,
+      });
+      await seed();
+
+      const answer = await service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+      expect(hostedDecisions.requests).toHaveLength(1);
+      expect(escalation).not.toHaveBeenCalled();
+      expect(answer).toMatchObject({ outcome: "judged" });
+      expect(answer.outcome === "judged" && answer.judgement.verdicts).toHaveLength(1);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]?.priceNanoUsd).toBeGreaterThan(0);
+    });
+  });
+
   describe("when an organization the meter bills makes a call", () => {
     /** @scenario "A usage-billed organization or an own decision model takes no hold" */
     it("takes no hold", async () => {

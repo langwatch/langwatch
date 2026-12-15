@@ -185,6 +185,8 @@ describe("given a call still out past its hold's lifetime", () => {
     );
     const heldWhileOut = await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID });
     await hold.finish({ priceUsd: 0 });
+    // It stops renewing once the call ends: a later renewal would put the hold back.
+    await vi.advanceTimersByTimeAsync(INSTANT_EVAL_JUDGE_HOLD_RENEW_MS * 2);
 
     expect(heldWhileOut).toBe(10);
     expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);

@@ -138,13 +138,9 @@ export class InstantEvalJudgeCallHoldService implements InstantEvalJudgeCostCeil
     return {
       hold: async (nanoUsd, signal) => {
         if (!(await ceiling.hold(nanoUsd, signal))) return false;
-        // The caller's ceiling gives its hold back when this one refuses or cannot answer.
-        const giveBack = () => ceiling.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
-        const isHeld = await this.hold(nanoUsd).catch((error: unknown) => {
-          giveBack();
-          throw error;
-        });
-        if (!isHeld) giveBack();
+        // This hold never rejects; the caller's ceiling gives its hold back when this one refuses.
+        const isHeld = await this.hold(nanoUsd);
+        if (!isHeld) ceiling.settle({ heldNanoUsd: nanoUsd, costNanoUsd: 0 });
         return isHeld;
       },
       settle: (input) => {
