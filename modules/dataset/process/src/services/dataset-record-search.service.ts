@@ -9,6 +9,7 @@ import {
 import {
   DATASET_SEARCH_SCAN_BATCH,
   matchesDatasetSearch,
+  type DatasetRowSearch,
   type DatasetSearchCaps,
 } from "../rules/dataset-search.rules.ts";
 import { isSingleFileDataset } from "../rules/dataset-single-file.rules.ts";
@@ -56,7 +57,7 @@ export class DatasetRecordSearchService {
   }: {
     dataset: Dataset;
     input: DatasetSearchPageInput;
-    search: string;
+    search: DatasetRowSearch;
   }): Promise<DatasetRecordPage> {
     const caps = await this.searchCaps(input.projectId);
     const recordedRows = dataset.rowCount ?? 0;
