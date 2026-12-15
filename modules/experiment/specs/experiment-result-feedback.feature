@@ -140,6 +140,12 @@ Feature: People rate a stored output with a thumb and a comment
     When a run's feedback is listed
     Then the run's cells are not read
 
+  @unit
+  Scenario: Feedback on another project's experiment is refused
+    Given an experiment that belongs to another project
+    When a person rates an output, removes a verdict or lists the verdicts of it
+    Then each is refused as an experiment that does not exist
+
   # Experiment deletes and rewrites its own rows when user records an account erased (§9.1).
   @unit
   Scenario: An erased person's verdicts stay without their name

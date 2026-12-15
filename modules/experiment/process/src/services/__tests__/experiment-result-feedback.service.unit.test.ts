@@ -2,6 +2,7 @@
  * @see specs/experiment-result-feedback.feature
  */
 import {
+  ExperimentNotFoundError,
   ExperimentResultChangedError,
   ExperimentResultFeedbackNotFoundError,
   ExperimentResultNotStoredError,
@@ -78,7 +79,12 @@ async function build(
   const service = ExperimentResultFeedbackService.create({
     feedback,
     runs: rows,
-    experiments: createApiFixture<ExperimentService>({ getById: async () => ({}) as never }),
+    experiments: createApiFixture<ExperimentService>({
+      getById: async ({ projectId, id }) => {
+        if (projectId !== PROJECT || id !== EXPERIMENT) throw new ExperimentNotFoundError(id);
+        return {} as never;
+      },
+    }),
     people: createApiFixture<ExperimentPeopleRepository>(people),
     newId: () => `feedback_${++next}`,
   });
@@ -348,5 +354,36 @@ describe("ExperimentResultFeedbackService", () => {
 
     expect(entries).toHaveLength(1);
     expect(entries[0]?.author).toBeNull();
+  });
+
+  describe("given an experiment of another project", () => {
+    const foreign = { projectId: PROJECT, experimentId: "experiment_elsewhere" };
+
+    /** @scenario "Feedback on another project's experiment is refused" */
+    it("refuses to rate it, even when the caller's project holds such a cell", async () => {
+      const { service, feedback, store } = await build();
+      await store("run_1", [cell()], 1, foreign.experimentId);
+
+      await expect(rate(service, ANA, foreign)).rejects.toBeInstanceOf(ExperimentNotFoundError);
+      expect(feedback.findEvery()).toEqual([]);
+    });
+
+    /** @scenario "Feedback on another project's experiment is refused" */
+    it("refuses to remove a verdict from it", async () => {
+      const { service } = await build();
+
+      await expect(service.remove({ ...foreign, id: "feedback_1" }, ANA)).rejects.toBeInstanceOf(
+        ExperimentNotFoundError,
+      );
+    });
+
+    /** @scenario "Feedback on another project's experiment is refused" */
+    it("refuses to list its verdicts", async () => {
+      const { service } = await build();
+
+      await expect(service.list({ ...foreign, runId: "run_1" })).rejects.toBeInstanceOf(
+        ExperimentNotFoundError,
+      );
+    });
   });
 });
