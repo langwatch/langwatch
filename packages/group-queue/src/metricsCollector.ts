@@ -437,8 +437,15 @@ export class GroupQueueMetricsCollector {
     scanned: boolean;
   }): Promise<void> {
     const nowMs = nowEpochMs();
+    if (!scanned) {
+      this.params.logger.warn(
+        { queueName: this.params.queueName },
+        "Failed to read the blocked groups; blocked ages keep their last value",
+      );
+      return;
+    }
     const { since, complete } = await this.readBlockedSince({ keyPrefix, groupIds: members });
-    if (!scanned || !complete) return;
+    if (!complete) return;
     const oldest = new Map<string, { labels: GroupLabels; sinceMs: number }>();
     for (const [groupId, sinceMs] of since) {
       const labels = this.blockedGroupLabels.get(groupId) ?? UNKNOWN_LABELS;
