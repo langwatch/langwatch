@@ -1227,8 +1227,8 @@ describe("GroupQueueMetricsCollector — oldest blocked age", () => {
           blockedSinceRejects: false,
         };
         const { redis } = makeRedis(opts);
-        const logger = makeLogger();
-        const collector = makeCollector({ redis, logger });
+        const { logger, lines } = createTestLogger();
+        const collector = makeCollector({ redis, logger: logger as never });
         await collector.collect();
         expect(blockedAgeFor(traceFold)).toBe(DAY);
         const ageWrites = () => meter.valuesOf("gq_oldest_blocked_age_milliseconds").length;
@@ -1240,10 +1240,10 @@ describe("GroupQueueMetricsCollector — oldest blocked age", () => {
         // No write at all: not a 0 under the job, not a 0 under the queue alone.
         expect(ageWrites()).toBe(writesBefore);
         expect(blockedAgeFor(traceFold)).toBe(DAY);
-        expect(logger.warn).toHaveBeenCalledWith(
-          expect.objectContaining({ queueName: QUEUE, groups: 1 }),
-          expect.stringContaining("blocked ages keep their last value"),
-        );
+        expect(lines.findLine("warn", "blocked ages keep their last value")).toMatchObject({
+          queueName: QUEUE,
+          groups: 1,
+        });
       });
     });
   });

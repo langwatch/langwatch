@@ -44,6 +44,10 @@ blocked job's own time instead (or its head job's score), which is never later
 than the block: those ages read a little high, never low. A count that stays
 flat while the age climbs is the signature of groups nobody is handling.
 
+The age is read over the same first 10,000 blocked groups the labels are read
+from. Above 10,000 blocked groups it can read lower than the true oldest block;
+the count still covers every group.
+
 ### The logs
 
 Every block logs once at error level, with `queueName`, `groupId` and the error:
@@ -60,8 +64,11 @@ Every block logs once at error level, with `queueName`, `groupId` and the error:
 - **`/ops/event-sourcing`** (Overview): the blocked card groups blocked groups
   by error pattern and pipeline, with sample groups and the actions below.
   Open a group to read its jobs, its error message and stack.
-- **`/ops/event-sourcing/dead-letters`**: groups already moved to the
-  dead-letter queue (DLQ), filterable by group, pipeline or error.
+- **`/ops/event-sourcing`** (Overview), the DLQ card: groups already moved to
+  the group-queue dead-letter queue (DLQ), with redrive and discard.
+- **`/ops/event-sourcing/dead-letters`** is a different list: process-outbox
+  messages that stopped for good, filtered by process. Group-queue DLQ groups
+  are not on it.
 
 The error record's `timestamp` field is the blocked job's own ready score (the
 event's time), not when the group failed.
@@ -70,12 +77,12 @@ event's time), not when the group failed.
 
 Read the error first. Then:
 
-| The cause is                                                                   | Do                                                                                                                     | Why                                                  |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Fixed by a deploy that is now live, or transient (a store was down, a timeout) | **Canary Unblock** a few, watch them, then **Unblock All** (or **Retry now** per group)                                | The jobs are good; they only need another run        |
-| A code bug not yet fixed                                                       | Leave it blocked, or **Move to DLQ** if the block itself is doing harm (see the DLQ rules below)                       | An unblock re-runs the same failure and blocks again |
-| One poisoned job in an otherwise healthy group                                 | Read it first; if the job can never succeed and losing it is acceptable, **Drain Group** (projections only, see below) | Drain deletes every staged job of the group          |
-| A job that must not be lost and will not succeed soon                          | Leave it blocked, page its owner                                                                                       | Blocked keeps the work; the DLQ expires it           |
+| The cause is                                                                   | Do                                                                                                                                                 | Why                                                  |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Fixed by a deploy that is now live, or transient (a store was down, a timeout) | Canary a few (below), watch them, then **Retry now** each group with that cause; **Unblock All** only when every blocked group in the queue has it | The jobs are good; they only need another run        |
+| A code bug not yet fixed                                                       | Leave it blocked, or **Move to DLQ** if the block itself is doing harm (see the DLQ rules below)                                                   | An unblock re-runs the same failure and blocks again |
+| One poisoned job in an otherwise healthy group                                 | Read it first; if the job can never succeed and losing it is acceptable, **Drain Group** (projections only, see below)                             | Drain deletes every staged job of the group          |
+| A job that must not be lost and will not succeed soon                          | Leave it blocked, page its owner                                                                                                                   | Blocked keeps the work; the DLQ expires it           |
 
 ### Known causes
 
@@ -106,16 +113,23 @@ bulk actions are audited.
 
 ### Canary first
 
-Never unblock or redrive a whole queue first. Run the canary (5 groups, the
-pipeline filter set to the failing pipeline), then within a few minutes check:
+Never unblock or redrive a whole queue first. For a canary you can follow
+group by group, open about 5 groups with the cause you fixed from the blocked
+card's samples and press **Retry now** on each, noting their group ids. (**Canary Unblock** in the
+UI picks random groups across the whole queue and shows only a count; the API
+procedure takes a `pipelineFilter` and returns the group ids.) Within a few
+minutes check:
 
-1. the canary groups do not reappear blocked (`gq_groups_blocked_total` for that
-   job stays flat, the blocked card's sample does not show them again);
-2. the worker logs show the jobs completing, not `Group blocked after exhausted
-retries`.
+1. the canary groups are not blocked again: search the worker logs for their
+   group ids, for `Group blocked after exhausted retries` and
+   `Poison guard parked group into the blocked set` (a poison re-park counts on
+   `gq_groups_poison_parked_total`, not on `gq_groups_blocked_total`);
+2. the worker logs show their jobs completing, and `gq_blocked_groups` for that
+   job fell by the groups you retried.
 
-Only then run the bulk action. If the canary re-blocks, stop: the cause is not
-fixed.
+Only then release the rest, and only the groups with the same cause: a bulk
+**Unblock All** also re-runs every other pipeline's blocked groups. If the
+canary re-blocks, stop: the cause is not fixed.
 
 ## Never dead-letter these
 
@@ -139,17 +153,23 @@ aggregate run **without** the failed one, out of order.
 - **Billing, credits and deletion work**: dead-lettering skips a charge, a grant
   or an erase.
 
-Projections (folds and maps) are the safe case: their state can be rebuilt
-from the event log with a projection replay (`ops.startReplay`, see
-`analytics-rollup-replay.md` for the shape), so a dead-lettered or drained
-projection job can be made whole later.
+Projections are the least risky case, because their state comes from the
+event log and a projection replay (`ops.startReplay`) can rebuild it. Check
+how first: a fold rebuilds its own state, but an append projection double
+counts when replayed over rows still in place (`analytics-rollup-replay.md`
+empties its tables before a `fullRebuild`). Before draining or dead-lettering a
+projection job, know which replay will make it whole.
 
 ## After the action
 
 - `max by (queue_name) (gq_oldest_blocked_age_milliseconds)` drops to the next
   oldest group (0 when none is left);
 - `gq_blocked_groups` drops by the groups handled;
-- the DLQ page shows anything moved, and its count falls as redrives run.
+- the DLQ card on `/ops/event-sourcing` shows anything moved, and its count
+  falls as redrives run.
 
-If the age does not fall after an unblock, the group re-blocked: read its new
-error.
+The queue-wide age falls only when the oldest group was the one handled: an
+older group still blocked keeps it where it was, and a failed read keeps the
+last value (the collector warns `blocked ages keep their last value`). To see
+whether a group you unblocked blocked again, look for its group id in the
+blocked card and the worker logs.
