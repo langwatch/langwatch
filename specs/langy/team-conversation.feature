@@ -373,6 +373,24 @@ Feature: Team and private Langy conversations
       And they wait, held, in the page's new chat for Send now
 
     @integration
+    Scenario: A failed first send a page left leaves another open chat's running answer alone
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it
+      And they have opened another conversation whose answer is still running
+      When that first message fails to send
+      Then that conversation's answer still shows as running, with its Stop
+      And the first message's words and the page's wait, held, in the page's new chat
+      And Send now there can send them
+
+    @integration
+    Scenario: Words waiting in a new chat stay there when another chat is opened
+      Given a team member's words wait in a new chat's queue behind its first message
+      When they open a team conversation whose answer is still running
+      And that answer ends
+      Then the words still wait, held, in the new chat
+      And nothing is sent into the team conversation
+
+    @integration
     Scenario: A page's context never joins a chat whose first message is still sending
       Given a team member's first message in a new team conversation is still waiting for its id
       When a page adds only its context, or writes a draft while they are typing their own words

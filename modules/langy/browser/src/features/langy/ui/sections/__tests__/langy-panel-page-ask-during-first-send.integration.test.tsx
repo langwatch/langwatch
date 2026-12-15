@@ -443,7 +443,9 @@ const OTHER_CHAT = "conv-other";
 const OTHER_CHAT_TITLE = "Refund triage";
 
 /** Listed, so the panel reads it straight away: an unlisted chat waits on its detail read. */
-function listRunningOtherChat() {
+function listRunningOtherChat({
+  visibility = "private",
+}: { visibility?: "private" | "team" } = {}) {
   server.listed = [
     {
       id: OTHER_CHAT,
@@ -451,7 +453,7 @@ function listRunningOtherChat() {
       isShared: false,
       isOwn: true,
       origin: "interactive",
-      visibility: "private",
+      visibility,
       access: "open",
       messageCount: 2,
       lastActivityAtMs: Date.now(),
@@ -464,8 +466,14 @@ function listRunningOtherChat() {
 const stopsOf = (turnId: string) => server.stops.filter((stop) => stop.turnId === turnId);
 
 /** Opens the other chat from Recent chats, its answer running. */
-async function openRunningOtherChat({ user }: { user: ReturnType<typeof userEvent.setup> }) {
-  listRunningOtherChat();
+async function openRunningOtherChat({
+  user,
+  visibility,
+}: {
+  user: ReturnType<typeof userEvent.setup>;
+  visibility?: "private" | "team";
+}) {
+  listRunningOtherChat({ visibility });
   await user.click(screen.getByRole("button", { name: "Recent chats" }));
   await user.click(await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }));
   await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("active"));
@@ -1067,6 +1075,66 @@ describe("given a team member's first message in a new team chat is still sendin
       // No team conversation was made, so nothing offers a retry: Send now sends the words again.
       expect(screen.queryByRole("button", { name: /try again|retry/i })).toBeNull();
       expect(await screen.findByRole("button", { name: "Send now" })).toBeInTheDocument();
+    });
+  });
+
+  describe("when a page writes a draft, they open a running chat, and the first send fails", () => {
+    /** @scenario A failed first send a page left leaves another open chat's running answer alone */
+    it("keeps that chat's answer running with its Stop, and the team words held", async () => {
+      const user = userEvent.setup();
+      await openNewTeamChat();
+      const fail = failNextCreate();
+      await typeAndSend({ user, text: OWN });
+      await waitFor(() => expect(server.log).toHaveLength(1));
+      seedPageDraft(createLangyAsk());
+      await typeAndSend({ user, text: "" });
+      await waitFor(() => expect(useLangyStore.getState().draft).toBe(""));
+      await openRunningOtherChat({ user });
+      expect(useLangyStore.getState().awaitingFirstSend?.leftForPage).toBe(true);
+      expect(queued()).not.toContainEqual([null, OWN]);
+      expect(queued()).toContainEqual([null, expect.stringContaining("Costs doubled")]);
+
+      await act(async () => fail());
+      // Only the left send's failure puts its words in the page's queue.
+      await waitFor(() => expect(queued()).toContainEqual([null, OWN]));
+      expect(useLangyStore.getState().turnPhase).toBe("active");
+      // The send ends on an empty stream, which useChat finishes as ready.
+      act(() => engine.set("ready"));
+
+      expect(useLangyStore.getState().turnPhase).toBe("active");
+      expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(queueHeldFor(null)).toBe(true);
+
+      // The wait ended, so nothing keeps the page's words from Send now.
+      expect(useLangyStore.getState().awaitingFirstSend).toBeNull();
+      // Send now lists the open chat's queue only: New chat opens the page's chat again.
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+      expect(queued()).toContainEqual([null, expect.stringContaining("Costs doubled")]);
+      expect(await screen.findByRole("button", { name: "Send now" })).toBeEnabled();
+    });
+  });
+
+  describe("when words wait in the new chat and they open a running team chat", () => {
+    /** @scenario Words waiting in a new chat stay there when another chat is opened */
+    it("keeps the words held in the new chat and sends none into the team chat", async () => {
+      const user = userEvent.setup();
+      await sendOwnFirstMessageAndHold({ user });
+      await queueBehindFirstSend({ user });
+      // The fake reads history at once, as a cached chat does: it loads in the opening render.
+      await openRunningOtherChat({ user, visibility: "team" });
+
+      expect(queued()).toEqual([[null, QUEUED]]);
+      expect(queueHeldFor(null)).toBe(true);
+
+      // Opening the chat stopped this browser's stream, which useChat ends as ready.
+      delete server.inFlight[OTHER_CHAT];
+      act(() => engine.set("ready"));
+      await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("idle"));
+
+      expect(server.log.filter(({ conversationId }) => conversationId === OTHER_CHAT)).toEqual([]);
+      expect(queued()).toEqual([[null, QUEUED]]);
+      expect(queueHeldFor(null)).toBe(true);
     });
   });
 

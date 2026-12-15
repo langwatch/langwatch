@@ -277,7 +277,7 @@ function failedAfterPageLeft(lastSentTextRef: RefObject<string | null>): boolean
   const text = lastSentTextRef.current;
   lastSentTextRef.current = null;
   if (text) holdUnsent({ text, conversationId: null });
-  store.abandonSend();
+  store.abandonLeftFirstSend();
   return true;
 }
 

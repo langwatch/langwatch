@@ -363,6 +363,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
    * terminal tells the story.
    */
   abandonSend: () => void;
+  /** A first send a page left failed: its wait ends, and only the page's chat leaves its phase. */
+  abandonLeftFirstSend: () => void;
   /**
    * The conversation whose last turn THIS browser stopped (ADR-078). What lets an empty
    * stopped reply read "Interrupted" instead of "No content".
@@ -602,6 +604,11 @@ function sendRecorded({
   const fromNewChat = state.activeConversationId === null;
   const sent = { visibility, leftForPage: false, stopPending: false };
   return { awaitingFirstSend: fromNewChat ? sent : null };
+}
+
+/** Only the page's chat ran on the left send's phase; another chat's running turn is its own. */
+function leftFirstSendAbandoned(s: LangyState): Partial<LangyState> {
+  return s.activeConversationId === null ? sendAbandoned(s) : { awaitingFirstSend: null };
 }
 
 /** The left first send's conversation is this tab's: unconfirmed, with what it was sent as. */
@@ -1333,6 +1340,7 @@ export const useLangyStore = defineSlice<LangyState>({
     requestStop: (args) => set((s) => stopRequested(s, args)),
     stopDispatched: () => set((s) => stopWasDispatched(s)),
     abandonSend: () => set((s) => sendAbandoned(s)),
+    abandonLeftFirstSend: () => set((s) => leftFirstSendAbandoned(s)),
     abandonStop: () =>
       set((s) => ({
         ...reduceAbandonStop(s),
