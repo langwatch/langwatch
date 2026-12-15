@@ -89,19 +89,28 @@ export function needsOriginResolution({
   return !foldState.attributes?.["langwatch.origin"];
 }
 
+/** Whether a deferred check's trace id addresses a trace; logs the skip once when it does not. */
+export function deferredOriginAddressesATrace({
+  tenantId,
+  traceId,
+}: {
+  tenantId: string;
+  traceId: string;
+}): boolean {
+  const addressing = traceAddressingOf({
+    traceId,
+    tenantId,
+    consumer: `trace_processing.${DEFERRED_ORIGIN_SUBSCRIBER_NAME}`,
+  });
+  if (!addressing.addresses) logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
+  return addressing.addresses;
+}
+
+/** Sends resolveOrigin for a trace id `deferredOriginAddressesATrace` has already let through. */
 export function createDeferredOriginHandler(
   resolveOrigin: (data: ResolveOriginCommandData) => Promise<void>,
 ): (payload: DeferredOriginPayload) => Promise<void> {
   return async (payload) => {
-    const addressing = traceAddressingOf({
-      traceId: payload.traceId,
-      tenantId: payload.tenantId,
-      consumer: `trace_processing.${DEFERRED_ORIGIN_SUBSCRIBER_NAME}`,
-    });
-    if (!addressing.addresses) {
-      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
-      return;
-    }
     logger.debug(
       { tenantId: payload.tenantId, traceId: payload.traceId },
       "Deferred origin resolution: dispatching resolveOrigin command",

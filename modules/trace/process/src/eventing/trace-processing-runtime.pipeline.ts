@@ -6,11 +6,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
-import {
-  addressesATrace,
-  type TraceCanonicalisationService,
-  type TraceSummaryData,
-} from "@langwatch/trace-contract";
+import type { TraceCanonicalisationService, TraceSummaryData } from "@langwatch/trace-contract";
 
 import type { TraceTokenCounter } from "../channels/token-counter.channel.ts";
 import { TraceIoExtractionAdapterService } from "../features/derivation/services/trace-io-extraction-adapter.service.ts";
@@ -27,6 +23,7 @@ import type { TraceEvaluationOutcomeService } from "../services/trace-evaluation
 import type { TraceProcessingCommandsService } from "../services/trace-processing-commands.service.ts";
 import {
   createDeferredOriginHandler,
+  deferredOriginAddressesATrace,
   WRITE_COMPACT_ORIGIN_JOBS,
 } from "./deferred-origin.subscriber.ts";
 import {
@@ -230,10 +227,12 @@ export class TraceProcessingRuntimeAdapter {
     const resolveOrigin = createDeferredOriginHandler((data) => commands.resolveOrigin(data));
     return {
       resolveDeferredOrigin: async ({ tenantId, traceId, occurredAtMs }) => {
-        // A blank id has no summary to read; resolveOrigin logs it and sends nothing.
-        const summary = addressesATrace(traceId)
-          ? await this.input.findSummary({ projectId: tenantId, traceId, occurredAtMs })
-          : undefined;
+        if (!deferredOriginAddressesATrace({ tenantId, traceId })) return;
+        const summary = await this.input.findSummary({
+          projectId: tenantId,
+          traceId,
+          occurredAtMs,
+        });
         if (summary?.attributes["langwatch.origin"]) return;
         await resolveOrigin({
           id: traceId,
