@@ -51,20 +51,27 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
 
 /**
  * The line a set of declared parameters starts on: every default, in order. An object or list
- * default is left out: the line is text, and the run takes the scenario's own on the server.
+ * default is left out, and so is a default the line cannot hold as written (one with a comma, or
+ * with spaces at either end): the line is text, and the run takes the declared default on the
+ * server instead of a cut or trimmed one.
  */
 export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
   return definitions
     .filter((definition) => definition.secret !== true)
     .filter(({ defaultValue }) => defaultValue === undefined || !isJsonParameterValue(defaultValue))
-    .map(
-      (definition) =>
-        `${definition.name}=${displayTypedValue({
-          value: definition.defaultValue,
-          type: definition.type,
-        })}`,
-    )
+    .map((definition) => ({
+      name: definition.name,
+      text: displayTypedValue({ value: definition.defaultValue, type: definition.type }),
+    }))
+    .filter(({ name, text }) => readsBackAs({ name, text }))
+    .map(({ name, text }) => `${name}=${text}`)
     .join(", ");
+}
+
+/** Whether `name=text` parses back to exactly that pair, so writing it on the line keeps the value. */
+function readsBackAs({ name, text }: { name: string; text: string }): boolean {
+  const pairs = parseParameterLine(`${name}=${text}`);
+  return pairs.length === 1 && pairs[0]![0] === name && pairs[0]![1] === text;
 }
 
 /**
