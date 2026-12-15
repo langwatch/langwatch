@@ -28,10 +28,7 @@ import type {
   InstantEvalClassifierChannel,
   InstantEvalRateLimiter,
 } from "../channels/instant-eval-classifier.channel.ts";
-import type {
-  InstantEvalDecisionModelAnswer,
-  InstantEvalDecisionModelChannel,
-} from "../channels/instant-eval-decision-model.channel.ts";
+import type { InstantEvalDecisionModelChannel } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
@@ -44,15 +41,13 @@ import {
   instantEvalJudgeSpendRequestId,
 } from "../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
+import { InstantEvalJudgeOwnModelUsageService } from "./instant-eval-judge-own-model-usage.service.ts";
 import type { InstantEvalJudgeRouterService } from "./instant-eval-judge-router.service.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
 /** The two levels the judge call logs at, injected so a test can read them. */
 type InstantEvalJudgeLogger = Pick<Logger, "warn" | "error">;
-
-/** Its own request type, so the tokens never count against the Instant Evals free budget. */
-const OWN_DECISION_MODEL_REQUEST_TYPE = "instant_eval_decision_model";
 
 const PROJECT_UNKNOWN_MESSAGE =
   "Instant Evals has not learned this project yet, so it judged nothing.";
@@ -88,9 +83,17 @@ type InstantEvalJudgeServiceDeps = Readonly<{
 
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
+  private readonly ownModelUsage: InstantEvalJudgeOwnModelUsageService;
 
   private constructor(private readonly deps: InstantEvalJudgeServiceDeps) {
     this.logger = deps.logger ?? defaultLogger;
+    const { spend, mintRequestId, now } = deps;
+    this.ownModelUsage = InstantEvalJudgeOwnModelUsageService.create({
+      spend,
+      mintRequestId,
+      now,
+      logger: this.logger,
+    });
   }
 
   static create(deps: InstantEvalJudgeServiceDeps): InstantEvalJudgeService {
@@ -123,7 +126,7 @@ export class InstantEvalJudgeService {
       );
       // The AI gateway already recorded this call against its key; a second row would bill twice.
       if (decisionModel.meteredBy === "gateway") return judgement;
-      await this.recordOwnModelUsage({
+      await this.ownModelUsage.record({
         projectId,
         model: decisionModel.model,
         providerUsage,
@@ -155,45 +158,6 @@ export class InstantEvalJudgeService {
       },
       ...signalArgs,
     );
-  }
-
-  /** Best effort: the provider already billed the call, so a ledger failure is only logged. */
-  private async recordOwnModelUsage({
-    projectId,
-    model,
-    providerUsage,
-    startedAt,
-    requestKey,
-  }: {
-    projectId: string;
-    model: string;
-    providerUsage: InstantEvalDecisionModelAnswer["providerUsage"];
-    startedAt: number;
-    requestKey: string | undefined;
-  }): Promise<void> {
-    if (!providerUsage || !this.deps.spend) return;
-    const occurredAt = this.deps.now().epochMilliseconds;
-    const callId = instantEvalJudgeSpendRequestId({ requestKey, mint: this.deps.mintRequestId });
-    const entry = {
-      requestId: `${OWN_DECISION_MODEL_REQUEST_TYPE}:${callId}:${model}`,
-      projectId,
-      model,
-      requestType: OWN_DECISION_MODEL_REQUEST_TYPE,
-      usage: { input_tokens: providerUsage.inputTokens, output_tokens: providerUsage.outputTokens },
-      durationMs: occurredAt - startedAt,
-      occurredAt,
-    };
-    try {
-      const { status } = await this.deps.spend.recordProviderUsage(entry);
-      if (status !== "recorded") {
-        this.logger.error(
-          { ...entry, status },
-          "own decision model usage not written to the ledger",
-        );
-      }
-    } catch (error) {
-      this.logger.error({ ...entry, error }, "own decision model usage not written to the ledger");
-    }
   }
 
   async judge({
