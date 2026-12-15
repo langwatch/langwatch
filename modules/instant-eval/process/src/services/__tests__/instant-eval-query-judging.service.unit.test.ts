@@ -139,9 +139,8 @@ function harness({
   const budget = InstantEvalFreeBudgetService.create({
     peers: {
       findOrganizationId: async () => "org-1",
-      listProjectIds: async () => ["project-1"],
       isFreePlan: async () => true,
-      sumSpendNanoUsdByRequestType: async () => spentNanoUsd,
+      getSpendTotal: async () => ({ spendNanoUsd: spentNanoUsd }),
     },
     reservations,
     isBounded: true,
@@ -173,6 +172,10 @@ function harness({
       release: async (input) => {
         events.push(`release after ${priced.length} recorded`);
         await budget.release(input);
+      },
+      forgetSpent: async (input) => {
+        events.push(`forget after ${priced.length} recorded`);
+        await budget.forgetSpent(input);
       },
     },
     gatewayBudget: {
@@ -554,6 +557,7 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
           projectId: "project-1",
           inputTokens: 3 * TOKENS_PER_TEXT,
           requests: 3,
+          holdId: expect.stringMatching(/^query:/),
           occurredAt: AT,
         },
       ]);
@@ -616,8 +620,8 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
 
   describe("given a free organization under its budget", () => {
     /** @scenario "A judged query holds its ceiling while it judges" */
-    it("holds the whole query token budget's price first and releases it once recorded", async () => {
-      const { service, events } = harness({ queryTokenBudget: 1_000 });
+    it("holds the whole query token budget's price first and hands it to the spend row", async () => {
+      const { service, events, records } = harness({ queryTokenBudget: 1_000 });
 
       await service.judgeQuery({
         projectId: "project-1",
@@ -626,7 +630,10 @@ describe("InstantEvalQueryJudgingService.judgeQuery", () => {
       });
 
       const ceiling = instantEvalPriceUsd({ costUsd: instantEvalCostUsd({ inputTokens: 1_000 }) });
-      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "release after 1 recorded"]);
+      // The judge's spend row releases the hold the record names, once it counts the spend; the
+      // cached spend is forgotten at once, so the next estimate reads the ledger again.
+      expect(events).toEqual([`reserve ${ceiling} with 0 judged`, "forget after 1 recorded"]);
+      expect(records[0]?.holdId).toMatch(/^query:/);
     });
 
     /** @scenario "An unrouted judged query is held at the classifier's published rate" */
