@@ -1,8 +1,7 @@
 /**
  * @vitest-environment node
  * metric_points read as the service sends it under the shipped 1 GB cap, for tenants whose history
- * grows behind the same week. The in-tuple form grouped the whole history on every read: 269 MiB
- * at one week, 732 MiB at four, refused (241) at eight.
+ * grows behind the same week: a read's memory and rows follow the window, not the history.
  * @see modules/analytics/specs/lwql-metric-points-memory.feature
  */
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
@@ -26,9 +25,9 @@ const capabilities = LangWatchQLCapabilityService.create();
 const flooredRead = LangWatchQLFlooredReadService.create();
 
 const VIEWS = LWQL_VIEW_CATALOG.filter((view) => view.name === "metric_points");
-/** FINAL peaks near 40 MiB here, merges stopped; the in-tuple form took 273 MiB at one week. */
+/** FINAL peaks near 40 MiB here with merges stopped; the budget leaves room for noise. */
 const MEMORY_BUDGET_BYTES = 128 * 2 ** 20;
-/** Eight times the history may not double the peak; the in-tuple form's grew 2.7 times by four. */
+/** Eight times the history may not double the peak. */
 const HISTORY_GROWTH = 2;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -295,7 +294,6 @@ describe("given tenants whose metric history grows behind the same week", () => 
     it("reads about the week's rows behind eight weeks of history", async () => {
       const run = await measured({ tenant: LONGEST, query: "usage" });
 
-      // The in-tuple form read the history twice over: 4,032,008 rows for this week.
       expect(run.rowsRead, `read ${run.rowsRead} rows`).toBeLessThan(2 * POINTS_PER_WEEK);
     }, 300_000);
   });
