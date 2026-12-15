@@ -125,6 +125,13 @@
     "needsOldWritersGone": true
   },
   {
+    "id": "coding-agent:fill-session-declarations",
+    "kind": "data",
+    "mode": "background",
+    "owner": "coding-agent",
+    "description": "Copies the prompts and attribute declarations of older coding agent sessions into the table LangWatchQL joins, then marks it filled on each ClickHouse target."
+  },
+  {
     "id": "coding-agent:fill-id-indexes",
     "kind": "data",
     "mode": "background",

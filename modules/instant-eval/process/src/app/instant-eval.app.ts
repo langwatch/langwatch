@@ -324,10 +324,9 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     const budget = InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
-        listProjectIds: ({ organizationId }) => projects.listIdsByOrganization({ organizationId }),
         isFreePlan: async ({ organizationId }) =>
           (await plans.getActivePlan({ organizationId })).free,
-        sumSpendNanoUsdByRequestType: (input) => gateway.sumSpendNanoUsdByRequestType(input),
+        getSpendTotal: (input) => setup.channels.judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
       reservations: repositories.budgetReservations,

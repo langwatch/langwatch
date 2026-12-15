@@ -118,7 +118,7 @@ describe("given the moved stock widget queries", () => {
 
 /** The query that reads the managed prompt version from trace_metrics (goose 00133). */
 const ATT_CHANGE = "att-change/change";
-/** Still on `traces`, unfloored (ADR-006): the two changes queries. */
+/** Still on `traces` (ADR-006): the two changes queries. */
 const MANAGED_VERSION_ON_TRACES = ["ck-trend/changes", "ext-cost-per-doc/changes"];
 
 const sqlOf = (label: string) => queries.find((query) => query.label === label)?.sql ?? "";

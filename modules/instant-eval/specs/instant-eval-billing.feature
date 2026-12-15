@@ -417,11 +417,11 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     # whole selection past the budget.
     @unit
     Scenario: A run under way stops when its own judging crosses the budget
-      Given a free organization whose ledger spend is under the budget
+      Given a free organization whose recorded spend is under the budget
       And a run whose judged rows have already taken it past the budget
       When the next page is asked for
       Then it is refused with instant_eval_free_budget_exhausted
-      And the refusal counts the run's own spend alongside the ledger's
+      And the refusal counts the run's own spend alongside the recorded spend
 
     @unit
     Scenario: A paid organization has no budget
@@ -455,7 +455,9 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     Scenario: A hold is released when the run's spend lands
       Given a run whose spend was just recorded
       When it finishes, on any outcome
-      Then its hold is released after the record and the next check reads the ledger again
+      Then its record names its hold, which the judge's spend row releases once it counts the spend
+      And a run that spent nothing releases its hold at once
+      And the next check reads the spend again
 
     @unit
     Scenario: A hold the worker released does not admit the api's next run against a stale spend
@@ -475,7 +477,7 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Given a free organization under its budget
       When a statement calling an eval function is run
       Then the price of the whole query token budget is held before anything is judged
-      And the hold is released once the query's spend is recorded
+      And the query's spend record names the hold, which the judge's spend row releases once it counts the spend
 
     @integration
     Scenario: Holds are shared across processes
@@ -483,17 +485,41 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       When each holds an amount against the same budget
       Then the second sees the first's hold, and a released hold no longer counts
 
+    # The judge's spend row lands before the gateway ledger's and releases the hold that stood
+    # for it, so a run or a judged query that read the ledger missed a single judge call's charge
+    # in between (ADR-174 decision 8). They read the judge's spend total instead.
     @unit
-    Scenario: The spend is read across every project of the organization
-      Given an organization with two projects that spent 0.60 and 0.50 dollars
-      When the budget is checked for either project
+    Scenario: The spend is the judge's spend total for the organization
+      Given an organization whose judge spend records 1.10 dollars across its projects
+      When the budget is checked for any of its projects
       Then the spend is 1.10 dollars and the run is refused
 
     @unit
-    Scenario: The spend is cached per organization for one minute
-      Given an organization whose spend was read a moment ago
-      When the budget is checked again
-      Then the ledger is not read a second time
+    Scenario: A run counts a single judge call's charge the ledger has not learned yet
+      Given a free organization whose judge spend counts a single call's charge the gateway ledger has not yet
+      When a run or a judged query asks to hold a price that would take that spend past the budget
+      Then it is refused with instant_eval_free_budget_exhausted
+      And a page of a run under way is refused the same way
+
+    @integration
+    Scenario: A judge call's row landing while a run takes its hold still counts
+      Given a free organization with a single judge call's charge held on a real Redis
+      When that call's spend row lands and releases its hold between the run reading the spend and taking its hold
+      Then the run is refused with instant_eval_free_budget_exhausted and holds nothing
+      And a page check that reads the spend while the row lands counts the charge
+
+    @unit
+    Scenario: A hold whose second spend read fails is given back
+      Given a free organization whose run has taken its hold
+      When the spend read after the hold fails
+      Then the hold is released and the read's failure is raised, so nothing is held for a day
+
+    @unit
+    Scenario: The free budget figure is cached per organization for one minute
+      Given an organization whose spend was read a moment ago for its standing
+      When its standing is asked again
+      Then the spend is not read a second time
+      And a budget check or a hold reads the spend afresh
 
     @unit
     Scenario: The estimate tells a free organization what is left
@@ -529,13 +555,13 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     Scenario: A paid organization has no allowance to read
       Given an organization on a paid plan
       When its free allowance is read
-      Then there is no allowance and the ledger is not read
+      Then there is no allowance and the judge's spend is not read
 
     @unit
     Scenario: A deployment that does not bill Instant Evals has no allowance to read
       Given a deployment that does not bill Instant Evals
       When a free organization's allowance is read
-      Then there is no allowance and the ledger is not read
+      Then there is no allowance and the judge's spend is not read
 
   Rule: The price on the docs page is the price in the code
 
