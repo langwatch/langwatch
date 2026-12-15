@@ -208,13 +208,13 @@ const planOf = (scope: RerunScope): { runs: FailedRowRun[]; rowCount: number } =
   return { runs: failedRowRuns({ targets, evaluators, results, rowCount, ...scope }), rowCount };
 };
 
-/** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
-const useRerunFailed = ({
-  activeDatasetId,
+/** One chain of reruns at a time, on the experiment it was started on. */
+const useRerunChain = ({
+  experimentId,
   setIsChaining,
   execute,
 }: {
-  activeDatasetId: string;
+  experimentId: string | undefined;
   setIsChaining: (isChaining: boolean) => void;
   execute: ExecuteFailedRows;
 }) => {
@@ -224,17 +224,13 @@ const useRerunFailed = ({
     executeRef.current = execute;
   });
   const startedChain = useRef<symbol>(undefined);
-  const [pendingRerun, setPendingRerun] = useState<PendingRerun>();
-  const experimentId = useEvaluationsV3Store((state) => state.experimentId);
-  // Another experiment or dataset is another board: the question no longer applies.
-  useEffect(() => setPendingRerun(undefined), [experimentId, activeDatasetId]);
   // A chain left behind on another experiment starts no more runs and holds nothing up here.
   useEffect(() => {
     startedChain.current = undefined;
     setIsChaining(false);
   }, [experimentId, setIsChaining]);
   const startRerun = ({ runs, evaluatorId }: { runs: FailedRowRun[]; evaluatorId?: string }) => {
-    // One chain at a time: a second confirm or click in the same task must not pay twice.
+    // A second confirm or click in the same task must not pay twice.
     if (startedChain.current) return;
     const chain = Symbol("rerun");
     startedChain.current = chain;
@@ -248,6 +244,24 @@ const useRerunFailed = ({
       setIsChaining(false);
     });
   };
+  return { startRerun, isRerunStarted: () => startedChain.current !== undefined };
+};
+
+/** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
+const useRerunFailed = ({
+  activeDatasetId,
+  setIsChaining,
+  execute,
+}: {
+  activeDatasetId: string;
+  setIsChaining: (isChaining: boolean) => void;
+  execute: ExecuteFailedRows;
+}) => {
+  const [pendingRerun, setPendingRerun] = useState<PendingRerun>();
+  const experimentId = useEvaluationsV3Store((state) => state.experimentId);
+  // Another experiment or dataset is another board: the question no longer applies.
+  useEffect(() => setPendingRerun(undefined), [experimentId, activeDatasetId]);
+  const { startRerun, isRerunStarted } = useRerunChain({ experimentId, setIsChaining, execute });
   // The menu is still open as its item is chosen: its button is where focus belongs after.
   const openerOf = () => document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')?.id;
 
@@ -264,7 +278,7 @@ const useRerunFailed = ({
     const pending = pendingRerun;
     setPendingRerun(undefined);
     // A second confirm in the same task would read the board the first one already cleared.
-    if (!pending || startedChain.current) return;
+    if (!pending || isRerunStarted()) return;
     const { plan } = pending;
     const now = planOf(plan.scope);
     if (now.rowCount === plan.rowCount && JSON.stringify(now.runs) === JSON.stringify(plan.runs)) {
