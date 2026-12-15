@@ -28,13 +28,13 @@ import {
 } from "../../step/migration-step.ts";
 import type { UpgradeReadHint } from "../run-hint.ts";
 import type { UpgradeRunPhase } from "../run-phases.ts";
-import type { UpgradeOutcome } from "../upgrade-outcome.ts";
 import { UpgradeRunnerRepository } from "../runner-ledger.repository.ts";
 import type {
   SchemaTargetReport,
   UpgradeReconciler,
   UpgradeSchemaApplier,
 } from "../schema-applier.ts";
+import type { UpgradeOutcome } from "../upgrade-outcome.ts";
 import { createUpgradeRunner, type UpgradeRunnerOptions } from "../upgrade-runner.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
