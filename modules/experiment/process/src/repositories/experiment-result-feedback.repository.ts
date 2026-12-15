@@ -40,4 +40,8 @@ export abstract class ExperimentResultFeedbackRepository {
   }): Promise<ResultFeedbackRow[]>;
   /** Deletes every verdict given on these traces (ADR-217). */
   abstract deleteOfTraces(input: { projectId: string; traceIds: readonly string[] }): Promise<void>;
+  /** Deletes every verdict given in this project. */
+  abstract deleteOfProject(input: { projectId: string }): Promise<void>;
+  /** Takes this person's name off their verdicts in every project; the verdicts stay. */
+  abstract forgetAuthor(input: { userId: string }): Promise<void>;
 }

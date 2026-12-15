@@ -55,7 +55,6 @@ type GdprUserDataEraseDatabase = {
   batchEvaluation: Delegate<"batchEvaluation", "deleteMany">;
   monitor: Delegate<"monitor", "deleteMany">;
   experiment: Delegate<"experiment", "deleteMany">;
-  experimentResultFeedback: Delegate<"experimentResultFeedback", "updateMany" | "deleteMany">;
   datasetRecord: Delegate<"datasetRecord", "deleteMany">;
   dataset: Delegate<"dataset", "deleteMany">;
   customGraph: Delegate<"customGraph", "deleteMany">;
@@ -213,7 +212,6 @@ export class PrismaGdprUserDataEraseRepository implements GdprUserDataEraseRepos
     await this.database.$transaction(
       async (tx) => {
         await tx.annotation.updateMany({ where: { userId }, data: { userId: null } });
-        await tx.experimentResultFeedback.updateMany({ where: { userId }, data: { userId: null } });
         await tx.shareLink.updateMany({ where: { userId }, data: { userId: null } });
         await tx.workflow.updateMany({
           where: { publishedById: userId },
@@ -256,9 +254,6 @@ export class PrismaGdprUserDataEraseRepository implements GdprUserDataEraseRepos
           await tx.batchEvaluation.deleteMany({ where: { projectId: { in: projectIds } } });
           await tx.monitor.deleteMany({ where: { projectId: { in: projectIds } } });
           await tx.experiment.deleteMany({ where: { projectId: { in: projectIds } } });
-          await tx.experimentResultFeedback.deleteMany({
-            where: { projectId: { in: projectIds } },
-          });
 
           const queueIds = (
             await tx.annotationQueue.findMany({
@@ -339,6 +334,7 @@ export class PrismaGdprUserDataEraseRepository implements GdprUserDataEraseRepos
                 occurredAt,
                 organizationIds,
                 fullSeatOrganizationIds,
+                erasedProjectIds: projectIds,
               },
             },
           ],

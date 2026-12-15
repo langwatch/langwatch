@@ -10,6 +10,7 @@ import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaQueryGuard,
+  PrismaTenancyGuardService,
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
@@ -24,7 +25,10 @@ import {
   storedByLiveRun,
 } from "../../__tests__/support/carry-over-cell.ts";
 import { getResultKey } from "../../rules/experiment-result-feedback-key.rules.ts";
-import { PrismaExperimentResultFeedbackRepository } from "../prisma/prisma.experiment-result-feedback.repository.ts";
+import {
+  FEEDBACK_ERASURE_BATCH,
+  PrismaExperimentResultFeedbackRepository,
+} from "../prisma/prisma.experiment-result-feedback.repository.ts";
 
 class AllowTestQueries extends PrismaQueryGuard {
   execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
@@ -36,6 +40,13 @@ const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATAB
 const connection = databaseUrl
   ? PrismaConnectionService.create({
       guard: new AllowTestQueries(),
+      logger: createLogger("experiment-result-feedback-integration"),
+    }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }))
+  : null;
+/** Guarded as a worker's own client, since an erasure runs across projects. */
+const guarded = databaseUrl
+  ? PrismaConnectionService.create({
+      guard: PrismaTenancyGuardService.create(),
       logger: createLogger("experiment-result-feedback-integration"),
     }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }))
   : null;
@@ -116,6 +127,7 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
       }
     } finally {
       await connection?.closeOnce();
+      await guarded?.closeOnce();
     }
   });
 
@@ -190,6 +202,38 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
       "v1:b",
       "v1:c",
     ]);
+  });
+
+  /** @scenario "An erasure in Postgres reaches every row and no other person's or project's" */
+  it("takes a person off every verdict, then deletes one project's, under the guard", async () => {
+    if (!guarded) throw new Error("DATABASE_URL is required for result feedback tests");
+    const repository = PrismaExperimentResultFeedbackRepository.create({ prisma: guarded.client });
+    const ana = `ana-${namespace}`;
+    const many = FEEDBACK_ERASURE_BATCH + 5;
+    await database().experimentResultFeedback.createMany({
+      data: [
+        ...Array.from({ length: many }, (_, index) =>
+          write({ resultKey: `v1:${index}`, userId: ana, comment: "Too curt" }),
+        ),
+        write({ resultKey: "v1:other", projectId: otherProjectId, userId: ana }),
+        write({ resultKey: "v1:ben", userId: "user_ben" }),
+      ],
+    });
+    const count = (where: Parameters<PrismaClient["experimentResultFeedback"]["count"]>[0]) =>
+      database().experimentResultFeedback.count(where);
+
+    await repository.forgetAuthor({ userId: ana });
+    await repository.forgetAuthor({ userId: ana });
+
+    expect(await count({ where: { userId: ana } })).toBe(0);
+    expect(await count({ where: { projectId, userId: null, comment: "Too curt" } })).toBe(many);
+    expect(await count({ where: { projectId, userId: "user_ben" } })).toBe(1);
+
+    await repository.deleteOfProject({ projectId });
+    await repository.deleteOfProject({ projectId });
+
+    expect(await count({ where: { projectId } })).toBe(0);
+    expect(await count({ where: { projectId: otherProjectId } })).toBe(1);
   });
 
   /** @scenario "The key survives a real carry-over through the saved board" */

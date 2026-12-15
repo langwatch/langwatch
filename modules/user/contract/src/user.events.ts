@@ -65,11 +65,14 @@ export type UserCreatedEventData = z.infer<typeof userCreatedEventDataSchema>;
  * `organizationIds` names the organisations whose seat the erasure took; sole-owned ones went
  * with it and are not named. Optional: facts recorded before 2026-10-09 carry none.
  * `fullSeatOrganizationIds` is the subset where the person held a full seat; absent on older facts.
+ * `erasedProjectIds` names the projects deleted with the account, so each module deletes its own
+ * rows in them (§9.1); absent on facts recorded before 2026-12-15.
  */
 const userErasedEventDataSchemaDefinition = z.object({
   ...userLifecycleEventDataSchema.shape,
   organizationIds: z.array(z.string().min(1)).optional(),
   fullSeatOrganizationIds: z.array(z.string().min(1)).optional(),
+  erasedProjectIds: z.array(z.string().min(1)).optional(),
 });
 export interface UserErasedEventDataSchema extends Named<
   typeof userErasedEventDataSchemaDefinition

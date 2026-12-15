@@ -69,8 +69,13 @@ export class MemoryExperimentResultFeedbackRepository extends ExperimentResultFe
     }
   }
 
-  /** What the user module does when an account is erased: the verdicts stay, the author goes. */
-  eraseAuthor(userId: string): void {
+  async deleteOfProject({ projectId }: { projectId: string }): Promise<void> {
+    for (const [id, row] of this.#rows) {
+      if (row.projectId === projectId) this.#rows.delete(id);
+    }
+  }
+
+  async forgetAuthor({ userId }: { userId: string }): Promise<void> {
     for (const [id, row] of this.#rows) {
       if (row.userId === userId) this.#rows.set(id, { ...row, userId: null });
     }

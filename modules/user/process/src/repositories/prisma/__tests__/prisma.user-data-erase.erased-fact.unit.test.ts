@@ -11,15 +11,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import { PrismaGdprUserDataEraseRepository } from "../prisma.user-data-erase.repository.ts";
 
-/** The erase transaction's writes, for a user who owns nothing, recorded in the order seen. */
+/** The erase transaction's writes, recorded in the order seen. */
 function databaseRecording({ failOn }: { failOn?: string } = {}) {
   const writes: string[] = [];
   const outboxRows: unknown[] = [];
   const erasureRows: unknown[] = [];
-  const arguments_: Record<string, unknown> = {};
   const write = (name: string) =>
-    vi.fn(async (args?: unknown) => {
-      arguments_[name] = args;
+    vi.fn(async () => {
       if (failOn === name) throw new Error(`${name} unavailable`);
       writes.push(name);
       return { count: 0 };
@@ -34,21 +32,55 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
   });
   const state = { committed: false };
   const client: PrismaClient = prismaDouble({
-    annotation: { updateMany: write("annotation.updateMany") },
-    experimentResultFeedback: { updateMany: write("experimentResultFeedback.updateMany") },
-    shareLink: { updateMany: write("shareLink.updateMany") },
-    workflow: { updateMany: write("workflow.updateMany") },
+    annotation: {
+      updateMany: write("annotation.updateMany"),
+      deleteMany: write("annotation.deleteMany"),
+    },
+    shareLink: {
+      updateMany: write("shareLink.updateMany"),
+      deleteMany: write("shareLink.deleteMany"),
+    },
+    workflow: {
+      updateMany: write("workflow.updateMany"),
+      deleteMany: write("workflow.deleteMany"),
+    },
     workflowVersion: { deleteMany: write("workflowVersion.deleteMany") },
-    llmPromptConfigVersion: { updateMany: write("llmPromptConfigVersion.updateMany") },
-    annotationQueueItem: { updateMany: write("annotationQueueItem.updateMany") },
+    llmPromptConfigVersion: {
+      updateMany: write("llmPromptConfigVersion.updateMany"),
+      deleteMany: write("llmPromptConfigVersion.deleteMany"),
+    },
+    annotationQueueItem: {
+      updateMany: write("annotationQueueItem.updateMany"),
+      deleteMany: write("annotationQueueItem.deleteMany"),
+    },
     auditLog: { updateMany: write("auditLog.updateMany") },
     annotationQueueMembers: { deleteMany: write("annotationQueueMembers.deleteMany") },
     dashboardsV2: {
       findMany: async () => [],
       updateMany: write("dashboardsV2.updateMany"),
+      deleteMany: write("dashboardsV2.deleteMany"),
     },
     dashboardFavourite: { deleteMany: write("dashboardFavourite.deleteMany") },
-    dashboard: { updateMany: write("dashboard.updateMany") },
+    dashboard: {
+      updateMany: write("dashboard.updateMany"),
+      deleteMany: write("dashboard.deleteMany"),
+    },
+    // The tables an erase that owns a project also clears.
+    llmPromptConfig: { findMany: async () => [], deleteMany: write("llmPromptConfig.deleteMany") },
+    annotationQueue: { findMany: async () => [], deleteMany: write("annotationQueue.deleteMany") },
+    batchEvaluation: { deleteMany: write("batchEvaluation.deleteMany") },
+    monitor: { deleteMany: write("monitor.deleteMany") },
+    experiment: { deleteMany: write("experiment.deleteMany") },
+    annotationQueueScores: { deleteMany: write("annotationQueueScores.deleteMany") },
+    datasetRecord: { deleteMany: write("datasetRecord.deleteMany") },
+    dataset: { deleteMany: write("dataset.deleteMany") },
+    customGraph: { deleteMany: write("customGraph.deleteMany") },
+    dashboardWidget: { deleteMany: write("dashboardWidget.deleteMany") },
+    trigger: { deleteMany: write("trigger.deleteMany") },
+    topic: { deleteMany: write("topic.deleteMany") },
+    cost: { deleteMany: write("cost.deleteMany") },
+    modelProviderScope: { deleteMany: write("modelProviderScope.deleteMany") },
+    project: { deleteMany: write("project.deleteMany") },
     teamUser: { deleteMany: write("teamUser.deleteMany") },
     organizationUser: {
       deleteMany: write("organizationUser.deleteMany"),
@@ -78,111 +110,13 @@ function databaseRecording({ failOn }: { failOn?: string } = {}) {
     }),
   });
   const repository = PrismaGdprUserDataEraseRepository.create({ database: client });
-  return { repository, writes, state, outboxRows, erasureRows, arguments_ };
+  return { repository, writes, state, outboxRows, erasureRows };
 }
 
 const ACCOUNT_CREATED_AT = new Date("2024-01-01T00:00:00Z");
 const ERASE = { userId: "user-1", projectIds: [], soleOwnedTeamIds: [], soleOwnedOrgIds: [] };
 
 describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
-  /** @scenario "Erasing a user keeps the verdicts they gave on stored outputs, without their name" */
-  it("detaches the author from the person's feedback before the user row goes", async () => {
-    const { repository, writes, arguments_ } = databaseRecording();
-
-    await repository.eraseUserAndOwnedResources(ERASE);
-
-    expect(arguments_["experimentResultFeedback.updateMany"]).toEqual({
-      where: { userId: "user-1" },
-      data: { userId: null },
-    });
-    expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeGreaterThanOrEqual(0);
-    expect(writes.indexOf("experimentResultFeedback.updateMany")).toBeLessThan(
-      writes.indexOf("user.delete"),
-    );
-  });
-
-  /** @scenario "Erasing a user keeps the verdicts they gave on stored outputs, without their name" */
-  it("deletes the feedback of the projects the user owned, by project", async () => {
-    const calls: { model: string; method: string; args: unknown }[] = [];
-    // Exactly the tables an erase that owns a project touches: any other call throws by name.
-    const touched: Record<string, string[]> = {
-      annotation: ["updateMany", "deleteMany"],
-      experimentResultFeedback: ["updateMany", "deleteMany"],
-      shareLink: ["updateMany", "deleteMany"],
-      workflow: ["updateMany", "deleteMany"],
-      workflowVersion: ["deleteMany"],
-      llmPromptConfigVersion: ["updateMany", "deleteMany"],
-      llmPromptConfig: ["findMany", "deleteMany"],
-      annotationQueueItem: ["updateMany", "deleteMany"],
-      annotationQueueScores: ["deleteMany"],
-      annotationQueueMembers: ["deleteMany"],
-      annotationQueue: ["findMany", "deleteMany"],
-      auditLog: ["updateMany"],
-      dashboardsV2: ["findMany", "updateMany", "deleteMany"],
-      dashboardWidget: ["deleteMany"],
-      dashboardFavourite: ["deleteMany"],
-      customGraph: ["deleteMany"],
-      dashboard: ["updateMany", "deleteMany"],
-      batchEvaluation: ["deleteMany"],
-      monitor: ["deleteMany"],
-      experiment: ["deleteMany"],
-      datasetRecord: ["deleteMany"],
-      dataset: ["deleteMany"],
-      trigger: ["deleteMany"],
-      topic: ["deleteMany"],
-      cost: ["deleteMany"],
-      modelProviderScope: ["deleteMany"],
-      project: ["deleteMany"],
-      teamUser: ["deleteMany"],
-      organizationUser: ["findMany", "deleteMany"],
-      roleBinding: ["findMany"],
-      customRole: ["findMany"],
-      account: ["deleteMany"],
-      session: ["deleteMany"],
-    };
-    const delegates = Object.fromEntries(
-      Object.entries(touched).map(([model, methods]) => [
-        model,
-        Object.fromEntries(
-          methods.map((method) => [
-            method,
-            async (args?: unknown) => {
-              calls.push({ model, method, args });
-              return method === "findMany" ? [] : { count: 0 };
-            },
-          ]),
-        ),
-      ]),
-    );
-    const client: PrismaClient = prismaDouble({
-      ...delegates,
-      user: { delete: vi.fn(async () => ({ createdAt: ACCOUNT_CREATED_AT })) },
-      userErasure: { create: vi.fn(async (args: { data: unknown }) => args.data) },
-      processManagerOutbox: {
-        createMany: vi.fn(async () => ({ count: 1 })),
-        findMany: vi.fn(async () => []),
-      },
-      $transaction: vi.fn(async (callback: (prisma: PrismaClient) => Promise<unknown>) =>
-        callback(client),
-      ),
-    } as Parameters<typeof prismaDouble>[0]);
-    const repository = PrismaGdprUserDataEraseRepository.create({ database: client });
-
-    await repository.eraseUserAndOwnedResources({ ...ERASE, projectIds: ["project_1"] });
-
-    expect(
-      calls.filter(
-        (call) => call.model === "experimentResultFeedback" && call.method === "deleteMany",
-      ),
-    ).toEqual([
-      {
-        model: "experimentResultFeedback",
-        method: "deleteMany",
-        args: { where: { projectId: { in: ["project_1"] } } },
-      },
-    ]);
-  });
-
   /** @scenario "An erasure records user's erased fact with the erase" */
   it("appends the erased fact in the erase's transaction, after the user row goes", async () => {
     const { repository, writes, state, outboxRows } = databaseRecording();
@@ -192,6 +126,15 @@ describe("PrismaGdprUserDataEraseRepository's erased fact", () => {
     expect(writes.slice(-3)).toEqual(["user.delete", "userErasure.create", "outbox:user-1:erased"]);
     expect(state.committed).toBe(true);
     expect(JSON.stringify(outboxRows)).toContain('"organizationIds":["org_shared"]');
+  });
+
+  /** @scenario "The erased fact names the projects deleted with the account" */
+  it("names the projects it deleted, so their data's owners can delete theirs", async () => {
+    const { repository, outboxRows } = databaseRecording();
+
+    await repository.eraseUserAndOwnedResources({ ...ERASE, projectIds: ["project_1"] });
+
+    expect(JSON.stringify(outboxRows)).toContain('"erasedProjectIds":["project_1"]');
   });
 
   /** @scenario "An erased first account leaves no account first-created" */

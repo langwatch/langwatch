@@ -9,7 +9,7 @@ import {
   USER_AGGREGATE_TYPE,
   USER_LIFECYCLE_PIPELINE_NAME,
   userCreatedEventDataSchema,
-  userLifecycleEventDataSchema,
+  userErasedEventDataSchema,
   userRegisteredEventDataSchema,
 } from "@langwatch/user-contract";
 
@@ -79,7 +79,7 @@ function lifecycleCommands(facts: UserFactsDeps) {
         .intent(USER_FACTS_RECORD_REGISTERED_INTENT, userRegisteredEventDataSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_REGISTERED_INTENT, data }),
         )
-        .intent(USER_FACTS_RECORD_ERASED_INTENT, userLifecycleEventDataSchema, (data) =>
+        .intent(USER_FACTS_RECORD_ERASED_INTENT, userErasedEventDataSchema, (data) =>
           facts.record({ type: USER_FACTS_RECORD_ERASED_INTENT, data }),
         )
         .intent(

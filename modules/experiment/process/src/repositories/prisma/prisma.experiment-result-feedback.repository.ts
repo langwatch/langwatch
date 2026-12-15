@@ -1,4 +1,4 @@
-import { PrismaRepository } from "@langwatch/prisma-client";
+import { PrismaRepository, skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import type {
@@ -8,7 +8,13 @@ import type {
 } from "../experiment-result-feedback.repository.ts";
 
 /** Only the table this repository owns, so composition names the slice it needs. */
-export type ExperimentResultFeedbackDatabase = Pick<PrismaClient, "experimentResultFeedback">;
+export type ExperimentResultFeedbackDatabase = Pick<
+  PrismaClient,
+  "experimentResultFeedback" | "$executeRaw"
+>;
+
+/** How many rows one erasure statement changes, so no statement holds a large lock. */
+export const FEEDBACK_ERASURE_BATCH = 1000;
 
 type StoredFeedback = Omit<ResultFeedbackRow, "verdict" | "createdAt" | "updatedAt"> & {
   verdict: string;
@@ -81,4 +87,33 @@ export class PrismaExperimentResultFeedbackRepository
       where: { projectId: input.projectId, traceId: { in: [...input.traceIds] } },
     });
   }
+
+  async deleteOfProject({ projectId }: { projectId: string }): Promise<void> {
+    await untilNoneLeft(async () => {
+      const { count } = await this.prisma.experimentResultFeedback.deleteMany({
+        where: { projectId },
+        limit: FEEDBACK_ERASURE_BATCH,
+      });
+      return count;
+    });
+  }
+
+  async forgetAuthor({ userId }: { userId: string }): Promise<void> {
+    await untilNoneLeft(
+      () => this.prisma.$executeRaw`${skipTenantCheck({
+        // An erased person's name goes from their verdicts in every project.
+        SKIP_TENANT_CHECK: true,
+      })}
+        UPDATE "ExperimentResultFeedback" SET "userId" = NULL
+         WHERE "id" IN (
+           SELECT "id" FROM "ExperimentResultFeedback"
+            WHERE "userId" = ${userId} LIMIT ${FEEDBACK_ERASURE_BATCH}
+         )`,
+    );
+  }
+}
+
+/** Repeats a batch until it changes nothing; a retry after a failure goes on from what is left. */
+async function untilNoneLeft(batch: () => Promise<number>): Promise<void> {
+  while ((await batch()) > 0);
 }

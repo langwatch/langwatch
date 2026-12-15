@@ -131,6 +131,20 @@ export class ExperimentResultFeedbackService {
     };
   }
 
+  /**
+   * Experiment's part of an account's erasure (§9.1): the verdicts in the projects deleted with it
+   * go, and the rest stay without the person's name. Safe to repeat.
+   */
+  async forgetUser({
+    userId,
+    erasedProjectIds,
+  }: Readonly<{ userId: string; erasedProjectIds: readonly string[] }>): Promise<void> {
+    for (const projectId of erasedProjectIds) {
+      await this.options.feedback.deleteOfProject({ projectId });
+    }
+    await this.options.feedback.forgetAuthor({ userId });
+  }
+
   /** The verdicts a run still holds, for the experiment a slug or an id names (the REST read). */
   async listBySlug(
     input: Readonly<{ projectId: string; slug: string; runId: string }>,

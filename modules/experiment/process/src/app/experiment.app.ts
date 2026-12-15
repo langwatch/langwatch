@@ -286,6 +286,13 @@ export class ExperimentModule implements ExperimentApi {
     const targetNames = ExperimentWorkbenchTargetNamesService.create();
     const entities = ExperimentTargetEntityNamesService.create({ agents, evaluators });
     const runLookup = ExperimentFindOrCreateService.create(experiments);
+    const resultFeedback = ExperimentResultFeedbackService.create({
+      feedback: repositories.resultFeedback,
+      runs: repositories.runHistory,
+      experiments,
+      people: repositories.people,
+      newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
+    });
 
     return new ExperimentModule({
       traceErasure: ExperimentTraceErasureService.create({
@@ -306,7 +313,12 @@ export class ExperimentModule implements ExperimentApi {
       workflowAuthoring: ExperimentWorkflowAuthoringService.create(workflows),
       workflowEvaluations: runs.workflowEvaluations,
       workbenchObserver: ExperimentWorkbenchObserverService.create({ logger, senders }),
-      lifecycle: { pipeline: buildExperimentLifecyclePipeline(), senders },
+      lifecycle: {
+        pipeline: buildExperimentLifecyclePipeline({
+          forgetUser: (input) => resultFeedback.forgetUser(input),
+        }),
+        senders,
+      },
       runProcessing: runs.processing,
       batchLog: ExperimentBatchLogService.create({
         runLookup,
@@ -322,13 +334,7 @@ export class ExperimentModule implements ExperimentApi {
         experiments,
         evaluation: dependencies.evaluation,
       }),
-      resultFeedback: ExperimentResultFeedbackService.create({
-        feedback: repositories.resultFeedback,
-        runs: repositories.runHistory,
-        experiments,
-        people: repositories.people,
-        newId: () => generate(KSUID_RESOURCES.EXPERIMENT_RESULT_FEEDBACK).toString(),
-      }),
+      resultFeedback,
     });
   }
 

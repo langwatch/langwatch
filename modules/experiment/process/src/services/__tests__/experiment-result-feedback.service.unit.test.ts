@@ -343,7 +343,7 @@ describe("ExperimentResultFeedbackService", () => {
     const { service, feedback } = await build({ run_1: [cell()] });
     await rate(service, ANA);
 
-    feedback.eraseAuthor(ANA.id);
+    await service.forgetUser({ userId: ANA.id, erasedProjectIds: [] });
     const { entries } = await list(service);
 
     expect(entries).toHaveLength(1);

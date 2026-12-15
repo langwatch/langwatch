@@ -1369,11 +1369,12 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `experiment_lifecycle` (aggregate `experiment_lifecycle`)
 
-Declared at `src/eventing/experiment-lifecycle.pipeline.ts:30`. Events: `experimentRanEventSchema`.
+Declared at `src/eventing/experiment-lifecycle.pipeline.ts:43`. Events: `experimentRanEventSchema`.
 
-| Kind    | Name                  | Handles | Declared at                                        |
-| ------- | --------------------- | ------- | -------------------------------------------------- |
-| command | `recordExperimentRan` | –       | `src/eventing/experiment-lifecycle.pipeline.ts:35` |
+| Kind            | Name                   | Handles                                            | Declared at                                        |
+| --------------- | ---------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| command         | `recordExperimentRan`  | –                                                  | `src/eventing/experiment-lifecycle.pipeline.ts:48` |
+| peer subscriber | `experimentUserErased` | `lw.user.erased` from [user](../../user/README.md) | `src/eventing/experiment-lifecycle.pipeline.ts:49` |
 
 ### Pipeline `experiment_run_processing` (aggregate `experiment_run`)
 

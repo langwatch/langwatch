@@ -140,6 +140,33 @@ Feature: People rate a stored output with a thumb and a comment
     When a run's feedback is listed
     Then the run's cells are not read
 
+  # Experiment deletes and rewrites its own rows when user records an account erased (§9.1).
+  @unit
+  Scenario: An erased person's verdicts stay without their name
+    Given verdicts by two people in two projects
+    When user records one of them erased, and the fact is delivered twice
+    Then that person's verdicts keep their comment and lose the author
+    And the other person's verdicts are untouched
+
+  @unit
+  Scenario: Verdicts in a project erased with its owner are deleted
+    Given verdicts by two people in a project that is erased and in one that is not
+    When user records the owner erased and names the project deleted with the account
+    Then no verdict is left in the erased project, whoever gave it
+    And the other project keeps its verdicts
+
+  @unit
+  Scenario: An erasure of many verdicts works in batches until none is left
+    Given more verdicts than one statement changes
+    When the person or the project is erased
+    Then batches repeat until a batch changes nothing
+
+  @integration
+  Scenario: An erasure in Postgres reaches every row and no other person's or project's
+    Given more verdicts than one batch by one person, and another person's beside them
+    When the person is erased, and then one project, through the tenancy guard
+    Then only their author is cleared, and only that project's verdicts are deleted
+
   @unit
   Scenario: An erased author's verdict lists without a name
     Given a verdict whose author was erased
