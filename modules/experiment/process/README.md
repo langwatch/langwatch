@@ -1326,16 +1326,16 @@ interface Input {
 // Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:305)
 
 // experiments.listResultFeedback
-// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:464
+// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:469
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:520
+type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:525
 
 // experiments.setResultFeedback
-// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:440
+// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:445
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1346,10 +1346,10 @@ interface Input {
   verdict: "up" | "down";
   comment?: string;
 }
-type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:531
+type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:536
 
 // experiments.removeResultFeedback
-// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:452
+// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:457
 interface Input {
   projectId: string;
   experimentId: string;
