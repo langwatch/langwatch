@@ -32,7 +32,8 @@ export type FailedCreditPayment = Readonly<{
 /**
  * The one email when a credits bank payment fails after checkout (ADR-250 decision 14): to the
  * buyer, the admins and the Billing members, as the payment recovery mail goes. The claim is taken
- * before sending, so a redelivered webhook sends nothing; a refused address is logged.
+ * after the recipients are read and before sending: a failed lookup leaves no claim, so Stripe's
+ * retry still emails, and a redelivery after the claim sends nothing; a refused address is logged.
  */
 export class CreditPaymentFailedNoticeService {
   private constructor(private readonly options: CreditPaymentFailedNoticeOptions) {}
@@ -45,9 +46,9 @@ export class CreditPaymentFailedNoticeService {
     const { checkout, stripeCheckoutSessionId } = failed;
     const { organizationId } = checkout;
     const { notices, now = nowInstant } = this.options;
+    const { organizationName, recipients } = await this.#recipientsOf(checkout);
     const claimed = await notices.claim({ organizationId, stripeCheckoutSessionId, at: now() });
     if (!claimed) return;
-    const { organizationName, recipients } = await this.#recipientsOf(checkout);
     const email = {
       organizationName,
       amount: amountOf(failed),
