@@ -2,16 +2,8 @@
  * The workbench's results view: which rows show and in what order once a run has results.
  * Lives in the table's own state, so it is never saved, never undone, and resets on reload.
  */
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { toaster } from "@langwatch/design-system/toaster";
+import { createContext, useContext, useDeferredValue, useEffect, useRef, useState } from "react";
 
 import {
   normaliseResultsView,
@@ -152,17 +144,12 @@ const useMenuSummary = ({
   evaluatorId?: string;
 }) => {
   const [openMenus, setOpenMenus] = useState(0);
-  const setMenuOpen = useCallback(
-    (open: boolean) => setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1))),
-    [],
-  );
-  const summary = useMemo(
-    () =>
-      openMenus > 0
-        ? summariseResults({ targets, evaluators, results, rowCount, targetId, evaluatorId })
-        : EMPTY_SUMMARY,
-    [openMenus, targets, evaluators, results, rowCount, targetId, evaluatorId],
-  );
+  const setMenuOpen = (open: boolean) =>
+    setOpenMenus((count) => Math.max(0, count + (open ? 1 : -1)));
+  const summary =
+    openMenus > 0
+      ? summariseResults({ targets, evaluators, results, rowCount, targetId, evaluatorId })
+      : EMPTY_SUMMARY;
   return { summary, setMenuOpen };
 };
 
@@ -199,19 +186,21 @@ const useStoredView = ({
   if (stored.datasetId !== activeDatasetId) {
     setStored({ datasetId: activeDatasetId, view: DEFAULT_RESULTS_VIEW });
   }
-  const view = useMemo(
-    () => normaliseResultsView({ view: stored.view, targets, evaluators }),
-    [stored, targets, evaluators],
-  );
-  const setView = useCallback(
-    (next: ResultsView) => {
-      setStored({ datasetId: activeDatasetId, view: next });
-      onViewChange?.();
-    },
-    [activeDatasetId, onViewChange],
-  );
-  const clearView = useCallback(() => setView(DEFAULT_RESULTS_VIEW), [setView]);
+  const view = normaliseResultsView({ view: stored.view, targets, evaluators });
+  const setView = (next: ResultsView) => {
+    setStored({ datasetId: activeDatasetId, view: next });
+    onViewChange?.();
+  };
+  const clearView = () => setView(DEFAULT_RESULTS_VIEW);
   return { view, setView, clearView };
+};
+
+/** The board a rerun is planned from, read when asked for, so streamed results are no input. */
+const planOf = (scope: RerunScope): { runs: FailedRowRun[]; rowCount: number } => {
+  const { targets, evaluators, results, activeDatasetId, getRowCount } =
+    useEvaluationsV3Store.getState();
+  const rowCount = getRowCount(activeDatasetId);
+  return { runs: failedRowRuns({ targets, evaluators, results, rowCount, ...scope }), rowCount };
 };
 
 /** Reruns the failed rows of a scope over the whole dataset, then reports what changed. */
@@ -219,61 +208,68 @@ const useRerunFailed = ({
   activeDatasetId,
   setIsChaining,
   execute,
-  targets,
-  evaluators,
-  results,
-  rowCount,
 }: {
   activeDatasetId: string;
   setIsChaining: (isChaining: boolean) => void;
   execute: ExecuteFailedRows;
-  targets: TargetConfig[];
-  evaluators: EvaluatorConfig[];
-  results: EvaluationResults;
-  rowCount: number;
 }) => {
   // Every run of a chain calls the latest `execute`, so it sends what the board holds by then.
   const executeRef = useRef(execute);
-  executeRef.current = execute;
+  useEffect(() => {
+    executeRef.current = execute;
+  });
+  const isStarted = useRef(false);
   const [pendingRerun, setPendingRerun] = useState<PendingRerun>();
   const experimentId = useEvaluationsV3Store((state) => state.experimentId);
   // Another experiment or dataset is another board: the question no longer applies.
   useEffect(() => setPendingRerun(undefined), [experimentId, activeDatasetId]);
-  const startRerun = useCallback(
-    ({ runs, evaluatorId }: { runs: FailedRowRun[]; evaluatorId?: string }) => {
-      // The chain counts as running between two of its runs too.
-      setIsChaining(true);
-      void runAndReport({ getExecute: () => executeRef.current, runs, evaluatorId }).finally(() =>
-        setIsChaining(false),
-      );
-    },
-    [setIsChaining],
-  );
+  const startRerun = ({ runs, evaluatorId }: { runs: FailedRowRun[]; evaluatorId?: string }) => {
+    // One chain at a time: a second confirm or click in the same task must not pay twice.
+    if (isStarted.current) return;
+    isStarted.current = true;
+    // The chain counts as running between two of its runs too.
+    setIsChaining(true);
+    void runAndReport({ getExecute: () => executeRef.current, runs, evaluatorId }).finally(() => {
+      isStarted.current = false;
+      setIsChaining(false);
+    });
+  };
+  // The menu is still open as its item is chosen: its button is where focus belongs after.
+  const openerOf = () => document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]')?.id;
 
-  const rerunFailed = useCallback(
-    (scope: RerunScope) => {
-      const runs = failedRowRuns({ targets, evaluators, results, rowCount, ...scope });
-      if (runs.length === 0) return;
-      const size = rerunSizeOf(runs);
-      if (size.cells <= RERUN_CONFIRM_ABOVE_CELLS) {
-        return startRerun({ runs, evaluatorId: scope.evaluatorId });
-      }
-      // The menu is still open as its item is chosen: its button is where focus belongs after.
-      const opener = document.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
-      setPendingRerun({ ...size, plan: { scope, runs, rowCount }, openerId: opener?.id });
-    },
-    [targets, evaluators, results, rowCount, startRerun],
-  );
-  const confirmRerun = useCallback(() => {
-    const plan = pendingRerun?.plan;
+  const rerunFailed = (scope: RerunScope) => {
+    const { runs, rowCount } = planOf(scope);
+    if (runs.length === 0) return;
+    const size = rerunSizeOf(runs);
+    if (size.cells <= RERUN_CONFIRM_ABOVE_CELLS) {
+      return startRerun({ runs, evaluatorId: scope.evaluatorId });
+    }
+    setPendingRerun({ ...size, plan: { scope, runs, rowCount }, openerId: openerOf() });
+  };
+  const confirmRerun = () => {
+    const pending = pendingRerun;
     setPendingRerun(undefined);
-    if (!plan) return;
-    // The dialog may have stood open while rows, targets or results moved: no stale plan.
-    const now = failedRowRuns({ targets, evaluators, results, rowCount, ...plan.scope });
-    if (rowCount !== plan.rowCount || JSON.stringify(now) !== JSON.stringify(plan.runs)) return;
-    startRerun({ runs: now, evaluatorId: plan.scope.evaluatorId });
-  }, [pendingRerun, targets, evaluators, results, rowCount, startRerun]);
-  const cancelRerun = useCallback(() => setPendingRerun(undefined), []);
+    if (!pending) return;
+    const { plan } = pending;
+    const now = planOf(plan.scope);
+    if (now.rowCount === plan.rowCount && JSON.stringify(now.runs) === JSON.stringify(plan.runs)) {
+      return startRerun({ runs: now.runs, evaluatorId: plan.scope.evaluatorId });
+    }
+    // The failures moved while the question stood open: say so, never run the old plan.
+    if (now.runs.length === 0) {
+      return void toaster.create({
+        title: "Nothing left to rerun",
+        description: "The failed rows changed while you were deciding.",
+        type: "info",
+      });
+    }
+    setPendingRerun({
+      ...rerunSizeOf(now.runs),
+      plan: { scope: plan.scope, runs: now.runs, rowCount: now.rowCount },
+      openerId: pending.openerId,
+    });
+  };
+  const cancelRerun = () => setPendingRerun(undefined);
   return { rerunFailed, pendingRerun, confirmRerun, cancelRerun };
 };
 
@@ -313,34 +309,24 @@ export const useResultsView = ({
   const isRunningAny =
     isRunning || (results.runningEvaluators?.size ?? 0) > 0 || isExecutionRunning || isChaining;
   const holdsRows = isRunningAny && isActive;
-  const hasResults = useMemo(
-    () => hasRunResults({ results }) || isRunning || isExecutionRunning,
-    [results, isRunning, isExecutionRunning],
-  );
+  const hasResults = hasRunResults({ results }) || isRunning || isExecutionRunning;
 
   const orderResults = useRunStartResults({
     results,
     freezes: holdsRows,
   });
-  const allRows = useMemo(
-    () => Array.from({ length: displayRowCount }, (_, i) => i),
-    [displayRowCount],
-  );
+  const allRows = Array.from({ length: displayRowCount }, (_, i) => i);
   // An inactive view keeps the same array across streamed results, so consumers do not re-render.
-  const visibleRows = useMemo(
-    () =>
-      isActive
-        ? visibleRowIndices({
-            view,
-            rowCount,
-            displayRowCount,
-            targets,
-            evaluators,
-            results: orderResults,
-          })
-        : allRows,
-    [isActive, view, rowCount, displayRowCount, targets, evaluators, orderResults, allRows],
-  );
+  const visibleRows = isActive
+    ? visibleRowIndices({
+        view,
+        rowCount,
+        displayRowCount,
+        targets,
+        evaluators,
+        results: orderResults,
+      })
+    : allRows;
 
   // Selection and the focused cell only point at shown rows: a new view or new rows prune them.
   useEffect(() => {
@@ -363,72 +349,36 @@ export const useResultsView = ({
     activeDatasetId,
     setIsChaining,
     execute,
-    targets,
-    evaluators,
-    results,
-    rowCount,
   });
 
-  const selectVisibleRows = useCallback(() => {
-    selectOnlyRows({ rowIndices: visibleRows });
-  }, [visibleRows]);
-  const selectionState = useCallback(
-    ({ selectedRows }: { selectedRows: Set<number> }) =>
-      selectionOf({ selectedRows, shownRows: isActive ? visibleRows : undefined, rowCount }),
-    [isActive, visibleRows, rowCount],
-  );
+  const selectVisibleRows = () => selectOnlyRows({ rowIndices: visibleRows });
+  const selectionState = ({ selectedRows }: { selectedRows: Set<number> }) =>
+    selectionOf({ selectedRows, shownRows: isActive ? visibleRows : undefined, rowCount });
 
-  return useMemo(
-    () => ({
-      view,
-      setView,
-      clearView,
-      isActive,
-      rowCount,
-      hasResults,
-      isRunning: isRunningAny,
-      targets,
-      evaluators,
-      visibleRows,
-      selectionState,
-      showCounts,
-      keyboardRowOrder: isActive ? visibleRows : undefined,
-      counts,
-      failedByTarget,
-      failedByEvaluator,
-      scoredEvaluatorIds,
-      scoredByTarget,
-      setMenuOpen,
-      rerunFailed,
-      pendingRerun,
-      confirmRerun,
-      cancelRerun,
-      selectVisibleRows,
-    }),
-    [
-      view,
-      setView,
-      clearView,
-      isActive,
-      rowCount,
-      hasResults,
-      isRunningAny,
-      targets,
-      evaluators,
-      visibleRows,
-      selectionState,
-      showCounts,
-      counts,
-      failedByTarget,
-      failedByEvaluator,
-      scoredEvaluatorIds,
-      scoredByTarget,
-      setMenuOpen,
-      rerunFailed,
-      pendingRerun,
-      confirmRerun,
-      cancelRerun,
-      selectVisibleRows,
-    ],
-  );
+  return {
+    view,
+    setView,
+    clearView,
+    isActive,
+    rowCount,
+    hasResults,
+    isRunning: isRunningAny,
+    targets,
+    evaluators,
+    visibleRows,
+    selectionState,
+    showCounts,
+    keyboardRowOrder: isActive ? visibleRows : undefined,
+    counts,
+    failedByTarget,
+    failedByEvaluator,
+    scoredEvaluatorIds,
+    scoredByTarget,
+    setMenuOpen,
+    rerunFailed,
+    pendingRerun,
+    confirmRerun,
+    cancelRerun,
+    selectVisibleRows,
+  };
 };

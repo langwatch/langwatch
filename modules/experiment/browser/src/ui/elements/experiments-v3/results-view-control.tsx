@@ -4,8 +4,8 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { Box, Button, HStack, IconButton, Text } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { disambiguateNames } from "@langwatch/experiment-contract";
-import { Check, ListFilter, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ListFilter, X } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useEvaluatorNames } from "../../../behavior/experiments-v3/use-evaluator-name.ts";
 import {
@@ -23,6 +23,8 @@ import {
   type ResultsSort,
 } from "../../../model/experiments-v3/results-view.ts";
 
+const ANY_TARGET = "any";
+
 const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
   all: "All rows",
   failed: "Failed",
@@ -32,11 +34,6 @@ const STATUS_LABEL: Record<ResultsStatusFilter, string> = {
 /** "LLM score" stays "LLM score" instead of "LLM score score". */
 export const scoreName = (name: string): string =>
   /\bscore$/i.test(name.trim()) ? name.trim() : `${name} score`;
-
-const sameSort = (a: ResultsSort, b: ResultsSort): boolean =>
-  a.type === b.type &&
-  (a.type !== "score" ||
-    (b.type === "score" && a.evaluatorId === b.evaluatorId && a.direction === b.direction));
 
 /** Display names: `graderName` for evaluators and evaluator targets, `targetName` for targets. */
 const useGraderNames = ({
@@ -169,27 +166,46 @@ const summaryParts = ({
 function MenuLine({
   value,
   label,
-  checked,
   testId,
   disabled,
   onSelect,
 }: {
   value: string;
   label: string;
-  checked?: boolean;
   testId: string;
   disabled?: boolean;
   onSelect: () => void;
 }) {
   return (
     <Menu.Item value={value} onClick={onSelect} disabled={disabled} data-testid={testId}>
-      <HStack gap={2} width="full">
-        <Text flex={1}>{label}</Text>
-        {checked && <Check size={14} />}
-      </HStack>
+      <Text flex={1}>{label}</Text>
     </Menu.Item>
   );
 }
+
+/** One titled choice of the menu: the design system's radio group, so the choice is announced. */
+function ChoiceGroup({
+  title,
+  value,
+  onValueChange,
+  children,
+}: {
+  title: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Menu.ItemGroup title={title}>
+      <Menu.RadioItemGroup value={value} onValueChange={(event) => onValueChange(event.value)}>
+        {children}
+      </Menu.RadioItemGroup>
+    </Menu.ItemGroup>
+  );
+}
+
+const sortKey = (sort: ResultsSort): string =>
+  sort.type === "score" ? `${sort.evaluatorId}-${sort.direction}` : sort.type;
 
 /**
  * The results filter: show all, failed or passed rows, narrow to a target or an evaluator, sort,
@@ -352,17 +368,20 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
     targetName: chosenTargetName,
     hasManyTargets: targetChoices.length > 1,
   });
-  const withSort = (sort: ResultsSort) => setView({ ...view, sort });
-  const sortLine = ({ sort, label, id }: { sort: ResultsSort; label: string; id: string }) => (
-    <MenuLine
-      key={id}
-      value={id}
-      label={label}
-      testId={`results-view-sort-${id}`}
-      checked={sameSort(view.sort, sort)}
-      onSelect={() => withSort(sort)}
-    />
-  );
+  const sortOptions: { sort: ResultsSort; label: string }[] = [
+    { sort: DEFAULT_RESULTS_VIEW.sort, label: "Dataset order" },
+    { sort: { type: "failures-first" }, label: "Failures first" },
+    ...scoredGraders.flatMap((id) =>
+      (["desc", "asc"] as const).map((direction) => ({
+        sort: { type: "score" as const, evaluatorId: id, direction },
+        label: `${scoreName(evaluatorName(id))}, ${direction === "desc" ? "high to low" : "low to high"}`,
+      })),
+    ),
+  ];
+  // The visible summary is the name too, so a screen reader hears that rows are hidden.
+  const triggerName = isActive
+    ? `Filter and sort results, ${summary.scope}${summary.detail.replaceAll(" · ", ", ")}`
+    : "Filter and sort results";
 
   return (
     <HStack
@@ -382,7 +401,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
         {/* No tooltip: it would overwrite the trigger's id, and the menu is placed by that id. */}
         <Menu.Trigger asChild>
           <Button
-            aria-label="Filter and sort results"
+            aria-label={triggerName}
             size="xs"
             variant={isActive ? "subtle" : "ghost"}
             color={isActive ? "fg" : "fg.muted"}
@@ -414,78 +433,77 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
           </Button>
         </Menu.Trigger>
         <Menu.Content minWidth="240px" maxWidth="calc(100vw - 16px)">
-          <Menu.ItemGroup title="Show">
+          <ChoiceGroup
+            title="Show"
+            value={view.evaluatorId === undefined ? view.status : ""}
+            onValueChange={(status) =>
+              setView({ ...view, status: status as ResultsStatusFilter, evaluatorId: undefined })
+            }
+          >
             {(["all", "failed", "passed"] as const).map((status) => (
-              <MenuLine
+              <Menu.RadioItem
                 key={status}
-                value={`status-${status}`}
-                label={`${STATUS_LABEL[status]} (${api.showCounts[status]})`}
-                testId={`results-view-status-${status}`}
-                checked={view.status === status && view.evaluatorId === undefined}
-                onSelect={() => setView({ ...view, status, evaluatorId: undefined })}
-              />
+                value={status}
+                data-testid={`results-view-status-${status}`}
+              >
+                {`${STATUS_LABEL[status]} (${api.showCounts[status]})`}
+              </Menu.RadioItem>
             ))}
-          </Menu.ItemGroup>
+          </ChoiceGroup>
           {targetChoices.length > 1 && (
-            <Menu.ItemGroup title="Target">
-              <MenuLine
-                value="target-any"
-                label="Any target"
-                testId="results-view-target-any"
-                checked={view.targetId === undefined}
-                onSelect={() =>
-                  setView({ ...view, targetId: undefined, sort: sortOnTarget({ api }) })
-                }
-              />
+            <ChoiceGroup
+              title="Target"
+              value={view.targetId ?? ANY_TARGET}
+              onValueChange={(id) => {
+                const targetId = id === ANY_TARGET ? undefined : id;
+                setView({ ...view, targetId, sort: sortOnTarget({ api, targetId }) });
+              }}
+            >
+              <Menu.RadioItem value={ANY_TARGET} data-testid="results-view-target-any">
+                Any target
+              </Menu.RadioItem>
               {targetChoices.map((target) => (
-                <MenuLine
+                <Menu.RadioItem
                   key={target.id}
-                  value={`target-${target.id}`}
-                  label={targetName(target.id)}
-                  testId={`results-view-target-${target.id}`}
-                  checked={view.targetId === target.id}
-                  onSelect={() =>
-                    setView({
-                      ...view,
-                      targetId: target.id,
-                      sort: sortOnTarget({ api, targetId: target.id }),
-                    })
-                  }
-                />
+                  value={target.id}
+                  data-testid={`results-view-target-${target.id}`}
+                >
+                  {targetName(target.id)}
+                </Menu.RadioItem>
               ))}
-            </Menu.ItemGroup>
+            </ChoiceGroup>
           )}
           {graders.length > 0 && (
-            <Menu.ItemGroup title="Evaluator">
+            <ChoiceGroup
+              title="Evaluator"
+              value={view.evaluatorId ?? ""}
+              onValueChange={(id) => setView({ ...view, status: "failed", evaluatorId: id })}
+            >
               {graders.map((id) => (
-                <MenuLine
-                  key={id}
-                  value={`evaluator-${id}`}
-                  label={`${evaluatorName(id)} failed (${api.failedByEvaluator[id] ?? 0})`}
-                  testId={`results-view-evaluator-${id}`}
-                  checked={view.evaluatorId === id}
-                  onSelect={() => setView({ ...view, status: "failed", evaluatorId: id })}
-                />
+                <Menu.RadioItem key={id} value={id} data-testid={`results-view-evaluator-${id}`}>
+                  {`${evaluatorName(id)} failed (${api.failedByEvaluator[id] ?? 0})`}
+                </Menu.RadioItem>
               ))}
-            </Menu.ItemGroup>
+            </ChoiceGroup>
           )}
-          <Menu.ItemGroup title="Sort">
-            {sortLine({ sort: DEFAULT_RESULTS_VIEW.sort, label: "Dataset order", id: "dataset" })}
-            {sortLine({
-              sort: { type: "failures-first" },
-              label: "Failures first",
-              id: "failures-first",
-            })}
-            {scoredGraders.flatMap((id) =>
-              (["desc", "asc"] as const).map((direction) =>
-                sortLine({
-                  sort: { type: "score", evaluatorId: id, direction },
-                  label: `${scoreName(evaluatorName(id))}, ${direction === "desc" ? "high to low" : "low to high"}`,
-                  id: `${id}-${direction}`,
-                }),
-              ),
-            )}
-          </Menu.ItemGroup>
+          <ChoiceGroup
+            title="Sort"
+            value={sortKey(view.sort)}
+            onValueChange={(key) => {
+              const chosen = sortOptions.find((option) => sortKey(option.sort) === key);
+              if (chosen) setView({ ...view, sort: chosen.sort });
+            }}
+          >
+            {sortOptions.map(({ sort, label }) => (
+              <Menu.RadioItem
+                key={sortKey(sort)}
+                value={sortKey(sort)}
+                data-testid={`results-view-sort-${sortKey(sort)}`}
+              >
+                {label}
+              </Menu.RadioItem>
+            ))}
+          </ChoiceGroup>
           {(counts.failed > 0 || isRunning) && (
             <>
               <Menu.Separator />

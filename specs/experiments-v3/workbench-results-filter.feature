@@ -215,7 +215,8 @@ Feature: Workbench results filter, sort and rerun failed
   Scenario: A large rerun is not run from a stale plan
     Given the rerun dialog is open
     When the failed rows or the number of rows change and I confirm
-    Then nothing is sent
+    Then nothing is sent from the old plan and the question is asked again with the new numbers
+    And if no failed row is left, a short message says so
 
   @integration
   Scenario: A switch of dataset closes the question
@@ -234,6 +235,29 @@ Feature: Workbench results filter, sort and rerun failed
     Given an evaluator filter is on and the rerun dialog is confirmed
     When the run is done
     Then the message counts the rows that pass for that evaluator
+
+  @integration
+  Scenario: Confirming twice starts one rerun
+    Given failed rows to rerun, with or without the question
+    When the rerun is confirmed or clicked twice in one task
+    Then one rerun starts and each paid call is made once
+
+  @integration
+  Scenario: The menu announces the choice that is on
+    Given a filter, a target and a sort are chosen
+    When I open the results filter
+    Then the chosen Show, Target and Sort entries are checked radio items
+
+  @integration
+  Scenario: The trigger's name includes the active filter
+    Given a filter is on
+    Then the trigger is named after the filter and its count
+
+  @unit
+  Scenario: The context value stays the same while results stream during a run
+    Given a view is on and a run is going
+    When results stream in
+    Then the results view value keeps its identity
 
   @integration
   Scenario: A switch of experiment closes the question

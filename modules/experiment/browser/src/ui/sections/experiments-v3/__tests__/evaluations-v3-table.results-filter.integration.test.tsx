@@ -748,6 +748,36 @@ describe("Workbench results filter", () => {
       expect(screen.getByTestId("results-view-summary")).toHaveTextContent(/Failed on .* · 2 of 8/);
     });
 
+    /** @scenario "The menu announces the choice that is on" */
+    it("exposes the chosen Show, Target and Sort entries as checked radio items", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-status-failed");
+      await choose(user, "results-view-target-target-a");
+      await choose(user, "results-view-sort-failures-first");
+      await openControl(user);
+
+      expect(await screen.findByRole("menuitemradio", { name: "Failed (2)" })).toBeChecked();
+      expect(screen.getByRole("menuitemradio", { name: "All rows (8)" })).not.toBeChecked();
+      expect(screen.getByRole("menuitemradio", { name: "wf agent (1)" })).toBeChecked();
+      expect(screen.getByRole("menuitemradio", { name: "wf agent (2)" })).not.toBeChecked();
+      expect(screen.getByRole("menuitemradio", { name: "Failures first" })).toBeChecked();
+      expect(screen.getByRole("menuitemradio", { name: "Dataset order" })).not.toBeChecked();
+    });
+
+    /** @scenario "The trigger's name includes the active filter" */
+    it("names the trigger after the active filter and its count", async () => {
+      const user = userEvent.setup();
+      renderTable();
+      expect(screen.getByRole("button", { name: "Filter and sort results" })).toBeInTheDocument();
+
+      await choose(user, "results-view-status-failed");
+
+      expect(
+        screen.getByRole("button", { name: /^Filter and sort results, Failed on .*, 2 of 8$/ }),
+      ).toBeInTheDocument();
+    });
+
     /** @scenario "The results menu lists no score sort when evaluators only pass or fail" */
     it("lists no score sort when evaluators only pass or fail", async () => {
       const user = userEvent.setup();
@@ -1140,7 +1170,7 @@ describe("Workbench results filter", () => {
   });
 
   describe("given many failed rows", () => {
-    const MANY = 40;
+    const MANY = 26;
     const bigSeed = ({
       failedCount,
       targetsFailing = 1,
@@ -1226,46 +1256,46 @@ describe("Workbench results filter", () => {
 
     /** @scenario "The dialog counts the cells the run would make" */
     it("counts cells over every target that failed, rows once", async () => {
-      bigSeed({ failedCount: 20, targetsFailing: 2 });
+      bigSeed({ failedCount: 14, targetsFailing: 2 });
       const user = userEvent.setup();
       renderTable();
 
       await choose(user, "results-view-rerun-failed");
 
-      expect(await screen.findByText("Rerun 20 failed rows?")).toBeInTheDocument();
+      expect(await screen.findByText("Rerun 14 failed rows?")).toBeInTheDocument();
       expect(
         screen.getByText(
-          "This reruns 40 results with all their evaluators, which may add to your model costs.",
+          "This reruns 28 results with all their evaluators, which may add to your model costs.",
         ),
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Rerun" }));
       await waitFor(() => expect(sse.requests).toHaveLength(1));
       const scope = sse.requests[0]?.scope as { targetIds: string[]; rowIndices: number[] };
-      expect(scope.targetIds.length * scope.rowIndices.length).toBe(40);
+      expect(scope.targetIds.length * scope.rowIndices.length).toBe(28);
     });
 
     /** @scenario "Cancelling a large rerun sends nothing" */
     it.each(["button", "escape"])("sends nothing when it is cancelled with %s", async (how) => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       if (how === "button") await user.click(screen.getByRole("button", { name: "Cancel" }));
       else await user.keyboard("{Escape}");
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Rerun 26 failed rows?")).toBeNull());
       expect(sse.requests).toHaveLength(0);
     });
 
     /** @scenario "A large rerun is not run from a stale plan" */
     it("does not run the old plan when the failed rows changed while it was open", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       act(() =>
         useEvaluationsV3Store.setState((state) => ({
@@ -1285,34 +1315,35 @@ describe("Workbench results filter", () => {
       );
       await user.click(screen.getByRole("button", { name: "Rerun" }));
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(await screen.findByText("Nothing left to rerun")).toBeInTheDocument();
+      expect(screen.queryByText("Rerun 26 failed rows?")).toBeNull();
       expect(sse.requests).toHaveLength(0);
     });
 
     /** @scenario "A switch of dataset closes the question" */
     it("closes the dialog when the dataset changes", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       useEvaluationsV3Store.setState((state) => ({
         datasets: [...state.datasets, { ...state.datasets[0]!, id: "other-data" }],
       }));
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       act(() => useEvaluationsV3Store.setState({ activeDatasetId: "other-data" }));
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Rerun 26 failed rows?")).toBeNull());
       expect(sse.requests).toHaveLength(0);
     });
 
     /** @scenario "A large rerun is not run from a stale plan" */
     it("does not run the old plan when a row was added while it was open", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       act(() =>
         useEvaluationsV3Store.setState((state) => {
@@ -1328,17 +1359,17 @@ describe("Workbench results filter", () => {
       );
       await user.click(screen.getByRole("button", { name: "Rerun" }));
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(await screen.findByText("Rerun 26 failed rows?")).toBeInTheDocument();
       expect(sse.requests).toHaveLength(0);
     });
 
     /** @scenario "Focus goes back to the control that opened the question" */
     it("returns focus to the filter control when it opened the question", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -1349,7 +1380,7 @@ describe("Workbench results filter", () => {
 
     /** @scenario "Focus goes back to the control that opened the question" */
     it("returns focus to the target header button when its menu opened the question", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       const headerButton = document.querySelector(
@@ -1357,7 +1388,7 @@ describe("Workbench results filter", () => {
       ) as HTMLElement;
       await user.click(headerButton);
       await user.click(await screen.findByTestId("target-rerun-failed-target-a"));
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       await user.click(screen.getByRole("button", { name: "Cancel" }));
 
@@ -1366,7 +1397,7 @@ describe("Workbench results filter", () => {
 
     /** @scenario "A large rerun reports for the evaluator that was picked" */
     it("reports the outcome for the picked evaluator after a confirmed large rerun", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       useEvaluationsV3Store.setState((state) => ({
         evaluators: [...state.evaluators, { ...state.evaluators[0]!, id: "evaluator-2" }],
         results: {
@@ -1385,27 +1416,27 @@ describe("Workbench results filter", () => {
       }));
       sse.respond = () => [
         STARTED,
-        ...Array.from({ length: 30 }, (_, row) => verdictEvent({ row, passed: true })),
+        ...Array.from({ length: MANY }, (_, row) => verdictEvent({ row, passed: true })),
         DONE,
       ];
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-evaluator-evaluator-1");
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       await user.click(screen.getByRole("button", { name: "Rerun" }));
 
-      expect(await screen.findByText("30 of 30 rerun rows now pass")).toBeInTheDocument();
+      expect(await screen.findByText("26 of 26 rerun rows now pass")).toBeInTheDocument();
     });
 
     /** @scenario "A large rerun is not run from a stale plan" */
     it("does not run the old plan when only some of its rows were fixed meanwhile", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       act(() =>
         useEvaluationsV3Store.setState((state) => ({
@@ -1416,7 +1447,7 @@ describe("Workbench results filter", () => {
               "target-a": {
                 "evaluator-1": Array.from({ length: MANY }, (_, i) => ({
                   status: "processed",
-                  passed: i < 5 || i >= 30,
+                  passed: i < 5,
                 })),
               },
             },
@@ -1425,21 +1456,64 @@ describe("Workbench results filter", () => {
       );
       await user.click(screen.getByRole("button", { name: "Rerun" }));
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      expect(await screen.findByText("Rerun 21 failed rows?")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "This reruns 21 results with all their evaluators, which may add to your model costs.",
+        ),
+      ).toBeInTheDocument();
       expect(sse.requests).toHaveLength(0);
+      await user.click(screen.getByRole("button", { name: "Rerun" }));
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+    });
+
+    /** @scenario "Confirming twice starts one rerun" */
+    it("starts one rerun when Rerun is confirmed twice in one task", async () => {
+      bigSeed({ failedCount: 26 });
+      const user = userEvent.setup();
+      renderTable();
+      await choose(user, "results-view-rerun-failed");
+      const confirm = await screen.findByRole("button", { name: "Rerun" });
+
+      act(() => {
+        confirm.click();
+        confirm.click();
+      });
+
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+      expect(sse.requests).toHaveLength(1);
+    });
+
+    /** @scenario "Confirming twice starts one rerun" */
+    it("starts one rerun when a small rerun is clicked twice in one task", async () => {
+      bigSeed({ failedCount: 10 });
+      const user = userEvent.setup();
+      renderTable();
+      await openControl(user);
+      const item = await screen.findByTestId("results-view-rerun-failed");
+
+      act(() => {
+        item.click();
+        item.click();
+      });
+
+      await waitFor(() => expect(sse.requests).toHaveLength(1));
+      await runEnded();
+      expect(sse.requests).toHaveLength(1);
     });
 
     /** @scenario "A switch of experiment closes the question" */
     it("closes the dialog when the experiment changes", async () => {
-      bigSeed({ failedCount: 30 });
+      bigSeed({ failedCount: 26 });
       const user = userEvent.setup();
       renderTable();
       await choose(user, "results-view-rerun-failed");
-      await screen.findByText("Rerun 30 failed rows?");
+      await screen.findByText("Rerun 26 failed rows?");
 
       act(() => useEvaluationsV3Store.setState({ experimentId: "another" }));
 
-      await waitFor(() => expect(screen.queryByText("Rerun 30 failed rows?")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("Rerun 26 failed rows?")).toBeNull());
       expect(sse.requests).toHaveLength(0);
     });
   });
