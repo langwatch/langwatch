@@ -825,14 +825,15 @@ Feature: Organization-wide Dashboards area
     And that Organization board shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
     # Evidence: a screenshot of the dialog with Current picked, and of the hover
 
+  # "Moving a board changes its home only" and "The server refuses a move without edit rights
+  # in the owning project" hold the other edge cases: Organization back into LLM Ops, and
+  # another member's move of my Only me board.
   @integration @unimplemented
   Scenario: Move edge cases
     Given boards I may edit
-    Then moving an Organization board back into LLM Ops keeps it Organization
-    And moving an Only me board into LLM Ops keeps it Only me, not Project
+    Then moving an Only me board into LLM Ops keeps it Only me, not Project
     And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
     And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
-    And a move of my personal board sent by another member is answered as "not found"
     # Evidence: a screenshot per case, and the quoted board after each move
 
   @integration
@@ -894,13 +895,19 @@ Feature: Organization-wide Dashboards area
     Then a "⋮" button shows at the row's right end, and it stays while its menu is open
     And otherwise the row looks as it did, with no "⋮", the row of the board I have open included
     And clicking a row to open its board leaves no "⋮" once the mouse moves away
-    And its menu offers, by the library row's rules, Rename, Star on…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
-    And it offers no "Move to product…"
-    And in Coding agents and LLM Ops it also offers "Remove from <that product>", as dashboards-v4.feature says
-    And opening the menu does not open the board
-    And Rename edits the name in place in the row, and Enter saves it in the project that owns the board
+    And in Coding agents and LLM Ops its menu also offers "Remove from <that product>", as dashboards-v4.feature says
     # Evidence: haven browser screenshots of a row at rest, hovered and with its menu open, and of
     # the open board's row at rest after a click, light and dark
+
+  @integration
+  Scenario: A sidebar row's menu follows the library row's rules
+    Given a board listed in a product's Dashboards section
+    When I open its row's "⋮" menu
+    Then it offers Rename, Star on…, Duplicate and Delete where I hold analytics:update and analytics:delete in the owning project; no Rename and no Delete where I may only view
+    And it offers no "Move to product…"
+    And opening the menu does not open the board
+    And Rename edits the name in place in the row, and Enter saves it in the project that owns the board
+    # Evidence: haven browser screenshots of the menu for an editor and for a viewer
 
   # Request from the dashboards team, 2026-11-26: "we should be able to reorganize the order of
   # the dashboards on the sidebar by dragging". The order is each member's own, per organization
