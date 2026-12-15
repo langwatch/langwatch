@@ -328,6 +328,101 @@ const dropping = (order: string[]): UpgradeSchemaApplier => ({
   },
 });
 
+describe.skipIf(!DB_URL)("the upgrade runner refreshing session views", () => {
+  /** @scenario "The session view upgrade step triggers LangWatchQL reconciliation on worker startup" */
+  it("admits the worker and records a failed LWQL task without repeating it on admission", async () => {
+    const release = "3.20.1";
+    const releases = { manifests: MANIFESTS.filter((manifest) => manifest.release === release) };
+    const applier = fakeApplier({ release });
+    expect(await run(runnerFor({ release, releases, applier }))).toMatchObject({ code: "done" });
+    const schemaApplies = applier.calls.length;
+    const step = readImageCodeSteps().find(
+      ({ id }) => id === "analytics:reprovision-lwql-session-interval-views",
+    );
+    if (!step) throw new Error("the image does not declare the session view refresh step");
+    const previousSteps = shippedUpTo(release);
+    const commandDir = await mkdtemp(join(tmpdir(), "upgrade-lwql-command-"));
+    const calls = join(commandDir, "calls");
+    // Replace only the subprocess, recording its argv and simulating a provisioning failure.
+    await writeFile(
+      join(commandDir, "pnpm"),
+      '#!/bin/sh\nprintf "%s\\n" "$@" >> "$LWQL_TASK_CALLS"\nexit 1\n',
+      { mode: 0o700 },
+    );
+    let completed: Promise<UpgradeOutcome> | undefined;
+    const upgrade = inProcessUpgrade({
+      boot: (use) =>
+        use({
+          migrationSteps: (isStep) => {
+            const declaration = defineMigrationStep({
+              id: step.id,
+              description: step.description,
+              kind: "data",
+              mode: "blocking",
+              run: async () => ({}),
+            });
+            return isStep(declaration) ? [declaration] : [];
+          },
+          upcastReader: () => undefined,
+          tasks: () => [],
+          runListedWork: ({ work }) => work(),
+        }),
+      databaseUrl: "postgresql://localhost:1/unused",
+      environment: { PATH: commandDir, LWQL_TASK_CALLS: calls },
+      development: false,
+      admitAtBlockingDone: true,
+      run: ({ inputs, signal }) => {
+        const runner = runnerFor({
+          release,
+          releases,
+          applier,
+          image: { release: null, steps: [...previousSteps, step] },
+          codeSteps: inputs.steps.filter(isMigrationStep),
+          ...(inputs.reconcilers === undefined ? {} : { reconcilers: inputs.reconcilers }),
+          ...(inputs.onBlockingDone === undefined ? {} : { onBlockingDone: inputs.onBlockingDone }),
+        });
+        completed = runner.run({ signal });
+        return completed;
+      },
+    });
+    const gate = upgradeGateOver({
+      role: "worker",
+      postgres: scratch.postgres,
+      close: async () => undefined,
+      tree: {
+        prismaFolders: ["20261001000000_base"],
+        gooseFiles: ["00001_base.sql"],
+        codeSteps: [step],
+      },
+      release: null,
+      withClickHouse: true,
+      processId: "test:session-view-upgrade",
+      firstInstall: upgrade,
+      wait: async () => {
+        throw new Error("the worker should reach current without waiting");
+      },
+    });
+
+    try {
+      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
+      expect(await completed).toMatchObject({
+        code: "reconciler_failed",
+        detail: { reconcilers: ["langwatchql"] },
+      });
+      expect(await statusOf(step.id)).toBe("done");
+      expect(applier.calls).toHaveLength(schemaApplies);
+      const upgrades = (await ledger().findRuns()).filter(({ kind }) => kind === "upgrade");
+      expect(upgrades.map(({ outcome }) => outcome)).toEqual(["succeeded", "failed"]);
+      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
+      expect(await readFile(calls, "utf8")).toBe("--silent\ntask\nupgrade\nlwql-provision\n");
+    } finally {
+      await completed;
+      await gate.release();
+      await rm(commandDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(!DB_URL)("the upgrade runner", () => {
   describe("when another runner holds a live lease", () => {
     /** @scenario "A second runner waits for the lease, then exits naming the holder" */
@@ -722,99 +817,6 @@ describe.skipIf(!DB_URL)("the upgrade runner", () => {
       expect(applier.calls).toHaveLength(2);
       expect(performance.now() - started).toBeGreaterThanOrEqual(100);
     });
-  });
-
-  /** @scenario "The session view upgrade step triggers LangWatchQL reconciliation on worker startup" */
-  it("admits the worker and records a failed LWQL task without repeating it on admission", async () => {
-    const release = "3.20.1";
-    const releases = { manifests: MANIFESTS.filter((manifest) => manifest.release === release) };
-    const applier = fakeApplier({ release });
-    expect(await run(runnerFor({ release, releases, applier }))).toMatchObject({ code: "done" });
-    const schemaApplies = applier.calls.length;
-    const step = readImageCodeSteps().find(
-      ({ id }) => id === "analytics:reprovision-lwql-session-interval-views",
-    );
-    if (!step) throw new Error("the image does not declare the session view refresh step");
-    const previousSteps = shippedUpTo(release);
-    const commandDir = await mkdtemp(join(tmpdir(), "upgrade-lwql-command-"));
-    const calls = join(commandDir, "calls");
-    // Replace only the subprocess, recording its argv and simulating a provisioning failure.
-    await writeFile(
-      join(commandDir, "pnpm"),
-      '#!/bin/sh\nprintf "%s\\n" "$@" >> "$LWQL_TASK_CALLS"\nexit 1\n',
-      { mode: 0o700 },
-    );
-    let completed: Promise<UpgradeOutcome> | undefined;
-    const upgrade = inProcessUpgrade({
-      boot: (use) =>
-        use({
-          migrationSteps: (isStep) => {
-            const declaration = defineMigrationStep({
-              id: step.id,
-              description: step.description,
-              kind: "data",
-              mode: "blocking",
-              run: async () => ({}),
-            });
-            return isStep(declaration) ? [declaration] : [];
-          },
-          upcastReader: () => undefined,
-          tasks: () => [],
-          runListedWork: ({ work }) => work(),
-        }),
-      databaseUrl: "postgresql://localhost:1/unused",
-      environment: { PATH: commandDir, LWQL_TASK_CALLS: calls },
-      development: false,
-      admitAtBlockingDone: true,
-      run: ({ inputs, signal }) => {
-        const runner = runnerFor({
-          release,
-          releases,
-          applier,
-          image: { release: null, steps: [...previousSteps, step] },
-          codeSteps: inputs.steps.filter(isMigrationStep),
-          ...(inputs.reconcilers === undefined ? {} : { reconcilers: inputs.reconcilers }),
-          ...(inputs.onBlockingDone === undefined ? {} : { onBlockingDone: inputs.onBlockingDone }),
-        });
-        completed = runner.run({ signal });
-        return completed;
-      },
-    });
-    const gate = upgradeGateOver({
-      role: "worker",
-      postgres: scratch.postgres,
-      close: async () => undefined,
-      tree: {
-        prismaFolders: ["20261001000000_base"],
-        gooseFiles: ["00001_base.sql"],
-        codeSteps: [step],
-      },
-      release: null,
-      withClickHouse: true,
-      processId: "test:session-view-upgrade",
-      firstInstall: upgrade,
-      wait: async () => {
-        throw new Error("the worker should reach current without waiting");
-      },
-    });
-
-    try {
-      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
-      expect(await completed).toMatchObject({
-        code: "reconciler_failed",
-        detail: { reconcilers: ["langwatchql"] },
-      });
-      expect(await statusOf(step.id)).toBe("done");
-      expect(applier.calls).toHaveLength(schemaApplies);
-      const upgrades = (await ledger().findRuns()).filter(({ kind }) => kind === "upgrade");
-      expect(upgrades.map(({ outcome }) => outcome)).toEqual(["succeeded", "failed"]);
-      await expect(gate.admit()).resolves.toMatchObject({ admitted: true, outcome: "current" });
-      expect(await readFile(calls, "utf8")).toBe("--silent\ntask\nupgrade\nlwql-provision\n");
-    } finally {
-      await completed;
-      await gate.release();
-      await rm(commandDir, { recursive: true, force: true });
-    }
   });
 
   describe("when a reconciler fails", () => {
