@@ -219,6 +219,23 @@ such a rollback, check that every `_pg` table exists in the LangWatchQL database
 has finished rolling, and run the LangWatchQL provisioning again if one is missing. Rolling forward
 to an image with the check repairs them within 5 minutes.
 
+**Coding session interval views.** The blocking step
+`analytics:reprovision-lwql-session-interval-views` starts the upgrade on an
+otherwise current installation. The worker can take jobs as soon as the blocking
+step is done, while the LangWatchQL reconciler still runs. Verify the reconcile
+phase and the interval SQL in `coding_session_events` and
+`coding_session_events__floor` on each serving ClickHouse target. An exit 0 can
+also mean provisioning was skipped or a private target was left behind.
+
+A failed reconciler is recorded on the run after the step is done. A worker
+restart and the failed-step Retry action do not replay this completed step.
+The periodic drift check cannot distinguish the old and new SQL bodies. Keep
+rollback images at or after `74d02a91` so they provision the interval definitions.
+Rolling forward to an image whose step is already done does not repair a view
+rewritten by older code. If a normal deploy has to recover either failure, it
+needs a fresh upgrade trigger or a versioned repair that checks and replaces the
+stale definitions.
+
 **What the LangWatchQL check repairs.** Every 5 minutes the worker's check creates the app-owned
 objects that are missing (engine tables, views, key map, app functions, approved PostgreSQL views)
 and grants the reader SELECT on an approved view that lacks it. It also replaces a view that lacks
