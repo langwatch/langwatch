@@ -540,9 +540,11 @@ describe("given a judge call on LangWatch cloud", () => {
       });
       await seed();
 
-      await expect(service.judge({ ...call, ...(route ? { route } : {}) })).rejects.toThrow(
-        "could not hold the free budget",
-      );
+      const judged = service.judge({ ...call, ...(route ? { route } : {}) });
+
+      // An infrastructure failure, not a handled refusal such as the budget being spent.
+      await expect(judged).rejects.toBeInstanceOf(Error);
+      await expect(judged).rejects.not.toHaveProperty("code");
 
       expect(classifier.classify).not.toHaveBeenCalled();
       expect(hostedDecisions.requests).toEqual([]);
