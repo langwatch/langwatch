@@ -6,8 +6,9 @@ Feature: The experiments list compares several experiments side by side
   # Today's endpoints only: the runs call the list already makes for each row (read from the same
   # cache), and the workbench setup for a workbench row that names no dataset. At most one of each
   # per picked experiment. No run items are loaded: the run summary carries no error count, so
-  # errors are not compared. A run's cells stand for its items; a scorer's own item count is not
-  # in the summary, so the number of cells the run planned is the item count.
+  # errors are not compared. A run's cells stand for its items; what a scorer decided (passed or
+  # failed, errors and skips left out) comes from the summary's decided count, and that count is
+  # what the minimum and the noise test use.
 
   @integration
   Scenario: Ticking experiments offers a comparison
@@ -155,3 +156,39 @@ Feature: The experiments list compares several experiments side by side
     Given an open comparison
     When I activate "Back to experiments"
     Then the list returns, my pick is kept and focus is on "Compare"
+
+  @unit
+  Scenario: Items that errored are not scored items
+    Given two experiments that ran 10 items each, of which only 2 were scored
+    When the verdict is read
+    Then nothing is called best and the reason says how many were scored
+
+  @unit
+  Scenario: A scorer with no decided count is never ranked
+    Given an experiment whose summary carries no decided count for the scorer
+    When the verdict is read
+    Then nothing is called best and the reason says the count is not there
+
+  @unit
+  Scenario: The noise test runs over the scored items
+    Given two experiments that ran 200 items each, of which 20 were scored, at 90% and 70%
+    When the verdict is read
+    Then it reads no clear winner
+
+  @integration
+  Scenario: A column says when fewer items were scored than run
+    Given an experiment that ran 200 items and scored 180
+    When I open the comparison
+    Then its items read "200, 180 scored"
+
+  @integration
+  Scenario: Picks belong to their project
+    Given experiments ticked in one project and an open comparison
+    When the project changes while the page stays
+    Then the comparison closes, nothing of the first project is read in the second, and the picks return with the first project
+
+  @integration
+  Scenario: A deleted experiment leaves the picks
+    Given three ticked experiments, some of them ticked on another page
+    When one of them is deleted
+    Then the bar counts two and the comparison has no column for it

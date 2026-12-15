@@ -99,4 +99,20 @@ describe("compareColumnOf", () => {
     expect(column.costUsd).toBeUndefined();
     expect(column.latencyMs).toBeUndefined();
   });
+
+  /** @scenario The noise test runs over the scored items */
+  it("keeps the items each pass/fail scorer decided beside its value", () => {
+    const column = columnOf({
+      id: "a",
+      run: runOf({
+        items: 200,
+        evaluators: {
+          c: { name: "correct", passed: 0.8, decided: 180 },
+          s: { name: "similarity", score: 0.4 },
+        },
+      }),
+    });
+    expect(column.scores["passRate:correct"]?.decided).toBe(180);
+    expect(column.scores["score:similarity"]?.decided).toBeUndefined();
+  });
 });

@@ -13,7 +13,12 @@ import { listedSummaryOf, type ExperimentListRow } from "./experiment-list-row.t
 /** The dataset an experiment is set up with; no key when nothing recorded which one. */
 export type CompareDataset = { key?: string; name?: string };
 
-export type CompareScore = { metric: ListMetric; value: number };
+export type CompareScore = {
+  metric: ListMetric;
+  value: number;
+  /** Items the scorer passed or failed; undefined when the server did not count them. */
+  decided?: number;
+};
 
 export type CompareColumnState = "ready" | "loading" | "failed" | "no-runs" | "no-finished-run";
 
@@ -57,7 +62,13 @@ function scoresOf(run: ExperimentRun): Record<string, CompareScore> {
   for (const metric of metrics) {
     if (metric.kind === "score" && passRated.has(metric.evaluatorId)) continue;
     const value = pooledValue({ run, metric });
-    if (value !== undefined) scores[scoreKeyOf(metric)] = { metric, value };
+    if (value === undefined) continue;
+    const decided = run.summary.evaluations[metric.evaluatorId]?.decidedItems;
+    scores[scoreKeyOf(metric)] = {
+      metric,
+      value,
+      ...(metric.kind === "passRate" && decided !== undefined ? { decided } : {}),
+    };
   }
   return scores;
 }

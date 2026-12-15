@@ -122,4 +122,35 @@ describe("verdictOf", () => {
       "Not every experiment reports",
     );
   });
+
+  /** @scenario Items that errored are not scored items */
+  it("blocks ten cells of which eight errored: two scores are too few", () => {
+    const thin = (id: string, rate: number) =>
+      columnOf({
+        id,
+        run: runOf({ items: 10, evaluators: { c: { name: "correct", passed: rate, decided: 2 } } }),
+      });
+    const result = reasonsOf([thin("a", 1), thin("b", 0)]);
+    expect(result).toContain("scored");
+    expect(result).toContain("2 of 10");
+  });
+
+  /** @scenario A scorer with no decided count is never ranked */
+  it("blocks a scorer the server did not count", () => {
+    const uncounted = columnOf({
+      id: "a",
+      run: runOf({ evaluators: { c: { name: "correct", passed: 0.9, decided: null } } }),
+    });
+    expect(reasonsOf([uncounted, rated({ id: "b", rate: 60 })])).toContain("not counted");
+  });
+
+  /** @scenario The noise test runs over the scored items */
+  it("reads 90% against 70% on 20 scored items of 200 as noise", () => {
+    const sparse = (id: string, rate: number) =>
+      columnOf({
+        id,
+        run: runOf({ evaluators: { c: { name: "correct", passed: rate, decided: 20 } } }),
+      });
+    expect(verdict([sparse("a", 0.9), sparse("b", 0.7)])).toEqual({ status: "tie" });
+  });
 });

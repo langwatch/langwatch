@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const server = vi.hoisted(() => ({
+  project: { id: "project_1", slug: "proj" },
   rows: [] as unknown[],
   runs: {} as Record<string, unknown[]>,
   /** Experiments whose runs call fails. */
@@ -20,13 +21,15 @@ const server = vi.hoisted(() => ({
   heldSetups: new Set<string>(),
   /** Each (procedure, experiment) the comparison asked for, once. */
   asked: new Set<string>(),
+  /** The projects the comparison asked in. */
+  askedIn: new Set<string>(),
 }));
 
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({ query: {}, pathname: "", isReady: true, push: () => void 0 }),
 }));
 vi.mock("@langwatch/browser-host/use-organization-team-project", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "project_1", slug: "proj" } }),
+  useOrganizationTeamProject: () => ({ project: server.project }),
 }));
 /** The API is doubled at its boundary: a procedure the page was not meant to call throws. */
 vi.mock("../../../../behavior/experiment-api.ts", async () => {
@@ -99,7 +102,22 @@ vi.mock("../../../../behavior/experiment-api.ts", async () => {
         }),
         /** Only an open row reads its setup; the list's rows never open here. */
         getEvaluationsV3BySlug: fixture({ useQuery: () => ({ data: undefined }) }),
-        deleteExperiment: fixture({ useMutation: mutation }),
+        deleteExperiment: fixture({
+          useMutation: (options?: { onSuccess?: (data: unknown, input: unknown) => void }) => ({
+            mutate: (
+              input: { experimentId: string },
+              call?: { onSuccess?: () => void; onSettled?: () => void },
+            ) => {
+              server.rows = server.rows.filter(
+                (row) => (row as { id: string }).id !== input.experimentId,
+              );
+              options?.onSuccess?.(undefined, input);
+              call?.onSuccess?.();
+              call?.onSettled?.();
+            },
+            isPending: false,
+          }),
+        }),
         copy: fixture({ useMutation: mutation }),
         saveEvaluationsV3: fixture({ useMutation: mutation }),
       }),
@@ -119,7 +137,17 @@ const Page = () => {
   );
 };
 
-const runOf = ({ n = 1, passed, items = 200 }: { n?: number; passed: number; items?: number }) => ({
+const runOf = ({
+  n = 1,
+  passed,
+  items = 200,
+  decided = items,
+}: {
+  n?: number;
+  passed: number;
+  items?: number;
+  decided?: number;
+}) => ({
   experimentId: "e",
   runId: `r${n}`,
   workflowVersion: null,
@@ -131,7 +159,9 @@ const runOf = ({ n = 1, passed, items = 200 }: { n?: number; passed: number; ite
     datasetCost: 0.4,
     evaluationsCost: 0.1,
     datasetAverageDuration: 900,
-    evaluations: { c: { name: "correct", averageScore: passed, averagePassed: passed } },
+    evaluations: {
+      c: { name: "correct", averageScore: passed, averagePassed: passed, decidedItems: decided },
+    },
   },
 });
 
@@ -173,11 +203,12 @@ function serve(
     id: string;
     passed: number;
     items?: number;
+    decided?: number;
     dataset?: { id: string; name: string } | null;
   }[],
 ) {
   server.rows = specs.map((spec) => {
-    const runs = [runOf({ passed: spec.passed, items: spec.items })];
+    const runs = [runOf({ passed: spec.passed, items: spec.items, decided: spec.decided })];
     server.runs[spec.id] = runs;
     return listRow({ id: spec.id, runs, ...("dataset" in spec ? { dataset: spec.dataset } : {}) });
   });
@@ -211,6 +242,8 @@ beforeEach(() => {
   server.setups = {};
   server.heldSetups = new Set();
   server.asked = new Set();
+  server.askedIn = new Set();
+  server.project = { id: "project_1", slug: "proj" };
   publishWorkflowHost();
 });
 afterEach(cleanup);
@@ -258,6 +291,7 @@ describe("given the experiments list with experiments to compare", () => {
     expect(sixth.hasAttribute("disabled")).toBe(true);
     expect(screen.getByTitle("Compare up to 5 experiments at once")).toBeTruthy();
     expect(screen.getByText("5 selected")).toBeTruthy();
+    expect(screen.getByText("5 is the most you can compare")).toBeTruthy();
     expect(
       screen
         .getByRole("checkbox", { name: "Select Experiment e1 to compare" })
@@ -316,6 +350,20 @@ describe("given the experiments list with experiments to compare", () => {
     expect(screen.queryByText("Best")).toBeNull();
   });
 
+  /** @scenario A column says when fewer items were scored than run */
+  it("says how many items were scored where fewer than ran", async () => {
+    serve([
+      { id: "e1", passed: 0.9, decided: 180 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e2"]);
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    const items = within(table).getByRole("rowheader", { name: /Items/ }).closest("tr")!;
+    expect(within(items).getByText("200, 180 scored")).toBeTruthy();
+    expect(within(items).getAllByText(/200/)).toHaveLength(2);
+  });
+
   /** @scenario Different item counts cannot be compared */
   it("says the item counts differ", async () => {
     serve([
@@ -346,6 +394,53 @@ describe("given the experiments list with experiments to compare", () => {
     await actor.click(screen.getByRole("button", { name: "Compare" }));
     const table = screen.getByRole("table", { name: "Experiments side by side" });
     expect(within(table).getByRole("columnheader", { name: /Experiment e1/ })).toBeTruthy();
+  });
+
+  /** @scenario Picks belong to their project */
+  it("keeps picks per project and closes the comparison when the project changes", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    const actor = user();
+    const view = renderWithDesignSystem(<Page />);
+    await compare(actor, ["e1", "e2"]);
+    expect(screen.getByRole("table", { name: "Experiments side by side" })).toBeTruthy();
+    server.asked = new Set();
+    server.askedIn = new Set();
+    server.project = { id: "project_2", slug: "other" };
+    view.rerender(<Page />);
+    expect(screen.queryByRole("table", { name: "Experiments side by side" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Comparison" })).toBeNull();
+    expect(server.askedIn.has("project_1")).toBe(false);
+    server.project = { id: "project_1", slug: "proj" };
+    view.rerender(<Page />);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Experiments side by side" })).toBeNull();
+  });
+
+  /** @scenario A deleted experiment leaves the picks */
+  it("takes a deleted experiment out of the picks, whichever page it was ticked on", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+      { id: "e3", passed: 0.6 },
+    ]);
+    const actor = user();
+    const view = renderWithDesignSystem(<Page />);
+    await tick(actor, "e1");
+    await tick(actor, "e2");
+    await tick(actor, "e3");
+    await actor.click(screen.getByRole("button", { name: "Actions for Experiment e2" }));
+    await actor.click(screen.getByRole("menuitem", { name: /Delete/ }));
+    await actor.click(screen.getByRole("button", { name: "Delete" }));
+    view.rerender(<Page />);
+    expect(screen.getByText("2 selected")).toBeTruthy();
+    await actor.click(screen.getByRole("button", { name: "Compare" }));
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    expect(within(table).queryByRole("columnheader", { name: /Experiment e2/ })).toBeNull();
+    expect(within(table).getByRole("columnheader", { name: /Experiment e1/ })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: /Experiment e3/ })).toBeTruthy();
   });
 
   /** @scenario The comparison reads the runs once per experiment */

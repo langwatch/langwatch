@@ -55,10 +55,27 @@ export function blockersOf(columns: CompareColumn[]): string[] {
   return shape.length > 0 ? shape : [...datasetReasons(columns), ...sizeReasons(columns)];
 }
 
+type Scored = { column: CompareColumn; rate: number; decided: number | undefined };
+
+/** The scorer's own count of decided items is what a rate stands on: errors are not scores. */
+function scoredReasons(scored: Scored[]): string[] {
+  const uncounted = scored.filter((entry) => entry.decided === undefined);
+  if (uncounted.length > 0) {
+    return [
+      `The scored items were not counted for ${namesOf(uncounted.map((entry) => entry.column))}.`,
+    ];
+  }
+  const thin = scored.filter((entry) => entry.decided! < MIN_DECIDED_ITEMS_TO_CALL);
+  return thin.map(
+    (entry) =>
+      `${entry.column.name} scored ${entry.decided} of ${entry.column.cells} items, under ${MIN_DECIDED_ITEMS_TO_CALL}.`,
+  );
+}
+
 /**
- * The verdict on one pass-rate scorer. Every column has at least the minimum of items (the sizes
- * are equal and checked above), so the gap test is the list's own: a leader is the top rate and
- * anything inside the noise of it; when every column is a leader nobody is called best.
+ * The verdict on one pass-rate scorer. The run sizes are equal and checked above, and each scorer
+ * has at least the minimum of scored items, so the gap test is the list's own: a leader is the top
+ * rate and anything inside the noise of it; when every column is a leader nobody is called best.
  */
 export function verdictOf({
   columns,
@@ -71,18 +88,22 @@ export function verdictOf({
   if (blockers.length > 0) return { status: "blocked", reasons: blockers };
   const scored = columns.flatMap((column) => {
     const score: CompareScore | undefined = column.scores[scoreKey];
-    return score?.metric.kind === "passRate" ? [{ column, rate: score.value }] : [];
+    return score?.metric.kind === "passRate"
+      ? [{ column, rate: score.value, decided: score.decided }]
+      : [];
   });
   if (scored.length !== columns.length) {
     return { status: "blocked", reasons: ["Not every experiment reports this scorer."] };
   }
+  const reasons = scoredReasons(scored);
+  if (reasons.length > 0) return { status: "blocked", reasons };
   const top = scored.reduce((best, entry) => (entry.rate > best.rate ? entry : best));
   const leaders = scored.filter(
     (entry) =>
       entry === top ||
       gapIsNoise({
-        a: { rate: top.rate, items: top.column.cells! },
-        b: { rate: entry.rate, items: entry.column.cells! },
+        a: { rate: top.rate, items: top.decided! },
+        b: { rate: entry.rate, items: entry.decided! },
       }),
   );
   return leaders.length === scored.length

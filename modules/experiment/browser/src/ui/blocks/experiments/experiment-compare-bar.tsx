@@ -33,7 +33,7 @@ export const ExperimentCompareBar = forwardRef<
       </Text>
       {count >= MAX_COMPARED && (
         <Text textStyle="bodySm" color="fg.muted">
-          Most at once
+          {MAX_COMPARED} is the most you can compare
         </Text>
       )}
       <Button

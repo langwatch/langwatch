@@ -29,6 +29,11 @@ const experimentRunEvaluationSummarySchemaDefinition = z
     name: z.string(),
     averageScore: z.number().nullable(),
     averagePassed: z.number().optional(),
+    /**
+     * Items this evaluator passed or failed, each counted once: the base of `averagePassed`. An
+     * errored or skipped item is not in it. Absent when the server did not count (older runs).
+     */
+    decidedItems: z.number().int().nonnegative().optional(),
   })
   .strict();
 export interface ExperimentRunEvaluationSummarySchema extends Named<

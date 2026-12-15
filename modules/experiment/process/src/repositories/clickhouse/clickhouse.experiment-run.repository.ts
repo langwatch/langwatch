@@ -755,7 +755,7 @@ function mapRun({
       name: item.EvaluatorName ?? item.EvaluatorId,
       averageScore: item.avgScore,
       ...(item.hasPassedCount > 0 && item.passRate !== null
-        ? { averagePassed: item.passRate }
+        ? { averagePassed: item.passRate, decidedItems: item.hasPassedCount }
         : {}),
     };
   }

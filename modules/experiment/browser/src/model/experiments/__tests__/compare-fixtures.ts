@@ -7,7 +7,13 @@ import {
 } from "../experiment-compare-column.ts";
 import type { ExperimentListRow } from "../experiment-list-row.ts";
 
-export type EvaluatorSpec = { name: string; passed?: number; score?: number | null };
+export type EvaluatorSpec = {
+  name: string;
+  passed?: number;
+  score?: number | null;
+  /** Items decided; defaults to the run's items. `null`: the server did not count. */
+  decided?: number | null;
+};
 
 export type RunSpec = {
   n?: number;
@@ -55,6 +61,9 @@ export function runOf(spec: RunSpec = {}): ExperimentRun {
             name: evaluator.name,
             averageScore: evaluator.score ?? evaluator.passed ?? null,
             ...(evaluator.passed === undefined ? {} : { averagePassed: evaluator.passed }),
+            ...(evaluator.passed === undefined || evaluator.decided === null
+              ? {}
+              : { decidedItems: evaluator.decided ?? items }),
           },
         ]),
       ),

@@ -100,8 +100,8 @@ export function ExperimentsPage() {
     pageSize: navigationFooter.pageSize,
     onPageSizeChange: navigationFooter.changePageSize,
   });
-  const selection = useExperimentSelection();
-  const compare = useCompareToggle();
+  const selection = useExperimentSelection({ projectId: project?.id ?? "" });
+  const compare = useCompareToggle({ projectId: project?.id ?? "" });
   const runSlots = useMemo(() => createRunSlotQueue(RUNS_IN_FLIGHT), []);
   const { narrowed } = controls;
   const [experimentToDelete, setExperimentToDelete] = useState<{
@@ -378,7 +378,10 @@ export function ExperimentsPage() {
               projectId: project?.id ?? "",
               experimentId: experimentToDelete.id,
             },
-            { onSettled: () => setExperimentToDelete(null) },
+            {
+              onSuccess: () => selection.drop(experimentToDelete.id),
+              onSettled: () => setExperimentToDelete(null),
+            },
           );
         }}
       />
