@@ -197,6 +197,7 @@ import {
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
 import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
+import type { LangWatchQLRunPlacement } from "../services/langwatch-ql-route.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLStatementDescriptionService } from "../services/langwatch-ql-statement-description.service.ts";
@@ -204,7 +205,6 @@ import { LangWatchQLValidationReportService } from "../services/langwatch-ql-val
 import {
   DEFAULT_LWQL_DATABASE,
   LangWatchQLService as LangWatchQLServiceClass,
-  type LangWatchQLRunPlacement,
 } from "../services/langwatch-ql.service.ts";
 import { SpanAnalyticsFloorReadService } from "../services/span-analytics-floor-read.service.ts";
 import { WorkbenchProtectionsService } from "../services/workbench-protections.service.ts";
@@ -1355,9 +1355,9 @@ export class AnalyticsModule
       statementMightCallEvalFunction(input.sql) &&
       (await this.#isInstantEvalsEnabled(input.project.id));
 
-    return this.#dependencies.langWatchQL.execute({
-      project,
+    return this.#dependencies.langWatchQL.executeForProjects({
       ...run,
+      projects: [project],
       isInstantEvalsEnabled,
       placement: resolved,
     });

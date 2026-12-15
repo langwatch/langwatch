@@ -108,7 +108,6 @@ export class LangWatchQLExecutionService {
     telemetry,
     ...run
   }: LangWatchQLExecutionInput): Promise<LangWatchQLQueryResult> {
-    const { views } = this.deps;
     const { database, validation, granularity, memberWindows, keyedFloor = false } = run;
     const execution = await this.runRestricted({ ...run, projects, keyedFloor }).catch(
       (error: unknown) => {
@@ -137,7 +136,7 @@ export class LangWatchQLExecutionService {
     const diagnostics = this.diagnostics.diagnose({
       validation,
       database,
-      views,
+      views: this.deps.views,
       columns: answer.columns,
       rows: answer.rows,
       now: this.deps.now(),

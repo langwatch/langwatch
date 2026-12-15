@@ -26,7 +26,6 @@ import type { LangWatchQLHydrationService } from "../features/hydration/services
 import {
   type LangWatchQLResultLimits,
   type LangWatchQLRouter,
-  type LangWatchQLTarget,
 } from "../repositories/langwatch-ql-executor.repository.ts";
 import { assertNoPostgresResidentDataset } from "../rules/langwatch-ql-dataset-residency.rules.ts";
 import {
@@ -59,6 +58,7 @@ import {
   type LangWatchQLFlagLookup,
   LangWatchQLReleaseFlagsService,
 } from "./langwatch-ql-release-flags.service.ts";
+import type { LangWatchQLPlacedRun } from "./langwatch-ql-route.service.ts";
 import { LangWatchQLRouteService } from "./langwatch-ql-route.service.ts";
 import type { LangWatchQLRunTelemetryService } from "./langwatch-ql-run-telemetry.service.ts";
 import { LangWatchQLSchemaService } from "./langwatch-ql-schema.service.ts";
@@ -109,13 +109,6 @@ export interface LangWatchQLServiceDependencies {
    */
   readonly releaseFlags?: LangWatchQLFlagLookup;
 }
-
-/** Where a run leaves the ClickHouse its route chose, for the count of a run refused after it. */
-export interface LangWatchQLRunPlacement {
-  target: LangWatchQLTarget;
-}
-
-type LangWatchQLPlacedRun = Readonly<{ placement?: LangWatchQLRunPlacement }>;
 
 export class LangWatchQLService {
   private readonly views: readonly LangWatchQLViewDefinition[];
@@ -330,9 +323,7 @@ export class LangWatchQLService {
   execute({
     project,
     ...input
-  }: LangWatchQLExecuteInput &
-    LangWatchQLEvalGate &
-    LangWatchQLPlacedRun): Promise<LangWatchQLQueryResult> {
+  }: LangWatchQLExecuteInput & LangWatchQLEvalGate): Promise<LangWatchQLQueryResult> {
     return this.executeForProjects({ ...input, projects: [project] });
   }
 
@@ -437,8 +428,7 @@ export class LangWatchQLService {
     // Both the run and its completeness read take their windows from here, never the request's.
     const memberWindows =
       requestedWindows && readableMemberWindows({ projects, memberWindows: requestedWindows });
-    const route = await this.route.admittedRoute({ tenantIds: projectIds });
-    if (placement && route.executor) placement.target = route.executor.target;
+    const route = await this.route.admittedRoute({ tenantIds: projectIds, placement });
     const { database, capabilityDomain } = route;
     const validation = this.validate({
       projectId: projectIds.join(",") || "(none)",
