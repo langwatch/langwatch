@@ -1,4 +1,7 @@
+import { randomBytes } from "node:crypto";
+
 import type { FoldProjectionStore } from "@langwatch/eventing";
+import { aesEncryption } from "@langwatch/process-stores";
 import { nowInstant } from "@langwatch/time";
 
 import type {
@@ -95,6 +98,8 @@ export class MemoryGatewayRepositories {
       spendFoldCache: MemoryGatewaySpendFoldCacheRepository.create(),
       budgetChangeDedupe: MemoryGatewayBudgetChangeDedupeRepository.create(),
       internalNonces: MemoryGatewayInternalNonceRepository.create(),
+      // A key of this process's own: no other process reads a memory store's cursors.
+      cursorCipher: aesEncryption(randomBytes(32)),
     };
   }
 }

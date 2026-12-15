@@ -23,7 +23,7 @@ import { buildPrisma, buildRedis, type BuiltMember } from "./datastore-members.t
 import { buildEventing } from "./eventing-members.ts";
 import { groupQueueStorage } from "./group-queue-storage.ts";
 import {
-  type Encryption,
+  type ProcessEncryption,
   STORE_CLIENT_NAMES,
   type StoreClientName,
   type StoreClients,
@@ -66,11 +66,11 @@ export class StoreNotAnsweringError extends Error {
 }
 
 /** No key is a state, as main's lazy key was: only a use of the cipher refuses. */
-function refusingEncryption(): Encryption {
+function refusingEncryption(): ProcessEncryption {
   const refuse = (): never => {
     throw new MemberNotConfiguredError("encryption", "set the encryption key");
   };
-  return { encrypt: refuse, decrypt: refuse };
+  return { encrypt: refuse, decrypt: refuse, derive: () => refusingEncryption() };
 }
 
 /** A member handed in as an own property whose value is `undefined`. */
@@ -114,7 +114,7 @@ type ReadMember = <Name extends StoreClientName>(name: Name) => StoreClients[Nam
 type TenantDirectory = ReturnType<typeof cachedTenantDirectory>;
 
 /** No key is a state, not a refusal: only a use of the cipher refuses. */
-function encryptionMember(config: ProcessConfig): Encryption {
+function encryptionMember(config: ProcessConfig): ProcessEncryption {
   const key = config.encryptionKey.trim();
   if (!key) return refusingEncryption();
 
@@ -126,7 +126,7 @@ function encryptionMember(config: ProcessConfig): Encryption {
 }
 
 /** A malformed previous key refuses as a malformed current one does, under its own name. */
-function previousEncryption(key: string): Encryption {
+function previousEncryption(key: string): ProcessEncryption {
   try {
     return aesEncryption(Buffer.from(key, "hex"));
   } catch (error) {

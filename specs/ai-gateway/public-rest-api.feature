@@ -484,6 +484,16 @@ Feature: Public REST API — /api/gateway/v1/*
     # Silently restarting the walk would re-serve everything the caller has.
 
   @integration @rest
+  Scenario: A virtual key list's cursor is sealed and tied to its list
+    Given a caller with keys in two projects reading `/virtual-keys`
+    When the page answers with a `next_cursor`
+    Then the cursor is opaque and opens only on this list
+    And following it returns the next page
+    And the cursor altered by one character answers 400 with code "invalid_cursor"
+    And a cursor this list did not seal answers 400 with code "invalid_cursor"
+    And a cursor with a character outside base64url answers 400 with code "invalid_cursor"
+
+  @integration @rest
   Scenario: The page size is capped
     When I send `?limit=500`
     Then the response status is 422

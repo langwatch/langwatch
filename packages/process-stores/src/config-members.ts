@@ -2,12 +2,12 @@
  * The four members with no client behind them: they are built from a config
  * value and open nothing, so nothing here has a close.
  */
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 
 import type { Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { Clock, Encryption, SecretResolver, Telemetry } from "./members.ts";
+import type { Clock, ProcessEncryption, SecretResolver, Telemetry } from "./members.ts";
 
 /** The wall clock. A test swaps this member rather than the code that reads it. */
 export function systemClock(): Clock {
@@ -17,6 +17,12 @@ export function systemClock(): Clock {
 const ENCRYPTION_ALGORITHM = "aes-256-gcm";
 const INITIALISATION_VECTOR_BYTES = 12;
 const AUTHENTICATION_TAG_BYTES = 16;
+const KEY_BYTES = 32;
+
+/** HKDF-SHA256 (RFC 5869) from the process key, with `purpose` as the info label. */
+function derivedKey({ key, purpose }: { key: Uint8Array; purpose: string }): Uint8Array {
+  return new Uint8Array(hkdfSync("sha256", key, new Uint8Array(0), purpose, KEY_BYTES));
+}
 
 type SealedParts = Readonly<{ iv: Buffer; tag: Buffer; body: Buffer }>;
 
@@ -26,14 +32,30 @@ function sealedParts(sealed: string): SealedParts {
   const parts = sealed.split(hex ? ":" : ".");
   const [iv, body, tag] = hex ? parts : [parts[0], parts[2], parts[1]];
   if (parts.length !== 3 || !iv || !tag || body === void 0) {
-    throw new Error("An encrypted value reads as <iv>:<ciphertext>:<tag> in hex.");
+    throw new MalformedSealedValueError(
+      "An encrypted value reads as <iv>:<ciphertext>:<tag> in hex.",
+    );
   }
   const encoding = hex ? "hex" : "base64url";
   return {
-    iv: Buffer.from(iv, encoding),
-    tag: Buffer.from(tag, encoding),
-    body: Buffer.from(body, encoding),
+    iv: canonicalPart(iv, encoding),
+    tag: canonicalPart(tag, encoding),
+    body: canonicalPart(body, encoding),
   };
+}
+
+const HEX_BYTES = /^(?:[0-9a-f]{2})*$/i;
+
+/** Buffer.from drops a stray character, so only the exact encoding counts as unaltered. */
+function canonicalPart(part: string, encoding: "hex" | "base64url"): Buffer {
+  const bytes = Buffer.from(part, encoding);
+  const canonical = encoding === "hex" ? HEX_BYTES.test(part) : bytes.toString(encoding) === part;
+  if (!canonical) {
+    throw new MalformedSealedValueError(
+      `An encrypted value carries a part that is not ${encoding}.`,
+    );
+  }
+  return bytes;
 }
 
 const SEALED_UNDER_ANOTHER_KEY_NAME = "SealedUnderAnotherKeyError";
@@ -52,13 +74,25 @@ export function isSealedUnderAnotherKey(error: unknown): boolean {
   return error instanceof Error && error.name === SEALED_UNDER_ANOTHER_KEY_NAME;
 }
 
+const MALFORMED_SEALED_VALUE_NAME = "MalformedSealedValueError";
+
+/** The refusal for a value in no sealed shape, before any key is tried. */
+export class MalformedSealedValueError extends Error {
+  override readonly name = MALFORMED_SEALED_VALUE_NAME;
+}
+
+/** Matches by name, so a second copy of this module still recognises the refusal. */
+export function isMalformedSealedValue(error: unknown): boolean {
+  return error instanceof Error && error.name === MALFORMED_SEALED_VALUE_NAME;
+}
+
 /**
  * AES-256-GCM over a 32-byte key, sealed exactly as main's
  * `platform/app/src/utils/encryption.ts` did, so either side reads the other's
  * rows (ADR-155). The value never appears in a refusal.
  */
-export function aesEncryption(key: Uint8Array): Encryption {
-  if (key.byteLength !== 32) {
+export function aesEncryption(key: Uint8Array): ProcessEncryption {
+  if (key.byteLength !== KEY_BYTES) {
     throw new Error(
       `The encryption key decodes to ${key.byteLength} bytes of hex, and AES-256 needs 32.`,
     );
@@ -77,7 +111,9 @@ export function aesEncryption(key: Uint8Array): Encryption {
         iv.byteLength !== INITIALISATION_VECTOR_BYTES ||
         tag.byteLength !== AUTHENTICATION_TAG_BYTES
       ) {
-        throw new Error("An encrypted value carries a malformed iv or authentication tag.");
+        throw new MalformedSealedValueError(
+          "An encrypted value carries a malformed iv or authentication tag.",
+        );
       }
       try {
         const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, key, iv, {
@@ -89,6 +125,7 @@ export function aesEncryption(key: Uint8Array): Encryption {
         throw new SealedUnderAnotherKeyError();
       }
     },
+    derive: ({ purpose }) => aesEncryption(derivedKey({ key, purpose })),
   };
 }
 
@@ -100,9 +137,9 @@ export function rotatingEncryption({
   current,
   previous,
 }: {
-  current: Encryption;
-  previous: Encryption;
-}): Encryption {
+  current: ProcessEncryption;
+  previous: ProcessEncryption;
+}): ProcessEncryption {
   return {
     encrypt: (plaintext) => current.encrypt(plaintext),
     decrypt(ciphertext) {
@@ -116,6 +153,11 @@ export function rotatingEncryption({
         }
       }
     },
+    derive: ({ purpose }) =>
+      rotatingEncryption({
+        current: current.derive({ purpose }),
+        previous: previous.derive({ purpose }),
+      }),
   };
 }
 

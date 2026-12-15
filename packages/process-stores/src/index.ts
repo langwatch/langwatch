@@ -9,6 +9,7 @@ export {
   type ObjectStorage,
   type ObjectStorageDestination,
   type ObjectUploadRoute,
+  type ProcessEncryption,
   type RateLimitDecision,
   type RateLimiter,
   type StoresMemberSource,
@@ -23,7 +24,9 @@ export {
 export type { ProcessConfig } from "./config.ts";
 export {
   aesEncryption,
+  isMalformedSealedValue,
   isSealedUnderAnotherKey,
+  MalformedSealedValueError,
   resolvedSecrets,
   SealedUnderAnotherKeyError,
   systemClock,

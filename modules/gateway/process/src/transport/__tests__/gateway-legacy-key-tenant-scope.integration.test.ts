@@ -16,7 +16,7 @@ import {
   type OrganizationApi,
 } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import type { ProcessEncryption } from "@langwatch/process-stores";
 import type { ProjectApi, ProjectWithTeam } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -154,9 +154,10 @@ const legacyProjectKey: GatewayRequestCredential = { kind: "legacyProjectKey" };
 
 const noSecrets = new ScopedSecrets(async (_handle, build) => build(undefined));
 
-const reversible: Encryption = {
+const reversible: ProcessEncryption = {
   encrypt: (plaintext) => `sealed:${plaintext}`,
   decrypt: (ciphertext) => ciphertext.replace(/^sealed:/, ""),
+  derive: () => reversible,
 };
 
 /** Two organizations in one store; every write is recorded and stops there. */

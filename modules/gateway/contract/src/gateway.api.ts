@@ -931,6 +931,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
     cursor: { createdAt: Instant; id: string } | null;
     externalId?: string | undefined;
   }): Promise<GatewayVirtualKeyRecord[]>;
+  /** The sealed wire cursor for `list`'s keyset `cursor`. */
+  sealPageCursor(input: { list: string; cursor: string }): string;
+  /** The keyset a sealed wire cursor resumes `list`'s walk from; refused unless `list` sealed. */
+  openPageCursor(input: { list: string; cursor: string }): string;
   /** The camelCase projection, for a page of keys in ONE destination read. */
   toVirtualKeyCamelDtos(input: {
     virtualKeys: readonly GatewayVirtualKeyRecord[];

@@ -34,6 +34,10 @@ export type GatewayCipher = Readonly<{
   decrypt(ciphertext: string): string;
 }>;
 
+/** The process's cipher as the live tier holds it: it also derives a key of its own per purpose. */
+export type GatewayDerivingCipher = GatewayCipher &
+  Readonly<{ derive(input: { purpose: string }): GatewayCipher }>;
+
 /**
  * The state the gateway owns, chosen once at boot. One tier spans three
  * coexisting stores: Postgres holds keys, budgets and rules, ClickHouse the
@@ -81,4 +85,9 @@ export interface GatewayRepositories {
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
   /** The one-time values signed internal calls carry (ADR-224 decision 8). */
   readonly internalNonces: GatewayInternalNonceRepository;
+  /**
+   * Seals the cursors a list hands out, so each is opaque and opens only on its own list.
+   * The live tier keys it apart from the cipher that seals stored values.
+   */
+  readonly cursorCipher: GatewayCipher;
 }
