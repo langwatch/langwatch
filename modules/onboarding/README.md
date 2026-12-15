@@ -27,6 +27,7 @@ Anything else onboarding needs belongs to another module and is reached through 
 | ---------------- | --------------------- | --------------------------------------------- |
 | `dashboards`     | `DashboardApi`        | [dashboard](../dashboard/README.md)           |
 | `datasets`       | `DatasetApi`          | [dataset](../dataset/README.md)               |
+| `featureFlags`   | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md)     |
 | `gateway`        | `GatewayApi`          | [gateway](../gateway/README.md)               |
 | `modelProviders` | `ModelProviderApi`    | [model-provider](../model-provider/README.md) |
 | `monitors`       | `MonitorApi`          | [monitor](../monitor/README.md)               |
