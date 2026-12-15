@@ -1,6 +1,6 @@
 /**
- * A converge that fails on a real ClickHouse keeps the working PostgreSQL engine tables (#8726).
- * @see specs/lwql/api.feature
+ * A full converge refreshes existing views and preserves working PostgreSQL engine tables.
+ * @see specs/lwql/api.feature and specs/coding-agent/session-attributes.feature
  * @vitest-environment node
  */
 import type { ClickHouseClient } from "@clickhouse/client";
@@ -9,16 +9,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { LangWatchQLCollectionBindingService } from "../../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
 import { LWQL_POSTGRES_READER_ROLE } from "../../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
 import { LangWatchQLSelfProvisioningService } from "../../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
+import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import {
   type LangWatchQLClickHouseHarness,
   type LangWatchQLPostgresHarness,
   removeNamedCollectionFile,
+  selectRows,
   startLangWatchQLClickHouse,
   startLangWatchQLPostgres,
   writeNamedCollectionFile,
 } from "../../langwatch-ql/__tests__/lwql-clickhouse-harness.ts";
+import { arrayView } from "../../langwatch-ql/__tests__/lwql-session-declarations-array-reference.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LwqlProvisioningDatabase } from "../../repositories/langwatch-ql-postgres.repository.ts";
+import { flooredViewName } from "../../rules/lwql-dedup-floor.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLNames } from "../../services/langwatch-ql-access-model.service.ts";
 import { LangWatchQLCatalogShapesService } from "../../services/langwatch-ql-catalog-shapes.service.ts";
@@ -192,6 +197,45 @@ describe("given a rendered-mode install whose PostgreSQL engine tables work", ()
       expect(answered).toHaveLength(POSTGRES_VIEWS.length);
       expect(answered.every((count) => Number.isInteger(count))).toBe(true);
     });
+  });
+
+  /** @scenario "Full LWQL reconciliation refreshes both existing session view definitions" */
+  it("replaces both array-form session views on a full converge", async () => {
+    await harness.applyAsAdmin(
+      LangWatchQLViewProvisioningService.create().setupStatements({
+        names,
+        sourceDatabase: names.database,
+        views: [arrayView()],
+        dedup: SHIPPED_LWQL_DEDUP,
+      }),
+    );
+    const base = "coding_session_events";
+    const floor = flooredViewName(base);
+    const definitions = () =>
+      selectRows<{ name: string; body: string }>(
+        harness.admin,
+        "SELECT name, create_table_query AS body FROM system.tables " +
+          `WHERE database = '${names.database}' AND name IN ('${base}', '${floor}') ORDER BY name`,
+      );
+    const old = await definitions();
+    expect(old.map(({ name }) => name)).toEqual([base, floor]);
+    for (const { body } of old) {
+      expect(body).toContain("arrayLastIndex");
+    }
+
+    const converge = () =>
+      convergeLwqlAccessModel({ database: noPostgres, plan: plan(), failOnError: true });
+    await converge();
+    const updated = await definitions();
+    expect(updated.map(({ name }) => name)).toEqual([base, floor]);
+    for (const { body } of updated) {
+      expect(body).toMatch(/ARRAY JOIN\s+`?Starts`?\s+AS\s+`?TimeUnixMs`?/i);
+      expect(body).toContain("Until");
+      expect(body).not.toContain("arrayLastIndex");
+    }
+
+    await converge();
+    expect(await definitions()).toEqual(updated);
   });
 
   describe("when the named collection disappears and a converge runs", () => {
