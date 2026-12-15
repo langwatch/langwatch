@@ -33,6 +33,7 @@ const board = (overrides: Partial<LibraryBoard> = {}): LibraryBoard => ({
 
 const handlers: BoardMenuHandlers = {
   rename: () => void 0,
+  move: void 0,
   duplicate: () => void 0,
   delete: () => void 0,
 };

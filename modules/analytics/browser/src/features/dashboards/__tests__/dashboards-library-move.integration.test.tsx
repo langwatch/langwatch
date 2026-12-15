@@ -106,7 +106,10 @@ describe("the Dashboards library's move", () => {
       );
     });
 
-    /** @scenario "A failed read or write says so, and never reads as deleted" */
+    /**
+     * @scenario "Move an Organization board to Gateway"
+     * @scenario "A failed read or write says so, and never reads as deleted"
+     */
     it("keeps the dialog open and says the board was not moved when the server refuses", async () => {
       const { host, calls, user } = renderLibrary({
         listed: [SHARED],

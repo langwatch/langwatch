@@ -785,6 +785,7 @@ Feature: Organization-wide Dashboards area
     Then a toast says "Moved "<name>" to Gateway" with "Open"
     And it leaves the LLM Ops sidebar and shows in the Gateway sidebar without a page reload, in the same tab
     And its id, its address and its scope are unchanged
+    And if the server refuses, the dialog stays open with Gateway picked, an error says "Couldn't move the dashboard", and no "Moved" toast shows
     # Evidence: screenshots of the toast and both sidebars, and the quoted board before and after
 
   @unit @integration
@@ -817,7 +818,6 @@ Feature: Organization-wide Dashboards area
     And a move of another member's Only me board is refused with "dashboard_not_found"
     # Evidence: the quoted refusals, and the board before and after
 
-  # Only the "Current" line has a test so far (dashboards-library-move.integration.test.tsx).
   @integration @unimplemented
   Scenario: Move edge cases
     Given boards I may edit
@@ -825,7 +825,7 @@ Feature: Organization-wide Dashboards area
     And moving an Organization board back into LLM Ops keeps it Organization
     And moving an Only me board into LLM Ops keeps it Only me, not Project
     And moving an Only me board out of LLM Ops shows no sharing note and keeps it Only me
-    And an Organization board owned by a project I cannot read shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
+    And an Organization board owned by a project I hold no role in, not even view, shows "Move to product…" disabled, saying "You can view this dashboard but not change it."
     And moving My dashboard to Gateway lists it in the Gateway section, and "/shop/dashboards" still opens it
     And a move of my personal board sent by another member is answered as "not found"
     # Evidence: a screenshot per case, and the quoted board after each move

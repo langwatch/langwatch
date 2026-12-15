@@ -16,6 +16,7 @@ import {
   placementsOn,
   sidebarLabel,
   starOnAreas,
+  starredOnProjectIds,
   starredOnProjects,
   withPlacementsOn,
 } from "../model/sidebar-placements.ts";
@@ -378,8 +379,10 @@ describe('"Star on…"', () => {
       addedIds = [TEAM_SPEND.id],
     ) =>
       starredOnProjects({
-        boardId: TEAM_SPEND.id,
-        all: { sidebars: [{ sidebar, addedIds, removedIds: [] }] },
+        ids: starredOnProjectIds({
+          boardId: TEAM_SPEND.id,
+          all: { sidebars: [{ sidebar, addedIds, removedIds: [] }] },
+        }),
         graph,
       });
 
@@ -402,6 +405,15 @@ describe('"Star on…"', () => {
     /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
     it("names a project the scope graph holds by its id, slug and name", () => {
       expect(starredOn({ area: "llm-ops", projectId: BILLING.id })).toEqual([BILLING]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("drops a project kept since the menu opened once the scope graph stops naming it", () => {
+      const kept = [BILLING.id, SHOP.id];
+      const lostShop = [{ teams: [{ isPersonal: false, projects: [inGraph] }] }];
+
+      expect(starredOnProjects({ ids: kept, graph })).toEqual([BILLING, SHOP]);
+      expect(starredOnProjects({ ids: kept, graph: lostShop })).toEqual([BILLING]);
     });
   });
 });

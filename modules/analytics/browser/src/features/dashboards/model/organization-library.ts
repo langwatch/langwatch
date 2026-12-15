@@ -209,7 +209,7 @@ export type BoardMenuActions = {
 export type BoardMenuHandlers = {
   rename: () => void;
   /** Unset where the opener offers no move (the area sidebars). */
-  move?: () => void;
+  move: (() => void) | undefined;
   /** Unset where there is no store project to copy into. */
   duplicate: (() => void) | undefined;
   delete: () => void;

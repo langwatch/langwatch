@@ -5,7 +5,7 @@
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
-import type { DashboardProject, DashboardSidebar } from "@langwatch/dashboard-contract";
+import type { DashboardSidebar } from "@langwatch/dashboard-contract";
 import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
@@ -16,10 +16,12 @@ import {
 } from "../../../model/analytics-personal-project.ts";
 import type { LibraryBoard } from "../model/organization-library.ts";
 import {
+  dashboardProjectOf,
   isOnSidebar,
   placementsOn,
   type StarOnArea,
   starOnAreas,
+  starredOnProjectIds,
   starredOnProjects,
 } from "../model/sidebar-placements.ts";
 import { useLibraryStars } from "./use-library-stars.ts";
@@ -54,14 +56,15 @@ function isPersonalIn({
 }
 
 /**
- * The projects starred on since the submenu opened: an untick keeps its row, so it can be ticked
- * back. The submenu unmounts on close (`BoardMenu`'s `unmountOnExit`), which forgets them.
+ * Every id seen since mount, so an unticked project keeps its row and can be ticked back. The
+ * "Star on…" submenu unmounts on close (`unmountOnExit` in `ui/blocks/board-menu.tsx`), which is
+ * what forgets them; a holder outliving the submenu would keep them across opens.
  */
-function useListedWhileOpen(projects: readonly DashboardProject[]): readonly DashboardProject[] {
-  const [listed, setListed] = useState<readonly DashboardProject[]>([]);
-  const added = projects.filter(({ id }) => !listed.some((project) => project.id === id));
-  if (added.length > 0) setListed([...listed, ...added]);
-  return [...listed, ...added];
+function useKeptUntilUnmount(ids: readonly string[]): readonly string[] {
+  const [kept, setKept] = useState<readonly string[]>([]);
+  const added = ids.filter((id) => !kept.includes(id));
+  if (added.length > 0) setKept([...kept, ...added]);
+  return [...kept, ...added];
 }
 
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
@@ -74,12 +77,13 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data;
   const inView = host.project();
   const userId = host.userId();
-  const starredOn = useListedWhileOpen(
-    graph ? starredOnProjects({ boardId: board.id, all: placing.all, graph }) : [],
+  const listedIds = useKeptUntilUnmount(
+    starredOnProjectIds({ boardId: board.id, all: placing.all }),
   );
+  const starredOn = graph ? starredOnProjects({ ids: listedIds, graph }) : [];
   const areas = starOnAreas({
     board,
-    inView: inView && { id: inView.id, slug: inView.slug, name: inView.name },
+    inView: inView && dashboardProjectOf(inView),
     starredOn,
     // Until the graph answers, any project may be another member's personal one: offer none.
     isPersonal: (projectId) => !graph || isPersonalIn({ inView, graph, projectId }),

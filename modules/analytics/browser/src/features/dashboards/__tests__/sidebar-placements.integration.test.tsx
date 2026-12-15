@@ -804,6 +804,36 @@ describe('"Star on…"', () => {
   });
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("forgets a project I unticked once the menu closes", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    await closeMenus(user);
+    const reopened = await starOn(user, "Team spend");
+
+    await waitFor(() =>
+      expect(reopened()).toEqual([
+        ["Dashboards", false],
+        ["Coding agents", true],
+        ["Shop", false],
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
   it("lists no project while the scope graph that names the personal ones is unanswered", async () => {
     const theirs = board({
       id: "board-theirs",

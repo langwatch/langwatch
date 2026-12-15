@@ -211,9 +211,11 @@ export function starOnAreas({
   mayOpen: (area: "gateway" | "governance") => boolean;
 }): StarOnArea[] {
   const projects = new Map<string, DashboardProject>();
-  const offered = [board.project ?? void 0, inView, ...starredOn];
+  const offered = [board.project, inView, ...starredOn].filter(
+    (project) => project !== null && project !== void 0,
+  );
   for (const project of offered) {
-    if (project !== void 0 && !isPersonal(project.id)) projects.set(project.id, project);
+    if (!isPersonal(project.id)) projects.set(project.id, project);
   }
   const products: StarOnArea[] = [
     { key: "dashboards", label: "Dashboards", sidebar: { area: "dashboards" } },
@@ -232,25 +234,44 @@ export function starOnAreas({
   return [...products, ...inProjects];
 }
 
-/**
- * The projects whose LLM Ops sidebar the member added the board to. The scope graph names every
- * project the member may open, a superset of the projects the server accepts a star on; a
- * project the member can no longer open is not listed.
- */
-export function starredOnProjects({
+/** A project as the dashboards name it, from any richer record of it. */
+export function dashboardProjectOf({ id, slug, name }: DashboardProject): DashboardProject {
+  return { id, slug, name };
+}
+
+/** The ids of the projects whose LLM Ops sidebar the member added the board to. */
+export function starredOnProjectIds({
   boardId,
   all,
-  graph,
 }: {
   boardId: string;
   all: AllSidebarPlacements;
+}): string[] {
+  return all.sidebars.flatMap(({ sidebar, addedIds }) =>
+    sidebar.area === "llm-ops" && addedIds.includes(boardId) ? [sidebar.projectId] : [],
+  );
+}
+
+/**
+ * The projects "Star on…" lists by id. The scope graph names every project the member may open,
+ * a superset of the projects the server accepts a star on; a project it no longer names is not
+ * listed, even one kept since the menu opened.
+ */
+export function starredOnProjects({
+  ids,
+  graph,
+}: {
+  ids: readonly string[];
   graph: AnalyticsScopeGraph;
 }): DashboardProject[] {
-  const projects = graph.flatMap(({ teams }) => teams.flatMap((team) => team.projects));
-  return all.sidebars.flatMap(({ sidebar, addedIds }) => {
-    if (sidebar.area !== "llm-ops" || !addedIds.includes(boardId)) return [];
-    const found = projects.find((project) => project.id === sidebar.projectId);
-    return found ? [{ id: found.id, slug: found.slug, name: found.name }] : [];
+  const projects = new Map(
+    graph
+      .flatMap(({ teams }) => teams.flatMap((team) => team.projects))
+      .map((project) => [project.id, project]),
+  );
+  return ids.flatMap((id) => {
+    const found = projects.get(id);
+    return found ? [dashboardProjectOf(found)] : [];
   });
 }
 
