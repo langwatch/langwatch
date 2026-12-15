@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -8,47 +9,18 @@ function steps(root: string) {
   return parseImageCodeSteps({ name, text: readFileSync(name, "utf8") });
 }
 
-async function render(root: string) {
-  const src = resolve(root, "modules/analytics/process/src");
-  const services = `${src}/features/provisioning/services`;
-  const { LWQL_VIEW_CATALOG: views } = await import(`${src}/rules/lwql-view-catalog.rules.ts`);
-  const { SHIPPED_LWQL_DEDUP: dedup } = await import(
-    `${services}/langwatch-ql-view-statements.service.ts`
-  );
-  const { LangWatchQLViewProvisioningService } = await import(
-    `${services}/langwatch-ql-view-provisioning.service.ts`
-  );
-  const renderer = LangWatchQLViewProvisioningService.create();
-  const names = {
-    database: "analytics",
-    restrictedUser: "reader",
-    settingsProfile: "profile",
-    keyMapTable: "key_map",
-    tenantSetting: "custom_tenant",
-  };
-  const sql = new Map<string, string>();
-  for (const view of views) {
-    const input = { names, sourceDatabase: "source", views: [view], dedup };
-    const filled = view.join?.filled;
-    // Include parameterised twins and both sides of the grant and backfill switches.
-    const statements: string[] = [];
-    for (const traceRemovalsGranted of [true, false]) {
-      for (const filledTables of [new Set(), new Set(filled ? [filled.table] : [])]) {
-        statements.push(
-          ...renderer.setupStatements({ ...input, traceRemovalsGranted, filledTables }),
-        );
-      }
-    }
-    sql.set(view.name, JSON.stringify(statements));
-  }
-  if (!sql.size) throw new Error("Empty LWQL catalog");
-  return sql;
+function render(root: string) {
+  const script = resolve(root, ".github/scripts/render-lwql-views.ts");
+  const output = execFileSync(process.execPath, ["--experimental-transform-types", script], {
+    encoding: "utf8",
+  });
+  return new Map<string, string>(JSON.parse(output));
 }
 
 const base = process.argv[2];
 if (!base) throw new Error("Expected the base archive directory");
-const before = await render(base);
-const after = await render(".");
+const before = render(base);
+const after = render(".");
 // Missing views are created by the periodic check. Only existing views can stay stale.
 const changed = [...before.keys()].filter(
   (name) => after.has(name) && before.get(name) !== after.get(name),

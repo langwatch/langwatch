@@ -29,4 +29,6 @@ for manifest in "$scratch"/{packages/*,modules/*/contract,modules/analytics/proc
   fi
 done
 
+mkdir -p "$scratch/.github/scripts"
+cp .github/scripts/render-lwql-views.ts "$scratch/.github/scripts/"
 node --experimental-transform-types .github/scripts/check-lwql-views.ts "$scratch"
