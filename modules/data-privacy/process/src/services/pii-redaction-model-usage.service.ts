@@ -54,7 +54,7 @@ export type PiiRedactionModelUsage = Readonly<{
   errorName?: string;
   /** The batch's texts held more than 8,000 characters together, held texts included. */
   oversized?: true;
-  /** On an `error` or `unplaceable` only: which one it was. */
+  /** On an `error` or `unplaceable`, or a `busy` span that was shed: which one it was. */
   detail?: PiiRedactionModelFallbackDetail;
   /** The model was tried again after a failure; a fallback's `outcome` is the first try's. */
   retried?: boolean;
