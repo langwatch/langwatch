@@ -126,7 +126,7 @@ describe.skipIf(!scratchClickHouseUrl || !redisUrl)(
         }),
       });
       const extension = eventing.register(
-        app.retentionExtensionPipeline({ rewriteWaitMs: () => 1_000 }),
+        app.retentionExtensionPipeline({ rewriteWaitMs: () => 5_000 }),
       );
       app.connectRetentionExtensionCommands(extension.commands);
       eventing.startConsumers();
@@ -158,9 +158,10 @@ describe.skipIf(!scratchClickHouseUrl || !redisUrl)(
 
     /** @scenario "A raise waits for a running rewrite while the project's other categories apply" */
     it("raises the other categories meanwhile, waits on the first attempt, then applies once", async () => {
+      // Well inside the traces raise's five-second wait: the wait holds nothing back.
       await vi.waitFor(
         async () => expect((await applied()).toSorted()).toEqual(["experiments", "scenarios"]),
-        { timeout: 30_000, interval: 250 },
+        { timeout: 3_000, interval: 100 },
       );
       await vi.waitFor(
         () =>

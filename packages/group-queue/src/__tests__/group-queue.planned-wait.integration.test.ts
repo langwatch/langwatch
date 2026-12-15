@@ -163,14 +163,14 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
   describe("given a group holding a job that waits twice and then succeeds, followed by another job", () => {
     describe("when the worker processes the group", () => {
       /** @scenario "A waiting job lets its group's other jobs run, each on its first attempt" */
-      it("runs the other job meanwhile and every run on its first attempt, never blocking the group", async ({
+      it("runs the other job at once rather than after the delay, every run on its first attempt", async ({
         onTestFinished,
       }) => {
         const { queue, keyPrefix, runs, labelled } = startQueue({
           redis,
           onTestFinished,
           waits: 2,
-          failure: (queueName) => waitFor({ queueName, retryAfterMs: 50 }),
+          failure: (queueName) => waitFor({ queueName, retryAfterMs: 3_000 }),
         });
         await queue.waitUntilReady();
 
@@ -182,6 +182,8 @@ describe("GroupQueueProcessor - a job that waits on other work", () => {
           interval: 50,
         });
         expect(runs.map(labelled)).toEqual(["waits@1", "other@1", "waits@1", "waits@1"]);
+        // The wait holds nothing: the other job does not sit out the three-second delay.
+        expect((runs[1]?.at ?? 0) - (runs[0]?.at ?? 0)).toBeLessThan(2_000);
         expect(await redis.smembers(`${keyPrefix}blocked`)).toEqual([]);
         expect(await redis.exists(`${keyPrefix}group:group-a:failstreak`)).toBe(0);
       });

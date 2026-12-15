@@ -2494,6 +2494,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   /**
    * Re-stages a job whose handler waits on work still running elsewhere: after the delay it named,
    * on the job's own attempt, with the group's retry chain, failure streak and audit left alone.
+   * The group is released meanwhile, so its other due jobs run while this one waits.
    */
   private async waitClaimedJob({
     job,
@@ -2522,6 +2523,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         ...overloadAttemptsField(job.overloadAttempts),
       },
       delayMs,
+      releaseGroup: true,
       stopHeartbeat,
       dropMessage: "Wait re-encode failed; releasing old lease and discarding job",
     });
@@ -2558,6 +2560,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     delayMs,
     attempt,
     passOver,
+    releaseGroup = false,
     stopHeartbeat,
     dropMessage,
   }: {
@@ -2566,6 +2569,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     delayMs: number;
     attempt?: number;
     passOver?: { workerId: string; ttlMs: number };
+    /** Lets the group's other due jobs run during the delay instead of holding the group. */
+    releaseGroup?: boolean;
     stopHeartbeat: () => void;
     dropMessage: string;
   }): Promise<"restaged" | "lost" | "dropped"> {
@@ -2611,6 +2616,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
       claimToken,
       ...(passOver === undefined ? {} : { passOver }),
+      ...(releaseGroup ? { releaseGroup } : {}),
     });
     if (restaged) {
       await this.blobLifecycle.transferLease({
