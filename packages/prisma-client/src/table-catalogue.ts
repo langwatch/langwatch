@@ -80,6 +80,7 @@ export const prismaTableCatalogue = {
   "WebhookEndpoint": "WebhookEndpoint",
   "WebhookEndpointDelivery": "WebhookEndpointDelivery",
   "Experiment": "Experiment",
+  "ExperimentResultFeedback": "ExperimentResultFeedback",
   "ExperimentVersion": "ExperimentVersion",
   "Annotation": "Annotation",
   "ModelProvider": "ModelProvider",
@@ -1616,6 +1617,21 @@ export const prismaModelFieldCatalogue = {
     "workbenchState",
     "monitor",
     "workbenchVersion"
+  ],
+  "ExperimentResultFeedback": [
+    "id",
+    "projectId",
+    "experimentId",
+    "resultKey",
+    "runId",
+    "rowIndex",
+    "targetId",
+    "traceId",
+    "userId",
+    "verdict",
+    "comment",
+    "createdAt",
+    "updatedAt"
   ],
   "ExperimentVersion": [
     "id",
@@ -4294,6 +4310,7 @@ export const prismaRelationCatalogue = {
     "batchEvaluations": "BatchEvaluation",
     "monitor": "Monitor"
   },
+  "ExperimentResultFeedback": {},
   "ExperimentVersion": {},
   "Annotation": {
     "project": "Project",

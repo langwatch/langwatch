@@ -6129,7 +6129,9 @@ How it differs from an OpenAI model:
 - **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
-- **A call that could not finish:** when Evals was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
+- **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
+- **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
+- **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
 - **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
 - **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
 
@@ -8162,7 +8164,9 @@ Spend events, spend summaries and the webhook endpoints are an Enterprise capabi
 
 An outcome that arrives after settlement is recorded as `success` or `error`. A `success` event is never downgraded.
 
-An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, model `langwatch-instant-preview` (or `langwatch-judge` for a routed LLM judge or a routed judged query, or `langwatch-judge-preview` for a scenario judge; older events carry `langwatch-evals-preview` or `jev`), an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+An [Instant Eval](/api-reference/instant-evals/running-an-instant-eval) query or run is also one spend event, recorded as `success` with no `admitted` step before it. It carries `request_type: "instant_eval"`, an empty virtual key and no provider; `usage.input_tokens` is what the judge read, `cost` is the customer price, and `metadata` holds the request count.
+
+Its model is `langwatch-instant-preview`, or `langwatch-judge` for a routed LLM judge, judged query, run or Instant call, or `langwatch-judge-preview` for a scenario judge. Older events carry `langwatch-evals-preview` or `jev`.
 
 A scenario judged by LangWatch Judge (preview) writes one `langwatch-judge-preview` event per turn decision that was paid for, with a request count of 1, and one for the final verdict, whose request count is the number of criteria. A call that billed no tokens writes no event.
 
@@ -22975,6 +22979,15 @@ openapi: "GET /api/v1/experiments/runs/{runId}/results"
 
 ---
 
+# FILE: ./api-reference/experiments/read-the-feedback-on-a-run.mdx
+
+---
+title: "Read the feedback on a run"
+openapi: "GET /api/v1/experiments/{experimentSlug}/runs/{runId}/feedback"
+---
+
+---
+
 # FILE: ./api-reference/experiments/report-dspy-optimizer-steps.mdx
 
 ---
@@ -24169,6 +24182,12 @@ GROUP BY TraceId, ConversationId
 ```
 
 `priceUsd` is what the run costs you and `costUsd` is what it costs us. One classification is made per row, carrying every question the statement asks, so a statement with four eval columns still sends one request per row.
+
+Where [routed Instant](/features/instant-evals/limits-and-cost#routed-instant) is on and takes the run, the estimate carries `isPriceMaximum: true`. Then `priceUsd` is the most the run can cost on the data at that moment, and a row may be checked more than once.
+
+Send that `priceUsd` back as `confirmedMaxPriceUsd` when you create the run, and the run is never charged more, even if new rows match by then: rows past the maximum are skipped as `query_cost_ceiling`.
+
+If the run can no longer be held to a maximum it is refused with `instant_eval_query_invalid`, so estimate it again. An estimate without `isPriceMaximum` is a typical price, also where routed Instant is on: a run that does not route, or whose maximum does not fit the free budget, has none.
 
 An organization without a paid plan also gets `freeBudgetRemainingUsd`, what is left of its $1 free budget. Once that is spent, a new run and a judged query answer `402` with `instant_eval_free_budget_exhausted`, carrying `spentUsd` and `budgetUsd` in `meta`, until the organization upgrades. The rate is on [Pricing](/pricing#instant-evals).
 
@@ -25537,7 +25556,7 @@ Two column families are gated rather than freely selectable: free-text carriers 
 ```sql
 SELECT ToolName, OutputText
 FROM coding_tool_results
-WHERE TenantId = '<project id>' AND Success = 0
+WHERE TenantId = '<project id>' AND StartTime >= subtractDays(now(), 7) AND Success = 0
 ORDER BY StartTime DESC
 LIMIT 20
 ```
@@ -43787,9 +43806,25 @@ For example, the first run on the [overview](/features/instant-evals/overview) j
 
 ### Routed search
 
-LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above.
+LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above unless routed Instant is on (below).
 
 Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
+
+### Routed Instant
+
+LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
+
+Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category, a mix of kinds or a guardrail check keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
+
+A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
+
+When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them.
+
+Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget. A run whose maximum does not fit in what is left runs unrouted at the rate above, and the estimate then shows that price; it is refused with `instant_eval_free_budget_exhausted` only when that price does not fit either.
+
+A routed single call whose maximum does not fit in what is left of the free budget runs unrouted at the rate above. It is refused with `instant_eval_free_budget_exhausted` only when the maximum of that unrouted call does not fit either.
 
 ## Reading the cost before you start
 
@@ -45007,13 +45042,15 @@ From the REST API, page with `LIMIT` and `OFFSET` and an `ORDER BY`. In a `UNION
 
 ## Which views need a time window
 
-These views keep each row's latest version, or join in a session's declarations, over the project's whole history before your filter applies: `traces`, `trace_metrics`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`, `simulation_trace_metrics`, `gateway_request_spend` and `coding_session_events`.
+These views deduplicate rows, or join in other rows, over the project's whole history, and on most of them a lower bound on their time column that reaches the read narrows that to a window: `billing_events`, `coding_session_events`, `coding_sessions`, `coding_tool_results`, `coding_trace_sessions`, `dspy_optimizer_steps`, `evaluation_metrics`, `evaluations`, `experiment_items`, `experiment_run_results`, `gateway_budget_ledger`, `gateway_request_spend`, `governance_cost_restatements`, `governance_daily_cost_rollup`, `governance_hourly_kpis`, `governance_security_events`, `langy_conversation_messages`, `langy_usage_events`, `legacy_log_records`, `legacy_metric_records`, `log_ingestion_usage`, `logs`, `metric_ingestion_usage`, `metric_points`, `metric_rollups`, `metric_series_definitions`, `objects`, `session_metrics`, `simulation_metric_rollups`, `simulation_trace_metrics`, `simulations`, `spans`, `test_suite_runs`, `trace_evaluation_checks`, `trace_evaluation_metrics`, `trace_metrics` and `traces`.
 
-A read of one of them reads only a window when the `SELECT` that reads the view has a lower bound on its time column (`OccurredAt`, `StartedAt` or `TimeUnixMs`, as the schema lists it).
+A bound reaches the read when the `SELECT` that reads the view has it on the view's time column (such as `OccurredAt`, `StartedAt`, `StartTime` or `TimeUnixMs`, as the schema lists it).
 
-On `traces`, the bound narrows what is deduplicated only where the keyed floor is switched on for your project. On `evaluations`, `simulations` and `coding_sessions`, it does so only where a separate keyed floor for those views is switched on, which stays off until its memory saving is measured. Elsewhere the bound applies after the whole-history read.
+On `evaluations`, `simulations` and `coding_sessions`, a lower bound may not narrow what is deduplicated, so the read can still cover the project's whole history.
 
-Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there. A bound in `PREWHERE` counts as a bound, but only one in `WHERE` narrows what the view deduplicates:
+Write the bound bare, on the column itself, in `WHERE` of the `SELECT` that reads the view. In a `SELECT` that joins views, qualify it with the view's alias, such as `t.OccurredAt`: an unqualified bound does not count there.
+
+A bound in `PREWHERE`, on the right side of a `LEFT JOIN`, written as `database.view.column`, on a qualifier that is also a `SELECT` alias, or on a view whose name a `WITH` also uses, applies only after the whole-history read. Write it in `WHERE`:
 
 ```sql
 SELECT count() AS traces
@@ -45027,9 +45064,11 @@ A bound inside a function (`toDate(OccurredAt) >= ...`), an upper bound alone, a
 
 On `coding_session_events`, `SessionId = '<id>'` narrows the read as a time bound does; on `traces`, `TraceId = '<id>'` does not.
 
-A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. Where the required window is switched on for every project the query reads, the read is refused instead with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that names the view, the column and both rewrites. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
+A successful read without such a bound earns the `UNBOUNDED_TIME_RANGE` diagnostic. A read without one can also be refused with `lwql_not_permitted` and a `TIME_RANGE_REQUIRED` violation that gives the view, the column and both rewrites: add a lower bound in `WHERE`.
 
-A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip names the fix.
+A read whose only bound applies after the whole-history read is refused the same way, with a hint to move the bound into `WHERE`. Saving a dashboard widget or a saved chart whose query would be refused this way is refused too, with the same violation.
+
+A `query_memory_exceeded`, `query_scan_limit_exceeded` or `query_timeout` refusal lists the views it read in `meta.reads`, and, when the likely cause is known, its first tip says how to fix it.
 
 ## What does a query cost
 
@@ -45046,7 +45085,7 @@ Eval functions (`eval`, `eval_passed`, `eval_score` and the others) are metered 
 | 400 | `lwql_unknown_identifier` | The statement uses a column that does not exist |
 | 400 | `lwql_invalid_query` | The database rejected the statement as written, for example an aggregate in `WHERE` or a type clash |
 | 400 | `lwql_parameter_missing` | The statement declares a parameter the request has no value for. `meta.parameters` lists them: send each under `parameters` |
-| 400 | `lwql_parameter_invalid` | A parameter value does not match its declared type. `meta.parameter` names it: send a `DateTime` as `YYYY-MM-DD HH:MM:SS` in UTC |
+| 400 | `lwql_parameter_invalid` | A parameter value does not match its declared type. `meta.parameter` gives it: send a `DateTime` as `YYYY-MM-DD HH:MM:SS` in UTC |
 | 401 | `missing_credentials`, `invalid_credentials` | No API key, or a key LangWatch does not know |
 | 403 | `lwql_not_enabled` | LangWatchQL is not enabled for this project. Ask an administrator to enable it |
 | 404 | `project_not_found` | A project named in `projectId` or `projects` does not exist, or the key cannot read it with `analytics:view` |
@@ -46330,8 +46369,8 @@ LangWatch sends the external id on every `AssumeRole` call. A role connection wi
 # FILE: ./hybrid-setup/dashboards.mdx
 
 ---
-title: Dashboards on your own ClickHouse (hybrid install)
-description: "Run dashboards on your own ClickHouse in a hybrid install, set up together with the LangWatch team"
+title: Dashboards on your own ClickHouse (hybrid setup)
+description: "Run dashboards on your own ClickHouse in a hybrid setup, configured together with the LangWatch team"
 ---
 
 In a [hybrid setup](/hybrid-setup/overview), dashboards can query your own
@@ -46361,8 +46400,8 @@ and the reader's row policy filters every table through it.
 
 LangWatch can write your organisation's key rows to your ClickHouse over the
 existing link, adding the rows it lacks when projects change and every five
-minutes. While a project a run names has no row yet, LangWatch refuses that run
-instead of returning empty results.
+minutes. While a run reads a project that has no row yet, LangWatch refuses that
+run instead of returning empty results.
 
 LangWatch only adds rows: an archived or removed project's row stays in the map.
 Which projects a caller may read is checked in LangWatch's PostgreSQL on every
@@ -46373,12 +46412,10 @@ Data LangWatch holds only in PostgreSQL, such as feedback, is not on your
 server, so LangWatch refuses a run on such a dataset with
 `lwql_dataset_not_on_server`.
 
-The operator of the LangWatch deployment sets
-`LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` only after every process
-runs a release that reads it. Before deploying an older release, the operator
-unsets it and removes the organisation's
-`LWQL_PRIVATE_READER_PASSWORD__<label>__<organizationId>` variable. The older
-release then cannot sign in, so dashboards refuse instead of showing empty.
+Before LangWatch deploys an older release, which cannot read pushed key rows,
+its operator switches the pushed key map off and removes the reader's password
+by hand. That release then cannot sign in, so dashboards show an error instead
+of empty results.
 
 <Note>
 Only the LangWatch reader is isolated by tenant. Any other ClickHouse user you
@@ -74438,7 +74475,9 @@ Each plan includes a base volume of events stored for a default window. For exam
 
 Instant Evals are priced separately from events. A judged query or run is charged per input token sent to the judge, at **$0.0546 per million input tokens**. Output is free. Judging ten thousand conversations of average size costs about a quarter of a dollar.
 
-Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default. Runs keep the rate above. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-search).
+Routed search is the exception, and LangWatch turns it on per organization. With it on, a judged query is answered by the LangWatch Judge and charged what its judge calls cost LangWatch, plus 30%, at most 0.78 USD per query by default.
+
+Routed Instant, which LangWatch also turns on per organization, does the same for runs and for yes or no judges and API calls, and a routed run's price is a maximum set when it is created. See [Limits and cost](/features/instant-evals/limits-and-cost#routed-instant).
 
 Input tokens are the text the judge reads, the questions asked about it and a small fixed part of every request. One request carries every question about one text, so a statement with three eval columns costs about the same as one with a single column.
 
@@ -95392,7 +95431,9 @@ Read the view's grain, its time column, and which columns are `available` to you
 
 Every query reads the dashboard's own period: bound the view's time column with `{dashboard_context_period_start:DateTime}` and `{dashboard_context_period_end:DateTime}` (Step 2), never a fixed window such as `subtractDays(now(), 400)`. Try the statement once before writing the widget, with the dashboard period from your context: `langwatch query run "<sql>" --start "<period start>" --end "<period end>" --format json` (this command takes `--format`, not `-f`). Zero rows over the period is an answer, not a bug.
 
-**A bound the scan can use.** Every read of a time-windowed view bounds its own time column in the same SELECT, with a lower bound. These do not count: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING`, and a SELECT alias with the column's name. If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+**A bound the scan can use.** Every read of a time-windowed view bounds its own time column with a lower bound in `WHERE` of the SELECT that reads the view: the bare column, or in a join the view's own alias (`t.OccurredAt`). If a run answers `TIME_RANGE_REQUIRED` (`lwql_not_permitted`) or returns the `UNBOUNDED_TIME_RANGE` diagnostic, add the bound and run it again before saving.
+
+These do not count as that bound: a function of the column, an upper bound only, a bound under `OR`, a bound only in `HAVING` or `PREWHERE`, a bound on the right side of a `LEFT JOIN`, one written as `database.view.column`, and a SELECT alias with the column's name.
 
 ## Step 2: Write the queries file
 
