@@ -1595,7 +1595,7 @@ export class BillingModule
   }: {
     repositories: Pick<
       BillingRepositories,
-      "creditPurchases" | "gatewaySpend" | "reportOrganizations" | "organizations"
+      "creditPurchases" | "gatewaySpend" | "reportOrganizations" | "organizations" | "autoTopUps"
     >;
     facts: ConnectedCustomerFactsService;
     subscriptionPlans: SaaSPlanProviderService;
@@ -1615,6 +1615,12 @@ export class BillingModule
             emails: credits.ranOut.emails,
             released: credits.released,
             publicBaseUrl: credits.publicBaseUrl,
+            autoTopUpOn: async ({ organizationId }) => {
+              const released = await credits.autoTopUpReleased?.({ organizationId });
+              if (!released) return false;
+              const [newest] = await repositories.autoTopUps.findAgreements({ organizationId });
+              return newest !== undefined && newest.status !== "ended";
+            },
           })
         : void 0;
     return CreditBalanceService.create({

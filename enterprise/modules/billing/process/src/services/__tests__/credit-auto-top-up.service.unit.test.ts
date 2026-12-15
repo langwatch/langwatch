@@ -193,6 +193,17 @@ describe("a check after billable spend", () => {
     expect(invoices.autoTopUpCharges).toHaveLength(0);
   });
 
+  /** @scenario "An expired purchase charges nothing on its own" */
+  it("charges nothing on the sweep when expiry alone left the balance under the threshold", async () => {
+    const { service, turnOn, invoices, advance } = world({ balanceUsd: 4.2 });
+    await turnOn();
+    advance({ hours: 24 });
+
+    await service.sweep();
+
+    expect(invoices.autoTopUpCharges).toHaveLength(0);
+  });
+
   it("charges nothing when the balance cannot be read", async () => {
     const { service, turnOn, invoices } = world({ balanceUsd: null });
     await turnOn();
@@ -495,5 +506,18 @@ describe("the Credits box's auto top-up", () => {
       endedAt: null,
       confirmUrl: null,
     });
+  });
+
+  /** @scenario "The Credits box counts this month's top-ups of the agreement now on" */
+  it("counts only the agreement now on, as the limit check does", async () => {
+    const { service, turnOn } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 2500 });
+    await service.check({ organizationId: ORG });
+    await service.turnOff({ organizationId: ORG, byUserId: "user_ana" });
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 2500 }, "cs_2");
+
+    const view = await service.view({ organizationId: ORG, offered: true });
+
+    expect(view).toMatchObject({ status: "on", chargedThisMonthUsd: 0, limitReached: false });
   });
 });

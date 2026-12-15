@@ -31,7 +31,7 @@ const organizations: Pick<
       : [],
 };
 
-function noticeWorld({ released = true, usageBilled = false } = {}) {
+function noticeWorld({ released = true, usageBilled = false, autoTopUpOn = false } = {}) {
   const hook = { ranOut: async (_input: { organizationId: string }) => {} };
   const world = creditsWorld({
     nowMs: NOW_MS,
@@ -45,6 +45,7 @@ function noticeWorld({ released = true, usageBilled = false } = {}) {
     billingMembers: { listBillingMembers: async () => [{ userId: "user_billing" }] },
     emails,
     released: async () => released,
+    autoTopUpOn: async () => autoTopUpOn,
     publicBaseUrl: "https://app.langwatch.example",
   });
   hook.ranOut = (input) => notice.noticeIfDue(input);
@@ -140,6 +141,19 @@ describe("CreditsRanOutNoticeService", () => {
       world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
 
       await expect(world.credits.noticeRanOut(ORG)).resolves.toBeUndefined();
+    });
+  });
+
+  describe("given auto top-up is on and the credits still ran out", () => {
+    /** @scenario "The credits ran out email says auto top-up could not add credits when it is on" */
+    it("tells the admins auto top-up could not add credits, never that nothing is charged", async () => {
+      const world = noticeWorld({ autoTopUpOn: true });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
+      world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 5 });
+
+      await world.credits.noticeRanOut(ORG);
+
+      expect(world.emails.sent.map((sent) => sent.email.autoTopUpOn)).toEqual([true, true]);
     });
   });
 });

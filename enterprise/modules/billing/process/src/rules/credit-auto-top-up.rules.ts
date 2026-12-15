@@ -139,7 +139,12 @@ export function autoTopUpViewOf({
   at: Instant;
 }): AutoTopUpView {
   const agreement = agreements[0];
-  const chargedThisMonthCents = chargedThisMonthCentsOf({ attempts, at });
+  // Only the agreement now on counts, exactly as the limit check in the service does.
+  const chargedThisMonthCents = chargedThisMonthCentsOf({
+    attempts,
+    at,
+    ...(agreement ? { agreementIds: new Set([agreement.id]) } : {}),
+  });
   if (!agreement) {
     return {
       offered,

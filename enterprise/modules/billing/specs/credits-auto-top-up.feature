@@ -179,6 +179,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
   Rule: Turning it off
 
     @unit
+    Scenario: Turning auto top-up off needs subscription:manage
+      Given a member who may view the organisation but not manage its subscription
+      When they turn auto top-up off
+      Then the call is refused with permission_denied before anything runs
+
+    @unit
     Scenario: An owner turns auto top-up off
       Given auto top-up is paused waiting on an invoice
       When an owner turns it off
@@ -192,7 +198,23 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       And the auto top-up purchase is labelled "Auto top-up" in the history
 
     @unit
+    Scenario: The Credits box counts this month's top-ups of the agreement now on
+      Given an agreement that charged $25 this month was turned off
+      And auto top-up was turned on again with a new agreement
+      When the Credits box is read
+      Then it shows $0 charged this month and the limit not reached, as the charges count it
+
+    @unit
     Scenario: The Credits box shows a paused auto top-up with its pay link
       Given auto top-up is paused waiting on an invoice
       When the Credits box renders
       Then a banner asks to confirm the payment with the invoice's link
+
+  Rule: The credits ran out email tells the truth about auto top-up
+
+    @unit
+    Scenario: The credits ran out email says auto top-up could not add credits when it is on
+      Given auto top-up is on or paused for an organisation
+      When its credits run out
+      Then the credits ran out email says auto top-up is on but could not add credits this time
+      And it never says nothing is charged until credits are added

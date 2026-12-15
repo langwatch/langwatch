@@ -16,6 +16,8 @@ type CreditsRanOutNoticeOptions = Readonly<{
   billingMembers?: Pick<AuthzApi, "listBillingMembers">;
   emails: CreditsRanOutEmailChannel;
   released: (input: { organizationId: string }) => Promise<boolean>;
+  /** Auto top-up is on or paused (ADR-253): the email must not say nothing is charged. */
+  autoTopUpOn?: (input: { organizationId: string }) => Promise<boolean>;
   publicBaseUrl: string;
   now?: () => Instant;
 }>;
@@ -48,9 +50,11 @@ export class CreditsRanOutNoticeService {
       publicBaseUrl: this.options.publicBaseUrl,
       returnTo: "billing",
     });
+    const autoTopUpOn = (await this.options.autoTopUpOn?.({ organizationId })) ?? false;
+    const email = { organizationName, actionUrl, ...(autoTopUpOn ? { autoTopUpOn } : {}) };
     for (const to of recipients) {
       try {
-        await this.options.emails.send({ to, email: { organizationName, actionUrl } });
+        await this.options.emails.send({ to, email });
       } catch (error) {
         logger.error({ error, organizationId }, "credits ran out email refused for one recipient");
       }
