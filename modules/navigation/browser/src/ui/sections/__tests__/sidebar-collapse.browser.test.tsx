@@ -1,81 +1,27 @@
 /// <reference types="@vitest/browser-playwright" />
 /**
- * The collapsed sidebar with a real keyboard, pointer and layout, which jsdom cannot answer.
+ * The collapsed sidebar with a real pointer and layout, which jsdom cannot answer.
  * Spec: modules/navigation/specs/product-sidebars.feature
  */
 
-import { ColorModeProvider } from "@langwatch/design-system/color-mode";
-import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { cleanup, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";
 
-vi.mock("../../../behavior/user/use-user-avatar-url.ts", () => ({
-  useUserAvatarUrl: (image?: string | null) => image ?? null,
-}));
-
-vi.mock("../../../behavior/navigation-api.ts", () => ({
-  navigationApi: {
-    annotation: { getPendingItemsCount: { useQuery: () => ({}) } },
-    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
-    boards: { resolve: { useQuery: () => ({}) } },
-    personalWorkspaceFeatures: { get: { useQuery: () => ({}) } },
-    limits: { getUsage: { useQuery: () => ({}) } },
-    ops: { getBadgeCounts: { useQuery: () => ({}) } },
-    governance: {
-      resolveHome: { useQuery: () => ({}) },
-      recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
-    },
-    user: { getSsoStatus: { useQuery: () => ({}) } },
-  },
-}));
-
 import { useSidebarWidthStore } from "../../../behavior/sidebar-width.store.ts";
-import { WithStubNavigationHost } from "../../../testing.tsx";
-import { NavigationShell } from "../navigation-shell.tsx";
+import {
+  button,
+  drawnWidth,
+  focusedName,
+  openOnAWideScreen,
+  pageLeft,
+  pointAtThePage,
+  renderShell,
+  settle,
+  shell,
+} from "./sidebar-browser.test-helpers.tsx";
+import { leaveTheShell } from "./sidebar-shell.test-helpers.tsx";
 
-const team = {
-  id: "team_1",
-  name: "Core",
-  isPersonal: false,
-  ownerUserId: null,
-  members: [{ userId: "user_1" }],
-  projects: [{ id: "project_1", slug: "demo", name: "Demo", isPersonal: false }],
-};
-const organization = { id: "org_1", name: "ACME", teams: [team] };
-
-const renderShell = () => renderWithDesignSystem(shell("/demo/traces"));
-
-function shell(pathname: string) {
-  return (
-    <WithStubNavigationHost
-      readings={{
-        organization,
-        organizations: [organization],
-        project: team.projects[0],
-        team,
-        openableTeams: [team],
-        currentUser: { id: "user_1", name: "Ada", email: "ada@acme.test", image: null },
-        pathname,
-        permissions: ["organization:view"],
-        commandBar: { shortcut: "⌘K", open: () => undefined, trigger: null },
-      }}
-    >
-      <ColorModeProvider defaultTheme="light">
-        <NavigationShell>
-          {/* Clear of the menu when it slides out over the page. */}
-          <button type="button" style={{ marginLeft: 600 }}>
-            Page button
-          </button>
-        </NavigationShell>
-      </ColorModeProvider>
-    </WithStubNavigationHost>
-  );
-}
-
-const drawnWidth = () =>
-  screen.getByTestId("product-sidebar").firstElementChild?.getBoundingClientRect().width;
-const pageLeft = () => screen.getByTestId("shell-content-column").getBoundingClientRect().left;
 const iconLeft = () =>
   screen.getByRole("link", { name: "Trace Explorer" }).querySelector("svg")?.getBoundingClientRect()
     .left;
@@ -83,21 +29,10 @@ const setReducedMotion = (value: "reduce" | "no-preference") =>
   cdp().send("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-reduced-motion", value }],
   });
-const focusedName = () =>
-  document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
 
-const button = (name: string) => screen.getByRole("button", { name });
-const pointAtThePage = async () => {
-  await userEvent.hover(button("Page button"));
-};
+beforeEach(openOnAWideScreen);
 
-beforeEach(async () => {
-  await page.viewport(1280, 800);
-  if (useSidebarWidthStore.getState().isCollapsed)
-    useSidebarWidthStore.getState().toggleCollapsed();
-});
-
-afterEach(() => cleanup());
+afterEach(leaveTheShell);
 
 describe("the collapsed sidebar", () => {
   describe("when the app loads with only the icons showing", () => {
@@ -134,6 +69,27 @@ describe("the collapsed sidebar", () => {
     );
   });
 
+  describe("when the menu is out over the page", () => {
+    /** @scenario Pointing at the collapsed sidebar brings the whole menu out over the page */
+    it("stands off the page with a shadow, which the open menu and the icons have not", async () => {
+      const shadow = () =>
+        getComputedStyle(screen.getByTestId("product-sidebar").firstElementChild as Element)
+          .boxShadow;
+      renderShell();
+      await pointAtThePage();
+      expect(shadow()).toBe("none");
+      await userEvent.click(button("Collapse menu"));
+      await pointAtThePage();
+      await waitFor(() => expect(drawnWidth()).toBe(56));
+      expect(shadow()).toBe("none");
+
+      await userEvent.hover(button("Support"));
+
+      await waitFor(() => expect(drawnWidth()).toBe(212));
+      expect(shadow()).not.toBe("none");
+    });
+  });
+
   describe("when something opens beside the menu", () => {
     beforeEach(async () => {
       useSidebarWidthStore.getState().toggleCollapsed();
@@ -148,7 +104,7 @@ describe("the collapsed sidebar", () => {
       await userEvent.hover(button("Support"));
       await waitFor(() => expect(drawnWidth()).toBe(212));
       // Past the menu's own 120 ms close delay: an entry that moved away has closed it by now.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await settle();
       expect(button("Support").getBoundingClientRect().top).toBe(supportTop);
       await userEvent.hover(screen.getByRole("menuitem", { name: "Documentation" }));
       expect(drawnWidth()).toBe(212);
@@ -184,81 +140,6 @@ describe("the collapsed sidebar", () => {
       await setReducedMotion("reduce");
 
       expect(["0s", ""]).toContain(getComputedStyle(column).transitionDuration);
-    });
-  });
-
-  describe("when the reader uses the keyboard", () => {
-    /** @scenario The collapsed sidebar works from the keyboard */
-    it("comes out on focus, keeps the reader's place both ways, and goes back when they leave", async () => {
-      renderShell();
-      await pointAtThePage();
-      button("Page button").focus();
-      await userEvent.keyboard("{Shift>}{Tab}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Collapse menu");
-      await userEvent.keyboard("{Enter}");
-      await waitFor(() => expect(drawnWidth()).toBe(56));
-      expect(focusedName()).toBe("Expand menu");
-
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      await waitFor(() => expect(drawnWidth()).toBe(212));
-      expect(document.activeElement).toHaveAttribute("name", "theme");
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Support");
-      expect(screen.getByText("Trace Explorer")).toBeVisible();
-      expect(pageLeft()).toBe(56);
-      await userEvent.keyboard("{Tab}");
-      expect(document.activeElement).toHaveAttribute("name", "theme");
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Support");
-
-      await userEvent.keyboard("{Escape}");
-      await waitFor(() => expect(drawnWidth()).toBe(56));
-      await userEvent.keyboard("{Tab}");
-      await waitFor(() => expect(drawnWidth()).toBe(212));
-      expect(document.activeElement).toHaveAttribute("name", "theme");
-
-      await userEvent.keyboard("{Tab}{Tab}");
-      expect(focusedName()).toBe("Page button");
-      await waitFor(() => expect(drawnWidth()).toBe(56));
-    });
-
-    /** @scenario The collapsed sidebar works from the keyboard */
-    it("collapses at once after it was opened with the keyboard still inside", async () => {
-      useSidebarWidthStore.getState().toggleCollapsed();
-      renderShell();
-      await pointAtThePage();
-      button("Page button").focus();
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Expand menu");
-      await waitFor(() => expect(drawnWidth()).toBe(212));
-
-      await userEvent.keyboard("{Enter}");
-      await waitFor(() => expect(pageLeft()).toBe(212));
-      await userEvent.keyboard("{Enter}");
-
-      await waitFor(() => expect(drawnWidth()).toBe(56));
-      expect(focusedName()).toBe("Expand menu");
-    });
-  });
-
-  describe("when a small screen's column takes the keyboard's focus", () => {
-    /** @scenario Small screens keep their own column whatever I chose */
-    it("keeps to its icons, tabbed into or narrowed to", async () => {
-      renderShell();
-      await pointAtThePage();
-      button("Page button").focus();
-      await userEvent.keyboard("{Shift>}{Tab}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Collapse menu");
-      await userEvent.keyboard("{Shift>}{Tab}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Support");
-
-      await page.viewport(900, 800);
-
-      await waitFor(() => expect(drawnWidth()).toBe(56));
-      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
-      expect(focusedName()).toBe("Settings");
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      expect(drawnWidth()).toBe(56);
     });
   });
 
@@ -299,7 +180,7 @@ describe("the collapsed sidebar", () => {
       await pointAtThePage();
 
       await waitFor(() => expect(drawnWidth()).toBe(56));
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await settle();
       expect(drawnWidth()).toBe(56);
     });
   });

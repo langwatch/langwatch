@@ -39,7 +39,7 @@ import {
 import { useReachableProducts } from "../../behavior/use-reachable-products.ts";
 import { useSettingsEntryHref } from "../../behavior/use-settings-entry-href.ts";
 import { useSettingsMenu } from "../../behavior/use-settings-menu.ts";
-import { SIDEBAR_SHORTCUT, useSidebarShortcut } from "../../behavior/use-sidebar-shortcut.ts";
+import { useSidebarShortcut } from "../../behavior/use-sidebar-shortcut.ts";
 import { useVisibleSectionNavItems } from "../../behavior/use-visible-section-nav-items.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import { APP_HEADER_HEIGHT } from "../../model/menu-widths.ts";
@@ -74,6 +74,7 @@ import {
   SHELL_SIDEBAR_WIDTH_MIN,
   shellSidebarWidth,
 } from "../../model/shell-layout.ts";
+import { sidebarShortcut } from "../../model/sidebar-shortcut.ts";
 import { SideMenuItem, SideMenuLink } from "../blocks/side-menu-link.tsx";
 import { SupportMenu } from "../blocks/support-menu.tsx";
 import { ThemeToggle } from "../blocks/theme-toggle.tsx";
@@ -148,10 +149,11 @@ function CollapseMenuItem({
   showLabel,
 }: SidebarCollapse & { showLabel: boolean }) {
   const label = isCollapsed ? "Expand menu" : "Collapse menu";
+  const shortcut = sidebarShortcut();
   return (
     <Tooltip
       content={isCollapsed ? "Keep the menu open" : "Show only the icons"}
-      shortcut={SIDEBAR_SHORTCUT}
+      shortcut={shortcut}
       positioning={{ placement: "right" }}
       showArrow
     >
@@ -162,7 +164,7 @@ function CollapseMenuItem({
         cursor="pointer"
         aria-label={label}
         aria-expanded={!isCollapsed}
-        aria-keyshortcuts={shortcutAriaKeys(SIDEBAR_SHORTCUT)}
+        aria-keyshortcuts={shortcutAriaKeys(shortcut)}
         onClick={onToggle}
         borderRadius="lg"
         _focusVisible={{
@@ -679,9 +681,13 @@ export function ProductSidebar({
 }) {
   const [isHovered, setIsHovered] = useState(false);
   const [hasKeyboardFocus, setHasKeyboardFocus] = useState(false);
+  const columnRef = useRef<HTMLDivElement>(null);
+  // Put away by a key: the focus still inside does not bring the menu out until it has left.
+  const isPutAway = useRef(false);
   const { rememberedWidth, setRememberedWidth, resetWidth, toggleCollapsed } =
     useSidebarWidthStore();
-  const showExpanded = !isCompact || isHovered || hasKeyboardFocus;
+  const isOverPage = isCompact && (isHovered || (isCollapsible && hasKeyboardFocus));
+  const showExpanded = !isCompact || isOverPage;
   // The dragged width is the wide screen's: small screens keep their hover-out column.
   const draggedWidth = shellSidebarWidth({ remembered: rememberedWidth });
   const expandedWidth =
@@ -689,17 +695,27 @@ export function ProductSidebar({
   const columnWidth = isCompact ? SHELL_SIDEBAR_WIDTH_COMPACT : expandedWidth;
   const fullHeight = `calc(100vh - ${APP_HEADER_HEIGHT}px)`;
 
-  const toggle = () => {
-    // Collapsing shows its result at once, though the pointer or the focus is still inside.
+  /** Back to the icons at once, though the pointer or the focus is still inside. */
+  const slideIn = () => {
     setIsHovered(false);
     setHasKeyboardFocus(false);
-    toggleCollapsed();
   };
-  useSidebarShortcut({ enabled: isCollapsible, onToggle: toggle });
+  const putAway = () => {
+    slideIn();
+    isPutAway.current = columnRef.current?.contains(document.activeElement) ?? false;
+  };
+  useSidebarShortcut({
+    enabled: isCollapsible,
+    onToggle: () => {
+      putAway();
+      toggleCollapsed();
+    },
+  });
 
   return (
     <SideMenuDensityProvider density="compact">
       <Box
+        ref={columnRef}
         data-testid="product-sidebar"
         background="bg.page"
         width={columnWidth}
@@ -709,15 +725,17 @@ export function ProductSidebar({
         onMouseEnter={() => isCompact && setIsHovered(true)}
         onMouseLeave={() => isCompact && setIsHovered(false)}
         onFocus={({ target }: FocusEvent<HTMLElement>) => {
-          if (isCompact && isCollapsible && target.matches(":focus-visible")) {
-            setHasKeyboardFocus(true);
-          }
+          if (!isPutAway.current && target.matches(":focus-visible")) setHasKeyboardFocus(true);
         }}
         onBlur={({ currentTarget, relatedTarget }: FocusEvent<HTMLElement>) => {
-          if (!currentTarget.contains(relatedTarget)) setHasKeyboardFocus(false);
+          if (currentTarget.contains(relatedTarget)) return;
+          setHasKeyboardFocus(false);
+          isPutAway.current = false;
         }}
-        onKeyDown={({ key }: KeyboardEvent<HTMLElement>) => {
-          if (key === "Escape") setHasKeyboardFocus(false);
+        onKeyDown={({ key, currentTarget, target }: KeyboardEvent<HTMLElement>) => {
+          // The Support menu is drawn outside this box: its own Escape closes it alone.
+          const isOwnKey = target instanceof Node && currentTarget.contains(target);
+          if (isCollapsible && key === "Escape" && isOwnKey) putAway();
         }}
       >
         <Box
@@ -728,6 +746,7 @@ export function ProductSidebar({
           width={showExpanded ? expandedWidth : SHELL_SIDEBAR_WIDTH_COMPACT}
           height={fullHeight}
           background="bg.page"
+          boxShadow={isOverPage ? "md" : void 0}
           transition={isCompact ? "width 0.15s ease-in-out" : void 0}
           _motionReduce={{ transition: "none" }}
           // Not `hidden`: an entry brought into view would scroll the icons sideways.
@@ -737,7 +756,17 @@ export function ProductSidebar({
             surface={surface}
             showExpanded={showExpanded}
             expandedWidth={expandedWidth}
-            collapse={isCollapsible ? { isCollapsed: isCompact, onToggle: toggle } : void 0}
+            collapse={
+              isCollapsible
+                ? {
+                    isCollapsed: isCompact,
+                    onToggle: () => {
+                      slideIn();
+                      toggleCollapsed();
+                    },
+                  }
+                : void 0
+            }
           />
         </Box>
         {!isCompact && (

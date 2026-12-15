@@ -3,7 +3,6 @@
  * `platform/app/src/features/navigation/shell/useNavigationV2ShellState.ts`.
  */
 
-import { useBreakpointValue } from "@langwatch/design-system/primitives";
 import { FrontendFlags, type FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import type { NavigationProject, NavigationUser } from "@langwatch/navigation-contract";
 import { useSyncExternalStore } from "react";
@@ -28,16 +27,16 @@ import {
   type SeatRefusal,
   type ShellRoute,
 } from "../model/resolve-shell-route.ts";
-import { SHELL_SIDEBAR_WIDTH_COMPACT, shellSidebarWidth } from "../model/shell-layout.ts";
-import { useSidebarWidthStore } from "./sidebar-width.store.ts";
 import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
 import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
 import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
 import { useOrganizationLibrary } from "./use-product-home.ts";
 import { useProjectAddressDestination } from "./use-project-address-redirect.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
+import type { SidebarLayout } from "./use-sidebar-layout.ts";
 
-export interface NavigationShellReadyState {
+/** What the address and the workspace settle; the shell keeps the last one while they reload. */
+export interface NavigationShellSettledState {
   status: "ready";
   user: NavigationUser;
   project: NavigationProject | undefined;
@@ -52,25 +51,19 @@ export interface NavigationShellReadyState {
   openBoard: OpenBoard | null;
   /** A development build, unless it asked to hide the badge. */
   showDevelopmentIndicator: boolean;
-  isCompactSidebar: boolean;
-  /** A wide screen lets the reader collapse the sidebar; a small one is always compact. */
-  isSidebarCollapsible: boolean;
   /** Phone-width viewport: the mobile bar + menu replace the sidebar chrome. */
   isMobile: boolean;
-  /**
-   * Width of the sidebar column, and with it the left edge of the content
-   * column. The top bar and the content cap both read it here, so they cannot
-   * drift apart.
-   */
-  menuWidth: string;
 }
+
+/** Everything the chrome draws from: the settled state, in the sidebar's layout of now. */
+export type NavigationShellReadyState = NavigationShellSettledState & SidebarLayout;
 
 export type NavigationShellState =
   | { status: "not-found" }
   | { status: "loading" }
   /** The root resolver for a reader with no organization: no chrome to draw, only the redirect. */
   | { status: "chromeless" }
-  | NavigationShellReadyState;
+  | NavigationShellSettledState;
 
 export function useNavigationShellState({
   isPersonalScope,
@@ -79,7 +72,6 @@ export function useNavigationShellState({
   isPersonalScope: boolean;
   isOrgScope: boolean;
 }): NavigationShellState {
-  const isSmallScreen = useBreakpointValue({ base: true, lg: false }, { fallback: "lg" });
   const isMobile = useIsMobileViewport();
   const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
@@ -95,8 +87,6 @@ export function useNavigationShellState({
   const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
   const areaFallback = useAreaBoardFallback();
   const projectAddressDestination = useProjectAddressDestination();
-  const rememberedWidth = useSidebarWidthStore((state) => state.rememberedWidth);
-  const isCollapsed = useSidebarWidthStore((state) => state.isCollapsed);
 
   const user = host.currentUser();
   const project = host.project();
@@ -142,9 +132,6 @@ export function useNavigationShellState({
     return { status: "loading" };
   }
 
-  const isSidebarCollapsible = isSmallScreen !== true;
-  const isCompactSidebar = !isSidebarCollapsible || isCollapsed;
-
   return {
     status: "ready",
     user,
@@ -155,12 +142,7 @@ export function useNavigationShellState({
     seatRefusal: route.seatRefusal,
     openBoard,
     showDevelopmentIndicator: showsDevelopmentIndicator(host.deployment()),
-    isCompactSidebar,
-    isSidebarCollapsible,
     isMobile,
-    menuWidth: isCompactSidebar
-      ? SHELL_SIDEBAR_WIDTH_COMPACT
-      : `${shellSidebarWidth({ remembered: rememberedWidth })}px`,
   };
 }
 

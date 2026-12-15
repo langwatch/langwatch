@@ -11,11 +11,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   useNavigationShellState,
   type NavigationShellReadyState,
+  type NavigationShellSettledState,
   type NavigationShellState,
 } from "../../behavior/use-navigation-shell-state.ts";
 import { OpenBoardContext, useAreaBoardFallbackRedirect } from "../../behavior/use-open-board.ts";
 import { useOrglessAddressRedirect } from "../../behavior/use-orgless-address-redirect.ts";
 import { useProjectAddressRedirect } from "../../behavior/use-project-address-redirect.ts";
+import { useSidebarLayout } from "../../behavior/use-sidebar-layout.ts";
 import { APP_HEADER_HEIGHT } from "../../model/menu-widths.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import { LANGY_DOCK_TRANSITION, shellContentMaxWidth } from "../../model/shell-layout.ts";
@@ -55,17 +57,19 @@ export function NavigationShell({
   useProjectAddressRedirect();
   useAreaBoardFallbackRedirect();
   useOrglessAddressRedirect({ personalScope });
-  const lastReady = useRef<NavigationShellReadyState | null>(null);
+  const sidebarLayout = useSidebarLayout();
+  const lastReady = useRef<NavigationShellSettledState | null>(null);
   if (reading.status === "ready") lastReady.current = reading;
 
   if (reading.status === "not-found") return <>{host.notFound()}</>;
   // Only the first load waits on the splash: a scope or permission re-settle on
   // a later navigation keeps the last chrome and blanks just the page.
-  const state = reading.status === "loading" ? lastReady.current : reading;
-  if (state === null) return <>{host.waiting()}</>;
+  const settled = reading.status === "loading" ? lastReady.current : reading;
+  if (settled === null) return <>{host.waiting()}</>;
   const page =
     reading.status === "loading" ? null : <SeatGate state={reading}>{children}</SeatGate>;
-  if (state.status === "chromeless" || fullScreen) return <>{page}</>;
+  if (settled.status === "chromeless" || fullScreen) return <>{page}</>;
+  const state = { ...settled, ...sidebarLayout };
 
   const isIconRail = mode === "icon-rail";
 

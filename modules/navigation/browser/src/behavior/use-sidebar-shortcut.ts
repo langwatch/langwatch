@@ -1,19 +1,20 @@
-import type { ShortcutDefinition } from "@langwatch/design-system/shortcut-hint";
 import { useEffect, useEffectEvent } from "react";
 
-import { getIsMac } from "../features/command-bar/model/command-platform.ts";
+import { sidebarShortcut } from "../model/sidebar-shortcut.ts";
 
-export const SIDEBAR_SHORTCUT: ShortcutDefinition = {
-  alternatives: [{ keys: ["Meta", "b"] }, { keys: ["Control", "b"] }],
-};
-
-/** `⌘B` on a Mac and `Ctrl+B` elsewhere: a Mac's `Ctrl+B` moves the caret in a text field. */
+/** The chord's own keys and no other modifier. */
 function isSidebarShortcut(event: KeyboardEvent): boolean {
-  if (event.altKey || event.shiftKey || event.key.toLowerCase() !== "b") return false;
-  const [held, other] = getIsMac()
-    ? [event.metaKey, event.ctrlKey]
-    : [event.ctrlKey, event.metaKey];
-  return held && !other;
+  const [{ keys }] = sidebarShortcut().alternatives;
+  const held = {
+    Meta: event.metaKey,
+    Control: event.ctrlKey,
+    Alt: event.altKey,
+    Shift: event.shiftKey,
+  };
+  return (
+    keys.includes(event.key.toLowerCase()) &&
+    Object.entries(held).every(([modifier, isHeld]) => isHeld === keys.includes(modifier))
+  );
 }
 
 const TEXT_FIELD =

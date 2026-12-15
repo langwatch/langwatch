@@ -134,6 +134,7 @@ Feature: Product sidebars
     And the button now reads "Expand menu" and says the menu is collapsed
     When I press "Expand menu"
     Then the sidebar is back at the width I had dragged it to, and its edge drags again
+    And the button works the same while the next page is still loading
 
   @integration
   Scenario: Every product and Settings offer the collapse button
@@ -154,6 +155,7 @@ Feature: Product sidebars
     Given a product sidebar on a wide screen
     When I press Cmd+B on a Mac or Ctrl+B elsewhere
     Then the sidebar collapses, and the same keys open it again
+    And the button tells a screen reader only the keys that work here
     But nothing happens while I type in a text field, with Shift or Alt held, or when something else has used the keys
 
   @integration
@@ -161,6 +163,7 @@ Feature: Product sidebars
     Given I collapsed the sidebar
     When I point at it
     Then the whole menu shows at the width I had dragged it to, and neither the page nor my entry moves
+    And a shadow sets it off from the page while it is out
     And it goes back to the icons when the pointer leaves
     And it comes out with no slide when I ask for reduced motion
 
@@ -177,14 +180,18 @@ Feature: Product sidebars
     When I tab into it
     Then the whole menu shows, with the names of its entries
     And I can go through its entries backwards and forwards without losing my place
-    And it goes back to the icons when I tab out of it or press Escape
+    And it goes back to the icons when I tab out of it
+    And it goes back to the icons when I press Escape, even with the pointer resting on it
+    And after Escape it stays at the icons until I leave it or point at it anew
+    But with the Support menu or a hint open, Escape closes that first
 
   @integration
   Scenario: Small screens keep their own column whatever I chose
     Given I collapsed the sidebar on a wide screen
     When I open the app on a small screen
     Then the sidebar is the hover-out column it always was there, with no collapse button
-    And Cmd/Ctrl+B does nothing to it
+    And narrowing the window while the keyboard has the menu out takes it back to the icons
+    And Cmd/Ctrl+B and Escape do nothing to it
     And the phone menu has no collapse button either
 
   @integration

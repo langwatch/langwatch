@@ -9,75 +9,29 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../../behavior/navigation-api.ts", () => ({
-  navigationApi: {
-    annotation: { getPendingItemsCount: { useQuery: () => ({ data: { count: 0 } }) } },
-    featureFlag: { isEnabledForEachOrganization: { useQuery: () => ({}) } },
-    boards: { resolve: { useQuery: () => ({}) } },
-    personalWorkspaceFeatures: { get: { useQuery: () => ({ data: {} }) } },
-    limits: { getUsage: { useQuery: () => ({}) } },
-    ops: { getBadgeCounts: { useQuery: () => ({}) } },
-    governance: {
-      resolveHome: { useQuery: () => ({}) },
-      recordWorkspaceView: { useMutation: () => ({ mutate: vi.fn() }) },
-    },
-    user: { getSsoStatus: { useQuery: () => ({}) } },
-  },
-}));
-
 import { useSidebarWidthStore } from "../../../behavior/sidebar-width.store.ts";
 import {
   SHELL_SIDEBAR_WIDTH_COMPACT,
   SHELL_SIDEBAR_WIDTH_EXPANDED,
 } from "../../../model/shell-layout.ts";
-import { WithStubNavigationHost } from "../../../testing.tsx";
-import { NavigationShell } from "../navigation-shell.tsx";
+import {
+  leaveTheShell,
+  SidebarTestShell,
+  type SidebarTestShellProps,
+} from "./sidebar-shell.test-helpers.tsx";
 
 const DRAGGED_WIDTH = 300;
 const STORAGE_KEY = "langwatch:user:user_1:navigation:sidebar-width";
 
-const team = {
-  id: "team_1",
-  name: "Core",
-  isPersonal: false,
-  ownerUserId: null,
-  members: [{ userId: "user_1" }],
-  projects: [{ id: "project_1", slug: "demo", name: "Demo", isPersonal: false }],
-};
-const organization = { id: "org_1", name: "ACME", teams: [team] };
-
-function renderShell({
-  pathname = "/demo/traces",
-  mode = "product-switcher",
-}: { pathname?: string; mode?: "product-switcher" | "icon-rail" } = {}) {
-  return renderWithDesignSystem(
-    <WithStubNavigationHost
-      readings={{
-        organization,
-        organizations: [organization],
-        project: team.projects[0],
-        team,
-        openableTeams: [team],
-        currentUser: { id: "user_1", name: "Ada", email: "ada@acme.test", image: null },
-        pathname,
-        permissions: ["virtualKeys:view", "governance:view", "organization:view"],
-        flags: {
-          release_ui_ai_gateway_menu_enabled: { enabled: true, isLoading: false },
-          release_ui_ai_governance_enabled: { enabled: true, isLoading: false },
-        },
-        commandBar: { shortcut: "⌘K", open: vi.fn(), trigger: null },
-      }}
-    >
-      <NavigationShell mode={mode} personalScope={pathname === "/coding-agents"}>
-        <input aria-label="Page field" />
-        <textarea aria-label="Page text" />
-        <div aria-label="Page rich text" contentEditable suppressContentEditableWarning />
-        <input type="checkbox" aria-label="Page box" />
-        <button type="button">Page editor</button>
-      </NavigationShell>
-    </WithStubNavigationHost>,
+function shell(props: SidebarTestShellProps) {
+  return (
+    <SidebarTestShell {...props}>
+      <div data-testid="page-body" />
+    </SidebarTestShell>
   );
 }
+
+const renderShell = (props: SidebarTestShellProps = {}) => renderWithDesignSystem(shell(props));
 
 const sidebar = () => screen.getByTestId("product-sidebar");
 /** The column drawn inside the sidebar's own box, which slides out over the page. */
@@ -103,10 +57,6 @@ function stubViewport(width: number) {
   });
 }
 
-function stubPlatform(platform: string) {
-  vi.spyOn(window.navigator, "platform", "get").mockReturnValue(platform);
-}
-
 beforeEach(() => {
   localStorage.clear();
   setUiStorageReader("user_1");
@@ -114,7 +64,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
+  leaveTheShell();
   setUiStorageReader(undefined);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -131,7 +81,7 @@ describe("the collapsible sidebar", () => {
       // One control with one name: the visible words are not a second thing to read.
       expect(collapseButton()).toHaveTextContent(/^Collapse menu$/);
       expect(collapseButton()).toHaveAccessibleDescription("");
-      expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Meta+b Control+b");
+      expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Control+b");
       expect(screen.getByTestId("sidebar-bottom-block")).toContainElement(collapseButton());
 
       await user.click(collapseButton());
@@ -167,6 +117,32 @@ describe("the collapsible sidebar", () => {
       fireEvent.click(collapseButton());
 
       expect(drawnColumn()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+    });
+  });
+
+  describe("when the next page is still loading", () => {
+    /** @scenario The sidebar collapses to its icons and opens again */
+    it("collapses, opens and resizes at once, from the chrome the last page left", () => {
+      const { rerender } = renderShell();
+      rerender(shell({ isLoading: true }));
+      expect(screen.queryByTestId("page-body")).toBeNull();
+
+      fireEvent.click(collapseButton());
+
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
+      expect(contentMaxWidth()).toBe(roomBeside(56));
+      expect(screen.getByTestId("shell-product-cluster")).not.toHaveStyle({
+        width: SHELL_SIDEBAR_WIDTH_EXPANDED,
+      });
+
+      fireEvent.click(expandButton());
+      act(() => useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH));
+
+      expect(sidebar()).toHaveStyle({ width: `${DRAGGED_WIDTH}px` });
+      expect(contentMaxWidth()).toBe(roomBeside(DRAGGED_WIDTH));
+      expect(screen.getByTestId("shell-product-cluster")).toHaveStyle({
+        width: `${DRAGGED_WIDTH}px`,
+      });
     });
   });
 
@@ -235,95 +211,6 @@ describe("the collapsible sidebar", () => {
       act(() => useSidebarWidthStore.getState().setRememberedWidth(DRAGGED_WIDTH));
       expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
       act(() => useSidebarWidthStore.getState().resetWidth());
-      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
-    });
-  });
-
-  describe("when the reader presses the shortcut", () => {
-    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it.each([
-      { platform: "MacIntel", held: { metaKey: true }, other: { ctrlKey: true } },
-      { platform: "Win32", held: { ctrlKey: true }, other: { metaKey: true } },
-    ])(
-      "toggles with this platform's key on $platform, and no other",
-      ({ platform, held, other }) => {
-        stubPlatform(platform);
-        renderShell();
-
-        const otherKeys = [
-          { key: "b" },
-          { key: "k", ...held },
-          { key: "b", ...other },
-          { key: "b", ...other, ...held },
-          { key: "B", shiftKey: true, ...held },
-          { key: "b", altKey: true, ...held },
-        ];
-        for (const keys of otherKeys) {
-          fireEvent.keyDown(document.body, keys);
-          expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
-        }
-
-        const isLeftToTheBrowser = fireEvent.keyDown(document.body, { key: "b", ...held });
-        expect(isLeftToTheBrowser).toBe(false);
-        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
-
-        fireEvent.keyDown(document.body, { key: "b", repeat: true, ...held });
-        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
-
-        fireEvent.keyDown(document.body, { key: "b", ...held });
-        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
-      },
-    );
-
-    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it("leaves the sidebar alone when something else has used the keys", () => {
-      renderShell();
-      const button = screen.getByRole("button", { name: "Page editor" });
-      button.addEventListener("keydown", (event) => event.preventDefault());
-
-      fireEvent.keyDown(button, { key: "b", ctrlKey: true });
-
-      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
-    });
-
-    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it.each(["Page field", "Page text", "Page rich text"])(
-      "leaves the sidebar and the keys alone while the reader types in the %s",
-      (name) => {
-        renderShell();
-
-        const isLeftToTheField = fireEvent.keyDown(screen.getByLabelText(name), {
-          key: "b",
-          ctrlKey: true,
-        });
-
-        expect(isLeftToTheField).toBe(true);
-        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
-      },
-    );
-
-    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it("leaves the sidebar alone while the reader types in a code editor", () => {
-      renderShell();
-      // Monaco draws its own text field: a plain element that only its role names as one.
-      const codeEditor = document.createElement("div");
-      codeEditor.setAttribute("role", "textbox");
-      screen.getByRole("button", { name: "Page editor" }).after(codeEditor);
-
-      fireEvent.keyDown(codeEditor, { key: "b", ctrlKey: true });
-
-      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
-    });
-
-    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it("still works from a control that takes no text", () => {
-      renderShell();
-
-      fireEvent.keyDown(screen.getByRole("checkbox", { name: "Page box" }), {
-        key: "b",
-        ctrlKey: true,
-      });
-
       expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_COMPACT });
     });
   });
