@@ -942,6 +942,26 @@ langwatch test-suite update "Case lookups" --evaluator sql-query-equivalence --e
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as JSON run parameters, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
+4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -1014,4 +1034,5 @@ Once tests are green, summarize what you delivered and suggest 2-3 domain-specif
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point

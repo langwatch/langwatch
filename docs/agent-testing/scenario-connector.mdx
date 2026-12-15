@@ -1,7 +1,7 @@
 ---
 title: Scenario Connector
 sidebarTitle: Scenario Connector
-keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, json, params, run parameters, timeout, code runner, not scored
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, changes, secrets, test data, json, params, run parameters, timeout, code runner, not scored
 description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 ---
 
@@ -33,9 +33,9 @@ Each block is Python, at most 64 KiB of code, and is a `Code` class that receive
 
 | Block | Required | Runs | Returns |
 |---|---|---|---|
-| Setup | No | Once, before the first turn | `{ "state": {...}, "secrets": {...} }`, where `secrets` is optional |
-| Call | Yes | Every turn | `{ "reply": "...", "state": {...} }`, where `state` is optional |
-| Teardown | No | Once, after the last turn, with the run's latest state | An object, for example what it deleted: `{"deleted": {"orders": 1, "customers": 1}}`; the starter returns `{}` |
+| Setup | No | Once, before the first turn | `{ "changes": [...], "state": {...}, "secrets": {...} }`, each key optional |
+| Call | Yes | Every turn | `{ "reply": "...", "state": {...}, "changes": [...] }`, where `state` and `changes` are optional |
+| Teardown | No | Once, after the last turn, with the run's latest state | `{ "changes": [...] }`, for example `{"changes": ["Deleted order ord_1"]}`, and any other keys it wants shown |
 
 Every block receives its inputs in the `input` dict. The table shows which blocks get each key.
 
@@ -62,7 +62,8 @@ class Code:
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later turns and teardown, and
+        # "changes", sentences on what this turn changed, shown under the turn; the judge does not read them.
         return {"reply": f"You said: {input['message']}"}
 ```
 
@@ -71,9 +72,13 @@ class Code:
 class Code:
     def __call__(self, input: dict):
         # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters; an object or list value arrives as JSON.
-        # Return the state the call and teardown blocks get, and optional run-scoped secrets.
-        return {"state": {"accountId": "acc_1"}}
+        # input["params"]: the run's parameters; an object or list value arrives as it was set.
+        # "changes": what you made, in plain sentences; the judge and the simulated user read them.
+        # "state": what the call and teardown blocks get; only they read it. Optional run-scoped "secrets".
+        return {
+            "changes": ["Created account acc_1 with loyalty tier gold"],
+            "state": {"accountId": "acc_1"},
+        }
 ```
 
 ```python
@@ -81,16 +86,46 @@ class Code:
 class Code:
     def __call__(self, input: dict):
         # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
-        return {}
+        # "changes": what you removed, in plain sentences, shown on the run.
+        return {"changes": [f"Deleted account {input['state'].get('accountId')}"]}
 ```
 
 ### How does state move between blocks
 
-LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls, teardown, the simulated user and the judge. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-The simulated user and the judge read the state on every turn, as the hooks do: see [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+The state is a handoff between the blocks. The simulated user and the judge read setup's `changes` instead, as with hooks: see [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
+
+### How do the blocks report what changed
+
+Each block can return `changes`: a list of plain sentences, one per thing it did, with the ids in it.
+
+```python
+# Setup
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+
+# Teardown
+return {"changes": ["Deleted order ord_1", "Deleted customer cus_1"]}
+```
+
+| Block | Where its changes show | Who reads them |
+|---|---|---|
+| Setup | **Changed by setup** on the run, and a `scenario.change` event on the setup span | The simulated user and the judge, on every turn |
+| Call | Under its turn on the run, and a `scenario.change` event on the turn's span | People reading the run only. The judge scores the conversation |
+| Teardown | **Changed by teardown** on the run | People reading the run only. The score never reads them |
+
+In a red team run, the call blocks' changes show after the conversation, under the turn they were reported on, and only the judge gets setup's changes: the attacker plays the user without them.
+
+Setup fails when its `changes` is not a list of strings. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
+
+A block's changes over a limit (see [What are the limits](#what-are-the-limits)) do not fail it. The run keeps none of that block's changes and marks them as too large, and a call block's reply stands. When setup's changes are over a limit, the judge and the simulated user see neither them nor the state.
+
+A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release.
 
 ## How do secrets work in a Scenario Connector
 
@@ -98,7 +133,7 @@ Pick the project secrets a connector may use in its **Secrets** field. Only the 
 
 If a connector names a secret the project does not have, setup fails before any block runs.
 
-LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escaped forms, with `[redacted]` in the state, the reply, error messages and teardown's returned object. That includes the state later blocks receive, so a credential put in the state arrives in the next block as `[redacted]`. Pass credentials as `secrets`, never in the state.
+LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escaped forms, with `[redacted]` in the state, the changes, the reply, error messages and teardown's returned object. That includes the state later blocks receive, so a credential put in the state arrives in the next block as `[redacted]`. Pass credentials as `secrets`, never in the state.
 
 ## How do I give a Scenario Connector test data
 
@@ -115,13 +150,17 @@ For example, a refund scenario needs Anna, a gold customer, with a delivered ord
 
 1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
 2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
-3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
-4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.
+3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"changes": [...], "state": ...}`: what it created, and the records with the real ids.
+4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and returns what it deleted as `changes`.
 
 For the test data above, setup returns:
 
 ```json
 {
+  "changes": [
+    "Created customer cus_1: Anna, loyalty tier gold",
+    "Created order ord_1 for cus_1: delivered, total 49.90"
+  ],
   "state": {
     "customer": { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "plan": "pro", "email": "test-run_1-customer@example.com" },
     "order": { "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }
@@ -141,6 +180,8 @@ The connector editor has a run-parameters list. Every block receives the values 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
+| A block's changes | At most 50, each at most 500 characters, and 16 KiB in all. Over a limit, the block still succeeds and the run keeps none of its changes. |
+| All call blocks' changes in one run | 64 KiB on the run record. Later turns' changes past that are not kept. |
 | All of a run's parameter values together, object and list values included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
 | How deep one object or list value nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
@@ -162,6 +203,8 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 | Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
+| A block's changes break a limit | The block still succeeds. The run keeps none of its changes and marks them as too large. |
+| Setup's `changes` is not a list of strings | Setup fails, as for any other setup error. Teardown still runs, with the state setup returned. |
 | The connector names a missing secret or more than 50 secrets | Setup fails and no block runs. |
 
 The run page shows setup and teardown the same way as hooks: see [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did), which also covers **Rerun and keep data**.

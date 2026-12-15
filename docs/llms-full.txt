@@ -494,7 +494,7 @@ That is the whole story: Anna's scenario, her world built and removed on every r
 ---
 title: "Create and Remove a Scenario's Test Data"
 sidebarTitle: Test data
-keywords: langwatch, agent testing, test data, json, factories, setup, teardown, cleanup, reverse order, repeatable, best practices
+keywords: langwatch, agent testing, test data, json, factories, setup, teardown, changes, judge, cleanup, reverse order, repeatable, best practices
 description: Write test data as plain JSON, create it in setup through your real API, and remove it in reverse in teardown, so every run starts from the same world.
 ---
 
@@ -527,7 +527,7 @@ Build the world the conversation needs, and only that, the same way on every run
 
 ## Setup creates, teardown cleans up
 
-Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults, links each record to the ids it got back, and returns the same shape with defaults and real ids filled in. That returned object is the run's state.
+Setup creates the entities in dependency order: Anna before her order. It fills in each factory's defaults and links each record to the ids it got back. It returns two things: a short list of what it changed, and the records with defaults and real ids filled in. The records are the run's state.
 
 Create test data only in setup. Data made anywhere else, such as inside a turn, is not in the state, so teardown has no record of it.
 
@@ -535,21 +535,59 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 - **Safe on partial data.** Teardown can run after a failed setup, with partial state or none, so check each id exists before you delete it, and remove everything you can.
 - **Safe to run twice.** Treat "already gone" as success.
-- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made.
+- **Undo a half-finished setup in setup.** Record each entity as you create it. If the third create fails, delete the first two and raise the original error. A setup hook that fails, or a block that raises, returns no state, so teardown cannot know what it made. The exception is a setup that fails only because its changes have the wrong shape, such as a change that is not a string: teardown still runs, with the state setup returned.
 - **Throw when the data cannot be made.** A setup that catches the error and returns an empty state makes the agent face data that does not exist. A setup that fails marks the run **Not scored** instead, see [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
 Put the tag in a field the test data never sets, such as an `externalRef`, so a record that names Anna does not overwrite it. Use the run id: `run.scenarioRunId` in a TypeScript hook, `run.scenario_run_id` in Python, `input["run"]["scenarioRunId"]` in a Scenario Connector block. Not the `idempotencyKey`: it is stable within an attempt but changes when the run is re-executed. In pytest setup code, generate one.
 
-**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run, and the simulated user and the judge read it, so it is sent to your model provider.
+**Keep secrets out of the state.** Return the records with their ids, not whole API responses or credentials. The state is stored on the run and handed to every turn and to teardown. A state over 64 KiB fails the hook.
 
-## Teardown can report what changed
+## Setup and teardown report what changed
 
-Teardown can return what it removed, for example `{"deleted": {"orders": 1, "customers": 1}}`, and say what it could not remove. Hooks and Scenario Connector blocks show that object on the run, under **Returned by teardown**, so anyone can see whether something needs cleaning up by hand. pytest and vitest do not report it.
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per thing setup did. `state` is the records with their ids, for the turns and teardown. Teardown returns `{ changes }`: what it deleted, and what it could not.
+
+```python
+# Setup, as a hook or a Scenario Connector block
+return {
+    "changes": [
+        "Created customer cus_1: Anna, loyalty tier gold",
+        "Created order ord_1 for cus_1: delivered, total 49.90",
+    ],
+    "state": {"customer": customer, "order": order},
+}
+
+# Teardown
+return {"changes": ["Deleted order ord_1", "Deleted customer cus_1"]}
+```
+
+**The judge sees the changes, not the state.** On every turn, the simulated user and the judge get a short note with the run parameters and setup's changes:
+
+```text
+Parameters: customer={"name":"Anna","loyaltyTier":"gold"}, order={"status":"delivered","total":49.9}
+Setup changed: Created customer cus_1: Anna, loyalty tier gold; Created order ord_1 for cus_1: delivered, total 49.90
+```
+
+In a red team run, only the judge gets the note: the attacker plays the user without it.
+
+So write each change as a sentence a reviewer would understand, with the ids and the facts the criteria check. The judge can hold the agent only to facts it is told. The note is part of their prompts and is sent to your model provider, so keep secrets out of the changes too.
+
+The changes have limits:
+
+- At most 50 changes.
+- At most 500 characters each.
+- At most 16 KiB in all.
+
+**Over a limit, the hook still succeeds.** The run keeps none of its changes and marks them as too large, and the judge and the simulated user see neither the changes nor the state. Only a wrong shape fails:
+
+- **In a hook**, a change that is not a string fails the hook, setup or teardown. An answer with a key other than `changes` and `state`, or a `changes` that is not a list, is read as the state itself.
+- **In a Scenario Connector**, setup fails when `changes` is not a list of strings.
+
+Teardown's changes show on the run, under **Changed by teardown**, so anyone can see whether something needs cleaning up by hand. The score never reads them. A hook's teardown returns either `{ changes }` or some other object, which shows under **Returned by teardown**. A Scenario Connector teardown may return other keys beside `changes`, and those show under **Returned by teardown**. pytest and vitest do not report teardown's changes.
 
 <Note>
-  Coming: a standard report of what a run changed, for teardown to fill in. Today the returned object is free-form.
+  A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release. An empty list means setup changed nothing: the judge then sees neither changes nor state.
 </Note>
 
 ## Where to create the test data
@@ -563,6 +601,8 @@ The rules above hold everywhere. Where the code runs depends on your path.
 | Scenarios in the platform, agent behind an API | The setup and teardown blocks of a Scenario Connector | LangWatch's code runner, so your API must be reachable from it | [Scenario Connector](/agent-testing/scenario-connector) |
 
 A Scenario Connector and setup hooks read the test data from the scenario's parameters, as the scenario set it: `input["params"]` in a block, `params` in a hook. LangWatch fills in no defaults, so setup applies its own. Test code keeps its test data, and its factories, in the test files.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Keep that state to the records the criteria check, with no secrets.
 
 Next: [Parameters and suites](/agent-testing/best-practices/parameters-and-suites), for what varies from run to run.
 
@@ -937,6 +977,42 @@ The SDK reads the environment from the `environment` argument, then `LANGWATCH_A
 `development` makes the agent personal: only its owner can run it when the key is personal, and only that machine registers it when the key is a project key. Name the environment `dev-shared` for a development box the whole team runs against. On a project key the machine is its hostname, so a container whose hostname changes on every recreate registers a new row each start; give it an environment name or pin the hostname (`hostname:` in Compose, `--hostname` on `docker run`).
 
 Leave `environment` out when the service already sets `LANGWATCH_AGENT_ENVIRONMENT`, `APP_ENV`, `ENVIRONMENT` or `NODE_ENV`. The SDK reads them on its own.
+
+### Setup and teardown hooks, when scenarios need test data
+
+Add hooks only when a scenario needs records to exist before its first turn, such as a customer with an order. The scenario holds the test data as JSON run parameters, with the API's own field names. Setup creates the records through the app's real create API, in dependency order, and tags each with the run id in a field the test data never sets. Teardown deletes them in reverse.
+
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per record, with the ids and the facts the criteria check. `state` is the records with their ids, handed to every turn and to teardown. Teardown returns `{ changes }`: what it deleted.
+
+```python
+@support_agent.scenario.setup
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    return {
+        "changes": [
+            f"Created customer {created['customer']['id']}: {created['customer']['name']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {float(created['order']['total']):.2f}",
+        ],
+        "state": created,
+    }
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    if not state:  # None when setup failed
+        return None
+    await delete_test_data(state)  # deletes only the records whose ids are in the state
+    ids = [(key, (state.get(key) or {}).get("id")) for key in ("order", "customer")]
+    return {"changes": [f"Deleted {key} {record_id}" for key, record_id in ids if record_id]}
+```
+
+- The judge and the simulated user read setup's `changes` on every turn, never the state. In a red team run, only the judge gets them: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
+- A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup.
+- Keep secrets out of `changes`: they go into the judge's prompt and reach the model provider.
+
+The TypeScript form is `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
 
 ## Step 4: Start the service and confirm the agent is Online
 
@@ -4162,7 +4238,7 @@ Also check: [Results](/agent-testing/results), [Compare agents](/agent-testing/c
 ---
 title: Scenario Connector
 sidebarTitle: Scenario Connector
-keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, secrets, test data, json, params, run parameters, timeout, code runner, not scored
+keywords: langwatch, agent testing, scenario connector, connector agent, setup, call, teardown, changes, secrets, test data, json, params, run parameters, timeout, code runner, not scored
 description: Write the calls from LangWatch to your own API as Python blocks in the platform, with optional setup and teardown blocks that build each scenario's test data from its parameters.
 ---
 
@@ -4194,9 +4270,9 @@ Each block is Python, at most 64 KiB of code, and is a `Code` class that receive
 
 | Block | Required | Runs | Returns |
 |---|---|---|---|
-| Setup | No | Once, before the first turn | `{ "state": {...}, "secrets": {...} }`, where `secrets` is optional |
-| Call | Yes | Every turn | `{ "reply": "...", "state": {...} }`, where `state` is optional |
-| Teardown | No | Once, after the last turn, with the run's latest state | An object, for example what it deleted: `{"deleted": {"orders": 1, "customers": 1}}`; the starter returns `{}` |
+| Setup | No | Once, before the first turn | `{ "changes": [...], "state": {...}, "secrets": {...} }`, each key optional |
+| Call | Yes | Every turn | `{ "reply": "...", "state": {...}, "changes": [...] }`, where `state` and `changes` are optional |
+| Teardown | No | Once, after the last turn, with the run's latest state | `{ "changes": [...] }`, for example `{"changes": ["Deleted order ord_1"]}`, and any other keys it wants shown |
 
 Every block receives its inputs in the `input` dict. The table shows which blocks get each key.
 
@@ -4223,7 +4299,8 @@ class Code:
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later turns and teardown, and
+        # "changes", sentences on what this turn changed, shown under the turn; the judge does not read them.
         return {"reply": f"You said: {input['message']}"}
 ```
 
@@ -4232,9 +4309,13 @@ class Code:
 class Code:
     def __call__(self, input: dict):
         # Make the test data this run needs, for example an account in your API.
-        # input["params"]: the run's parameters; an object or list value arrives as JSON.
-        # Return the state the call and teardown blocks get, and optional run-scoped secrets.
-        return {"state": {"accountId": "acc_1"}}
+        # input["params"]: the run's parameters; an object or list value arrives as it was set.
+        # "changes": what you made, in plain sentences; the judge and the simulated user read them.
+        # "state": what the call and teardown blocks get; only they read it. Optional run-scoped "secrets".
+        return {
+            "changes": ["Created account acc_1 with loyalty tier gold"],
+            "state": {"accountId": "acc_1"},
+        }
 ```
 
 ```python
@@ -4242,16 +4323,46 @@ class Code:
 class Code:
     def __call__(self, input: dict):
         # Remove what setup made; input["state"] is the run's state (setup's, or a call's update).
-        return {}
+        # "changes": what you removed, in plain sentences, shown on the run.
+        return {"changes": [f"Deleted account {input['state'].get('accountId')}"]}
 ```
 
 ### How does state move between blocks
 
-LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls, teardown, the simulated user and the judge. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-The simulated user and the judge read the state on every turn, as the hooks do: see [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+The state is a handoff between the blocks. The simulated user and the judge read setup's `changes` instead, as with hooks: see [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
+
+### How do the blocks report what changed
+
+Each block can return `changes`: a list of plain sentences, one per thing it did, with the ids in it.
+
+```python
+# Setup
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+
+# Teardown
+return {"changes": ["Deleted order ord_1", "Deleted customer cus_1"]}
+```
+
+| Block | Where its changes show | Who reads them |
+|---|---|---|
+| Setup | **Changed by setup** on the run, and a `scenario.change` event on the setup span | The simulated user and the judge, on every turn |
+| Call | Under its turn on the run, and a `scenario.change` event on the turn's span | People reading the run only. The judge scores the conversation |
+| Teardown | **Changed by teardown** on the run | People reading the run only. The score never reads them |
+
+In a red team run, the call blocks' changes show after the conversation, under the turn they were reported on, and only the judge gets setup's changes: the attacker plays the user without them.
+
+Setup fails when its `changes` is not a list of strings. In a call or teardown block, only a list of strings counts as changes: any other `changes` value in a call block is ignored, and in teardown it shows as part of what teardown returned. Teardown's other keys show under **Returned by teardown**.
+
+A block's changes over a limit (see [What are the limits](#what-are-the-limits)) do not fail it. The run keeps none of that block's changes and marks them as too large, and a call block's reply stands. When setup's changes are over a limit, the judge and the simulated user see neither them nor the state.
+
+A setup that returns a state and no `changes` still shows its whole state to the judge, and the run asks for `changes`. This ends in the next major release.
 
 ## How do secrets work in a Scenario Connector
 
@@ -4259,7 +4370,7 @@ Pick the project secrets a connector may use in its **Secrets** field. Only the 
 
 If a connector names a secret the project does not have, setup fails before any block runs.
 
-LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escaped forms, with `[redacted]` in the state, the reply, error messages and teardown's returned object. That includes the state later blocks receive, so a credential put in the state arrives in the next block as `[redacted]`. Pass credentials as `secrets`, never in the state.
+LangWatch replaces a secret's value, and its base64, URL-encoded and JSON-escaped forms, with `[redacted]` in the state, the changes, the reply, error messages and teardown's returned object. That includes the state later blocks receive, so a credential put in the state arrives in the next block as `[redacted]`. Pass credentials as `secrets`, never in the state.
 
 ## How do I give a Scenario Connector test data
 
@@ -4276,13 +4387,17 @@ For example, a refund scenario needs Anna, a gold customer, with a delivered ord
 
 1. **The scenario holds the test data.** In the scenario editor, choose **Add parameters**, then **+ Parameter**, name it `customer`, and type the JSON as its value. Text starting with `{` or `[` saves as an object or list; invalid JSON shows "Not valid JSON" on the row and blocks the save. Quote text that only looks like JSON to keep it as text. **View as JSON** shows every parameter as one object.
 2. **The API sets the same values.** `POST /api/v1/scenarios` and `PATCH /api/v1/scenarios/{id}` take each object or list as a parameter's `defaultValue`. A run can override one through the `parameters` of the run REST body, which replaces that parameter's whole value. A different world, such as a customer with no orders, is a different scenario.
-3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"state": ...}` with the real ids.
-4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and can return what it deleted.
+3. **Setup fills in the rest and creates the records.** It reads `input["params"]`, adds your own defaults for the fields the scenario left out, generates what must be unique, such as an email, creates the customer, then the order for that customer, and returns `{"changes": [...], "state": ...}`: what it created, and the records with the real ids.
+4. **Teardown deletes in reverse.** It reads the state, removes the order and then the customer, and returns what it deleted as `changes`.
 
 For the test data above, setup returns:
 
 ```json
 {
+  "changes": [
+    "Created customer cus_1: Anna, loyalty tier gold",
+    "Created order ord_1 for cus_1: delivered, total 49.90"
+  ],
   "state": {
     "customer": { "id": "cus_1", "name": "Anna", "loyaltyTier": "gold", "plan": "pro", "email": "test-run_1-customer@example.com" },
     "order": { "id": "ord_1", "customerId": "cus_1", "status": "delivered", "total": 49.9 }
@@ -4302,6 +4417,8 @@ The connector editor has a run-parameters list. Every block receives the values 
 |---|---|
 | A block's code | 64 KiB |
 | A block's state | An object of at most 64 KiB. A larger state from setup fails setup; from a call, it fails the turn. |
+| A block's changes | At most 50, each at most 500 characters, and 16 KiB in all. Over a limit, the block still succeeds and the run keeps none of its changes. |
+| All call blocks' changes in one run | 64 KiB on the run record. Later turns' changes past that are not kept. |
 | All of a run's parameter values together, object and list values included | 64 KiB, checked when the run starts. The scenario's own defaults count; a run over the cap is refused with a 422 `scenario_parameter_values_too_large` before anything is scheduled. A scenario whose defaults alone pass the cap is refused with the same error when it is saved. |
 | How deep one object or list value nests | 32 levels of objects and lists, the value itself counted as one, checked when the scenario is saved and when the run starts |
 | One plain text parameter value | 4,096 characters |
@@ -4323,6 +4440,8 @@ Setup and teardown each have 60 seconds, and you cannot change that.
 | Setup raises an error or runs longer than 60 seconds | No call block runs. The run shows as **Not scored**. Teardown still runs, with `{}` when setup raised or timed out, or with the state setup returned when that state failed a check. So setup must undo its own partial work before it raises. |
 | A call block raises an error | The turn fails with the error, with secrets replaced by `[redacted]`. |
 | Teardown fails | The run's verdict does not change, and teardown shows as failed. |
+| A block's changes break a limit | The block still succeeds. The run keeps none of its changes and marks them as too large. |
+| Setup's `changes` is not a list of strings | Setup fails, as for any other setup error. Teardown still runs, with the state setup returned. |
 | The connector names a missing secret or more than 50 secrets | Setup fails and no block runs. |
 
 The run page shows setup and teardown the same way as hooks: see [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did), which also covers **Rerun and keep data**.
@@ -33854,7 +33973,7 @@ For the full notebook, check it out on: [GitHub](https://github.com/langwatch/co
 ---
 title: "Test an Agent with Code and the Platform"
 sidebarTitle: With code and the platform
-keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, changes, judge, test data, params, json, test suite, CI, refund
 description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 ---
 
@@ -33933,14 +34052,14 @@ export async function createTestData({
   }
 }
 
-/** Deletes the order, then the customer, and returns how many of each it deleted. */
+/** Deletes the order, then the customer, and returns one sentence per record it deleted. */
 export async function deleteTestData(state: Record<string, unknown>) {
-  const deleted: Record<string, number> = {};
+  const deleted: string[] = [];
   for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
     const id = (state[key] as Entity | undefined)?.id;
     if (id == null) continue;
     await request("DELETE", `${path}/${id}`);
-    deleted[`${key}s`] = 1;
+    deleted.push(`Deleted ${key} ${id}`);
   }
   return { deleted };
 }
@@ -33990,8 +34109,8 @@ async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
 
 
 async def delete_test_data(state: dict) -> dict:
-    """Delete the order, then the customer, and return how many of each it deleted."""
-    deleted: dict = {}
+    """Delete the order, then the customer, and return one sentence per record it deleted."""
+    deleted: list[str] = []
     async with _client() as client:
         for key, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(key) or {}).get("id")
@@ -34000,7 +34119,7 @@ async def delete_test_data(state: dict) -> dict:
             response = await client.delete(f"{path}/{record_id}")
             if response.status_code != 404:  # already gone counts as removed
                 response.raise_for_status()
-            deleted[f"{key}s"] = 1
+            deleted.append(f"Deleted {key} {record_id}")
     return {"deleted": deleted}
 ```
 
@@ -34010,7 +34129,7 @@ async def delete_test_data(state: dict) -> dict:
 
 This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+Setup reads `customer` and `order` from `params` and creates them. It returns `{ changes, state }`: a sentence per record it created, which the judge and the simulated user read, and the records with real ids as the state, which only the agent and teardown get. The agent function reads what it needs from the state. Teardown deletes in reverse and returns what it deleted as `changes`; it gets `null` (`None`) when setup failed.
 
 <CodeGroup>
 
@@ -34036,17 +34155,27 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
-  return await createTestData({
+  const created = await createTestData({
     customer: params.customer,
     order: params.order,
     runId: run.scenarioRunId ?? "unknown-run",
   });
+  const { customer, order } = created;
+  return {
+    // What the judge and the simulated user read: the ids and the facts the criteria check
+    changes: [
+      `Created customer ${customer.id}: ${customer.name}, loyalty tier ${customer.loyaltyTier}`,
+      `Created order ${order.id} for ${customer.id}: ${order.status}, total ${Number(order.total).toFixed(2)}`,
+    ],
+    state: created,
+  };
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteTestData(state);
+  const { deleted } = await deleteTestData(state);
+  return { changes: deleted };
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -34076,7 +34205,16 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    customer, order = created["customer"], created["order"]
+    return {
+        # What the judge and the simulated user read: the ids and the facts the criteria check
+        "changes": [
+            f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {float(order['total']):.2f}",
+        ],
+        "state": created,
+    }
 
 
 @support_agent.scenario.teardown
@@ -34084,13 +34222,16 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_test_data(state)
+    result = await delete_test_data(state)
+    return {"changes": result["deleted"]}
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
 ```
 
 </CodeGroup>
+
+Changes have limits: at most 50 per hook, each at most 500 characters, and 16 KiB in all. Over a limit, the hook still succeeds: the run keeps none of its changes and marks them as too large, and the judge sees neither the changes nor the state. See [Return what changed](/agent-testing/setup-and-teardown-hooks#return-what-changed).
 
 Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
@@ -34159,7 +34300,7 @@ The job needs an instance of the agent online, either started in the job or depl
 
 ## 5. Read the results
 
-Each row shows the conversation and the verdict. The run's **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows `{"deleted": {"orders": 1, "customers": 1}}` under **Returned by teardown**.
+Each row shows the conversation and the verdict. The judge's reasoning can cite Anna's real order id and total, because it reads what setup changed. The run's **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists "Deleted order ord_1" and "Deleted customer cus_1" under **Changed by teardown**, with your own ids.
 
 A **Not scored** row means setup failed, timed out or found the agent offline: read the error on the setup band, fix the cause and run again. See [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did) and [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
@@ -34333,7 +34474,7 @@ async def test_agent_quotes_the_refund():
         delete_refund_case(refund_case)
 ```
 
-`state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
+`state=refund_case` gives the judge and the simulated user Anna's real ids and total, so the criterion can hold the agent to them. In code, the judge reads the `state` the test hands `scenario.run`, so keep it to the records the criteria check, with no secrets. Setup and teardown hooks and Scenario Connector blocks, which run platform scenarios, return `{ changes, state }` instead, and there the judge reads only the changes: see [Test data](/agent-testing/best-practices/test-data#setup-and-teardown-report-what-changed). The store is in memory, so names need no run suffix here; against a real API, add one as [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up) describes.
 
 Run it with `OPENAI_API_KEY` and `LANGWATCH_API_KEY` set:
 
@@ -34568,7 +34709,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 5. Create the agent.
 
-**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer. It returns what it created as `changes`, which the judge reads, and both records with their real ids as the run's state.
 
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
@@ -34616,8 +34757,16 @@ class Code:
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
-        return {"state": {"customer": customer, "order": order}}
+        return {
+            "changes": [
+                f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {float(order['total']):.2f}",
+            ],
+            "state": {"customer": customer, "order": order},
+        }
 ```
+
+Setup's changes are capped at 50 lines, 500 characters each and 16 KiB in all; over a limit, setup still succeeds and the run keeps none of them.
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
 
@@ -34643,7 +34792,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted as `changes`:
 
 ```python
 import urllib.error
@@ -34666,13 +34815,13 @@ def delete(path):
 class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
-        deleted = {}
+        changes = []
         for name, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(name) or {}).get("id")
             if record_id:
                 delete(path + "/" + record_id)
-                deleted[name + "s"] = 1
-        return {"deleted": deleted}
+                changes.append(f"Deleted {name} {record_id}")
+        return {"changes": changes}
 ```
 
 [Scenario Connector](/agent-testing/scenario-connector) is the reference for the blocks, their limits and their failures.
@@ -34723,9 +34872,9 @@ Each row is one conversation. Setup runs first and creates Anna and her order, t
 
 Press a row of the finished run.
 
-- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads what setup changed.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
-- The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
+- The **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists teardown's changes under **Changed by teardown**, such as "Deleted order ord_1" and "Deleted customer cus_1".
 
 The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A Not scored row says "Not scored" where "Passed" or "Failed" would be, and is left out of the pass rate.
 
@@ -89425,6 +89574,26 @@ Paths: `conversation` → `first_user_message`, `last_agent_message`, `transcrip
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as JSON run parameters, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
+4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -89505,6 +89674,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point
 ````
 
@@ -89748,6 +89918,42 @@ The SDK reads the environment from the `environment` argument, then `LANGWATCH_A
 `development` makes the agent personal: only its owner can run it when the key is personal, and only that machine registers it when the key is a project key. Name the environment `dev-shared` for a development box the whole team runs against. On a project key the machine is its hostname, so a container whose hostname changes on every recreate registers a new row each start; give it an environment name or pin the hostname (`hostname:` in Compose, `--hostname` on `docker run`).
 
 Leave `environment` out when the service already sets `LANGWATCH_AGENT_ENVIRONMENT`, `APP_ENV`, `ENVIRONMENT` or `NODE_ENV`. The SDK reads them on its own.
+
+### Setup and teardown hooks, when scenarios need test data
+
+Add hooks only when a scenario needs records to exist before its first turn, such as a customer with an order. The scenario holds the test data as JSON run parameters, with the API's own field names. Setup creates the records through the app's real create API, in dependency order, and tags each with the run id in a field the test data never sets. Teardown deletes them in reverse.
+
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per record, with the ids and the facts the criteria check. `state` is the records with their ids, handed to every turn and to teardown. Teardown returns `{ changes }`: what it deleted.
+
+```python
+@support_agent.scenario.setup
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    return {
+        "changes": [
+            f"Created customer {created['customer']['id']}: {created['customer']['name']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {float(created['order']['total']):.2f}",
+        ],
+        "state": created,
+    }
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    if not state:  # None when setup failed
+        return None
+    await delete_test_data(state)  # deletes only the records whose ids are in the state
+    ids = [(key, (state.get(key) or {}).get("id")) for key in ("order", "customer")]
+    return {"changes": [f"Deleted {key} {record_id}" for key, record_id in ids if record_id]}
+```
+
+- The judge and the simulated user read setup's `changes` on every turn, never the state. In a red team run, only the judge gets them: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
+- A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup.
+- Keep secrets out of `changes`: they go into the judge's prompt and reach the model provider.
+
+The TypeScript form is `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
 
 ## Step 4: Start the service and confirm the agent is Online
 
@@ -92988,6 +93194,26 @@ Paths: `conversation` → `first_user_message`, `last_agent_message`, `transcrip
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as JSON run parameters, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
+4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -93060,6 +93286,7 @@ Once tests are green, summarize what you delivered and suggest 2-3 domain-specif
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point
 ````
 
@@ -97085,6 +97312,26 @@ Paths: `conversation` → `first_user_message`, `last_agent_message`, `transcrip
 
 Through MCP the same surface is `platform_create_test_suite` and `platform_update_test_suite` (`fields`, `evaluators`), `platform_create_scenario` and `platform_update_scenario` (`fields`), `platform_run_plan` (`evaluators`) and `platform_get_simulation_run` (`results.evaluations`); `discover_schema({ category: "scenarios" })` lists the field rules and the mapping paths.
 
+### Test data: setup, teardown and what the judge reads
+
+When a scenario needs records to exist, such as a gold customer with a delivered order, the ideal process is:
+
+1. **The scenario holds the test data** as JSON run parameters, one object or list per parameter, with the API's own field names and only the fields the criteria depend on. LangWatch fills in no defaults.
+2. **Setup creates it** through the app's real create API, in dependency order, fills in its own defaults, and tags each record with the run id in a field the test data never sets. It lives in the agent's code as a hook (the `connect-agent` skill) or in a Scenario Connector's setup block.
+3. **Setup returns `{ changes, state }`.** `changes` is a list of plain sentences with the ids and the facts the criteria check. `state` is the records with their ids, for the turns and teardown.
+4. **Teardown deletes in reverse** and returns `{ changes }`, what it deleted. It is safe on partial data and safe to run twice.
+
+```python
+return {
+    "changes": ["Created customer cus_1: Anna, loyalty tier gold", "Created order ord_1 for cus_1: delivered, total 49.90"],
+    "state": {"customer": customer, "order": order},
+}
+```
+
+The judge and the simulated user read setup's `changes` on every turn, not the state, so a criterion such as "quotes a refund of 49.90" needs the total in a change. Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A Scenario Connector call block may also return `changes`; they show under their turn and the judge does not read them. In a red team run, only the judge gets setup's changes (the attacker plays the user without them), and call blocks' changes show after the conversation, under the turn they were reported on.
+
+In pytest or vitest there are no `changes`: the judge reads the `state` the test hands `scenario.run`. Also check: [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), [Scenario Connector](https://langwatch.ai/docs/agent-testing/scenario-connector).
+
 ### Iterating
 
 Review the results and read the conversations. Change the criteria with `langwatch scenario update <id> --criteria "…"` only when the conversations show they grade the wrong thing, never to let a failing agent pass, and run it again. ALWAYS run the scenario. An unrun scenario is worth nothing.
@@ -97165,6 +97412,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 - Do NOT write a parameter value into the situation text ("the customer is on the pro plan") when the target declares that parameter. Supply it with `--param plan=pro`, or a `?plan=pro` suffix on the target, so the agent really runs with it
 - Do NOT pass `--param` a name that no scenario and no target in the run declares, or a value outside a declared option list. Both are refused before anything is scheduled
 - Do NOT choose the agent or prompt on the user's behalf, and do NOT decide for them between one scenario and the whole test suite. Ask one short question and wait
+- Do NOT leave the facts the criteria check out of setup's `changes`, or put them only in the state. The judge reads the changes, not the state, and cannot hold the agent to a fact it was never told
 - Do NOT `--wait` inside an interactive turn. Trigger, hand over the link, and let results stream in. Save `--wait` for CI, where its non-zero exit on failure is the whole point
 ````
 

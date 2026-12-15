@@ -44,7 +44,7 @@ Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API addr
 4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
 5. Create the agent.
 
-**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer. It returns what it created as `changes`, which the judge reads, and both records with their real ids as the run's state.
 
 If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
 
@@ -92,8 +92,16 @@ class Code:
             except Exception:
                 pass  # keep the original error, not the cleanup's
             raise
-        return {"state": {"customer": customer, "order": order}}
+        return {
+            "changes": [
+                f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+                f"Created order {order['id']} for {customer['id']}: {order['status']}, total {float(order['total']):.2f}",
+            ],
+            "state": {"customer": customer, "order": order},
+        }
 ```
+
+Setup's changes are capped at 50 lines, 500 characters each and 16 KiB in all; over a limit, setup still succeeds and the run keeps none of them.
 
 **Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
 
@@ -119,7 +127,7 @@ class Code:
             return {"reply": json.loads(response.read())["reply"]}
 ```
 
-**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
+**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted as `changes`:
 
 ```python
 import urllib.error
@@ -142,13 +150,13 @@ def delete(path):
 class Code:
     def __call__(self, input: dict):
         state = input.get("state") or {}
-        deleted = {}
+        changes = []
         for name, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(name) or {}).get("id")
             if record_id:
                 delete(path + "/" + record_id)
-                deleted[name + "s"] = 1
-        return {"deleted": deleted}
+                changes.append(f"Deleted {name} {record_id}")
+        return {"changes": changes}
 ```
 
 [Scenario Connector](/agent-testing/scenario-connector) is the reference for the blocks, their limits and their failures.
@@ -199,9 +207,9 @@ Each row is one conversation. Setup runs first and creates Anna and her order, t
 
 Press a row of the finished run.
 
-- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads what setup changed.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
-- The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
+- The **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists teardown's changes under **Changed by teardown**, such as "Deleted order ord_1" and "Deleted customer cus_1".
 
 The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A Not scored row says "Not scored" where "Passed" or "Failed" would be, and is left out of the pass rate.
 

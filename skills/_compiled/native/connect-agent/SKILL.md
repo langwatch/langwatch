@@ -151,6 +151,42 @@ The SDK reads the environment from the `environment` argument, then `LANGWATCH_A
 
 Leave `environment` out when the service already sets `LANGWATCH_AGENT_ENVIRONMENT`, `APP_ENV`, `ENVIRONMENT` or `NODE_ENV`. The SDK reads them on its own.
 
+### Setup and teardown hooks, when scenarios need test data
+
+Add hooks only when a scenario needs records to exist before its first turn, such as a customer with an order. The scenario holds the test data as JSON run parameters, with the API's own field names. Setup creates the records through the app's real create API, in dependency order, and tags each with the run id in a field the test data never sets. Teardown deletes them in reverse.
+
+Setup returns `{ changes, state }`. `changes` is a list of plain sentences, one per record, with the ids and the facts the criteria check. `state` is the records with their ids, handed to every turn and to teardown. Teardown returns `{ changes }`: what it deleted.
+
+```python
+@support_agent.scenario.setup
+async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    return {
+        "changes": [
+            f"Created customer {created['customer']['id']}: {created['customer']['name']}",
+            f"Created order {created['order']['id']}: {created['order']['status']}, total {float(created['order']['total']):.2f}",
+        ],
+        "state": created,
+    }
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    if not state:  # None when setup failed
+        return None
+    await delete_test_data(state)  # deletes only the records whose ids are in the state
+    ids = [(key, (state.get(key) or {}).get("id")) for key in ("order", "customer")]
+    return {"changes": [f"Deleted {key} {record_id}" for key, record_id in ids if record_id]}
+```
+
+- The judge and the simulated user read setup's `changes` on every turn, never the state. In a red team run, only the judge gets them: the attacker plays the user without them. A fact the criteria check that is missing from `changes` is a fact the judge cannot hold the agent to.
+- Limits: at most 50 changes, each at most 500 characters, 16 KiB in all. Over a limit the hook still succeeds, but the run keeps none of its changes, marks them as too large, and the judge sees neither the changes nor the state. A change that is not a string fails the hook.
+- A state over 64 KiB fails the hook. Keep ids and the records the turns need in it, never credentials or whole API responses.
+- Setup undoes its own partial work before it raises: teardown gets `None` (`null`) after a failed setup.
+- Keep secrets out of `changes`: they go into the judge's prompt and reach the model provider.
+
+The TypeScript form is `supportAgent.scenario.setup(async (run, params) => ...)` and `supportAgent.scenario.teardown(async (run, state) => ...)`, returning the same shapes. Also check: [Setup and teardown hooks](https://langwatch.ai/docs/agent-testing/setup-and-teardown-hooks), [Test data](https://langwatch.ai/docs/agent-testing/best-practices/test-data), and the [hybrid cookbook](https://langwatch.ai/docs/cookbooks/scenario-testing-hybrid), which has the whole file.
+
 ## Step 4: Start the service and confirm the agent is Online
 
 Start the service the way the user starts it. Do not add a start command, and do not write a separate runner script: the connect function is already on the startup path, and a web server holds the connection open by itself.

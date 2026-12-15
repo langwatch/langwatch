@@ -1,7 +1,7 @@
 ---
 title: "Test an Agent with Code and the Platform"
 sidebarTitle: With code and the platform
-keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, test data, params, json, test suite, CI, refund
+keywords: langwatch, scenario, cookbook, hybrid, connectAgent, connect_agent, setup hook, teardown hook, changes, judge, test data, params, json, test suite, CI, refund
 description: Connect a refund-support agent with the SDK, create Anna's test data in setup and teardown hooks in your own process, and keep the scenarios, their test data and the suite in the platform.
 ---
 
@@ -80,14 +80,14 @@ export async function createTestData({
   }
 }
 
-/** Deletes the order, then the customer, and returns how many of each it deleted. */
+/** Deletes the order, then the customer, and returns one sentence per record it deleted. */
 export async function deleteTestData(state: Record<string, unknown>) {
-  const deleted: Record<string, number> = {};
+  const deleted: string[] = [];
   for (const [key, path] of [["order", "/orders"], ["customer", "/customers"]] as const) {
     const id = (state[key] as Entity | undefined)?.id;
     if (id == null) continue;
     await request("DELETE", `${path}/${id}`);
-    deleted[`${key}s`] = 1;
+    deleted.push(`Deleted ${key} ${id}`);
   }
   return { deleted };
 }
@@ -137,8 +137,8 @@ async def create_test_data(customer: dict, order: dict, run_id: str) -> dict:
 
 
 async def delete_test_data(state: dict) -> dict:
-    """Delete the order, then the customer, and return how many of each it deleted."""
-    deleted: dict = {}
+    """Delete the order, then the customer, and return one sentence per record it deleted."""
+    deleted: list[str] = []
     async with _client() as client:
         for key, path in (("order", "/orders"), ("customer", "/customers")):
             record_id = (state.get(key) or {}).get("id")
@@ -147,7 +147,7 @@ async def delete_test_data(state: dict) -> dict:
             response = await client.delete(f"{path}/{record_id}")
             if response.status_code != 404:  # already gone counts as removed
                 response.raise_for_status()
-            deleted[f"{key}s"] = 1
+            deleted.append(f"Deleted {key} {record_id}")
     return {"deleted": deleted}
 ```
 
@@ -157,7 +157,7 @@ async def delete_test_data(state: dict) -> dict:
 
 This is the whole agent file. `runSupportAgent` (`run_support_agent`) stands in for your agent: it answers from the order in the state, so the file runs as it stands. Replace it with the call into your real agent, passing it the ids from the state.
 
-Setup reads `customer` and `order` from `params`, creates them and returns them with real ids as the state. The agent function reads what it needs from the state. Teardown deletes in reverse; it gets `null` (`None`) when setup failed.
+Setup reads `customer` and `order` from `params` and creates them. It returns `{ changes, state }`: a sentence per record it created, which the judge and the simulated user read, and the records with real ids as the state, which only the agent and teardown get. The agent function reads what it needs from the state. Teardown deletes in reverse and returns what it deleted as `changes`; it gets `null` (`None`) when setup failed.
 
 <CodeGroup>
 
@@ -183,17 +183,27 @@ const supportAgent = connectAgent({ name: "support-agent" }, async ({ state }) =
 });
 
 supportAgent.scenario.setup(async (run, params) => {
-  return await createTestData({
+  const created = await createTestData({
     customer: params.customer,
     order: params.order,
     runId: run.scenarioRunId ?? "unknown-run",
   });
+  const { customer, order } = created;
+  return {
+    // What the judge and the simulated user read: the ids and the facts the criteria check
+    changes: [
+      `Created customer ${customer.id}: ${customer.name}, loyalty tier ${customer.loyaltyTier}`,
+      `Created order ${order.id} for ${customer.id}: ${order.status}, total ${Number(order.total).toFixed(2)}`,
+    ],
+    state: created,
+  };
 });
 
 supportAgent.scenario.teardown(async (run, state) => {
   // null when setup failed; {} when it returned nothing
   if (!state) return;
-  return await deleteTestData(state);
+  const { deleted } = await deleteTestData(state);
+  return { changes: deleted };
 });
 
 // A script with no server of its own: keep the process alive while the agent is connected.
@@ -223,7 +233,16 @@ async def support_agent(messages: list[dict], state: dict | None = None) -> str:
 
 @support_agent.scenario.setup
 async def setup(run: langwatch.agent.ScenarioRun, customer: dict, order: dict) -> dict:
-    return await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    created = await create_test_data(customer, order, run_id=run.scenario_run_id or "unknown-run")
+    customer, order = created["customer"], created["order"]
+    return {
+        # What the judge and the simulated user read: the ids and the facts the criteria check
+        "changes": [
+            f"Created customer {customer['id']}: {customer['name']}, loyalty tier {customer['loyaltyTier']}",
+            f"Created order {order['id']} for {customer['id']}: {order['status']}, total {float(order['total']):.2f}",
+        ],
+        "state": created,
+    }
 
 
 @support_agent.scenario.teardown
@@ -231,13 +250,16 @@ async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict
     # None when setup failed; {} when it returned nothing
     if not state:
         return None
-    return await delete_test_data(state)
+    result = await delete_test_data(state)
+    return {"changes": result["deleted"]}
 
 
 langwatch.agent.serve()  # blocks until Ctrl-C
 ```
 
 </CodeGroup>
+
+Changes have limits: at most 50 per hook, each at most 500 characters, and 16 KiB in all. Over a limit, the hook still succeeds: the run keeps none of its changes and marks them as too large, and the judge sees neither the changes nor the state. See [Return what changed](/agent-testing/setup-and-teardown-hooks#return-what-changed).
 
 Start it with `LANGWATCH_API_KEY`, `SUPPORT_API_URL` and `SUPPORT_API_KEY` set. The agent appears on the **Agents** page as `support-agent`, marked **Online**. In a real service, put the connect call on the service's startup path instead of a script: see [Connect your agent](/agent-testing/connect-your-agent).
 
@@ -306,7 +328,7 @@ The job needs an instance of the agent online, either started in the job or depl
 
 ## 5. Read the results
 
-Each row shows the conversation and the verdict. The run's **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows `{"deleted": {"orders": 1, "customers": 1}}` under **Returned by teardown**.
+Each row shows the conversation and the verdict. The judge's reasoning can cite Anna's real order id and total, because it reads what setup changed. The run's **Setup** band lists setup's changes under **Changed by setup**, with the state folded under **Handoff state**. The **Teardown** band lists "Deleted order ord_1" and "Deleted customer cus_1" under **Changed by teardown**, with your own ids.
 
 A **Not scored** row means setup failed, timed out or found the agent offline: read the error on the setup band, fix the cause and run again. See [where to see what a hook did](/agent-testing/setup-and-teardown-hooks#where-do-i-see-what-a-hook-did) and [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
