@@ -9,6 +9,7 @@ import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:c
 import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import type { LicenseData } from "@langwatch/enterprise-licensing-contract";
+import { emptySsoConnection } from "@langwatch/identity-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -42,7 +43,7 @@ const connection = stores
 const prisma = connection?.client as PrismaClient;
 
 const ns = generate("test").toString().toLowerCase();
-const DOMAIN = `acme-${ns}.example`;
+const DOMAIN = `acme-${ns.replace(/[^a-z0-9]/g, "")}.example`;
 const FULL_SEAT_ROLES: readonly string[] = ["ADMIN", "MEMBER"];
 const mintedToken = z.looseObject({ token: z.string() });
 
@@ -181,6 +182,29 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
         updatedAt: now,
       },
     });
+    // SCIM reads its own fold of the connection facts, so the live connection is seeded there.
+    const connection = emptySsoConnection({ connectionId });
+    await prisma.scimSsoConnectionView.create({
+      data: {
+        id: connectionId,
+        organizationId,
+        folded: {
+          ...connection,
+          organizationId,
+          state: "ACTIVE",
+          claimedDomains: [DOMAIN],
+          approvedDomains: [DOMAIN],
+          verifiedDomains: [DOMAIN],
+          createdAtMs: now.getTime(),
+          updatedAtMs: now.getTime(),
+          LastEventOccurredAt: now.getTime(),
+        },
+        // SCIM_SSO_CONNECTION_PROJECTION_VERSION in scim-sso-connection.repository.ts.
+        projectionVersion: "2026-10-07",
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
     const minted = await api.fetch("/api/scim-tokens", {
       method: "POST",
       headers: {
@@ -232,6 +256,7 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
       const provisioned = members.map((member) => member.userId).filter((id) => id !== adminUserId);
       await prisma.scimToken.deleteMany({ where });
       await prisma.ssoConnection.deleteMany({ where });
+      await prisma.scimSsoConnectionView.deleteMany({ where });
       await prisma.grant.deleteMany({ where });
       await prisma.systemMigrationTenantState.deleteMany({
         where: { tenantId: { in: organizationIds } },
