@@ -3,7 +3,6 @@ import {
   type LangyConversationVisibility,
   type LangyTeamAccessDto,
   LANGY_CONVERSATION_STATUS,
-  LANGY_CONVERSATION_VISIBILITY,
   langyMessageRoleSchema,
   LangyRateLimitedError,
   type LangyConversationDetailDto,
@@ -48,6 +47,7 @@ import type { LangyDeleteConfirmationService } from "../../delete-confirmation/s
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 import type { LangyUiActionPageService } from "../../ui-action/services/langy-ui-action-page.service.ts";
 import { LangyPanelAccessService } from "./langy-panel-access.service.ts";
+import { LangyPanelConfirmationClickService } from "./langy-panel-confirmation-click.service.ts";
 
 const logger = createLogger("langwatch:langy:panel");
 
@@ -100,7 +100,11 @@ export class LangyPanelConversationService {
     return new LangyPanelConversationService(members);
   }
 
-  private constructor(private readonly members: LangyPanelConversationMembers) {}
+  private readonly confirmationClicks: LangyPanelConfirmationClickService;
+
+  private constructor(private readonly members: LangyPanelConversationMembers) {
+    this.confirmationClicks = LangyPanelConfirmationClickService.create(members);
+  }
 
   async listConversations(
     input: LangyPanelCall<typeof langyListInputSchema>,
@@ -442,7 +446,7 @@ export class LangyPanelConversationService {
       throw new ValidationError(message, { meta: { message } });
     }
     await this.members.turnBounds.assertTurnWithinBounds({ projectId: input.projectId });
-    await this.acceptConfirmationClick(input);
+    await this.confirmationClicks.accept(input);
 
     return this.members.langy.startConversationTurn({
       projectId: input.projectId,
@@ -455,44 +459,6 @@ export class LangyPanelConversationService {
       isRetry: input.trigger === "regenerate-message",
       turnContext: { pageContext: input.pageContext, skills: input.skills },
       ...(visibility ? { visibility } : {}),
-    });
-  }
-
-  /**
-   * A click on a confirmation card that the panel sent as this message. The owner's own message
-   * carries one; in a team conversation, so does a teammate's, for a card of a turn they started.
-   */
-  private async acceptConfirmationClick(
-    input:
-      | LangyPanelCall<typeof langyContinueConversationInputSchema>
-      | LangyPanelCall<typeof langyPanelCreateConversationInputSchema>,
-  ): Promise<void> {
-    const { confirmations } = this.members;
-    // Only the person's own latest message can carry their click.
-    const last = input.messages.at(-1);
-    const parts = last?.role === "user" ? last.parts : undefined;
-    if (!confirmations || !input.conversationId || !Array.isArray(parts)) return;
-    const conversation = await this.members.langy.findByIdVisible({
-      id: input.conversationId,
-      projectId: input.projectId,
-      userId: input.caller.userId,
-    });
-    if (!conversation) return;
-    const isTeam = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
-    if (!conversation.isOwn && !isTeam) return;
-    const { projectId } = input;
-    const conversationId = input.conversationId;
-    const userId = input.caller.userId;
-    const mayAnswer = async ({ turnId }: { turnId: string }) =>
-      (await this.members.turnAccess?.isTurnActor({ projectId, conversationId, turnId, userId })) ??
-      false;
-
-    await confirmations.acceptSelection({
-      projectId,
-      conversationId,
-      userId,
-      parts,
-      ...(conversation.isOwn ? {} : { mayAnswer }),
     });
   }
 

@@ -49,7 +49,63 @@ export class LangyTurnStopService {
     turnId: string;
     userId: string;
   }): Promise<void> {
-    const { tokenBuffer, worker, conversations, accessStore, localWork } = this.deps;
+    const { tokenBuffer, worker, conversations, localWork } = this.deps;
+    const context = { projectId, conversationId, turnId };
+    await this.assertMayStop({ ...context, userId });
+
+    // Before the terminal, so a dispatch racing this stop reads the marker
+    // rather than the handoff alone: a turn can be admitted (and its handoff
+    // stashed) seconds before any worker runs it, and the outbox re-drives that
+    // handoff on its own schedule. Best-effort — the durable terminal below is
+    // what makes the stop true, and a Redis blip may not hold it up.
+    await this.deps.handoffStore.markStopped({ conversationId, turnId }).catch((error: unknown) => {
+      logger.warn(
+        { error, projectId, conversationId, turnId },
+        "could not record the langy stop marker; a redrive may still dispatch this turn",
+      );
+    });
+
+    const partialText = await LANGY_TURN_SHARED.reconstructPartialAnswer(tokenBuffer, {
+      conversationId,
+      turnId,
+    });
+    await conversations.finalizeTurn({
+      projectId,
+      conversationId,
+      turnId,
+      parts: this.deps.finalParts.build({ text: partialText }),
+      outcome: "stopped",
+    });
+    // Best-effort, after the terminal. The worker's abort only ends its own polling: the card
+    // and the command the turn left on the developer's machine end here (ADR-129).
+    const settled = await Promise.allSettled([
+      tokenBuffer.markEnd({ conversationId, turnId }),
+      worker?.cancel({ conversationId, turnId, projectId }) ?? Promise.resolve(),
+      this.capLocalWorkCancel({
+        cancel: localWork.cancelTurn({ conversationId, turnId }),
+        context,
+      }),
+    ]);
+    for (const outcome of settled) {
+      if (outcome.status !== "rejected") continue;
+      logger.warn(
+        { error: outcome.reason, projectId, conversationId, turnId },
+        "part of the langy stop failed after the stopped terminal was recorded",
+      );
+    }
+  }
+
+  /**
+   * Refuses a caller who may not stop this turn, as for a missing conversation, and a turn not in
+   * flight; the turn's author passes unless confirmed off the team.
+   */
+  private async assertMayStop({
+    projectId,
+    conversationId,
+    turnId,
+    userId,
+  }: StopContext & { userId: string }): Promise<void> {
+    const { conversations, accessStore } = this.deps;
     const context = { projectId, conversationId, turnId };
     const team = this.capTeam({
       team: LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId }),
@@ -93,47 +149,6 @@ export class LangyTurnStopService {
       if (conversation.currentTurnId !== turnId) {
         throw new LangyTurnNotStoppableError(turnId);
       }
-    }
-
-    // Before the terminal, so a dispatch racing this stop reads the marker
-    // rather than the handoff alone: a turn can be admitted (and its handoff
-    // stashed) seconds before any worker runs it, and the outbox re-drives that
-    // handoff on its own schedule. Best-effort — the durable terminal below is
-    // what makes the stop true, and a Redis blip may not hold it up.
-    await this.deps.handoffStore.markStopped({ conversationId, turnId }).catch((error: unknown) => {
-      logger.warn(
-        { error, projectId, conversationId, turnId },
-        "could not record the langy stop marker; a redrive may still dispatch this turn",
-      );
-    });
-
-    const partialText = await LANGY_TURN_SHARED.reconstructPartialAnswer(tokenBuffer, {
-      conversationId,
-      turnId,
-    });
-    await conversations.finalizeTurn({
-      projectId,
-      conversationId,
-      turnId,
-      parts: this.deps.finalParts.build({ text: partialText }),
-      outcome: "stopped",
-    });
-    // Best-effort, after the terminal. The worker's abort only ends its own polling: the card
-    // and the command the turn left on the developer's machine end here (ADR-129).
-    const settled = await Promise.allSettled([
-      tokenBuffer.markEnd({ conversationId, turnId }),
-      worker?.cancel({ conversationId, turnId, projectId }) ?? Promise.resolve(),
-      this.capLocalWorkCancel({
-        cancel: localWork.cancelTurn({ conversationId, turnId }),
-        context,
-      }),
-    ]);
-    for (const outcome of settled) {
-      if (outcome.status !== "rejected") continue;
-      logger.warn(
-        { error: outcome.reason, projectId, conversationId, turnId },
-        "part of the langy stop failed after the stopped terminal was recorded",
-      );
     }
   }
 
