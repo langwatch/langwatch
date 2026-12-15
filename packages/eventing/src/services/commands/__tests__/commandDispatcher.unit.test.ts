@@ -1,3 +1,5 @@
+import { GroupQueueError } from "@langwatch/group-queue";
+import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CommandHandler } from "../../../commands/command.ts";
@@ -20,6 +22,33 @@ import {
   processCommand,
   processCommandBatch,
 } from "../commandDispatcher.ts";
+
+/** A handler waiting on work still running elsewhere: the queue re-runs it without an attempt. */
+const plannedWait = () =>
+  new GroupQueueError({
+    queueName: "test-pipeline",
+    operation: "process",
+    message: "the work this command waits on is still running",
+    waiting: true,
+    retryAfterMs: 30_000,
+  });
+
+/** es_command_total for the test pipeline's command, by status. */
+function commandTotals({
+  meter,
+  commandType,
+}: {
+  meter: ReturnType<typeof createRecordingMeterProvider>;
+  commandType: string;
+}) {
+  const of = (status: string) =>
+    meter.valueOf("es_command_total", {
+      pipeline_name: "test-pipeline",
+      command_type: commandType,
+      status,
+    });
+  return { waiting: of("waiting"), failed: of("failed") };
+}
 
 describe("processCommand", () => {
   const aggregateType: AggregateType = createTestAggregateType();
@@ -142,6 +171,23 @@ describe("processCommand", () => {
       })();
       expect(refusal).toBeInstanceOf(QueuedCommandPayloadInvalidError);
       expect(refusal).toMatchObject({ retryable: false, commandName, commandType });
+    });
+  });
+
+  describe("when the handler throws a queue error marked as a wait", () => {
+    /** @scenario "A command whose handler waits counts as waiting, not as failed" */
+    it("counts the command as waiting, not failed, and rethrows the wait to the queue", async ({
+      onTestFinished,
+    }) => {
+      const meter = createRecordingMeterProvider();
+      meter.install();
+      onTestFinished(() => meter.uninstall());
+      const wait = plannedWait();
+      const params = createDefaultParams({ handler: { handle: vi.fn().mockRejectedValue(wait) } });
+
+      await expect(processCommand(params)).rejects.toBe(wait);
+
+      expect(commandTotals({ meter, commandType })).toEqual({ waiting: 1, failed: 0 });
     });
   });
 
@@ -401,6 +447,34 @@ describe("processCommandBatch", () => {
         expect(context).toEqual({
           tenantId: createTenantId(TEST_CONSTANTS.TENANT_ID_VALUE),
         });
+      });
+    });
+  });
+
+  describe("given a batch whose handler throws a queue error marked as a wait", () => {
+    describe("when the batch is processed", () => {
+      /** @scenario "A command whose handler waits counts as waiting, not as failed" */
+      it("counts every attempted command as waiting, not failed, and rethrows the wait", async ({
+        onTestFinished,
+      }) => {
+        const meter = createRecordingMeterProvider();
+        meter.install();
+        onTestFinished(() => meter.uninstall());
+        const wait = plannedWait();
+        const handler = {
+          handle: vi.fn(async (command: any) => {
+            if (command.aggregateId === "agg-1") throw wait;
+            return [eventWithKey(`k-${command.aggregateId}`)];
+          }),
+        };
+        const params = createDefaultBatchParams({
+          payloads: [payloadFor(0), payloadFor(1)],
+          handler,
+        });
+
+        await expect(processCommandBatch(params)).rejects.toBe(wait);
+
+        expect(commandTotals({ meter, commandType })).toEqual({ waiting: 2, failed: 0 });
       });
     });
   });
