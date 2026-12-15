@@ -93,6 +93,8 @@ const creditPurchaseViewSchemaDefinition = z
     status: creditPurchaseStatusSchema,
     /** The checkout that paid for it: a paid checkout comes back naming it. */
     checkoutSessionId: z.string(),
+    /** Whether Strict checks may draw it: release_strict_credits was on at checkout (ADR-252). */
+    paysStrict: z.boolean(),
   })
   .strict();
 export interface CreditPurchaseViewSchema extends Named<

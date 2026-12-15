@@ -158,6 +158,14 @@ Feature: Prepaid credits pay for calls to LangWatch models
       Then the two meters bill $2 between them: $12 of spend less the $10 credits paid
 
     @unit
+    Scenario: A later month never takes again the credit an earlier month counted
+      Given $10 of credits bought on December 1st
+      And model calls priced at $1 on December 2nd and Strict checks priced at $6 on December 20th
+      And December was reported with $7 paid by credits
+      When model calls priced at $5 on January 21st are reported in January
+      Then credits pay $3 of them, so the two months take $10 and $2 is billed
+
+    @unit
     Scenario: A confirmed model call starts the month's report
       When a model call's spend is confirmed for an organisation
       Then the month's usage report is dispatched for that organisation

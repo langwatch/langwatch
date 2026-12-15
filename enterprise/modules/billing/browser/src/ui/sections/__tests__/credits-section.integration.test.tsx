@@ -141,6 +141,30 @@ describe("the Credits box on Plan & billing", () => {
     });
   });
 
+  describe("given a purchase made while only release_model_credits was on", () => {
+    /** @scenario "A purchase that never pays for Strict checks says so" */
+    it("says on its row that it pays for API calls only", () => {
+      const modelOnly: CreditPurchaseView = {
+        id: "p-models",
+        amountUsd: 10,
+        checkoutSessionId: "cs_models",
+        chargedAmountMinor: 1000,
+        chargedCurrency: "USD",
+        purchasedAt: NOON_9_DEC_2026 - 7 * DAY,
+        expiresAt: NOON_9_DEC_2026 + 358 * DAY,
+        remainingUsd: 10,
+        status: "active",
+        paysStrict: false,
+      };
+      state.summary = summaryWith({ purchases: [modelOnly] });
+      render_({ flagOn: true, modelFlagOn: true });
+
+      expect(screen.getByTestId("credit-purchase-row").textContent).toContain(
+        "Pays for LangWatch models API calls only",
+      );
+    });
+  });
+
   describe("given a purchase that expired with money left", () => {
     /** @scenario An expired purchase is struck through with what was left unused */
     it("strikes the row through and says what was unused", () => {
@@ -154,6 +178,7 @@ describe("the Credits box on Plan & billing", () => {
         expiresAt: NOON_9_DEC_2026 - 7 * DAY,
         remainingUsd: 3.4,
         status: "expired",
+        paysStrict: true,
       };
       state.summary = summaryWith({ purchases: [expired] });
       render_();

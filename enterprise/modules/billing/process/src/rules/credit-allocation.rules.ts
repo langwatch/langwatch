@@ -9,8 +9,10 @@ import {
   type CreditPurchaseStatus,
   NANO_USD_PER_CENT,
 } from "@langwatch/enterprise-billing-contract";
+import { Temporal } from "@langwatch/time";
 
 import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repository.ts";
+import { billingMonthOf } from "./billing-month.rules.ts";
 
 /** A purchase as allocation reads it. */
 export type CreditAllocationPurchase = Readonly<{
@@ -136,9 +138,10 @@ export function allocateCredits({
 }
 
 /**
- * Allocation over stretches only purchases bound, whatever window asked (ADR-252 v3): a read cut
- * at a window's edge is summed back into its stretch, allocated once, and the stretch's credit
- * goes to its cut sums oldest first, so two meters with different windows split the same credit.
+ * Allocation over stretches only purchases and UTC month starts bound, whatever window asked
+ * (ADR-252 v3): a read cut at a window's edge is summed back into its stretch, allocated once, and
+ * its credit goes to its cuts oldest first. Two meters split the same credit, and a later month
+ * never moves what an earlier one counted.
  */
 export function allocateCreditsByStretch({
   purchases,
@@ -151,7 +154,8 @@ export function allocateCreditsByStretch({
   const stretchOf = (atMs: number) => edgesMs.filter((edgeMs) => edgeMs <= atMs).length;
   const cuts = new Map<string, CreditSpendRow[]>();
   for (const row of rows) {
-    const key = `stretch-${stretchOf(row.occurredAtMs)}:${row.requestType ?? ""}`;
+    const month = utcMonthOf(row.occurredAtMs);
+    const key = `stretch-${stretchOf(row.occurredAtMs)}:${month}:${row.requestType ?? ""}`;
     cuts.set(key, [...(cuts.get(key) ?? []), row]);
   }
   const merged = [...cuts].map(([key, cut]) => ({
@@ -174,6 +178,26 @@ export function allocateCreditsByStretch({
     }
   }
   return { perRow, remainingNanoUsdByPurchase: allocated.remainingNanoUsdByPurchase };
+}
+
+/** The UTC calendar month a time falls in, as `YYYY-MM`. */
+function utcMonthOf(atMs: number): string {
+  return billingMonthOf({ now: Temporal.Instant.fromEpochMilliseconds(atMs) });
+}
+
+/** Every UTC month start inside (fromMs, toMs]: a read cut there keeps each month's sums apart. */
+export function utcMonthStartsMs({ fromMs, toMs }: { fromMs: number; toMs: number }): number[] {
+  const starts: number[] = [];
+  let next = Temporal.Instant.fromEpochMilliseconds(fromMs)
+    .toZonedDateTimeISO("UTC")
+    .with({ day: 1 })
+    .startOfDay()
+    .add({ months: 1 });
+  while (next.epochMilliseconds <= toMs) {
+    starts.push(next.epochMilliseconds);
+    next = next.add({ months: 1 });
+  }
+  return starts;
 }
 
 /**

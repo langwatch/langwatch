@@ -40,6 +40,7 @@ import {
   creditSpendInWindow,
   type CreditSpendRow,
   isCreditUsableAt,
+  utcMonthStartsMs,
 } from "../rules/credit-allocation.rules.ts";
 import { creditPayerOf } from "../rules/credit-payer.rules.ts";
 import {
@@ -340,11 +341,21 @@ export class CreditBalanceService {
     const start = creditRowsReadStart({ purchases, fromMs, toMs });
     if (start.outcome === "none") return "no_credits";
     // The window's own rows are read too: its billable total counts spend from before a purchase.
+    const readFromMs = Math.min(start.fromMs, fromMs);
+    const monthStartsMs = utcMonthStartsMs({
+      fromMs: readFromMs,
+      toMs: Math.min(toMs, this.now().epochMilliseconds),
+    });
     const rows = await this.#billableRows({
       organizationId,
-      fromMs: Math.min(start.fromMs, fromMs),
+      fromMs: readFromMs,
       toMs,
-      edgesMs: creditAllocationEdgesMs({ purchases, fromMs, toMs, splitsMs }),
+      edgesMs: creditAllocationEdgesMs({
+        purchases,
+        fromMs,
+        toMs,
+        splitsMs: [...splitsMs, ...monthStartsMs],
+      }),
     });
     return { ...allocateCreditsByStretch({ purchases, rows }), purchases, rows };
   }

@@ -45,5 +45,6 @@ export function creditPurchaseViewOf({
     remainingUsd: creditUsdOf(remainingNanoUsd),
     status,
     checkoutSessionId: record.stripeCheckoutSessionId,
+    paysStrict: record.paysStrict,
   };
 }

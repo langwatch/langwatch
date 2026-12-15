@@ -68,6 +68,41 @@ describe("a purchase and the Strict checks it may pay", () => {
   });
 });
 
+describe("credit counted by one month's report", () => {
+  /** @scenario "A later month never takes again the credit an earlier month counted" */
+  it("is never taken again when a later month reads the same stretch", async () => {
+    const december = { fromMs: Date.UTC(2025, 11, 1), toMs: Date.UTC(2026, 0, 1) };
+    const january = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+    const world = creditsWorld({ nowMs: january.fromMs, acceptedAtMs: Date.UTC(2025, 0, 1) });
+    await world.buy({ usd: 10, atMs: december.fromMs });
+    modelCall(world, { requestId: "m-dec", atMs: Date.UTC(2025, 11, 2), usd: 1 });
+    world.spend({ requestId: "s-dec", atMs: Date.UTC(2025, 11, 20), usd: 6 });
+    const paidIn = async ({
+      window,
+      requestType,
+    }: {
+      window: { fromMs: number; toMs: number };
+      requestType: typeof PII_REDACTION_REQUEST_TYPE | typeof LANGWATCH_MODELS_REQUEST_TYPE;
+    }) => {
+      const read = await world.credits.findCreditSpendInWindow({ ...ORG, ...window, requestType });
+      return read.outcome === "allocated" ? read.creditPaidNanoUsd : 0;
+    };
+    const decemberPaid =
+      (await paidIn({ window: december, requestType: LANGWATCH_MODELS_REQUEST_TYPE })) +
+      (await paidIn({ window: december, requestType: PII_REDACTION_REQUEST_TYPE }));
+
+    modelCall(world, { requestId: "m-jan", atMs: Date.UTC(2026, 0, 21), usd: 5 });
+    world.state.nowMs = january.toMs;
+    const januaryPaid = await paidIn({
+      window: january,
+      requestType: LANGWATCH_MODELS_REQUEST_TYPE,
+    });
+
+    expect(decemberPaid).toBe(7 * DOLLAR_NANO_USD);
+    expect(januaryPaid).toBe(3 * DOLLAR_NANO_USD);
+  });
+});
+
 describe("CreditBalanceService.getModelCallPayer", () => {
   describe("given $10 bought and $4 of model calls after it", () => {
     /** @scenario "An organisation with credits left pays from credits" */

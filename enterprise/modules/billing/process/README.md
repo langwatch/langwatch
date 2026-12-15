@@ -311,21 +311,21 @@ Contract `../contract/src/credits.trpc.ts:16`, router `src/transport/credits.trp
 
 ```typescript
 // credits.summary
-// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:130
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:132
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:122
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:124
 
 // credits.buy
-// Input: creditsBuyInputSchema, ../contract/src/credits.ts:141
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:143
 interface Input {
   organizationId: string;
   amountUsd: number;
   currency?: "USD" | "EUR";
   returnTo?: "billing" | "data_privacy";
 }
-// Output: creditsCheckoutSchema, ../contract/src/credits.ts:147
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:149
 interface Output {
   url: string;
 }
