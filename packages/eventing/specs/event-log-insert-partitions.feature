@@ -34,3 +34,9 @@ Feature: An event_log insert spanning many weeks never fails other writers' inse
     When the event store groups them by week
     Then they fall in different weeks
     And events with no occurred time share a week of their own
+
+  @unit
+  Scenario: A folded insert split into week blocks declares only each block's own tenants
+    Given appends of two tenants of one organisation folded into one insert spanning 51 weeks
+    When the ClickHouse event store splits it into week blocks
+    Then each block is resolved for, and declares, only the tenants whose rows it carries

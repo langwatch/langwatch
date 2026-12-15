@@ -23,10 +23,13 @@ export function eventLogWeekOf(occurredAt: unknown): number | null {
 }
 
 /** Splits rows into blocks of at most `maxWeeks` weeks, keeping each week's rows together. */
-export function eventLogWeekBlocks<Row extends { readonly EventOccurredAt?: unknown }>(
-  rows: readonly Row[],
-  maxWeeks: number = EVENT_LOG_MAX_WEEKS_PER_BLOCK,
-): EventLogWeekBlock<Row>[] {
+export function eventLogWeekBlocks<Row extends { readonly EventOccurredAt?: unknown }>({
+  rows,
+  maxWeeks = EVENT_LOG_MAX_WEEKS_PER_BLOCK,
+}: {
+  rows: readonly Row[];
+  maxWeeks?: number;
+}): EventLogWeekBlock<Row>[] {
   const rowsByWeek = new Map<number | null, Row[]>();
   for (const row of rows) {
     const week = eventLogWeekOf(row.EventOccurredAt);

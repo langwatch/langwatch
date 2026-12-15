@@ -18,19 +18,27 @@ const A_SUNDAY = Date.UTC(2026, 11, 6);
 
 type SentInsert = Parameters<EventingClickHouseClient["insert"]>[0];
 
-function recordAt(occurredAt: number | null, index: number): EventRecord {
+function recordAt({
+  occurredAt,
+  index,
+  tenantId = "tenant",
+}: {
+  occurredAt: number | null;
+  index: number;
+  tenantId?: string;
+}): EventRecord {
   return {
-    TenantId: "tenant",
+    TenantId: tenantId,
     AggregateType: "thing",
     AggregateId: `thing-${index}`,
-    EventId: `event-${index}`,
+    EventId: `${tenantId}-event-${index}`,
     EventTimestamp: A_SUNDAY,
     EventOccurredAt: occurredAt,
     EventType: "lw.test.thing_happened",
     EventVersion: "2026-12-13",
     EventPayload: {},
     ProcessingTraceparent: "",
-    IdempotencyKey: `key-${index}`,
+    IdempotencyKey: `${tenantId}-key-${index}`,
   };
 }
 
@@ -52,12 +60,18 @@ describe("EventingClickHouseEventRepository.insertEventRecords", () => {
   describe("when every event occurred in the same week", () => {
     /** @scenario "Events of one week join the shared async-insert flush as before" */
     it("sends one async insert that waits for its flush", async () => {
-      const records = [0, 1, 2].map((day) => recordAt(A_SUNDAY + day * 86_400_000, day));
+      const records = [0, 1, 2].map((day) =>
+        recordAt({ occurredAt: A_SUNDAY + day * 86_400_000, index: day }),
+      );
 
       const sent = await inserted(records);
 
       expect(sent).toHaveLength(1);
-      expect(sent[0]!.values.map((row) => row.EventId)).toEqual(["event-0", "event-1", "event-2"]);
+      expect(sent[0]!.values.map((row) => row.EventId)).toEqual([
+        "tenant-event-0",
+        "tenant-event-1",
+        "tenant-event-2",
+      ]);
       expect(sent[0]!.clickhouse_settings).toEqual({
         async_insert: 1,
         wait_for_async_insert: 1,
@@ -70,7 +84,9 @@ describe("EventingClickHouseEventRepository.insertEventRecords", () => {
   describe("when the events occurred across several weeks", () => {
     /** @scenario "Events of several weeks are inserted on their own, outside the shared flush" */
     it("sends them synchronously", async () => {
-      const records = [0, 1, 2].map((week) => recordAt(A_SUNDAY - week * WEEK_MS, week));
+      const records = [0, 1, 2].map((week) =>
+        recordAt({ occurredAt: A_SUNDAY - week * WEEK_MS, index: week }),
+      );
 
       const sent = await inserted(records);
 
@@ -87,7 +103,7 @@ describe("EventingClickHouseEventRepository.insertEventRecords", () => {
     /** @scenario "Events spanning more than 100 weeks are inserted in week-bounded blocks" */
     it("sends synchronous blocks of at most 50 weeks, every event exactly once", async () => {
       const records = Array.from({ length: 240 }, (_, index) =>
-        recordAt(A_SUNDAY - (index % 120) * WEEK_MS + index, index),
+        recordAt({ occurredAt: A_SUNDAY - (index % 120) * WEEK_MS + index, index }),
       );
 
       const sent = await inserted(records);
@@ -113,17 +129,68 @@ describe("EventingClickHouseEventRepository.insertEventRecords", () => {
   });
 });
 
+describe("EventingClickHouseEventRepository folded appends across many weeks", () => {
+  /** @scenario "A folded insert split into week blocks declares only each block's own tenants" */
+  it("resolves and declares each block by the tenants it carries", async () => {
+    const sent: {
+      resolvedFor: string;
+      tenants: string[];
+      tenantIds: readonly string[] | undefined;
+    }[] = [];
+    let release: () => void = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const clientOf = (resolvedFor: string): EventingClickHouseClient => ({
+      query: async () => ({ json: async <Row>(): Promise<Row[]> => [] }),
+      insert: async (request) => {
+        sent.push({
+          resolvedFor,
+          tenants: [...new Set(request.values.map((row) => String(row.TenantId)))],
+          tenantIds: request.tenantIds,
+        });
+        await released;
+        return undefined;
+      },
+    });
+    const repository = EventingClickHouseEventRepository.create({
+      resolveClient: async (tenantId) => clientOf(tenantId),
+      retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
+      organizationOf: async () => "org",
+    });
+    const busy = ["t1", "t2", "t3", "t4"].map((tenantId) =>
+      repository.insertEventRecords([recordAt({ occurredAt: A_SUNDAY, index: 0, tenantId })]),
+    );
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    const historic = Array.from({ length: 50 }, (_, week) =>
+      recordAt({ occurredAt: A_SUNDAY - (week + 1) * WEEK_MS, index: week, tenantId: "a" }),
+    );
+    const folded = [
+      repository.insertEventRecords(historic),
+      repository.insertEventRecords([recordAt({ occurredAt: A_SUNDAY, index: 0, tenantId: "b" })]),
+    ];
+
+    release();
+    await Promise.all([...busy, ...folded]);
+
+    expect(sent.slice(4)).toEqual([
+      { resolvedFor: "a", tenants: ["a"], tenantIds: undefined },
+      { resolvedFor: "b", tenants: ["b"], tenantIds: undefined },
+    ]);
+  });
+});
+
 describe("eventLogWeekBlocks", () => {
   /** @scenario "Events are grouped by the same weeks ClickHouse partitions event_log by" */
   it("splits Saturday night from Sunday morning and keeps unknown times together", () => {
     const records = [
-      recordAt(A_SUNDAY - 1, 0),
-      recordAt(A_SUNDAY, 1),
-      recordAt(null, 2),
-      recordAt(null, 3),
+      recordAt({ occurredAt: A_SUNDAY - 1, index: 0 }),
+      recordAt({ occurredAt: A_SUNDAY, index: 1 }),
+      recordAt({ occurredAt: null, index: 2 }),
+      recordAt({ occurredAt: null, index: 3 }),
     ];
 
-    const blocks = eventLogWeekBlocks(records);
+    const blocks = eventLogWeekBlocks({ rows: records });
 
     expect(eventLogWeekOf(A_SUNDAY - 1)).toBe(eventLogWeekOf(A_SUNDAY)! - 1);
     expect(eventLogWeekOf(null)).toBeNull();

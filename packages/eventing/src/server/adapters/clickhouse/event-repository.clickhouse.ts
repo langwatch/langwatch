@@ -998,14 +998,17 @@ export class EventingClickHouseEventRepository implements EventRepository {
    * by IdempotencyKey itself, and an insert with it off may share a statement (ADR-187).
    */
   private async insertEventLog({ tenantId, rows, tenantIds }: EventLogInsert): Promise<void> {
-    const client = await this.getClient(tenantId);
-    const blocks = eventLogWeekBlocks(rows);
+    const blocks = eventLogWeekBlocks({ rows });
     // A shared async flush fails whole past 100 partitions, so only one-week rows join it (#8876).
     const delivery: Record<string, number> =
       blocks.length === 1 && blocks[0]!.weeks === 1
         ? { async_insert: 1, wait_for_async_insert: 1, async_insert_deduplicate: 0 }
         : { async_insert: 0 };
     for (const block of blocks) {
+      // A folded block declares exactly the tenants it carries, as the guard requires.
+      const blockTenants = new Set(block.rows.map((row) => String(row.TenantId)));
+      const blockTenantIds = tenantIds?.filter((id) => blockTenants.has(id));
+      const client = await this.getClient(blockTenantIds?.[0] ?? tenantId);
       await client.insert({
         table: "event_log",
         values: block.rows,
@@ -1015,7 +1018,9 @@ export class EventingClickHouseEventRepository implements EventRepository {
           // A lone surrogate is kept as text: refused, its job retries until the group blocks.
           input_format_json_throw_on_bad_escape_sequence: 0,
         },
-        ...(tenantIds === undefined ? {} : { tenantIds }),
+        ...(blockTenantIds === undefined || blockTenantIds.length < 2
+          ? {}
+          : { tenantIds: blockTenantIds }),
       });
     }
   }
