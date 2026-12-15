@@ -44,6 +44,7 @@ export function toInstantEvalEstimateWire(estimate: {
   totalTokens: number;
   requests: number;
   priceUsd: number;
+  isPriceMaximum?: true;
   freeBudgetRemainingUsd?: number;
 }): InstantEvalEstimateWire {
   return {
@@ -53,6 +54,7 @@ export function toInstantEvalEstimateWire(estimate: {
     totalTokens: estimate.totalTokens,
     requests: estimate.requests,
     priceUsd: estimate.priceUsd,
+    ...(estimate.isPriceMaximum ? { isPriceMaximum: true as const } : {}),
     ...(estimate.freeBudgetRemainingUsd === undefined
       ? {}
       : { freeBudgetRemainingUsd: estimate.freeBudgetRemainingUsd }),

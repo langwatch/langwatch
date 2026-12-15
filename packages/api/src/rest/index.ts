@@ -51,6 +51,7 @@ export {
   type RestPermissionTarget,
   type RestRouteAnswers,
   type RestSendsToUrl,
+  type RestSignedTenant,
   type RestTransportDeclaration,
   type RestTransportRoute,
 } from "./declaration.ts";

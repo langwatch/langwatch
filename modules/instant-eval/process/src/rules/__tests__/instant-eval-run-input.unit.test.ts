@@ -10,7 +10,7 @@ import {
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { instantEvalStatementFor } from "../instant-eval-run-input.rules.ts";
+import { instantEvalRunInputOf, instantEvalStatementFor } from "../instant-eval-run-input.rules.ts";
 
 const NOW = Temporal.Instant.from("2026-09-18T12:00:00.000Z");
 
@@ -30,6 +30,18 @@ const refusalOf = (input: InstantEvalRunInput): InstantEvalQueryInvalidError => 
   }
   throw new Error("expected a refusal");
 };
+
+describe("instantEvalRunInputOf, given the body a door accepted", () => {
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("carries the confirmed maximum, and leaves the key out when none was sent", () => {
+    const sql = "SELECT 1";
+    expect(instantEvalRunInputOf({ sql, confirmedMaxPriceUsd: 0.62 })).toEqual({
+      sql,
+      confirmedMaxPriceUsd: 0.62,
+    });
+    expect(instantEvalRunInputOf({ sql })).toEqual({ sql });
+  });
+});
 
 describe("instantEvalStatementFor, given what a caller sent", () => {
   describe("when a statement was sent", () => {
