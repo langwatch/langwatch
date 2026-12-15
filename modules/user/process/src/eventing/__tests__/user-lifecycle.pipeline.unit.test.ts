@@ -176,7 +176,7 @@ describe("given facts a write committed to user's fact outbox", () => {
   });
 
   /** @scenario "The erased fact names the projects deleted with the account" */
-  it("records the erased fact whole, with the projects deleted with the account", async () => {
+  it("records the projects deleted with the account on the erased fact", async () => {
     const record = vi.fn(async (_intent: UserFactIntent) => undefined);
     const { store, dispatcher } = factOutboxOver(record);
     const erased = {
