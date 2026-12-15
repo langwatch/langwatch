@@ -333,7 +333,7 @@ type Response = z.infer<typeof instantEvalSampleSchema>; // ../contract/src/inst
 
 ### `instantEval`
 
-Contract `../contract/src/instant-eval.trpc.ts:25`, router `src/transport/instant-eval.trpc.ts:53`.
+Contract `../contract/src/instant-eval.trpc.ts:26`, router `src/transport/instant-eval.trpc.ts:53`.
 
 | Procedure                    | Kind     | Gate                                            | Input                                     | Output                               |
 | ---------------------------- | -------- | ----------------------------------------------- | ----------------------------------------- | ------------------------------------ |
@@ -387,7 +387,7 @@ interface Input {
 type Output = z.infer<typeof instantEvalOptInAccessSchema>; // ../contract/src/instant-eval.schemas.ts:635
 
 // instantEval.freeAllowance
-// Input: inline, ../contract/src/instant-eval.trpc.ts:53
+// Input: inline, ../contract/src/instant-eval.trpc.ts:58
 interface Input {
   organizationId: string;
 }
