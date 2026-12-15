@@ -155,7 +155,7 @@ const EVALUATE_RESPONSES = {
   },
   499: {
     description:
-      "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+      "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again. A cost recorded before the abort stays, so a retry can be billed again",
     content: { [PRODUCES_JSON]: { schema: resolver(evaluateStoppedSchema) } },
   },
 } as const;
@@ -249,6 +249,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: false,
+          signal: request.signal,
         }),
     }),
   )
@@ -291,6 +292,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: `${evaluator}/${subpath}`,
           asGuardrail: false,
+          signal: request.signal,
         }),
     }),
   )
@@ -327,6 +329,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
           projectId: scope.id,
           evaluatorSlug: evaluator,
           asGuardrail: true,
+          signal: request.signal,
         }),
     }),
   )
@@ -416,12 +419,15 @@ async function handleEvaluatorCall({
   projectId,
   evaluatorSlug,
   asGuardrail,
+  signal,
 }: {
   app: EvaluationApi;
   body: Record<string, unknown>;
   projectId: string;
   evaluatorSlug: string;
   asGuardrail: boolean;
+  /** The request's signal: a shutdown cut or a caller that leaves aborts it. */
+  signal: AbortSignal;
 }): Promise<LegacyAnswer> {
   const saved = evaluatorSlug.startsWith("evaluators/")
     ? await resolveSavedEvaluator(app, projectId, evaluatorSlug)
@@ -504,6 +510,7 @@ async function handleEvaluatorCall({
     saved,
     monitor,
     isGuardrail,
+    signal,
   });
 }
 
@@ -706,6 +713,7 @@ async function runAndReport({
   saved,
   monitor,
   isGuardrail,
+  signal,
 }: {
   app: EvaluationApi;
   projectId: string;
@@ -716,6 +724,7 @@ async function runAndReport({
   saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
+  signal: AbortSignal;
 }): Promise<LegacyAnswer> {
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
   // Only a guardrail files under the monitor's id, where an evaluate call reads as online.
@@ -735,6 +744,7 @@ async function runAndReport({
       settings,
       ...(evaluatorVersion === null ? {} : { evaluatorVersion }),
       verdictEngine: saved.verdictEngine ?? null,
+      signal,
     });
 
   let result: SingleEvaluationResult;
@@ -743,7 +753,7 @@ async function runAndReport({
   try {
     result = await runEval();
 
-    if (timedOut(result)) result = await runEval();
+    if (timedOut(result) && !signal.aborted) result = await runEval();
 
     if ("cost" in result && result.cost) {
       const cost = await app.recordEvaluationCost({
@@ -761,9 +771,12 @@ async function runAndReport({
       costId = cost.id;
     }
   } catch (error) {
+    if (signal.aborted) return stoppedAnswer({ projectId, checkType, signal });
     logger.error({ err: error, projectId }, "error running evaluation");
     result = internalErrorResult(detailOf(error));
   }
+
+  if (signal.aborted) return stoppedAnswer({ projectId, checkType, signal });
 
   await reportVerdict({
     app,
@@ -780,6 +793,31 @@ async function runAndReport({
   });
 
   return answer(publishedResult({ result, isGuardrail }), 200);
+}
+
+/**
+ * A run whose request was aborted, by a shutdown cut or a caller that left: one warning, no
+ * verdict (its peers may already be closed), and an answer that says to retry (#10190).
+ * 499, not 5xx: nobody reads it, and a 5xx would log the access record as an error.
+ */
+function stoppedAnswer({
+  projectId,
+  checkType,
+  signal,
+}: {
+  projectId: string;
+  checkType: string;
+  signal: AbortSignal;
+}): LegacyAnswer {
+  logger.warn(
+    { projectId, checkType, reason: detailOf(signal.reason) },
+    "evaluation stopped: its request was aborted before it finished",
+  );
+
+  return answer(
+    { error: "The evaluation was stopped before it finished. Retry it.", retryable: true },
+    499,
+  );
 }
 
 /** The verdict, on the pipeline every other evaluation travels on. */
