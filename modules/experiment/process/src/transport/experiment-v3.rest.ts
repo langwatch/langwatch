@@ -19,6 +19,8 @@ import {
   listVersionsQuerySchema,
   listWorkbenchVersionsResponseSchema,
   restoreWorkbenchVersionBodySchema,
+  runFeedbackParamsSchema,
+  runFeedbackResponseSchema,
   restoreWorkbenchVersionResponseSchema,
   runIdParamsSchema,
   runRefusalSchema,
@@ -60,6 +62,7 @@ export interface ExperimentV3RestApi {
   listRunsPage: ExperimentModule["listRunsPage"];
   pollRun: ExperimentModule["pollRun"];
   readRunResults: ExperimentModule["readRunResults"];
+  listResultFeedbackBySlug: ExperimentModule["listResultFeedbackBySlug"];
 }
 
 export const ExperimentV3RestApi = moduleApi<ExperimentV3RestApi>()("experiment");
@@ -208,6 +211,31 @@ export const experimentV3Rest = defineRestRouter(ExperimentV3RestApi)
       projectId: scope.id,
       runId: input.runId,
       experimentSlug: input.experimentSlug,
+    }),
+  )
+
+  // ── GET /:experimentSlug/runs/:runId/feedback (people's thumbs and comments) ────
+  .get("/:experimentSlug/runs/:runId/feedback", "getApiExperimentsBySlugRunsByRunIdFeedback")
+  .withParams(runFeedbackParamsSchema)
+  .withPermission("experiments:view", { legacyKey: "legacy_project_key_experiments" })
+  // Comments quote the outputs they judge: content, though asked under experiments:view.
+  .servesContent()
+  .withOutput(runFeedbackResponseSchema)
+  .withDocs({
+    summary: "Read the feedback on a run",
+    description:
+      "The thumbs and comments people left on this run's outputs, newest first. Only verdicts on outputs the run still holds are returned: a cell that was run again starts without one.",
+    tags: ["Experiments"],
+    responses: {
+      401: { description: "Missing or invalid API key, or the key lacks the permission" },
+      404: { description: "No such experiment in this project" },
+    },
+  })
+  .handle(({ app, input, scope }) =>
+    app.listResultFeedbackBySlug({
+      projectId: scope.id,
+      slug: input.experimentSlug,
+      runId: input.runId,
     }),
   )
 

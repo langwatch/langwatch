@@ -22975,6 +22975,15 @@ openapi: "GET /api/v1/experiments/runs/{runId}/results"
 
 ---
 
+# FILE: ./api-reference/experiments/read-the-feedback-on-a-run.mdx
+
+---
+title: "Read the feedback on a run"
+openapi: "GET /api/v1/experiments/{experimentSlug}/runs/{runId}/feedback"
+---
+
+---
+
 # FILE: ./api-reference/experiments/report-dspy-optimizer-steps.mdx
 
 ---

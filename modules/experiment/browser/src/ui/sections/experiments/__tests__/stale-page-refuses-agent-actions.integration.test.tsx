@@ -27,6 +27,9 @@ const saveNow = vi.hoisted(() => vi.fn(async () => store.saveOutcome));
 // leave the handler waiting out its whole id budget.
 const executeEvaluation = vi.hoisted(() => vi.fn(async () => undefined));
 
+vi.mock("../../../../behavior/workbench-result-feedback-scope.tsx", () => ({
+  WorkbenchResultFeedbackScope: ({ children }: { children: unknown }) => children,
+}));
 vi.mock("@langwatch/browser-host/use-router", () => ({
   useRouter: () => ({
     query: { slug: "exp-1" },
