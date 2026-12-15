@@ -62,9 +62,9 @@ export const userCreatedEventDataSchema: UserCreatedEventDataSchema =
 export type UserCreatedEventData = z.infer<typeof userCreatedEventDataSchema>;
 
 /**
- * `organizationIds`: the organisations whose seat the erasure took, sole-owned ones left out;
- * `fullSeatOrganizationIds`: those where it was a full seat; `erasedProjectIds`: the projects deleted
- * with the account, so each module deletes its own rows in them (§9.1). Absent on older facts.
+ * `organizationIds`: whose seat the erasure took, sole-owned ones left out; of those, a full seat:
+ * `fullSeatOrganizationIds`. `erasedProjectIds`: the projects deleted with the account, so each
+ * module deletes its own rows in them (§9.1). Absent on older facts.
  */
 const userErasedEventDataSchemaDefinition = z.object({
   ...userLifecycleEventDataSchema.shape,
