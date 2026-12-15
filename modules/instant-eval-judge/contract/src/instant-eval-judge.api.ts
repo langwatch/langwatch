@@ -67,6 +67,12 @@ export interface InstantEvalJudgeApi {
    * the spend catch-up (ADR-174 decision 17). A request the judge already holds is kept as it is.
    */
   copyLedgerSpend(input: InstantEvalJudgeLedgerSpend): Promise<InstantEvalJudgeLedgerSpendCopy>;
+  /**
+   * What the organization's Instant Evals spend rows add up to, read afresh: the total a run's or
+   * a judged query's free budget counts, since a row lands here before the gateway ledger and
+   * releases the hold that stood for it (ADR-174 decision 8).
+   */
+  getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal>;
 }
 
 export const InstantEvalJudgeApi = moduleApi<InstantEvalJudgeApi>()("instant-eval-judge");
@@ -223,6 +229,11 @@ export interface InstantEvalJudgeSpendRecord {
   readonly requests: number;
   /** The run the spend belongs to, when it belongs to one. */
   readonly runId?: string;
+  /**
+   * The caller's free budget hold standing for this spend: the spend row releases it once it
+   * counts, so the caller never does (ADR-174 decision 8).
+   */
+  readonly holdId?: string;
   /** Epoch milliseconds. */
   readonly occurredAt: number;
 }
@@ -241,6 +252,9 @@ export interface InstantEvalJudgeLedgerSpend {
 
 /** Whether the row was copied, or the judge already held that request. */
 export type InstantEvalJudgeLedgerSpendCopy = Readonly<{ outcome: "copied" | "already_held" }>;
+
+/** An organization's Instant Evals spend so far, in integer nano USD. */
+export type InstantEvalJudgeSpendTotal = Readonly<{ spendNanoUsd: number }>;
 
 /** Why a judge call was refused before the classifier was called (ADR-174 decision 7). */
 export const INSTANT_EVAL_JUDGE_REFUSAL_CODES = [

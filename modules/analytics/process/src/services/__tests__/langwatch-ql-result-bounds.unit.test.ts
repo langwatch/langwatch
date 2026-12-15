@@ -100,7 +100,7 @@ describe("LangWatchQLService result bounds", () => {
   });
 
   describe("given a statement that already names a LIMIT", () => {
-    it("leaves it exactly as written", async () => {
+    it("adds no LIMIT of its own", async () => {
       const executor = new RecordingExecutor([{ TraceId: "a" }]);
       const sql = `${BOUNDED_TRACES} ORDER BY TraceId LIMIT 1`;
 
@@ -110,7 +110,9 @@ describe("LangWatchQLService result bounds", () => {
         sql,
       });
 
-      expect(executor.requests[0]?.sql).toBe(sql);
+      const sent = executor.requests[0]?.sql ?? "";
+      expect(sent.match(/\bLIMIT\b/g)).toHaveLength(1);
+      expect(sent.trimEnd().endsWith("ORDER BY TraceId LIMIT 1")).toBe(true);
     });
   });
 

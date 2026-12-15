@@ -44,6 +44,7 @@ export function instantEvalJudgeSpendPricedOf({
   occurredAt,
   requests,
   runId,
+  holdId,
   pricing = INSTANT_EVAL_PRICING,
   routed,
 }: {
@@ -55,6 +56,8 @@ export function instantEvalJudgeSpendPricedOf({
   /** A run's or query's classifications; a judge call is one and leaves it out. */
   requests?: number | undefined;
   runId?: string | undefined;
+  /** The free budget hold the spend row releases once it counts the spend. */
+  holdId?: string | undefined;
   pricing?: InstantEvalPricing;
   /**
    * A routed spend: its summed cost for the routed tokens plus any other tokens at the published
@@ -96,6 +99,7 @@ export function instantEvalJudgeSpendPricedOf({
       costNanoUsd: Math.round(costUsd * NANO_USD_PER_USD),
       ...(requests === undefined ? {} : { requests }),
       ...(runId === undefined ? {} : { runId }),
+      ...(holdId === undefined ? {} : { holdId }),
     },
   };
 }

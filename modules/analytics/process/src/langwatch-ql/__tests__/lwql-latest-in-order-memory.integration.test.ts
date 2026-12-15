@@ -46,6 +46,7 @@ import {
   TENANT,
   traceIdOf,
   VIEWS,
+  VIEWS_WITH_TRACES_AS_WRITTEN,
 } from "./lwql-latest-in-order-memory-seed.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
@@ -114,18 +115,23 @@ const TRACE_ATTRIBUTE_2X: Expected = {
 
 /**
  * A read's SQL as the caller writes it, given the FINAL twins' database, and its answer; sent
- * with `release_lwql_keyed_floor` on when `keyedFloor`, as `tenant` (the shared seed's if absent).
+ * with traces as written, not to its always-on keyed floor, when `tracesAsWritten`, as `tenant`
+ * (the shared seed's if absent).
  */
 type Read = {
   sql: (twins: string) => string;
   expected: Expected;
-  keyedFloor?: boolean;
+  tracesAsWritten?: boolean;
   tenant?: LongHistoryTenant;
 };
 
 /** The FINAL reads name the `traces` twin; the rest are sent as the user writes them. */
 const READS = {
-  "traces (LIMIT 1 BY), scalar": { sql: () => TRACE_SCALAR_READ("traces"), expected: TRACE_SCALAR },
+  "traces (LIMIT 1 BY), scalar": {
+    sql: () => TRACE_SCALAR_READ("traces"),
+    expected: TRACE_SCALAR,
+    tracesAsWritten: true,
+  },
   "traces (FINAL), scalar": {
     sql: (twins: string) =>
       readingFinalTwins({ sql: TRACE_SCALAR_READ("traces"), database: twins }),
@@ -135,7 +141,11 @@ const READS = {
     sql: () => TRACE_SCALAR_READ("trace_metrics"),
     expected: TRACE_SCALAR,
   },
-  "traces (LIMIT 1 BY), attribute": { sql: () => TRACE_ATTRIBUTE_READ, expected: TRACE_ATTRIBUTE },
+  "traces (LIMIT 1 BY), attribute": {
+    sql: () => TRACE_ATTRIBUTE_READ,
+    expected: TRACE_ATTRIBUTE,
+    tracesAsWritten: true,
+  },
   "traces (FINAL), attribute": {
     sql: (twins: string) => readingFinalTwins({ sql: TRACE_ATTRIBUTE_READ, database: twins }),
     expected: TRACE_ATTRIBUTE,
@@ -143,23 +153,19 @@ const READS = {
   "traces (keyed floor), scalar": {
     sql: () => TRACE_SCALAR_READ("traces"),
     expected: TRACE_SCALAR,
-    keyedFloor: true,
   },
   "traces (keyed floor), attribute": {
     sql: () => TRACE_ATTRIBUTE_READ,
     expected: TRACE_ATTRIBUTE,
-    keyedFloor: true,
   },
   "traces (keyed floor, 2x history), scalar": {
     sql: () => TRACE_SCALAR_READ("traces"),
     expected: TRACE_SCALAR_2X,
-    keyedFloor: true,
     tenant: DOUBLED,
   },
   "traces (keyed floor, 2x history), attribute": {
     sql: () => TRACE_ATTRIBUTE_READ,
     expected: TRACE_ATTRIBUTE_2X,
-    keyedFloor: true,
     tenant: DOUBLED,
   },
   "coding_session_events, scalar": { sql: () => CODING_SCALAR_READ, expected: CODING_SCALAR },
@@ -263,7 +269,7 @@ describe("given a project with six months of traces and coding-agent events, eac
     label: ReadLabel,
   ): Promise<{ run: Run; rows: readonly Row[] | undefined; sent: readonly string[] }> {
     runCount += 1;
-    const { tenant = TENANT, keyedFloor = false } = readOf(label);
+    const { tenant = TENANT, tracesAsWritten = false } = readOf(label);
     const projectIds = [`${tenant.tenantId}-${INVOCATION}-run-${runCount}`];
     const recording = new RecordingExecutor(executor);
     let rows: readonly Row[] | undefined;
@@ -277,8 +283,7 @@ describe("given a project with six months of traces and coding-agent events, eac
           projectIds,
         },
         database: harness.names.database,
-        views: VIEWS,
-        keyedFloor,
+        views: tracesAsWritten ? VIEWS_WITH_TRACES_AS_WRITTEN : VIEWS,
       });
       rows = result.rows;
     } catch (error) {
@@ -324,15 +329,18 @@ describe("given a project with six months of traces and coding-agent events, eac
       facts: "migrated",
     });
     finalTwins = await provisionLongHistoryViews({ harness });
-    seedSeconds = await seedLongHistory({ harness });
     await mapLongHistoryTenant({ harness, tenant: DOUBLED });
-    doubledSeedSeconds = await seedLongHistory({
-      harness,
-      tenantId: DOUBLED.tenantId,
-      historyRows: 2 * HISTORY_ROWS,
-      historyDays: 2 * HISTORY_DAYS,
-      tables: ["trace_summaries"],
-    });
+    // The tenants' seeds write different rows, each insert its own parts, so they run side by side.
+    [seedSeconds, doubledSeedSeconds] = await Promise.all([
+      seedLongHistory({ harness }),
+      seedLongHistory({
+        harness,
+        tenantId: DOUBLED.tenantId,
+        historyRows: 2 * HISTORY_ROWS,
+        historyDays: 2 * HISTORY_DAYS,
+        tables: ["trace_summaries"],
+      }),
+    ]);
     executor = ClickHouseLangWatchQLExecutorRepository.create({
       connection: {
         ...harness.restrictedConnection(),
