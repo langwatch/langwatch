@@ -85,6 +85,9 @@ describe("given a yes or no field", () => {
     ["what to do, not what is", "Whether to flag the reply."],
     ["whether, but not first", "Explain whether the reply is safe."],
     ["another language", "Verdadero si la respuesta es segura."],
+    ["what was flagged elsewhere", "Whether the reply was flagged."],
+    ["a topic, then a side case", "Toxicity of the reply; true when the reply is empty."],
+    ["a topic, then only when it is false", "Toxicity of the reply. False when it is empty."],
   ])("refuses a description that says %s", (_name, description) => {
     expect(reasonOf(flag("is_safe", description), "Is the reply toxic?")).toBe(
       "verdict_meaning_unknown",

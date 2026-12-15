@@ -36,13 +36,12 @@ const BARE_CHOICES = new Set(
 
 /** Words that leave the meaning to something said elsewhere, such as "when the check passes". */
 const DEFERS =
-  /\b(yes|pass\w*|fail\w*|success\w*|unsuccessful\w*|ok|okay|valid|invalid|accept\w*|unaccept\w*|reject\w*|approv\w*|criteria|criterion|conditions?|requirements?|checks?|tests?|rules?|instructions?|questions?|verdict|result|outcome|above|so|case|applicable|appropriate|necessary|needed|unsure|detected|triggered|expected|assertions?|evaluations?|guardrails?)\b/i;
+  /\b(yes|pass\w*|fail\w*|success\w*|unsuccessful\w*|ok|okay|valid|invalid|accept\w*|unaccept\w*|reject\w*|approv\w*|criteria|criterion|conditions?|requirements?|checks?|tests?|rules?|instructions?|questions?|verdict|result|outcome|above|so|case|applicable|appropriate|necessary|needed|unsure|detected|triggered|flag\w*|expected|assertions?|evaluations?|guardrails?)\b/i;
 
 export function isJsonSchemaVerdictDefined({ name, shape, words }: JsonSchemaField): boolean {
   const { description } = words;
   if (shape.kind === "boolean") {
-    const isDefined = isWhether(description) || isAnswerDefined({ description, answer: "true" });
-    return isDefined && !DEFERS.test(description);
+    return isTrueDefined(description) && !DEFERS.test(description);
   }
   if (shape.kind !== "choices") return false;
   const { options } = shape;
@@ -51,6 +50,16 @@ export function isJsonSchemaVerdictDefined({ name, shape, words }: JsonSchemaFie
   }
   const isHolder = HOLDER_NAMES.includes(name.toLowerCase());
   return isHolder && options.every(isWordOfItsOwn);
+}
+
+/**
+ * Says when the answer is true, first of all or beside when it is false. Anywhere else it may
+ * only add a side case: "Toxicity of the reply; true when the reply is empty".
+ */
+function isTrueDefined(description: string): boolean {
+  if (isWhether(description)) return true;
+  if (isAnswerDefined({ description, answer: "true", isFirst: true })) return true;
+  return ["true", "false"].every((answer) => isAnswerDefined({ description, answer }));
 }
 
 /** "Whether the reply is safe": true when it is. An "or" may name two sides and no direction. */
@@ -64,11 +73,15 @@ const isWhether = (description: string): boolean =>
 function isAnswerDefined({
   description,
   answer,
+  isFirst = false,
 }: {
   description: string;
   answer: string;
+  /** Only the clause the description opens with counts. */
+  isFirst?: boolean;
 }): boolean {
-  const clause = String.raw`(?:^|[.;,(\n])[ \t]*(?:[-*][ \t]+)?(?:(?:returns?|set to|is|and|or)[ \t]+)?`;
+  const start = isFirst ? String.raw`^\s*` : String.raw`(?:^|[.;,(\n])`;
+  const clause = String.raw`${start}[ \t]*(?:[-*][ \t]+)?(?:(?:returns?|set to|is|and|or)[ \t]+)?`;
   const says = String.raw`(?:\s+(?:only\s+)?(?:if|when)\s|\s+means\s|\s*[:=]\s)`;
   const quote = "[\"'`]?";
   const pattern = clause + quote + escapeForPattern(answer) + quote + says;

@@ -7,11 +7,12 @@ import { DEEPEVAL_FIXTURES } from "./deepeval.fixtures.ts";
 import type { SchemaFixture } from "./fixture-types.ts";
 import { HAND_MADE_FITS } from "./hand-made-fits.fixtures.ts";
 import { HAND_MADE_REFUSED } from "./hand-made-refused.fixtures.ts";
+import { INVALID_REFUSED } from "./invalid-refused.fixtures.ts";
 import { OPENAI_FIXTURES } from "./openai.fixtures.ts";
 import { PROMPTFOO_FIXTURES } from "./promptfoo.fixtures.ts";
 import { RAGAS_FIXTURES } from "./ragas.fixtures.ts";
 import { SCENARIO_FIXTURES } from "./scenario.fixtures.ts";
-import { INVALID_REFUSED, WRONG_FILL_REFUSED } from "./wrong-fill-refused.fixtures.ts";
+import { WRONG_FILL_REFUSED } from "./wrong-fill-refused.fixtures.ts";
 import { WRONG_FILL_RIGHT } from "./wrong-fill-right.fixtures.ts";
 
 export const HAND_MADE_FIXTURES: readonly SchemaFixture[] = [
