@@ -72,6 +72,21 @@ Feature: Durable hand-off from an append to its lanes
     And the upper bound on arrival time only filters
     And the applied set it stores still holds the newest events by arrival
 
+  # Ordered past the sort key, a page read every later event of the aggregate before its LIMIT.
+  @integration
+  Scenario: A history page reads only its own events however long the history grows
+    Given an aggregate's history in the ClickHouse event log, spread over several parts
+    When its history grows fivefold
+    Then reading one page of it takes about the same memory as before
+    And paging through it still returns every event once, in page order
+
+  @integration
+  Scenario: A history page stays whole while events are stored during its read
+    Given an aggregate's history in the ClickHouse event log
+    When an event of the aggregate is stored while a page of its history is being read
+    Then the page still holds as many events as were asked for
+    And so the walk through the history does not end early
+
   @unit
   Scenario: A paged rebuild retries a history that lags behind what the fold applied
     Given a fold that does not depend on event order and can read its history in pages
