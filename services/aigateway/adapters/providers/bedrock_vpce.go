@@ -1190,4 +1190,3 @@ func derefStr(p *string) *string {
 	v := *p
 	return &v
 }
-
