@@ -13,6 +13,6 @@ export interface InstantEvalJudgeRepositories {
   readonly usageBilling: InstantEvalJudgeUsageBillingRepository;
   readonly spend: InstantEvalJudgeSpendRepository;
   readonly rateLimits: InstantEvalRateLimitRepository;
-  /** A free organization's routed single calls' holds, in the store the runs' holds use. */
+  /** A free organization's judge calls' holds, in the store the runs' holds use. */
   readonly holds: InstantEvalJudgeHoldRepository;
 }

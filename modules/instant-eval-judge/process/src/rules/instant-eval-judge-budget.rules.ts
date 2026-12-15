@@ -17,26 +17,15 @@ type InstantEvalJudgeBudget =
   | Readonly<{ outcome: "within" }>
   | Readonly<{ outcome: "exhausted"; spentUsd: number }>;
 
-/**
- * A call is admitted strictly under the dollar; the one that crosses it is recorded in full. A
- * routed search call also needs its own worst case, at the markup, to fit in what is left.
- */
+/** A call is admitted strictly under the dollar, then holds its worst case in what is left. */
 export function instantEvalJudgeBudgetOf({
   usageBilled,
   spentNanoUsd,
-  reserveNanoUsd = 0n,
 }: {
   usageBilled: boolean;
   spentNanoUsd: bigint;
-  reserveNanoUsd?: bigint;
 }): InstantEvalJudgeBudget {
   if (usageBilled) return { outcome: "uncapped" };
-  const isUnderTheDollar = spentNanoUsd < INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD;
-  if (
-    isUnderTheDollar &&
-    spentNanoUsd + reserveNanoUsd <= INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD
-  ) {
-    return { outcome: "within" };
-  }
+  if (spentNanoUsd < INSTANT_EVAL_JUDGE_FREE_BUDGET_NANO_USD) return { outcome: "within" };
   return { outcome: "exhausted", spentUsd: Number(spentNanoUsd) / Number(NANO_USD_PER_USD) };
 }

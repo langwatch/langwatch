@@ -52,8 +52,8 @@ slice and the priced event's schema. There is no transport.
   route, and the most it can cost us (the sum of the worst case of every send its plan may make).
   Callers send the route only on `routed`, so a table whose search slots reach only the hosted
   classifier never has a kept classifier answer named as a routed one (ADR-190 decision 14). A
-  free organization is admitted for a call with the search route only when that worst case, at the
-  markup, fits in what is left of its dollar.
+  free organization's call with the search route holds that worst case, at the markup, before
+  anything is sent; when it does not fit, the call runs unrouted under the classifier's own hold.
 - `judgeScenario` is the metered scenario judge call (ADR-002), behind the same checks as `judge`:
   a verdict routes each criterion as its own `scenario_judge` question, and a turn decision is the
   judge's own call on the table's `scenarioDecision` backend. Each paid verdict and turn decision

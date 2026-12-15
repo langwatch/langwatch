@@ -10,6 +10,9 @@ import { LANGY_VISIBILITY_LOOK } from "./langy-visibility-look.ts";
 /** Faces the header has room for; the rest fold into "+N". */
 const MAX_FACES = 3;
 const UNNAMED = "Team member";
+/** The initials read the avatar's `--avatar-font-size` var (a root fontSize prop never reaches
+ * them); no token sits below 2xs (10px), which fills a 16px inside once the ring is taken. */
+const FACE_INITIALS_SIZE = "0.5rem";
 
 /**
  * The header's Team marker: a "Team" chip and the team's faces, opening the list of the project's
@@ -52,7 +55,7 @@ export function LangyTeamMarker({
                   colorFromName
                   size="2xs"
                   boxSize="5"
-                  fontSize="2xs"
+                  css={{ "--avatar-font-size": FACE_INITIALS_SIZE }}
                   borderWidth="2px"
                   borderColor="bg.card"
                   marginLeft={index === 0 ? "0" : "-6px"}
@@ -88,7 +91,6 @@ export function LangyTeamMarker({
                 colorFromName
                 size="2xs"
                 boxSize="6"
-                fontSize="2xs"
               />
               <Text textStyle="sm" fontWeight="medium" color="fg" truncate>
                 {member.name ?? UNNAMED}

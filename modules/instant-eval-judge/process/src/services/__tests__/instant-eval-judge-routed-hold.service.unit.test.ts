@@ -1,14 +1,16 @@
 /**
- * A free organization's routed single call holds its worst case in the shared hold store before
- * anything is sent, and settles or releases it after (ADR-190 decision 14).
+ * A free organization's routed single call holds its whole plan's worst case before anything is
+ * sent, through the hold every judge call takes, or runs unrouted (ADR-190 decision 14).
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 import {
   INSTANT_EVAL_PRICING,
+  type InstantEvalJudgeSpendPricedEventData,
   InstantEvalJudgeStoppedError,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
   instantEvalSkipped,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
@@ -16,7 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "../../__tests__/support/instant-eval-decision-model.test-fakes.ts";
-import { syntheticRouteTable } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
+import { syntheticRouteTable, yesNo } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import {
   ScriptedInstantEvalHostedDecisionsChannel,
   ScriptedInstantEvalLlmJudgeChannel,
@@ -30,8 +32,11 @@ import {
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import {
   INSTANT_EVAL_JUDGE_HOLD_TTL_MS,
-  INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS,
+  instantEvalJudgeHeldPriceNanoUsdOf,
 } from "../../rules/instant-eval-judge-hold.rules.ts";
+import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
+import { instantEvalJudgeSearchCallOf } from "../../rules/instant-eval-judge-search-call.rules.ts";
+import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 
@@ -51,7 +56,12 @@ const QUESTION: InstantEvalQuestion = {
   instructions: "The output answers the input",
 };
 const call = { projectId: PROJECT_ID, text: "Input: hi\nOutput: hello", questions: [QUESTION] };
-const routed = { ...call, route: { job: "search" } } as const;
+const routed = { ...call, route: SEARCH_ROUTE };
+/** What the same call holds unrouted: the classifier's one send at its worst. */
+const UNROUTED_HELD_NANO = instantEvalJudgeHeldPriceNanoUsdOf({
+  costNanoUsd: instantEvalJudgeUnroutedWorstCaseNanoUsd(call),
+  markup: MARKUP,
+});
 
 function answered({
   inputTokens = 1000,
@@ -79,12 +89,15 @@ function harness({
   searchCeilingNanoUsd = WORST_CASE_NANO,
   holds,
   clock = { now: 0 },
+  isSpendRowLate = false,
 }: {
   usageBilled?: boolean;
   /** Null is a call the leaf names no worst case for. */
   searchCeilingNanoUsd?: number | null;
   holds?: (store: MemoryInstantEvalJudgeHoldRepository) => InstantEvalJudgeHoldRepository;
   clock?: { now: number };
+  /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
+  isSpendRowLate?: boolean;
 } = {}) {
   const store = MemoryInstantEvalJudgeHoldRepository.create({
     now: () => Temporal.Instant.fromEpochMilliseconds(clock.now),
@@ -116,6 +129,20 @@ function harness({
   const routerSpy = vi.spyOn(router, "classify");
   const { logger, lines } = createTestLogger();
   let minted = 0;
+  const facts = InstantEvalJudgeFactsService.create({ repositories });
+  const unprojected: InstantEvalJudgeSpendPricedEventData[] = [];
+  const charged: number[] = [];
+  const landRows = async () => {
+    for (const fact of unprojected.splice(0)) {
+      await facts.recordSpend({
+        organizationId: fact.organizationId,
+        requestId: fact.requestId,
+        spendNanoUsd: BigInt(fact.priceNanoUsd),
+        occurredAtMs: fact.occurredAt,
+        holdId: fact.holdId,
+      });
+    }
+  };
   const service = InstantEvalJudgeService.create({
     decisionModels: ScriptedInstantEvalDecisionModelChannel.create({ answer: () => answered() }),
     repositories,
@@ -126,12 +153,9 @@ function harness({
     isCloud: true,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
     recordSpendPriced: async (fact) => {
-      await repositories.spend.create({
-        organizationId: fact.organizationId,
-        requestId: fact.requestId,
-        spendNanoUsd: BigInt(fact.priceNanoUsd),
-        occurredAtMs: fact.occurredAt,
-      });
+      unprojected.push(fact);
+      charged.push(fact.priceNanoUsd);
+      if (!isSpendRowLate) await landRows();
     },
     mintRequestId: () => `minted-${++minted}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(clock.now),
@@ -154,7 +178,82 @@ function harness({
     });
   };
   const held = () => store.heldNanoUsd({ organizationId: ORGANIZATION_ID });
-  return { service, router: routerSpy, classifier: classifierSpy, store, held, seed, lines, clock };
+  return {
+    service,
+    router: routerSpy,
+    classifier: classifierSpy,
+    store,
+    held,
+    seed,
+    lines,
+    clock,
+    landRows,
+    charged,
+  };
+}
+
+/** The memory store with some of its operations replaced. */
+function overriding(
+  store: MemoryInstantEvalJudgeHoldRepository,
+  replaced: Partial<InstantEvalJudgeHoldRepository>,
+): InstantEvalJudgeHoldRepository {
+  return {
+    reserve: (input) => store.reserve(input),
+    release: (input) => store.release(input),
+    getPosted: (input) => store.getPosted(input),
+    post: (input) => store.post(input),
+    ...replaced,
+  };
+}
+
+/** One routed call over a real router and the leaf's own ceiling, with the most it ever held. */
+async function judgeThroughRouter({
+  probability,
+  inputTokens,
+  outputTokens,
+}: {
+  probability: number;
+  inputTokens: number;
+  outputTokens: number;
+}) {
+  const price = { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 8 };
+  const pricing = {
+    version: "test",
+    backends: { "decision-a": price, "decision-b": price, "llm-a": price, "llm-b": price },
+  };
+  const table = syntheticRouteTable();
+  const input = { text: "x ".repeat(400), questions: [yesNo(QUESTION.id, "is the user upset")] };
+  const search = instantEvalJudgeSearchCallOf({ table, pricing, isCloud: true, ...input });
+  if (search.outcome !== "routed") throw new Error("the table is expected to route");
+  const { service, router, store, seed, charged } = harness({
+    searchCeilingNanoUsd: search.ceilingNanoUsd,
+  });
+  const real = InstantEvalJudgeRouterService.create({
+    table,
+    pricing,
+    classifier: undefined,
+    hostedDecisions: ScriptedInstantEvalHostedDecisionsChannel.create({
+      answer: () => ({
+        verdicts: [{ questionId: QUESTION.id, probability }],
+        inputTokens,
+        isTextTruncated: false,
+      }),
+    }),
+    llmJudge: ScriptedInstantEvalLlmJudgeChannel.create({
+      answer: () => ({ outcome: "answered", verdict: true, inputTokens, outputTokens }),
+    }),
+    limiter: MemoryInstantEvalRateLimiter.create(),
+  });
+  router.mockImplementation((request) => real.classify(request));
+  const reserve = vi.spyOn(store, "reserve");
+  await seed();
+  const judged = await service.judge({ projectId: PROJECT_ID, ...input, route: SEARCH_ROUTE });
+  return {
+    judged,
+    heldAtMost: Math.max(...reserve.mock.calls.map(([{ nanoUsd }]) => nanoUsd)),
+    charged: charged.reduce((total, nanoUsd) => total + nanoUsd, 0),
+    routerCalls: router.mock.calls.length,
+  };
 }
 
 describe("given a free organization with room for one routed call's worst case", () => {
@@ -171,9 +270,9 @@ describe("given a free organization with room for one routed call's worst case",
 
       const answers = Promise.all(Array.from({ length: 5 }, () => service.judge(routed)));
       await vi.waitFor(() => expect(classifier.mock.calls.length).toBe(4));
-      // While the one routed call is in the air, its worst case is held and nothing else.
       expect(router).toHaveBeenCalledTimes(1);
-      expect(await held()).toBe(HELD_NANO);
+      // The four unrouted charges landed and dropped their holds: the routed worst case is left.
+      await vi.waitFor(async () => expect(await held()).toBe(HELD_NANO));
       inFlight.open();
       const settled = await answers;
 
@@ -228,8 +327,8 @@ describe("given a free organization with room for one routed call's worst case",
 
   describe("when a routed call is answered", () => {
     /** @scenario "A routed single call settles its hold to the real charge" */
-    it("settles the hold down to the real charge, which the next check counts", async () => {
-      const { service, router, held, seed } = harness();
+    it("lowers the hold to the real charge, which stands until its spend row lands", async () => {
+      const { service, router, held, seed, landRows } = harness({ isSpendRowLate: true });
       await seed();
       router.mockResolvedValue(answered({ inputTokens: 40, costNanoUsd: 5000 }));
 
@@ -237,18 +336,7 @@ describe("given a free organization with room for one routed call's worst case",
 
       expect(answer).toMatchObject({ outcome: "judged" });
       expect(await held()).toBe(5000 * MARKUP);
-    });
-
-    /** @scenario "A routed single call settles its hold to the real charge" */
-    it("lets the settled hold lapse once the spend row has had its time to land", async () => {
-      const { service, router, held, seed, clock } = harness();
-      await seed();
-      router.mockResolvedValue(answered({ costNanoUsd: 5000 }));
-      await service.judge(routed);
-
-      clock.now = INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS - 1;
-      expect(await held()).toBe(5000 * MARKUP);
-      clock.now = INSTANT_EVAL_JUDGE_SETTLED_HOLD_TTL_MS;
+      await landRows();
       expect(await held()).toBe(0);
     });
 
@@ -303,7 +391,7 @@ describe("given a free organization with room for one routed call's worst case",
 
     /** @scenario "A routed single call settles its hold to the real charge" */
     it("settles a stop after paid legs to what those legs were charged", async () => {
-      const { service, router, held, seed } = harness();
+      const { service, router, held, seed } = harness({ isSpendRowLate: true });
       await seed();
       router.mockRejectedValue(
         new InstantEvalJudgeStoppedError({
@@ -319,17 +407,24 @@ describe("given a free organization with room for one routed call's worst case",
     });
   });
 
-  describe("when the hold is taken and settled", () => {
-    /** @scenario "A routed single call's hold lapses when its process dies" */
-    it("lives three minutes in the air, which outlasts the door's 75 s stop, and five once settled", async () => {
-      const { service, router, store, seed } = harness();
-      const reserve = vi.spyOn(store, "reserve");
-      await seed();
-      router.mockResolvedValue(answered({ costNanoUsd: 5000 }));
+  describe("when the plan runs through the real router, at every price it can reach", () => {
+    /** @scenario "A routed single call's hold is never below its charge" */
+    it.each([
+      ["the primary answers surely", 0.02, 100, 100],
+      ["the escalation is asked", 0.5, 100, 100],
+      ["each send bills its worst case", 0.5, 1_500, 8_000],
+    ])("holds at least the charge when %s", async (_, probability, inputTokens, outputTokens) => {
+      const { judged, heldAtMost, charged, routerCalls } = await judgeThroughRouter({
+        probability,
+        inputTokens,
+        outputTokens,
+      });
 
-      await service.judge(routed);
-
-      expect(reserve.mock.calls.map(([{ ttlMs }]) => ttlMs)).toEqual([180_000, 300_000]);
+      expect(judged).toMatchObject({ outcome: "judged" });
+      expect(judged).not.toHaveProperty("isRouteDropped");
+      expect(routerCalls).toBe(1);
+      expect(charged).toBeGreaterThan(0);
+      expect(heldAtMost).toBeGreaterThanOrEqual(charged);
     });
   });
 
@@ -354,9 +449,9 @@ describe("given a free organization with room for one routed call's worst case",
   });
 });
 
-describe("given a call that takes no hold", () => {
-  /** @scenario "A call that is not routed, or is not a free organization's, takes no hold" */
-  it("takes none for an organization the meter bills, and sends the call routed", async () => {
+describe("given a call the whole plan is not held for", () => {
+  /** @scenario "Only a routed search call of a free organization holds its whole plan" */
+  it("takes no hold for an organization the meter bills, and sends the call routed", async () => {
     const { service, router, store, seed } = harness({ usageBilled: true });
     const reserve = vi.spyOn(store, "reserve");
     await seed();
@@ -368,49 +463,81 @@ describe("given a call that takes no hold", () => {
     expect(reserve).not.toHaveBeenCalled();
   });
 
-  /** @scenario "A call that is not routed, or is not a free organization's, takes no hold" */
-  it.each([
-    ["no route is sent, as with the flag off", call],
-    ["the route is another job's", { ...call, route: { job: "llm_judge" } } as const],
-  ])("takes none when %s, and does not read the store at all", async (_, input) => {
-    const { service, store, seed } = harness();
+  /** @scenario "Only a routed search call of a free organization holds its whole plan" */
+  it("holds the classifier's worst case alone when no route is sent, as with the flag off", async () => {
+    const { service, router, store, seed } = harness();
     const reserve = vi.spyOn(store, "reserve");
-    const release = vi.spyOn(store, "release");
-    const held = vi.spyOn(store, "heldNanoUsd");
     await seed();
+
+    const answer = await service.judge(call);
+
+    expect(answer).not.toHaveProperty("isRouteDropped");
+    expect(router).not.toHaveBeenCalled();
+    expect(reserve.mock.calls[0]?.[0].nanoUsd).toBe(UNROUTED_HELD_NANO);
+  });
+
+  /** @scenario "Only a routed search call of a free organization holds its whole plan" */
+  it.each([
+    ["the route is another job's", { ...call, route: { job: "llm_judge" } } as const, {}],
+    ["the leaf names no worst case", routed, { searchCeilingNanoUsd: null }],
+  ])("leaves each send to hold itself when %s", async (_, input, options) => {
+    const { service, router, store, seed } = harness(options);
+    const reserve = vi.spyOn(store, "reserve");
+    await seed();
+    router.mockResolvedValue(instantEvalSkipped("classifier_failed"));
 
     await service.judge(input);
 
-    expect(reserve).not.toHaveBeenCalled();
-    expect(release).not.toHaveBeenCalled();
-    expect(held).not.toHaveBeenCalled();
-  });
-
-  /** @scenario "A call that is not routed, or is not a free organization's, takes no hold" */
-  it("takes none when the leaf names no worst case for the call", async () => {
-    const { service, store, seed } = harness({ searchCeilingNanoUsd: null });
-    const reserve = vi.spyOn(store, "reserve");
-    await seed();
-
-    await service.judge(routed);
-
+    expect(router.mock.calls[0]?.[0].costCeiling).toBeDefined();
     expect(reserve).not.toHaveBeenCalled();
   });
 
-  /** @scenario "A call that is not routed, or is not a free organization's, takes no hold" */
-  it("takes none for the unrouted call a routed one falls back to", async () => {
-    const { service, store, seed } = harness({ searchCeilingNanoUsd: 900_000_000 });
-    const reserve = vi.spyOn(store, "reserve");
+  /** @scenario "A routed call that does not fit holds the classifier's worst case instead" */
+  it("holds the unrouted worst case for the call a routed one falls back to", async () => {
+    const { service, held, classifier, seed } = harness({ searchCeilingNanoUsd: 900_000_000 });
     await seed();
+    const heldWhileOut: number[] = [];
+    classifier.mockImplementation(async () => {
+      heldWhileOut.push(await held());
+      return answered();
+    });
 
     const answer = await service.judge(routed);
 
-    expect(answer).toMatchObject({ isRouteDropped: true });
-    expect(reserve).not.toHaveBeenCalled();
+    expect(answer).toMatchObject({ outcome: "judged", isRouteDropped: true });
+    expect(heldWhileOut).toEqual([UNROUTED_HELD_NANO]);
   });
 
-  /** @scenario "A call that is not routed, or is not a free organization's, takes no hold" */
-  it("takes none, and refuses as before, when the dollar is already spent", async () => {
+  /** @scenario "A routed call that does not fit holds the classifier's worst case instead" */
+  it("keeps the fallback's own skip instead of calling the budget spent", async () => {
+    const { service, held, classifier, seed } = harness({ searchCeilingNanoUsd: 900_000_000 });
+    await seed();
+    classifier.mockResolvedValue(instantEvalSkipped("classifier_rate_limited"));
+
+    const answer = await service.judge(routed);
+
+    expect(answer).toMatchObject({ outcome: "judged", priceUsd: 0, isRouteDropped: true });
+    expect(await held()).toBe(0);
+  });
+
+  /** @scenario "A routed call that does not fit holds the classifier's worst case instead" */
+  it("refuses, sending nothing, when not even the unrouted worst case fits", async () => {
+    const { service, router, classifier, held, seed } = harness();
+    await seed({ spentNanoUsd: BigInt(NANO_PER_USD - UNROUTED_HELD_NANO + 1) });
+
+    const answer = await service.judge(routed);
+
+    expect(answer).toMatchObject({
+      outcome: "refused",
+      code: "instant_eval_free_budget_exhausted",
+    });
+    expect(router).not.toHaveBeenCalled();
+    expect(classifier).not.toHaveBeenCalled();
+    expect(await held()).toBe(0);
+  });
+
+  /** @scenario "A free organization is admitted for a routed call only if its worst case fits" */
+  it("takes no hold, and refuses as before, when the dollar is already spent", async () => {
     const { service, store, seed } = harness();
     const reserve = vi.spyOn(store, "reserve");
     await seed({ spentNanoUsd: BigInt(NANO_PER_USD) });
@@ -426,38 +553,28 @@ describe("given a call that takes no hold", () => {
 });
 
 describe("given the hold store itself fails", () => {
-  const failing = (store: MemoryInstantEvalJudgeHoldRepository, on: "reserve" | "release") => ({
-    reserve: (input: Parameters<typeof store.reserve>[0]) =>
-      on === "reserve" ? Promise.reject(new Error("redis down")) : store.reserve(input),
-    release: (input: Parameters<typeof store.release>[0]) =>
-      on === "release" ? Promise.reject(new Error("redis down")) : store.release(input),
-  });
-
-  /** @scenario "A hold store that fails never refuses a call" */
-  it("runs the call unrouted, never refused, and says so in the log", async () => {
-    const { service, router, classifier, seed, lines } = harness({
-      holds: (store) => failing(store, "reserve"),
+  /** @scenario "A hold store that fails sends no routed call, and keeps a paid verdict" */
+  it("fails the routed call before any send, routed or not, and charges nothing", async () => {
+    const { service, router, classifier, seed, charged } = harness({
+      holds: (store) => overriding(store, { reserve: () => Promise.reject(new Error("down")) }),
     });
     await seed();
 
-    const answer = await service.judge(routed);
+    await expect(service.judge(routed)).rejects.toThrow("could not hold the free budget");
 
-    expect(answer).toMatchObject({ outcome: "judged", isRouteDropped: true });
     expect(router).not.toHaveBeenCalled();
-    expect(classifier).toHaveBeenCalledTimes(1);
-    expect(lines.findLine("warn", "hold")).toBeDefined();
+    expect(classifier).not.toHaveBeenCalled();
+    expect(charged).toEqual([]);
   });
 
-  /** @scenario "A hold store that fails never refuses a call" */
-  it("keeps the paid verdict when the hold cannot be settled or released afterwards", async () => {
+  /** @scenario "A hold store that fails sends no routed call, and keeps a paid verdict" */
+  it("keeps the paid verdict when the hold cannot be settled afterwards", async () => {
     const { service, router, seed, lines } = harness({
-      holds: (store) => ({
-        reserve: (input) =>
-          input.nanoUsd === HELD_NANO
-            ? store.reserve(input)
-            : Promise.reject(new Error("redis down")),
-        release: () => Promise.reject(new Error("redis down")),
-      }),
+      holds: (store) =>
+        overriding(store, {
+          reserve: (input) =>
+            input.nanoUsd === HELD_NANO ? store.reserve(input) : Promise.reject(new Error("down")),
+        }),
     });
     await seed();
     router.mockResolvedValue(answered({ costNanoUsd: 5000 }));
@@ -468,9 +585,11 @@ describe("given the hold store itself fails", () => {
     expect(lines.findLine("warn", "hold")).toBeDefined();
   });
 
-  /** @scenario "A hold store that fails never refuses a call" */
+  /** @scenario "A hold store that fails sends no routed call, and keeps a paid verdict" */
   it("still throws the send's own error, not the store's, when both fail", async () => {
-    const { service, router, seed } = harness({ holds: (store) => failing(store, "release") });
+    const { service, router, seed } = harness({
+      holds: (store) => overriding(store, { release: () => Promise.reject(new Error("down")) }),
+    });
     await seed();
     router.mockRejectedValue(new Error("backend down"));
 

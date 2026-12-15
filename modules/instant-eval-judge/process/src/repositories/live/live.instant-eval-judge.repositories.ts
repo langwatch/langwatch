@@ -9,10 +9,7 @@ import {
   RedisInstantEvalRateLimitRepository,
 } from "../redis/redis.instant-eval-rate-limit.repository.ts";
 
-/**
- * The judge's live stores: its tables in Postgres, the classifier's buckets and the single calls'
- * holds in Redis.
- */
+/** The judge's live stores: its tables in Postgres, rate buckets and calls' holds in Redis. */
 export class LiveInstantEvalJudgeRepositories {
   static readonly requires = ["prisma", "redis"] as const;
   static readonly repositories = PostgresInstantEvalJudgeRepositories.repositories;

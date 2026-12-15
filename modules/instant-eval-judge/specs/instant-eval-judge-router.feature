@@ -427,14 +427,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When a call with the "search" route arrives whose worst case at the markup passes what is left
     Then it is answered unrouted by the classifier, as the same call is today, and never refused for its worst case
     And a free organization that has spent its whole dollar is still refused as the free budget exhausted
-    And a call that fits, a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
+    And a usage-billed organization, an unrouted call and an "llm_judge" call are admitted as before
 
   @unit
   Scenario: Concurrent routed calls of a free organization share the dollar
     Given a free organization with room for one routed call's worst case at the markup
     When several routed calls arrive together
     Then exactly one is sent routed and the rest are answered unrouted by the classifier
-    And none is refused because of a hold
+    And none is refused while the classifier's own worst case still fits
     And while it is in the air the one routed call holds its worst case in the store the runs' holds use
 
   @unit
@@ -448,7 +448,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a routed call that holds its worst case
     When it is answered, or stopped after paid legs
     Then its hold is lowered to the price it was charged
-    And that hold lapses after a few minutes, once the spend row has had time to land
+    And that hold stands until the spend row that counts the charge releases it
+
+  @unit
+  Scenario: A routed single call's hold is never below its charge
+    Given a free organization's routed call whose plan may send a primary, its fallback and an escalation
+    When any of them answer, at any price up to their worst case
+    Then the whole plan's worst case was held before the first send
+    And that hold is at least what the call is charged
 
   @unit
   Scenario: A routed single call releases its hold when it fails or is skipped
@@ -459,21 +466,30 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit
   Scenario: A routed single call's hold lapses when its process dies
     Given a routed call that holds its worst case and whose process dies
-    When its short lifetime has passed
+    When the hold's lifetime has passed
     Then the hold is gone and a later routed call fits again
 
   @unit
-  Scenario: A call that is not routed, or is not a free organization's, takes no hold
-    Given a usage-billed organization, a call with no route or another job's route, a call the leaf names no worst case for, and a call that is already past the dollar
+  Scenario: Only a routed search call of a free organization holds its whole plan
+    Given a usage-billed organization, a call with no route or another job's route, and a call the leaf names no worst case for
     When each is judged
-    Then none reads or writes the hold store
-    And the unrouted call a routed one falls back to takes no hold either
+    Then the usage-billed organization's call takes no hold
+    And every other call holds as a judge call does without the routed Instant flag
 
   @unit
-  Scenario: A hold store that fails never refuses a call
+  Scenario: A routed call that does not fit holds the classifier's worst case instead
+    Given a free organization and a routed call whose worst case does not fit its dollar
+    When the judge answers it unrouted by the classifier
+    Then the classifier's worst case is held before it is sent, as for any unrouted call
+    And a skip the classifier gives is answered as that skip, never as a spent budget
+    And a call whose unrouted worst case does not fit either is refused as the free budget exhausted, and nothing is sent
+
+  @unit
+  Scenario: A hold store that fails sends no routed call, and keeps a paid verdict
     Given a free organization and a hold store that cannot be reached
-    When a routed call arrives, or its hold cannot be settled or released afterwards
-    Then the call runs unrouted, or keeps its paid verdict, and is never refused
+    When a routed call arrives
+    Then nothing is sent, routed or unrouted, nothing is charged, and the call fails as not answered
+    And a call already answered keeps its paid verdict when its hold cannot be settled or released
 
   @unit
   Scenario: A routed call answered unrouted is not kept as a routed answer

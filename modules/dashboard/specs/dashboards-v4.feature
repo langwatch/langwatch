@@ -14,8 +14,9 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # A star on an area is my placement there: Add existing stars, Remove from <area> un-stars, and
   # a Dashboards star is a Dashboards placement. A placement is mine alone (ADR-003): it changes
   # no board, home product, scope or other member's sidebar.
-  # "Star on…" replaces "Move to product…"; where dashboards-organization-area.feature still says
-  # "Move to product…", this file wins.
+  # "Star on…" sits beside "Move to product…" on a library row (ADR-003, Revisions R11); a sidebar
+  # row offers "Star on…" and no "Move to product…". dashboards-organization-area.feature owns
+  # the move.
   # Scenarios in other files about what a board reads describe a board whose Data from was never
   # picked. Every scenario names its evidence; UI screenshots are taken in light and dark.
 
@@ -344,10 +345,12 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
     # Evidence: the sidebar after each change
 
   @integration
-  Scenario: "Star on…" places a board on any area, for me only
+  Scenario: "Star on…" places a board on the areas that matter to it, for me only
     When I open the "⋮" menu of a board in the library or in a sidebar
-    Then it offers "Star on…" where "Move to product…" was, and no "Move to product…"
-    And it lists Dashboards, Coding agents, Governance, Gateway and each non-personal project I read
+    Then it offers "Star on…", and a sidebar row offers no "Move to product…"
+    And it lists Dashboards, Coding agents, Governance and Gateway, then by name the board's own project, the project in view and any project I starred it on, none of them personal
+    And it lists no other project of the organization
+    And a starred-on project I untick stays listed, unticked, until the "Star on…" submenu closes, alone or with the "⋮" menu, or until I can no longer open that project, and is not listed the next time that submenu opens
     And each is ticked where the board is in my sidebar of that area
     When I tick Coding agents
     Then my Coding agents sidebar lists the board at once, as Add existing would

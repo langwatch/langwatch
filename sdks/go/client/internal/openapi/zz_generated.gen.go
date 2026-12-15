@@ -52597,13 +52597,7 @@ type CreateAgentJSONBody6 struct {
 		} `json:"call"`
 		Cls         *string `json:"cls,omitempty"`
 		Description *string `json:"description,omitempty"`
-
-		// FixtureTypes Deprecated and ignored. Kept so stored configs read and save unchanged.
-		FixtureTypes *[]interface{} `json:"fixtureTypes,omitempty"`
-
-		// FixturesDatasetId Deprecated and ignored. Kept so stored configs read and save unchanged.
-		FixturesDatasetId *string `json:"fixturesDatasetId,omitempty"`
-		Inputs            *[]struct {
+		Inputs      *[]struct {
 			Desc       *string                              `json:"desc,omitempty"`
 			Hidden     *bool                                `json:"hidden,omitempty"`
 			Identifier string                               `json:"identifier"`

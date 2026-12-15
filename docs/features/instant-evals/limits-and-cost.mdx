@@ -50,7 +50,7 @@ When what a run has spent leaves no room for another check, the rows left are sk
 
 Without a paid plan, a routed run needs its whole ceiling plus 30% in the free budget. A run whose maximum does not fit in what is left runs unrouted at the rate above, and the estimate then shows that price; it is refused with `instant_eval_free_budget_exhausted` only when that price does not fit either.
 
-A routed single call that does not fit in what is left of the free budget is answered as it is today, not refused, until the free budget is spent.
+A routed single call whose maximum does not fit in what is left of the free budget runs unrouted at the rate above. It is refused with `instant_eval_free_budget_exhausted` only when the maximum of that unrouted call does not fit either.
 
 ## Reading the cost before you start
 

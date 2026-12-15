@@ -2367,10 +2367,6 @@ export interface operations {
                         };
                         /** @default [] */
                         secretNames?: string[];
-                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
-                        fixturesDatasetId?: string;
-                        /** @description Deprecated and ignored. Kept so stored configs read and save unchanged. */
-                        fixtureTypes?: unknown[];
                         timeoutMs?: number;
                     };
                 };
