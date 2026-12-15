@@ -1,9 +1,10 @@
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import type { DatasetRecordSyncProps } from "@langwatch/dataset-client";
-import { useCallback } from "react";
+import { type DatasetRecordSyncProps, datasetClient } from "@langwatch/dataset-client";
+import { useCallback, useEffect } from "react";
 
 import type { AutosaveState } from "../../model/dataset/dataset-table-context.tsx";
 import type { DatasetReference } from "../../model/experiments-v3/types.ts";
+import { registerDatasetWrites } from "./send-left-dataset-changes.ts";
 import { useEvaluationsV3Store } from "./use-evaluations-v3-store.ts";
 
 /**
@@ -20,6 +21,19 @@ export const useDatasetSyncProps = (): DatasetRecordSyncProps => {
       clearPendingChange: state.clearPendingChange,
       setAutosaveStatus: state.setAutosaveStatus,
     }));
+
+  // Handed over so an experiment switch can send the edits still waiting out the sync debounce.
+  const updateRecord = datasetClient.datasetRecord.update.useMutation();
+  const deleteRecords = datasetClient.datasetRecord.deleteMany.useMutation();
+  const utils = datasetClient.useUtils();
+  useEffect(() => {
+    registerDatasetWrites({
+      refreshRecords: (datasetId) =>
+        void utils.datasetRecord.getAll.invalidate({ projectId: project?.id ?? "", datasetId }),
+      updateRecord: (input) => updateRecord.mutateAsync(input),
+      deleteRecords: (input) => deleteRecords.mutateAsync(input),
+    });
+  }, [updateRecord, deleteRecords, utils, project?.id]);
 
   const resolveFullRecord = useCallback(
     (dbDatasetId: string, recordId: string) => {

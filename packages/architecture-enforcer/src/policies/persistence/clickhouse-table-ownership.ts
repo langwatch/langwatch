@@ -155,6 +155,13 @@ export const DECLARED_OWNERSHIP: DeclaredOwnership = {
         "analytics' LangWatchQL views leave removed traces out in their own SQL; an *Api call cannot sit inside a view (ADR-217 §4)",
     },
     {
+      table: "coding_agent_session_declarations",
+      owner: "coding-agent",
+      readers: ["analytics"],
+      reason:
+        "coding-agent copies each session's declarations for LangWatchQL's coding_session_events to join in its own SQL; an *Api call cannot sit inside a view (analytics ADR-005)",
+    },
+    {
       table: "trace_analytics",
       owner: "trace",
       readers: ["analytics"],

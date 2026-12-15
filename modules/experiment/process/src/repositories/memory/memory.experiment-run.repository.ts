@@ -9,6 +9,7 @@ import type {
 import { z } from "zod";
 
 import type { ClickHouseExperimentRunResultRecord } from "../../eventing/experiment-run-result-storage.projection.ts";
+import type { StoredResultCell } from "../../rules/experiment-result-feedback-key.rules.ts";
 import {
   COMPARISON_INPUT_FIELDS,
   type ExperimentRunCell,
@@ -93,6 +94,77 @@ export class MemoryExperimentRunRepository extends ExperimentRunRepository {
     this.#erase((item) => isOfTraces({ item, tenantId, traceIds }));
   }
 
+  async findStoredCells({
+    tenantId,
+    experimentId,
+    runId,
+    rowIndices,
+    traceIds,
+  }: {
+    tenantId: string;
+    experimentId: string;
+    runId: string;
+    rowIndices: readonly number[];
+    traceIds: readonly string[];
+  }): Promise<StoredResultCell[]> {
+    return this.findEveryItem()
+      .filter(
+        (item) =>
+          item.TenantId === tenantId &&
+          item.ExperimentId === experimentId &&
+          item.RunId === runId &&
+          item.ResultType === "target" &&
+          (rowIndices.includes(item.RowIndex) ||
+            (item.TraceId !== null && traceIds.includes(item.TraceId))),
+      )
+      .map((item) => ({
+        rowIndex: item.RowIndex,
+        targetId: item.TargetId,
+        traceId: item.TraceId ? item.TraceId : null,
+        entry: parseRecord(item.DatasetEntry) ?? {},
+        predicted: parseRecord(item.Predicted) ?? null,
+      }));
+  }
+
+  async findCellOfTrace({
+    tenantId,
+    experimentId,
+    traceId,
+    targetId,
+    rowIndex,
+  }: {
+    tenantId: string;
+    experimentId: string;
+    traceId: string;
+    targetId: string;
+    rowIndex: number;
+  }): Promise<{ runId: string; cell: StoredResultCell; distinctRows: number } | null> {
+    // Newest first, as the ClickHouse read orders it.
+    const matching = this.findEveryItem()
+      .filter(
+        (candidate) =>
+          candidate.TenantId === tenantId &&
+          candidate.ExperimentId === experimentId &&
+          candidate.ResultType === "target" &&
+          candidate.TraceId === traceId &&
+          candidate.TargetId === targetId,
+      )
+      .toSorted((a, b) => b.OccurredAt.getTime() - a.OccurredAt.getTime());
+    const item = matching.find((candidate) => candidate.RowIndex === rowIndex) ?? matching[0];
+    if (!item) return null;
+    return {
+      distinctRows: new Set(matching.map((candidate) => candidate.RowIndex)).size,
+      runId: item.RunId,
+      cell: {
+        rowIndex: item.RowIndex,
+        targetId: item.TargetId,
+        traceId: item.TraceId ? item.TraceId : null,
+        entry: parseRecord(item.DatasetEntry) ?? {},
+        predicted: parseRecord(item.Predicted) ?? null,
+      },
+    };
+  }
+
   findAll(): Promise<Record<string, ExperimentRun[]>> {
     return Promise.resolve({});
   }
@@ -148,3 +220,11 @@ const cellOf = (item: ClickHouseExperimentRunResultRecord): ExperimentRunCell =>
 });
 const rowKey = (cell: ExperimentRunCell): string => `${runKeyOfCell(cell)}\n${cell.index}`;
 const cellKey = (cell: ExperimentRunCell): string => `${rowKey(cell)}\n${cell.targetId}`;
+
+function parseRecord(value: string | null): Record<string, unknown> | undefined {
+  if (!value) return undefined;
+  const parsed: unknown = JSON.parse(value);
+  return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : undefined;
+}
