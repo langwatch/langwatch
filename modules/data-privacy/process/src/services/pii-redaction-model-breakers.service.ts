@@ -7,7 +7,14 @@ import { MODEL_CALL_RULES, type ModelCallContext } from "../rules/pii-redaction-
  */
 type ModelBreaker =
   | Readonly<{ kind: "closed"; failures: number }>
-  | Readonly<{ kind: "open"; until: number; window: number; probing: boolean }>;
+  | Readonly<{
+      kind: "open";
+      until: number;
+      window: number;
+      probing: boolean;
+      /** Holds off the next try while the window's retry is sent again after throttle waits. */
+      sendingUntil: number;
+    }>;
 
 /** How a call was let through: as usual, or as the one try of the cool-down `window` it opened. */
 export type BreakerAdmission =
@@ -59,7 +66,7 @@ export class PiiRedactionModelBreakersService {
   /** Whether a call would be refused now; unlike `admit`, it takes no probe. */
   isRefusing(kind: ModelCallContext): boolean {
     const breaker = this.#breakers[kind];
-    return breaker.kind === "open" && this.now() < breaker.until;
+    return breaker.kind === "open" && this.now() < refusesUntil(breaker);
   }
 
   /** Calls `listener` each time the breaker opens, until the function it answers is called. */
@@ -75,9 +82,10 @@ export class PiiRedactionModelBreakersService {
    */
   release({ kind, admission }: { kind: ModelCallContext; admission: BreakerAdmission }): void {
     const breaker = this.#breakers[kind];
-    if (breaker.kind !== "open" || !breaker.probing) return;
+    if (breaker.kind !== "open") return;
     if (!isProbeOf({ admission, window: breaker.window })) return;
-    this.#breakers[kind] = { ...breaker, until: this.now(), probing: false };
+    const until = breaker.probing ? this.now() : breaker.until;
+    this.#breakers[kind] = { ...breaker, until, probing: false, sendingUntil: 0 };
     this.#wake(kind);
   }
 
@@ -137,7 +145,7 @@ export class PiiRedactionModelBreakersService {
         signal.removeEventListener("abort", wake);
         resolve();
       };
-      const timer = setTimeout(wake, Math.max(breaker.until - this.now(), 1));
+      const timer = setTimeout(wake, Math.max(refusesUntil(breaker) - this.now(), 1));
       waiting.add(wake);
       signal.addEventListener("abort", wake, { once: true });
     });
@@ -164,9 +172,9 @@ export class PiiRedactionModelBreakersService {
   }
 
   /**
-   * Settles a failed attempt and says how its one retry goes (ADR-207 v6): never after a probe;
-   * as the probe of the window a timeout opened; never when it found the breaker already open, so
-   * calls failing together send one retry. Else as a fresh admission.
+   * Settles a failed attempt and says how its one retry goes (ADR-207 v6, v11): never after a
+   * probe; as the probe of the window a timeout opened; never for a timeout that leaves the breaker
+   * closed or finds it open, so calls failing together send one retry. A refusal: a fresh call.
    */
   settleForRetry({
     kind,
@@ -181,15 +189,26 @@ export class PiiRedactionModelBreakersService {
       this.settle({ kind, admission, unavailable });
       return "refused";
     }
-    if (!unavailable) return this.admit(kind);
-    if (this.#breakers[kind].kind === "closed") return { kind: "probe", window: this.open(kind) };
+    if (!unavailable) {
+      // A refusal in time is an answer: it starts the count of timeouts again.
+      this.settle({ kind, admission, unavailable });
+      return this.admit(kind);
+    }
+    const breaker = this.#breakers[kind];
+    if (
+      breaker.kind === "closed" &&
+      breaker.failures + 1 >= MODEL_CALL_RULES[kind].failuresToOpen
+    ) {
+      return { kind: "probe", window: this.open(kind) };
+    }
     this.settle({ kind, admission, unavailable });
     return "refused";
   }
 
   /**
    * How a call goes again after a throttle, which settled nothing. The retry of the timeout that
-   * opened the current cool-down is still its one try; any other call asks as a new one.
+   * opened the current cool-down is still its one try, and no other starts while it is sent: up to
+   * one cool-down, longer than its time cap. Any other call asks as a new one.
    */
   admitAgain({
     kind,
@@ -200,10 +219,13 @@ export class PiiRedactionModelBreakersService {
   }): BreakerAdmission | "refused" {
     const breaker = this.#breakers[kind];
     const isStillItsTry =
-      this.isRefusing(kind) &&
       breaker.kind === "open" &&
+      this.isRefusing(kind) &&
       isProbeOf({ admission, window: breaker.window });
-    return isStillItsTry ? admission : this.admit(kind);
+    if (!isStillItsTry) return this.admit(kind);
+    const sendingUntil = this.now() + MODEL_CALL_RULES[kind].coolDownMs;
+    this.#breakers[kind] = { ...breaker, sendingUntil };
+    return admission;
   }
 
   #close(kind: ModelCallContext): void {
@@ -227,10 +249,16 @@ export class PiiRedactionModelBreakersService {
       until: this.now() + MODEL_CALL_RULES[kind].coolDownMs,
       window,
       probing,
+      sendingUntil: 0,
     };
     for (const opened of this.#opening[kind]) opened();
     return window;
   }
+}
+
+/** Until when an open breaker refuses: its cool-down, or longer while its retry is being sent. */
+function refusesUntil(breaker: Extract<ModelBreaker, { kind: "open" }>): number {
+  return Math.max(breaker.until, breaker.sendingUntil);
 }
 
 /** Whether `admission` is the one try of `window`, not of a cool-down before it. */

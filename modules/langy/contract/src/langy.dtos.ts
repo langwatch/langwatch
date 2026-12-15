@@ -1,7 +1,11 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
-import { LANGY_CONVERSATION_ACCESSES, LANGY_CONVERSATION_ORIGINS } from "./constants.ts";
+import {
+  LANGY_CONVERSATION_ACCESSES,
+  LANGY_CONVERSATION_ORIGINS,
+  LANGY_CONVERSATION_VISIBILITIES,
+} from "./constants.ts";
 import { langyEventCursorSchema } from "./event-sourcing/contracts/cursor.ts";
 import { langyConversationTurnEventSchema } from "./event-sourcing/contracts/turn-wire.ts";
 import { langyMessageRoleSchema } from "./json.ts";
@@ -28,6 +32,8 @@ const langyConversationListItemSchemaDefinition = z.object({
   isOwn: z.boolean().default(true),
   /** `run` for a conversation a module started for the person, such as a daily insights run. */
   origin: z.enum(LANGY_CONVERSATION_ORIGINS).default("interactive"),
+  /** An older server sends none: every conversation before team Langy is private. */
+  visibility: z.enum(LANGY_CONVERSATION_VISIBILITIES).default("private"),
   /** `closed`: a team conversation the reader left; shown by title, its messages refused. */
   access: z.enum(LANGY_CONVERSATION_ACCESSES).default("open"),
   messageCount: z.number().int().nonnegative().default(0),
@@ -55,7 +61,8 @@ export type LangyConversationListCursorDto = z.infer<typeof langyConversationLis
 /** Detail read for an opened conversation. Adds lifecycle status. */
 const langyConversationDetailSchemaDefinition = z.object({
   ...langyConversationListItemSchema.shape,
-  status: langyConversationStatusSchema.default("active"),
+  /** Absent for a `closed` conversation: its status is the team's, not the reader's (ADR-232). */
+  status: langyConversationStatusSchema.optional(),
 });
 export interface LangyConversationDetailSchema extends Named<
   typeof langyConversationDetailSchemaDefinition
@@ -132,6 +139,38 @@ export interface LangyConversationListPageDtoSchema extends Named<
 export const langyConversationListPageDtoSchema: LangyConversationListPageDtoSchema =
   langyConversationListPageDtoSchemaDefinition;
 export type LangyConversationListPageDto = z.infer<typeof langyConversationListPageDtoSchema>;
+
+/** One face on the Team marker: who, and the picture to draw. */
+const langyTeamMemberDtoSchemaDefinition = z.object({
+  userId: z.string(),
+  name: z.string().nullable(),
+  image: z.string().nullable(),
+});
+export interface LangyTeamMemberDtoSchema extends Named<
+  typeof langyTeamMemberDtoSchemaDefinition
+> {}
+export const langyTeamMemberDtoSchema: LangyTeamMemberDtoSchema =
+  langyTeamMemberDtoSchemaDefinition;
+export type LangyTeamMemberDto = z.infer<typeof langyTeamMemberDtoSchema>;
+
+/**
+ * `teamAccess`: whether the reader may start team conversations in the project, decided by the
+ * server (ADR-232), and the team's members when they may. Anything else reads as no team.
+ */
+const langyTeamAccessDtoSchemaDefinition = z.object({
+  canTeam: z.boolean(),
+  members: z.array(langyTeamMemberDtoSchema),
+  /** True when the cap on people decided cut someone, so `members` may miss a teammate. */
+  membersTruncated: z.boolean().default(false),
+  /** The team's most recently active conversation, for the panel to open on; null with no team. */
+  latestTeamConversationId: z.string().nullable().default(null),
+});
+export interface LangyTeamAccessDtoSchema extends Named<
+  typeof langyTeamAccessDtoSchemaDefinition
+> {}
+export const langyTeamAccessDtoSchema: LangyTeamAccessDtoSchema =
+  langyTeamAccessDtoSchemaDefinition;
+export type LangyTeamAccessDto = z.infer<typeof langyTeamAccessDtoSchema>;
 
 /** `conversationEventsAfter`: the durable turn events strictly after a cursor. */
 const langyConversationEventPageDtoSchemaDefinition = z.object({

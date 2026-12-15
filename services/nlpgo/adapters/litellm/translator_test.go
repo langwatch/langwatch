@@ -526,6 +526,39 @@ func TestFromLiteLLMParams_Custom(t *testing.T) {
 	}
 }
 
+// @scenario "The engine sends OpenRouter calls to OpenRouter's public endpoint"
+// @scenario "A configured base URL still wins over OpenRouter's public endpoint"
+func TestFromLiteLLMParams_OpenRouter(t *testing.T) {
+	t.Run("with no base URL it is a custom credential at OpenRouter's endpoint", func(t *testing.T) {
+		ic, err := FromLiteLLMParams("openrouter", map[string]any{"api_key": "sk-or"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ic.Provider != "custom" {
+			t.Errorf("expected provider custom, got %q", ic.Provider)
+		}
+		if ic.Custom["api_key"] != "sk-or" {
+			t.Errorf("expected api_key sk-or, got %q", ic.Custom["api_key"])
+		}
+		if ic.Custom["api_base"] != "https://openrouter.ai/api/v1" {
+			t.Errorf("expected OpenRouter's endpoint, got %q", ic.Custom["api_base"])
+		}
+	})
+
+	t.Run("a configured base URL wins", func(t *testing.T) {
+		ic, err := FromLiteLLMParams("openrouter", map[string]any{
+			"api_key":  "sk-or",
+			"api_base": "https://or-relay.acme.test/api/v1",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ic.Custom["api_base"] != "https://or-relay.acme.test/api/v1" {
+			t.Errorf("expected the configured endpoint, got %q", ic.Custom["api_base"])
+		}
+	})
+}
+
 func TestFromLiteLLMParams_RejectsUnknown(t *testing.T) {
 	_, err := FromLiteLLMParams("weird", map[string]any{"api_key": "k"})
 	if err == nil {
