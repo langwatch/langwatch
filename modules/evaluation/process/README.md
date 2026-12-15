@@ -466,20 +466,8 @@ interface Input {
 type Output = Record<string, unknown> | null;
 
 // evaluations.estimateOnlineEvaluationCost
-// Input: onlineEvaluationEstimateInputSchema, ../contract/src/evaluation-trpc.schemas.ts:256
-interface Input {
-  projectId: string;
-  level: "trace" | "conversation" | "batch";
-  query: string;
-  sample?: number;
-  engine: {
-    kind: "llm_judge" | "decision" | "agent" | "code" | "query" | "specialised";
-    model?: string;
-    prompt?: string;
-    questions?: number;
-  };
-}
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:309
+type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:258
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:318
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:158
@@ -556,8 +544,8 @@ Declared at `src/eventing/evaluation-processing-definition.pipeline.ts:163`. Eve
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:332`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:333`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:333`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:334`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:43` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:44` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:45` |

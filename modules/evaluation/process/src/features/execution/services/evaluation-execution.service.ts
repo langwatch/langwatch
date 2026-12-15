@@ -36,10 +36,8 @@ import type { LangevalsEvaluatorService } from "../../evaluators/services/langev
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
-import {
-  EvaluationJudgingService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-routing.service.ts";
+import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,

@@ -605,6 +605,17 @@ describe("given a new online evaluation", () => {
       "{{input}}",
     );
   });
+
+  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
+  it("asks the estimate for a Decision model with yes or no questions only", async () => {
+    renderNew();
+    await pickEngine("decision");
+    await waitFor(() =>
+      expect(store.estimated.at(-1)).toMatchObject({
+        engine: { kind: "decision", isYesNoOnly: true },
+      }),
+    );
+  });
 });
 
 describe("given a priced model", () => {

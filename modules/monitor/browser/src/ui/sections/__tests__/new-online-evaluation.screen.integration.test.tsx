@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   estimateFails: false,
   described: [] as string[],
   estimated: [] as string[],
+  estimatedEngine: undefined as unknown,
 }));
 
 const column = (name: string): Expression => ({ kind: "column", name });
@@ -183,8 +184,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         useQuery: () => ({ data: undefined, isFetching: false, isError: false }),
       },
       estimateOnlineEvaluationCost: {
-        useQuery: (input: { query: string }, options: { enabled: boolean }) => {
+        useQuery: (input: { query: string; engine: unknown }, options: { enabled: boolean }) => {
           if (!options.enabled) return { data: undefined, isFetching: false, isError: false };
+          state.estimatedEngine = input.engine;
           if (state.estimated.at(-1) !== input.query) state.estimated.push(input.query);
           if (state.estimateFails) return { data: undefined, isFetching: false, isError: true };
           return { data: state.estimate, isFetching: false, isError: false };
@@ -215,6 +217,7 @@ beforeEach(() => {
   state.estimateFails = false;
   state.described = [];
   state.estimated = [];
+  state.estimatedEngine = undefined;
 });
 
 function renderEditor({ microbatchEnabled = false }: { microbatchEnabled?: boolean } = {}) {
@@ -587,6 +590,45 @@ describe("given a project with the editor on", () => {
       expect(strip).toHaveTextContent("$0.02 a day");
       expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
         "Estimated on the last 7 days",
+      );
+    });
+  });
+
+  describe("when the Decision model was priced at the routed average", () => {
+    /** @scenario "The cost strip says when a Decision model is priced at an average" */
+    it("says average, and does not at the decision rate", async () => {
+      const { unmount } = renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            "Estimated on the last 7 days, priced as the Decision model",
+          ),
+        { timeout: 3000 },
+      );
+      unmount();
+
+      state.estimate = {
+        ...ESTIMATE,
+        pricing: { ...ESTIMATE.pricing, basis: "routed_decision_average" },
+      };
+      renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            "Estimated on the last 7 days, priced at the Decision model's average rate",
+          ),
+        { timeout: 3000 },
+      );
+    });
+  });
+
+  describe("when no engine is picked yet", () => {
+    /** @scenario "A draft with no engine yet is priced as a yes or no Decision model" */
+    it("asks for a Decision model that asks only yes or no questions", async () => {
+      renderEditor();
+      await waitFor(
+        () => expect(state.estimatedEngine).toEqual({ kind: "decision", isYesNoOnly: true }),
+        { timeout: 3000 },
       );
     });
   });

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_JUDGE,
+  estimateEngineOf,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
@@ -281,5 +282,43 @@ describe("given a draft to save", () => {
     const write = judgeWriteOf({ judge: withResultType(LLM, "score"), variables: VARIABLES });
     expect(write.failOn).toBeNull();
     expect(write.settings).toMatchObject({ min: 1, max: 5 });
+  });
+});
+
+describe("given a Decision model draft the cost strip prices", () => {
+  const DECISION: JudgeDraft = { ...DEFAULT_JUDGE, engine: "decision" };
+  const yesNo = { id: "q1", kind: "boolean", instructions: "Is it polite?" } as const;
+  const score = {
+    id: "q2",
+    kind: "score",
+    instructions: "How polite is it?",
+    range: { min: 1, max: 5 },
+  } as const;
+
+  const drafts: { name: string; draft: Partial<JudgeDraft>; isYesNoOnly: boolean }[] = [
+    { name: "pass or fail alone", draft: {}, isYesNoOnly: true },
+    { name: "extra yes or no questions", draft: { questions: [yesNo] }, isYesNoOnly: true },
+    {
+      name: "a blank score question, which is not saved",
+      draft: { questions: [{ ...score, instructions: " " }] },
+      isYesNoOnly: true,
+    },
+    { name: "blank reasons, which are not saved", draft: { reasons: [" "] }, isYesNoOnly: true },
+    { name: "a score question", draft: { questions: [yesNo, score] }, isYesNoOnly: false },
+    { name: "a reason", draft: { reasons: ["rude"] }, isYesNoOnly: false },
+    { name: "a score check", draft: { resultType: "score" }, isYesNoOnly: false },
+    { name: "a category check", draft: { resultType: "category" }, isYesNoOnly: false },
+  ];
+  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
+  it.each(drafts)("reads $name", ({ draft, isYesNoOnly }) => {
+    expect(estimateEngineOf({ ...DECISION, ...draft })).toMatchObject({
+      kind: "decision",
+      isYesNoOnly,
+    });
+  });
+
+  /** @scenario "The estimate is told whether a Decision model asks only yes or no questions" */
+  it("says nothing of the kind for an LLM judge", () => {
+    expect(estimateEngineOf(LLM)).not.toHaveProperty("isYesNoOnly");
   });
 });

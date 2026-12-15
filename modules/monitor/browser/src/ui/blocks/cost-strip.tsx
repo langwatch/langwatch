@@ -64,10 +64,17 @@ const PRICED_AS = {
   query: "the query's own result calls no model",
 } as const;
 
+function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
+  if (estimate.pricing.basis === "routed_decision_average") {
+    return "priced at the Decision model's average rate";
+  }
+  return PRICED_AS[engine ?? "decision"];
+}
+
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
     case "estimated":
-      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${PRICED_AS[estimate.engine ?? "decision"]}`;
+      return `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}, ${pricedAs(estimate)}`;
     case "refused":
       return estimate.message;
     case "failed":

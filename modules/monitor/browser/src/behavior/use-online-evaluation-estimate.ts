@@ -10,8 +10,8 @@ import {
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
-/** The engine the strip prices until How to judge picks one: the hosted decision model. */
-const UNPICKED_ENGINE = { kind: "decision" } as const;
+/** What the strip prices until How to judge picks: the hosted decision model, a yes or no check. */
+const UNPICKED_ENGINE = { kind: "decision", isYesNoOnly: true } as const;
 
 /** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
 export type EstimatedEngine = Readonly<{
@@ -19,6 +19,8 @@ export type EstimatedEngine = Readonly<{
   model?: string;
   prompt?: string;
   questions?: number;
+  /** Every question a decision model asks is yes or no. */
+  isYesNoOnly?: boolean;
 }>;
 
 export type CostEstimate =

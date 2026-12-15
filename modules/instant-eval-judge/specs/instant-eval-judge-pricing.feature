@@ -81,6 +81,13 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
     And the two are added
 
   @unit
+  Scenario: A routed call is estimated at the routed average
+    Given a routed call that has not been made
+    When its cost is estimated from its tokens
+    Then the cost is 0.110 USD per million tokens, the average the search route was measured at
+    And that is over the classifier's rate and under the ceiling rate of runs and queries
+
+  @unit
   Scenario: Each call's tokens and cost are added to its judgement's spend
     Given a judgement's spend so far
     When one more call is added

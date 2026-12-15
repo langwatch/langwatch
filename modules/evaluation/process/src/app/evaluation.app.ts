@@ -98,6 +98,7 @@ import {
   EVAL_INPUTS_PREVIEW_BYTES,
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
+import { EvaluationJudgeRouteChoiceService } from "../features/execution/services/evaluation-judge-route-choice.service.ts";
 import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
@@ -405,6 +406,11 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+      routes: EvaluationJudgeRouteChoiceService.create({
+        judges: dependencies.judges,
+        judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      }),
+      projects: dependencies.projects,
       cache: estimateCache,
     });
     this.#onlineResults = OnlineEvaluationResultsService.create({

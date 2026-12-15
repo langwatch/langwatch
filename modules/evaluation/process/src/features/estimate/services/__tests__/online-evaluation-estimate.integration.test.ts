@@ -175,6 +175,8 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
       }),
+      routes: { findRoute: async () => undefined },
+      projects: createApiFixture<ProjectApi>(),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({

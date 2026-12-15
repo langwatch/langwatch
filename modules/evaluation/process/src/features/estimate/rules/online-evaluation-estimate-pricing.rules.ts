@@ -1,7 +1,7 @@
 /**
  * What one call of a draft's engine costs, from the bytes it sends: an LLM judge at the project's
  * cost rule for its model or else the catalogue rate, a decision model at the hosted Instant
- * Evals rate, code and query at nothing.
+ * Evals rate or a routed call's average, code and query at nothing.
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
@@ -10,6 +10,7 @@ import {
   type InstantEvalQuestion,
   instantEvalCostUsd,
   instantEvalPriceUsd,
+  instantEvalRoutedAverageCostUsd,
 } from "@langwatch/instant-eval-judge-contract";
 
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
@@ -49,7 +50,7 @@ export function estimateCallsOf({
 /** What one call costs, how it was priced, and the input tokens it was priced at. */
 export type EstimateCallPrice = Readonly<{
   costPerCallUsd: number | null;
-  basis: "model_rate" | "decision_rate" | "no_model_call" | "unpriced";
+  basis: "model_rate" | "decision_rate" | "routed_decision_average" | "no_model_call" | "unpriced";
   tokensPerCall: number | null;
 }>;
 
@@ -71,10 +72,13 @@ export type PriceModelCall = (input: {
 export function priceEstimateCall({
   engine,
   textBytes,
+  isRouted,
   priceModelCall,
 }: {
   engine: Engine;
   textBytes: number;
+  /** The judge would route this decision call (ADR-190 decision 14). */
+  isRouted: boolean;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
   const promptBytes = Buffer.byteLength(engine.prompt ?? "", "utf8");
@@ -83,7 +87,9 @@ export function priceEstimateCall({
     case "query":
       return { costPerCallUsd: 0, basis: "no_model_call", tokensPerCall: null };
     case "decision":
-      return priceDecisionCall({ engine, textBytes });
+      return isRouted
+        ? priceRoutedDecisionCall({ engine, textBytes })
+        : priceDecisionCall({ engine, textBytes });
     case "llm_judge":
       return priceJudgeCall({ engine, textBytes: textBytes + promptBytes, priceModelCall });
     case "agent":
@@ -118,26 +124,46 @@ function priceJudgeCall({
     : { costPerCallUsd: priced, basis: "model_rate", tokensPerCall: promptTokens };
 }
 
-function priceDecisionCall({
+/** The text and questions a decision call is priced from, as large as the real ones. */
+export function estimatedDecisionCallOf({
   engine,
   textBytes,
 }: {
   engine: Engine;
   textBytes: number;
-}): EstimateCallPrice {
+}): { text: string; questions: InstantEvalQuestion[] } {
   const instructions = engine.prompt ?? "";
-  const questions: InstantEvalQuestion[] = Array.from(
-    { length: engine.questions ?? 1 },
-    (_, index) => ({ id: `q${index}`, kind: "boolean", instructions }),
-  );
-  const inputTokens = estimateInstantEvalRequestTokens({
+  return {
     text: "x".repeat(Math.min(textBytes, DECISION_TEXT_BYTES_CAP)),
-    questions,
-  });
+    questions: Array.from({ length: engine.questions ?? 1 }, (_, index) => ({
+      id: `q${index}`,
+      kind: "boolean",
+      instructions,
+    })),
+  };
+}
+
+function priceDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {
+  const inputTokens = estimateInstantEvalRequestTokens(estimatedDecisionCallOf(call));
   const costUsd = instantEvalCostUsd({ inputTokens });
   return {
     costPerCallUsd: instantEvalPriceUsd({ costUsd }),
     basis: "decision_rate",
     tokensPerCall: inputTokens,
+  };
+}
+
+/** The routed average over the text once per question, as a routed run's estimate counts it. */
+function priceRoutedDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {
+  const { text, questions } = estimatedDecisionCallOf(call);
+  const judgedTokens = questions.reduce(
+    (sum, question) => sum + estimateInstantEvalRequestTokens({ text, questions: [question] }),
+    0,
+  );
+  const costUsd = instantEvalRoutedAverageCostUsd({ judgedTokens });
+  return {
+    costPerCallUsd: instantEvalPriceUsd({ costUsd }),
+    basis: "routed_decision_average",
+    tokensPerCall: judgedTokens,
   };
 }

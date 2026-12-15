@@ -565,7 +565,7 @@ export function judgeWriteOf({
   };
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
   const failOn = judge.resultType === "score" ? null : [...judge.failOn];
-  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  const questions = writtenQuestionsOf(judge);
   const reasons = reasonsOf(judge);
   const decisionAsks =
     kind === "decision"
@@ -591,11 +591,29 @@ export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   );
 }
 
+/** Whether a decision model draft, as saved, asks only yes or no questions and no reason. */
+function isYesNoOnlyOf(judge: JudgeDraft): boolean {
+  return (
+    judge.resultType === "pass_fail" &&
+    reasonsOf(judge) === undefined &&
+    writtenQuestionsOf(judge).every((question) => question.kind === "boolean")
+  );
+}
+
+/** The extra questions a save keeps: those with text. */
+function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
+  return judge.questions.filter((question) => question.instructions.trim().length > 0);
+}
+
 /** What the cost strip prices: the picked engine with its model, prompt and question count. */
-export function estimateEngineOf(
-  judge: JudgeDraft,
-):
-  | Readonly<{ kind: JudgeEngineKind; model?: string; prompt?: string; questions?: number }>
+export function estimateEngineOf(judge: JudgeDraft):
+  | Readonly<{
+      kind: JudgeEngineKind;
+      model?: string;
+      prompt?: string;
+      questions?: number;
+      isYesNoOnly?: boolean;
+    }>
   | undefined {
   if (!judge.engine) return undefined;
   if (judge.engine === "code" || judge.engine === "query") return { kind: judge.engine };
@@ -606,6 +624,7 @@ export function estimateEngineOf(
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
         questions: Math.min(5, 1 + judge.questions.length + reasons),
+        isYesNoOnly: isYesNoOnlyOf(judge),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

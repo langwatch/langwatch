@@ -205,6 +205,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the estimate is asked for the LLM judge's model and prompt
     And the strip says it is priced as the LLM judge's model
 
+  @unit
+  Scenario: The estimate is told whether a Decision model asks only yes or no questions
+    Given a Decision model draft
+    When its check is pass or fail, every extra question it would save is yes or no and it has no reasons
+    Then the estimate is told it asks only yes or no questions
+    And a score or category check, a score or category question or a reason says it does not
+
   # Test it
 
   @integration

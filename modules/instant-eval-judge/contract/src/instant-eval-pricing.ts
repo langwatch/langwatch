@@ -127,6 +127,24 @@ export function instantEvalRoutedRunCeilingNanoUsd({
   );
 }
 
+/**
+ * What a routed search call costs us on average per million judged tokens: the shipped route over
+ * the benchmark's text sizes, measured November 2026 (ADR-190 decision 13). For estimates of a
+ * call no ceiling bounds; a charge is always the summed cost of the call itself.
+ */
+export const INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION = 0.11;
+
+/** A routed call's expected cost; `judgedTokens` counts the text once per question. */
+export function instantEvalRoutedAverageCostUsd({
+  judgedTokens,
+}: {
+  judgedTokens: number;
+}): number {
+  return toNanoUsdPrecision(
+    (judgedTokens / TOKENS_PER_MILLION) * INSTANT_EVAL_ROUTED_AVERAGE_USD_PER_MILLION,
+  );
+}
+
 /** The model the ledger names for a routed judgement: one product, whichever backend answered. */
 export const INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL = "langwatch-judge";
 

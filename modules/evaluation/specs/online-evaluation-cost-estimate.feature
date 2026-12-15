@@ -161,6 +161,44 @@ Feature: Cost strip for a draft online evaluation
       Then each call is priced at the Instant Evals rate for the sampled text and the questions
 
     @unit
+    Scenario: With the routed Instant flag on a yes or no judge is priced at the routed average
+      Given the project's organization has release_instant_evals_routed on
+      And the draft asks LangWatch Instant only yes or no questions
+      And the judge module says the call would really be routed
+      When the viewer asks for the estimate
+      Then each call is priced at the routed average for the sampled text, at the markup
+      And the answer says the price is an average
+
+    @unit
+    Scenario: A routed call counts the text once per question
+      Given a routed draft with three yes or no questions
+      When the viewer asks for the estimate
+      Then each call is priced for the sampled text three times
+
+    @unit
+    Scenario: With the routed Instant flag off a yes or no judge keeps the decision rate
+      Given the project's organization has release_instant_evals_routed off
+      When the viewer asks for the estimate of a yes or no judge on LangWatch Instant
+      Then the estimate is the one answered before the flag existed
+
+    @unit
+    Scenario: A decision call that would not be routed keeps the decision rate
+      Given the project's organization has release_instant_evals_routed on
+      When the draft asks a score, category or reason question, or does not say what it asks
+      Or the judge module says the call is not routed
+      Or the draft runs on the organization's own decision model
+      Or the judge router takes the draft's LangWatch Evals pick
+      Or the model or the route cannot be read
+      Then the estimate is the same as with the flag off
+
+    @unit
+    Scenario: The routed Instant flag changes no other engine's estimate
+      Given the project's organization has release_instant_evals_routed on
+      When the viewer asks for the estimate of an LLM judge, code, query or specialised draft
+      Then the estimate is the same as with the flag off
+      And no route is asked for
+
+    @unit
     Scenario: A code check costs nothing
       Given the draft is judged by a code check
       When the viewer asks for the estimate
@@ -195,6 +233,13 @@ Feature: Cost strip for a draft online evaluation
       When the viewer changes one condition
       Then the matches are counted again
       And the call size comes from the cache
+
+    @unit
+    Scenario: Turning the routed Instant flag on or off reprices a cached draft
+      Given the viewer asked for the estimate of a yes or no judge on LangWatch Instant
+      When release_instant_evals_routed changes and the viewer asks again within 5 minutes
+      Then the counts come from the cache
+      And the call is priced by the flag as it is now
 
     @unit
     Scenario: A cached count expires after 5 minutes

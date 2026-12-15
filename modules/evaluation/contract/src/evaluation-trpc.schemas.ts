@@ -245,6 +245,8 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
         prompt: z.string().max(100_000).optional(),
         /** Questions a decision model asks in one request, the verdict question included. */
         questions: z.number().int().min(1).max(5).optional(),
+        /** Every question a decision engine asks is yes or no; absent, it is not known to be. */
+        isYesNoOnly: z.boolean().optional(),
       })
       .strict(),
   })
@@ -288,7 +290,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
-          basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          /** `routed_decision_average`: a routed call's average, so one call can cost more. */
+          basis: z.enum([
+            "model_rate",
+            "decision_rate",
+            "routed_decision_average",
+            "no_model_call",
+            "unpriced",
+          ]),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),
           /** Measured from sampled matches, or the default size when none could be read. */
