@@ -107,6 +107,11 @@ export function judgeStableContextOf({
   const instructions = traceSystemInstructionsOf(spans);
   const name = TRACE_SYSTEM_INSTRUCTIONS_VARIABLE;
   const repeated = Object.values(values).some((value) => value === instructions);
-  if (!instructions || repeated || names.includes(name)) return { values, names };
-  return { values: { ...values, [name]: instructions }, names: [...names, name] };
+  if (!instructions || repeated) return { values, names };
+  // A selected variable of the same name that carries no text gives way to the trace's own.
+  const selected = values[name];
+  const carriesText = typeof selected === "string" ? selected.trim() !== "" : selected != null;
+  if (carriesText) return { values, names };
+  const withName = names.includes(name) ? names : [...names, name];
+  return { values: { ...values, [name]: instructions }, names: withName };
 }

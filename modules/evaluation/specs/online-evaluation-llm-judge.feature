@@ -272,8 +272,9 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: A stable value too large for the budget is cut, and the judge still asks
     Given a stable system prompt larger than the judge's token budget
     When it judges a trace
-    Then the stable value is cut to half of what the system turn leaves, keeping both ends
-    And the per-trace content keeps the other half and the judge asks
+    Then the stable value is cut to half of what the system turn and the task leave, keeping both ends
+    And the per-trace content keeps the other half, never under its minimum, and the judge asks
+    And with too little room for both, the stable block is left out and the run judges as if nothing were stable
     And two traces with that same value still send a byte-identical prefix
 
   @unit

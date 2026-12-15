@@ -186,6 +186,8 @@ export function llmJudgeOmissionNoteOf({
 
 /** For the stable heading, the section headings and the task's pointers to them. */
 const STABLE_OVERHEAD_TOKENS = 64;
+/** Below this much room per stable value, the stable block is left out. */
+const MIN_STABLE_SECTION_TOKENS = 64;
 
 /**
  * The stable values cut, keeping both ends, to half of the room the text every run sends leaves
@@ -203,7 +205,12 @@ export function llmJudgeFittedStableOf<Section extends { text: string }>({
   if (sections.length === 0) return [];
   const reserved = reservedTexts.reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
   const room = (budget - reserved - STABLE_OVERHEAD_TOKENS) * (1 - TOKEN_COUNT_SLACK);
-  const share = Math.floor(room / 2 / sections.length) - FIELD_OVERHEAD_TOKENS;
+  // The per-trace content keeps half the room, and never less than its minimum.
+  const contentFloor = Math.ceil(MIN_CONTENT_TOKENS / (1 - TOKEN_COUNT_SLACK));
+  const stableRoom = Math.min(room / 2, room - contentFloor);
+  const share = Math.floor(stableRoom / sections.length) - FIELD_OVERHEAD_TOKENS;
+  // Too little room for a useful stable block: the run judges as if nothing were stable.
+  if (share < MIN_STABLE_SECTION_TOKENS) return [];
   return sections.map((section) =>
     estimateTokensFromBytes(section.text) <= share
       ? section

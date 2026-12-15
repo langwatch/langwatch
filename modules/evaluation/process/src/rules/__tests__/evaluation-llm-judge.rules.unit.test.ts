@@ -477,6 +477,36 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
     });
 
     /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("asks with an oversized stable value whenever it would ask without one", () => {
+      const kinds = Array.from({ length: 300 }, (_, step) => {
+        const settingsOf = llmJudgeSettingsOf({
+          resultType: "pass_fail",
+          settings: {
+            model: "anthropic/claude-sonnet-4-5",
+            prompt: `${"rule ".repeat(600 + step)}{{output}}`,
+            max_tokens: 2000,
+          },
+        });
+        const data = { input: "hi", output: "Refund done" };
+        const without = llmJudgeRequestOf({ resultType: "pass_fail", settings: settingsOf, data });
+        const withStable = llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: settingsOf,
+          data: { ...data, system_prompt: huge },
+          stableVariables: ["system_prompt"],
+        });
+        return { without: without.kind, withStable: withStable.kind };
+      });
+
+      expect(kinds.some(({ without }) => without === "ask")).toBe(true);
+      expect(kinds.filter(({ without }) => without === "ask")).toEqual(
+        kinds
+          .filter(({ without }) => without === "ask")
+          .map(() => ({ without: "ask", withStable: "ask" })),
+      );
+    });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
     it("cuts it the same way for every trace, so the prefix stays byte-identical", () => {
       const [stableA] = partsOf(askOf(oversizedFor("Refund done")));
       const [stableB] = partsOf(askOf(oversizedFor("No refund")));

@@ -38,8 +38,10 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    Nothing that changes per trace comes before the stable part. A prompt placeholder naming a
    stable variable is filled with a pointer to its section, so the value is sent once. Two traces
    with the same stable values send a byte-identical prefix. A stable value over half of what the
-   system turn leaves of the token budget is cut keeping both ends; the cut reads only the value
-   and the system turn, so it is the same on every trace. The judge reads stable values from the
+   system turn and the task as written leave of the token budget is cut keeping both ends, and
+   the per-trace content never gets less than its minimum. With too little room for both, the
+   stable block is left out. The cut reads only the values, the system turn and the task, so it
+   is the same on every trace. The judge reads stable values from the
    statement's variables, since a built-in evaluator's data keeps only its declared fields.
 
 2. **Which variables are stable.** A rules function reads the monitor's match plan. A selected

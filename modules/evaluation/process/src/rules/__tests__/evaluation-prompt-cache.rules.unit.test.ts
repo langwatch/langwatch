@@ -136,4 +136,24 @@ describe("judgeStableContextOf", () => {
       }),
     ).toEqual({ values: { system_prompt: "Never promise refunds." }, names: ["system_prompt"] });
   });
+
+  /** @scenario The trace's own system instructions join the stable context with no query change */
+  it("fills a selected system_instructions variable that carries no text", () => {
+    expect(
+      judgeStableContextOf({
+        variables: { system_instructions: "" },
+        stableVariables: ["system_instructions"],
+        spans,
+      }),
+    ).toEqual({
+      values: { system_instructions: "Never promise refunds." },
+      names: ["system_instructions"],
+    });
+    expect(
+      judgeStableContextOf({ variables: {}, stableVariables: ["system_instructions"], spans }),
+    ).toEqual({
+      values: { system_instructions: "Never promise refunds." },
+      names: ["system_instructions"],
+    });
+  });
 });
