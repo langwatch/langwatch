@@ -10156,9 +10156,6 @@ importers:
       '@langwatch/evaluation-process':
         specifier: workspace:*
         version: link:../../evaluation/process
-      '@langwatch/instant-eval-process':
-        specifier: workspace:*
-        version: link:../../instant-eval/process
       '@langwatch/test-harness':
         specifier: workspace:*
         version: link:../../../packages/test-harness

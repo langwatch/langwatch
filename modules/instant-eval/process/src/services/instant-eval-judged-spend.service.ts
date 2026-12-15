@@ -30,6 +30,8 @@ export interface InstantEvalJudgedSpend {
   /** The summed cost of routed calls, and the input tokens it covers; absent is unrouted. */
   readonly costNanoUsd?: number;
   readonly routedInputTokens?: number;
+  /** The free budget hold standing for this spend, which the judge's spend row releases. */
+  readonly holdId?: string;
   readonly occurredAt: Instant;
 }
 
@@ -58,6 +60,7 @@ export class InstantEvalJudgedSpendService {
     requests,
     costNanoUsd,
     routedInputTokens,
+    holdId,
     occurredAt,
   }: InstantEvalJudgedSpend): Promise<void> {
     const organizationId = await this.peers.findOrganizationId({ projectId });
@@ -82,6 +85,7 @@ export class InstantEvalJudgedSpendService {
       requests,
       ...pickInstantEvalRoutedSpend({ costNanoUsd, routedInputTokens }),
       ...(runId ? { runId } : {}),
+      ...(holdId ? { holdId } : {}),
       occurredAt: occurredAt.epochMilliseconds,
     });
     logger.debug(
