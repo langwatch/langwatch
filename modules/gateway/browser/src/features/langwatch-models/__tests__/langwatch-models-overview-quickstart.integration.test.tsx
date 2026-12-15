@@ -12,7 +12,6 @@ import { open } from "./support/overview-fixtures.tsx";
 
 afterEach(cleanup);
 
-
 describe("given the quickstart", () => {
   /** @scenario "The quickstart is shown where the models API is enabled" */
   it("shows curl, Python and TypeScript with the same body, posting to /v1/decisions", async () => {

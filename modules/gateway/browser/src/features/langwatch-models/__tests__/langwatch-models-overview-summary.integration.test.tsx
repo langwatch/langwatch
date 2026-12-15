@@ -4,16 +4,16 @@
  */
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fakeGatewayHost } from "../../../testing.tsx";
 import LangWatchModelsOverviewScreen from "../ui/sections/langwatch-models-overview.screen.tsx";
-import { CLOUD, READ, answers, open } from "./support/overview-fixtures.tsx";
 import { renderModelsScreen } from "./support/models-test-providers.tsx";
+import { CLOUD, READ, answers, open } from "./support/overview-fixtures.tsx";
 import { SwitchingOrganization } from "./support/switching-organization.tsx";
 
 afterEach(cleanup);
-
 
 describe("given the summary strip", () => {
   /** @scenario "The free allowance is shown when the organization has one" */
@@ -61,6 +61,46 @@ describe("given the summary strip", () => {
     expect(await screen.findByText("Spend this month could not be read just now.")).toBeVisible();
     expect(screen.queryByText("Spent this month")).toBeNull();
     await waitFor(() => expect(screen.queryByText(/\$0\.00|USD 0/)).toBeNull());
+  });
+
+  /** @scenario "A failed month spend read can be retried in place" */
+  it("offers a Retry beside the spend line that reads the spend again", async () => {
+    let isFailing = true;
+    const rendered = open({
+      answer: (call) => {
+        if (isFailing && call.path === "gatewayUsage.langwatchModels") throw new Error("down");
+        return answers()(call);
+      },
+    });
+    await screen.findByText("Spend this month could not be read just now.");
+    const allowanceReads = rendered.calls.filter((c) => c.path === "instantEval.freeAllowance");
+
+    isFailing = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("12.50 USD")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(rendered.calls.filter((c) => c.path === "instantEval.freeAllowance")).toEqual(
+      allowanceReads,
+    );
+  });
+
+  /** @scenario "A failed free allowance read can be retried in place" */
+  it("offers a Retry beside the allowance line that reads the allowance again", async () => {
+    let isFailing = true;
+    open({
+      answer: (call) => {
+        if (isFailing && call.path === "instantEval.freeAllowance") throw new Error("down");
+        return answers()(call);
+      },
+    });
+    await screen.findByText("The free allowance could not be read just now.");
+
+    isFailing = false;
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("0.62 of 1.00 USD left")).toBeVisible();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
   });
 
   /** @scenario "A failed refetch hides the month's old figure" */

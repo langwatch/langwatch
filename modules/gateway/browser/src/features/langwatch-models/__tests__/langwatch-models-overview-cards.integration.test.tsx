@@ -15,7 +15,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-
 describe("given an administrator opens the Models overview", () => {
   /** @scenario "The cards equal the hosted model list" */
   it("shows one card for each hosted model, in catalogue order, with its name, id and description", () => {
