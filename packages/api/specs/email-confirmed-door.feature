@@ -185,6 +185,39 @@ Feature: The door refuses costly and outbound declarations to an unconfirmed own
       And it is refused with email_confirmation_required when its organization holds none
       And a key the door knows no person, project or organization for is refused
 
+  Rule: A deployment-secret caller is judged by the tenant its signed body names (ADR-220 decision 11)
+
+    # ECD-28
+    @integration
+    Scenario: A deployment-secret call is judged by the organization of the project its signed body names
+      Given a gated route behind a deployment-secret door that reads its tenant from the signed body
+      And one organization holds a confirmed member and another holds none
+      When the door's caller calls the route for a project of each organization
+      Then the call for the confirmed organization's project answers HTTP 200
+      And the call for the other project is refused with email_confirmation_required and no handler runs
+
+    # ECD-29
+    @unit
+    Scenario: The signed tenant's organization is handed to both account gates
+      Given a gated route behind a deployment-secret door that reads its tenant from the signed body
+      When the door's caller calls it for a project
+      Then the address check and then the review are asked about that project's organization
+
+    # ECD-30
+    @unit
+    Scenario: A deployment-secret call naming no tenant is still refused
+      Given a gated route behind a deployment-secret door
+      When the door's caller calls it with a signed body that names no tenant, or the route reads none
+      Then the address check is asked about no person, project or organization
+      And the call is refused with email_confirmation_required
+
+    # ECD-31
+    @unit
+    Scenario: Only a deployment-secret route may read its tenant from the signed body
+      Given a route declared on a credential other than the deployment secret, or with no raw text body
+      When it declares that it reads its tenant from the signed body
+      Then the declaration is refused when the route is built
+
   Rule: The door fails closed when it cannot read the input a mark reads
 
     # ECD-20
