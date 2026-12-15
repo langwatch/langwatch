@@ -18,7 +18,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "../../__tests__/support/instant-eval-decision-model.test-fakes.ts";
-import { syntheticRouteTable, yesNo } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
+import {
+  syntheticRouteTable,
+  yesNo,
+} from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import {
   ScriptedInstantEvalHostedDecisionsChannel,
   ScriptedInstantEvalLlmJudgeChannel,
