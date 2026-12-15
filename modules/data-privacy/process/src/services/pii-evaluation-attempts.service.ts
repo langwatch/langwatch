@@ -15,11 +15,11 @@ import {
   failureOutcomeOf,
   SPLIT_RUN_RULES,
 } from "../rules/pii-redaction-model.rules.ts";
+import type { SplitOutcome } from "../rules/pii-redaction-split-outcome.rules.ts";
 import {
   singleEvaluationOf,
   type SplitCall,
   splitEvaluationOf,
-  type SplitOutcome,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";

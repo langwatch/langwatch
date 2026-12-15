@@ -65,9 +65,15 @@ export const telemetryExporterHeaders = Secret.load("OTEL_EXPORTER_OTLP_HEADERS"
 
 /**
  * The platform's own OpenAI key: model-provider dispatches on it, evaluation
- * reads it, sample-agents' demo bot spends it.
+ * reads it, sample-agents' demo bot spends it, the judge router falls back to it.
  */
 export const openAiApiKey = Secret.load("OPENAI_API_KEY", { optional: true });
+
+/** The platform's Anthropic key: model-provider dispatches on it, the judge router falls back. */
+export const anthropicApiKey = Secret.load("ANTHROPIC_API_KEY", { optional: true });
+
+/** The platform's Gemini key: model-provider dispatches on it, the judge router falls back. */
+export const geminiApiKey = Secret.load("GEMINI_API_KEY", { optional: true });
 
 /**
  * LangWatch's own sign-ups Slack webhook, never a customer's: organization,

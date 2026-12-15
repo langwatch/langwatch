@@ -41,7 +41,7 @@ describe("readAgentInputSchema", () => {
     });
   });
 
-  describe("given a connector stored with a fixture type and a run parameter", () => {
+  describe("given a connector row stored with a removed fixture type and a run parameter", () => {
     /** @scenario "A Scenario Connector's run parameters read as one input schema, its stored fixture types left out" */
     it("reads only the run parameter, with no $defs", () => {
       const schema = readAgentInputSchema({
