@@ -50,6 +50,15 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     And an event created over an hour ago is still skipped as stale
 
   @unit
+  Scenario: A late application mark wakes trace trigger matching before the summary folds it
+    Given a trace with no origin that started over an hour ago
+    And the deferred fallback has just written its origin resolution, dated at the trace's start
+    And the trace's summary has not folded that origin yet
+    When the origin resolution reaches trace trigger matching
+    Then the trace triggers are matched on the origin the event names
+    And the same event created over an hour ago is still skipped as stale
+
+  @unit
   Scenario: A result settled now on a trace older than a day fires no alert
     Given a trace that started more than a day ago
     When a re-run or an SDK report settles an evaluation on it now

@@ -28,7 +28,15 @@ export interface PostHogGroupInput {
   readonly properties: Record<string, unknown>;
 }
 
+/** An earlier anonymous id that is the same person as `userId`, so their histories merge. */
+export interface PostHogAliasInput {
+  readonly userId: string;
+  readonly alias: string;
+}
+
 export abstract class PostHogChannel {
+  /** Fire and forget, as `track`. */
+  abstract alias(input: PostHogAliasInput): void;
   /** Fire and forget: a milestone that produced this event must not fail on it. */
   abstract track(input: PostHogEventInput): void;
   /** Fire and forget, as `track`. */

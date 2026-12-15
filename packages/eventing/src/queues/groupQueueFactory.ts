@@ -13,6 +13,7 @@ import {
 import { createLogger, type Logger } from "@langwatch/observability";
 
 import { incrementEsJobsProjectGone } from "../metrics.ts";
+import { ReplayDeferralError } from "../projections/replayMarkerCheck.ts";
 import {
   classifyClickHouseError,
   ErrorCategory,
@@ -101,6 +102,26 @@ export async function handBackUnroutable<T>({ run }: { run: () => Promise<T> }):
     if (!unhandled) throw error;
     throw new HandBackGroupQueueError(error.message, { cause: error });
   }
+}
+
+/** A job deferred while a replay writes its aggregate waits in the queue, using no attempt. */
+export async function handBackReplayDeferral<T>({ run }: { run: () => Promise<T> }): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const deferral = replayDeferralIn(error);
+    if (deferral === undefined) throw error;
+    throw new HandBackGroupQueueError(deferral.message, { cause: error });
+  }
+}
+
+function replayDeferralIn(error: unknown): ReplayDeferralError | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current != null; depth += 1) {
+    if (current instanceof ReplayDeferralError) return current;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -353,7 +374,10 @@ export function createEventingGroupQueueFactory({
 
     const refuse = <T>(run: () => Promise<T>) =>
       handBackUnroutable({
-        run: () => refuseInvalidValueOnce({ queueName: eventingDefinition.name, run }),
+        run: () =>
+          handBackReplayDeferral({
+            run: () => refuseInvalidValueOnce({ queueName: eventingDefinition.name, run }),
+          }),
       });
     const producer = new GroupQueueProducer(queueDefinition, dependencies);
     let consumers: RunningGroupQueueConsumer<Record<string, unknown>>[] = [];

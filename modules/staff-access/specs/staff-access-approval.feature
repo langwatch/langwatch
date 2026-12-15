@@ -102,6 +102,14 @@ Feature: Ops agent access approval
     Then ACME's audit log holds a "staffAccess.approved" row naming LangWatch Support, Olivia and the reason
     And every other platform operator is emailed
 
+  @unit @integration
+  Scenario: A customer's audit log shows the staff agent's network, not its machine
+    Given the agent asked from "203.0.113.7"
+    When Olivia approves its request and the agent makes a write
+    Then ACME's "staffAccess.approved" and "staffAccess.write" rows show "203.0.113.0/24"
+    And an IPv6 address shows as its /48, and an address that does not parse is left out
+    And our own trail keeps "203.0.113.7", which the IP pin is checked against
+
   @integration
   Scenario: An approval the customer audit log did not take is ended
     Given a pending request for "org:content" on "ACME"

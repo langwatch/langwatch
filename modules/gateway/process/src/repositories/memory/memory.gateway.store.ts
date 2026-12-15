@@ -6,6 +6,7 @@ import type {
   GatewayVirtualKeyRecord,
   GatewayVirtualKeyScope,
   ModelProvider,
+  VirtualKeyProviderCredentialKeys,
 } from "@langwatch/gateway-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -82,6 +83,7 @@ type Tables = {
   bucketBoundaries: Map<string, GatewayBudgetBucketBoundary>;
   virtualKeys: Map<string, GatewayVirtualKeyRecord>;
   connectColumns: Map<string, MemoryGatewayConnectColumns>;
+  providerCredentials: Map<string, VirtualKeyProviderCredentialKeys>;
 };
 
 /**
@@ -99,6 +101,8 @@ export class MemoryGatewayStore {
   bucketBoundaries = new Map<string, GatewayBudgetBucketBoundary>();
   virtualKeys = new Map<string, GatewayVirtualKeyRecord>();
   connectColumns = new Map<string, MemoryGatewayConnectColumns>();
+  /** A key's own provider credential by key id, held in clear as a cipher would open it. */
+  providerCredentials = new Map<string, VirtualKeyProviderCredentialKeys>();
   readonly guardrails = new Map<string, GatewayGuardrailResource>();
   /** The audit trail, oldest first; the audit twin appends and a test reads it back. */
   readonly auditEntries: AppendGatewayAuditInput[] = [];
@@ -138,6 +142,7 @@ export class MemoryGatewayStore {
       bucketBoundaries: new Map(this.bucketBoundaries),
       virtualKeys: new Map(this.virtualKeys),
       connectColumns: new Map(this.connectColumns),
+      providerCredentials: new Map(this.providerCredentials),
     };
     const auditEntriesBefore = this.auditEntries.length;
     try {
@@ -147,6 +152,7 @@ export class MemoryGatewayStore {
       this.bucketBoundaries = before.bucketBoundaries;
       this.virtualKeys = before.virtualKeys;
       this.connectColumns = before.connectColumns;
+      this.providerCredentials = before.providerCredentials;
       this.auditEntries.splice(auditEntriesBefore);
       throw error;
     }

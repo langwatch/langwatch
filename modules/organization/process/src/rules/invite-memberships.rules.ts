@@ -78,6 +78,19 @@ export function resolveInviteTeamMemberships({
   );
 }
 
+/** The custom roles these invitations name, each once: the only roles their seats depend on. */
+export function customRoleIdsOfInvites(
+  invites: readonly { teams?: readonly { customRoleId?: string }[] }[],
+): string[] {
+  return [
+    ...new Set(
+      invites.flatMap((invite) =>
+        (invite.teams ?? []).flatMap((team) => (team.customRoleId ? [team.customRoleId] : [])),
+      ),
+    ),
+  ];
+}
+
 /**
  * @param invites - Array of invites with role and optional team assignments
  * @param customRoleMap - Map of custom role ID to permissions array

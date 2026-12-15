@@ -18,8 +18,8 @@ Logs: receiving OTLP logs, canonicalising and recording them, and reading a trac
 
 | Kind                      | Name                                       | Declared at                                                                                    |
 | ------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| ClickHouse table (writes) | `log_records`                              | `process/src/repositories/clickhouse/clickhouse.canonical-log-record-append.repository.ts:251` |
-| ClickHouse table (writes) | `log_usage_estimates`                      | `process/src/repositories/clickhouse/clickhouse.canonical-log-record-append.repository.ts:257` |
+| ClickHouse table (writes) | `log_records`                              | `process/src/repositories/clickhouse/clickhouse.canonical-log-record-append.repository.ts:269` |
+| ClickHouse table (writes) | `log_usage_estimates`                      | `process/src/repositories/clickhouse/clickhouse.canonical-log-record-append.repository.ts:305` |
 | Stores required           | clickhouse                                 | `process/src/repositories/live/live.log.repositories.ts:9`                                     |
 | Config                    | `processingShards` (LOG_PROCESSING_SHARDS) | `contract/src/log.config.ts:9`                                                                 |
 

@@ -109,6 +109,8 @@ func DefaultSpanName(r *http.Request) string {
 		return "lw_gateway.embeddings"
 	case "/v1/decisions":
 		return "lw_gateway.decisions"
+	case "/v1/systemone":
+		return "lw_gateway.systemone"
 	case "/v1/models":
 		return "lw_gateway.models"
 	}

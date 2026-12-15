@@ -88,13 +88,8 @@ export class GatewayA2aTargetService {
       const url = urls[field];
       if (url === undefined) continue;
       await this.validateDestination(url).catch((error: unknown) => {
-        const refusal = egressRefusalReason(error);
-        if (refusal === undefined || !(error instanceof Error)) throw error;
-        throw new GatewayA2aTargetDestinationRefusedError({
-          field,
-          refusal,
-          detail: error.message,
-        });
+        if (egressRefusalReason(error) === undefined) throw error;
+        throw new GatewayA2aTargetDestinationRefusedError({ field });
       });
     }
   }

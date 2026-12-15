@@ -9,8 +9,10 @@ import { renderScenarioContent } from "../../scenario-content-template.ts";
 import {
   declaredScenarioParameters,
   findUnknownParameterKeys,
+  MAX_RUN_PARAMETER_BYTES,
   mergeRunParameters,
   partitionParameterDefinitions,
+  runParameterBytes,
   type RunParameterValues,
   type ScenarioParameterDefinition,
   withoutParameterNames,
@@ -22,6 +24,7 @@ import {
   ScenarioParameterRequiredError,
   ScenarioParameterTemplateInvalidError,
   ScenarioParameterUnknownError,
+  ScenarioParameterValuesTooLargeError,
   ScenarioSecretParameterConflictError,
   ScenarioSecretParameterInTextError,
   ScenarioSecretParameterMissingError,
@@ -75,7 +78,7 @@ function assertEveryValueIsAnOption({
   if (!values) return;
   for (const [name, value] of Object.entries(values)) {
     for (const { name: declared, options } of definitions) {
-      if (declared !== name || !options || options.includes(value)) continue;
+      if (declared !== name || !options || options.some((option) => option === value)) continue;
       throw new ScenarioParameterOptionInvalidError({ name, value, options });
     }
   }
@@ -169,6 +172,26 @@ function assertEverySecretHasAValue({
   });
   if (missing.length === 0) return;
   throw new ScenarioSecretParameterMissingError({ names: missing });
+}
+
+/**
+ * Refuses the run when the merged values pass the byte cap. The schema caps only what a caller
+ * sends; a scenario's own defaults count too, and the runner would refuse every run of them.
+ */
+function assertValuesFitTheCap(parameters: RunParameterValues): void {
+  const bytes = runParameterBytes(parameters);
+  if (bytes <= MAX_RUN_PARAMETER_BYTES) return;
+  throw new ScenarioParameterValuesTooLargeError({ bytes, limit: MAX_RUN_PARAMETER_BYTES });
+}
+
+/**
+ * Refuses a scenario whose own defaults pass the byte cap when it is saved, with the error a run
+ * of it would meet: every run that does not replace those defaults would be refused.
+ */
+export function assertScenarioDefaultsFitTheCap(
+  definitions: readonly ScenarioParameterDefinition[],
+): void {
+  assertValuesFitTheCap(mergeRunParameters({ definitions }));
 }
 
 /** Refuses run when scenario text cannot render against resolved values;
@@ -314,6 +337,8 @@ export async function resolveRunParameters({
     });
 
     assertEveryRequiredHasAValue({ definitions: plain, parameters });
+
+    assertValuesFitTheCap(parameters);
 
     await assertScenarioTextRenders({
       scenario,

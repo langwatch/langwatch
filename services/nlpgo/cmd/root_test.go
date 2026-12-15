@@ -335,3 +335,19 @@ func TestCodeBlock_OperatorAllowListReachesTheExecutor(t *testing.T) {
 		t.Errorf("allow-list = %v; want the two configured hosts", got)
 	}
 }
+
+// @scenario "with local calls allowed, a code block reaches the operator's own network but never metadata"
+func TestCodeBlock_EgressFollowsTheOperatorsLocalCallsSetting(t *testing.T) {
+	open := codeExecutorOptionsFor(&nlpgo.Config{}, os.Getenv, zap.NewNop())
+	if !open.EgressAllowLocal || open.EgressStrictPublicOnly {
+		t.Errorf("default install: AllowLocal=%v Strict=%v; want local calls allowed as for HTTP nodes", open.EgressAllowLocal, open.EgressStrictPublicOnly)
+	}
+	blocked := codeExecutorOptionsFor(&nlpgo.Config{BlockLocalHTTPCalls: true}, os.Getenv, zap.NewNop())
+	if blocked.EgressAllowLocal {
+		t.Error("BLOCK_LOCAL_HTTP_CALLS=true must refuse private addresses to code blocks too")
+	}
+	strict := codeExecutorOptionsFor(&nlpgo.Config{Engine: nlpgo.EngineConfig{EgressStrictPublicOnly: true}}, os.Getenv, zap.NewNop())
+	if !strict.EgressStrictPublicOnly {
+		t.Error("the operator's strict mode must reach code blocks, whatever BLOCK_LOCAL_HTTP_CALLS says")
+	}
+}

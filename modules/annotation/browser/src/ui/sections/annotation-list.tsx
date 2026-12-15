@@ -212,7 +212,7 @@ function ListPeriodControl({
       mode={reading.mode}
       // Only the queue read waits for a pick. A view that brings its own
       // rows has already applied its own range, so its label stands.
-      {...(waitsForPick ? { label: "All time" } : {})}
+      isAllTime={waitsForPick}
       setPeriod={(startDate, endDate) =>
         setQuery(absolutePeriodAddress({ current: query, startDate, endDate }))
       }

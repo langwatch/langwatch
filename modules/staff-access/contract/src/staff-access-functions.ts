@@ -16,29 +16,160 @@ import {
 } from "./staff-access-function-shapes.ts";
 import { STAFF_ACCESS_ACTIVITY_FUNCTIONS } from "./staff-access-functions-activity.ts";
 import { STAFF_ACCESS_BILLING_FUNCTIONS } from "./staff-access-functions-billing.ts";
+import { STAFF_ACCESS_DIGEST_FUNCTIONS } from "./staff-access-functions-digest.ts";
 import { STAFF_ACCESS_EXPERIMENT_FUNCTIONS } from "./staff-access-functions-experiments.ts";
 import { STAFF_ACCESS_LANGY_FUNCTIONS } from "./staff-access-functions-langy.ts";
+import { STAFF_ACCESS_OBSERVABILITY_FUNCTIONS } from "./staff-access-functions-observability.ts";
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
+import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
+import { STAFF_ACCESS_TRACE_FUNCTIONS } from "./staff-access-functions-traces.ts";
 
 export {
+  STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
+  STAFF_ACCESS_TRACE_FUNCTIONS,
   STAFF_ACCESS_TELEMETRY_FUNCTIONS,
   STAFF_ACCESS_LANGY_FUNCTIONS,
   STAFF_ACCESS_PEOPLE_FUNCTIONS,
   STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   STAFF_ACCESS_PLATFORM_FUNCTIONS,
   STAFF_ACCESS_BILLING_FUNCTIONS,
+  STAFF_ACCESS_DIGEST_FUNCTIONS,
   STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  STAFF_ACCESS_PROVIDER_FUNCTIONS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
+export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
+export {
+  STAFF_ACCESS_METRIC_LABEL,
+  STAFF_ACCESS_METRICS,
+  STAFF_ACCESS_OBSERVABILITY_LIMITS,
+  isStaffAccessCounter,
+  type StaffAccessMetric,
+  type StaffAccessMetricLabel,
+  type StaffAccessMetricName,
+  type StaffAccessMetricNameOf,
+} from "./staff-access-functions-observability.ts";
 export {
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessFunctionScopeSchema,
   staffAccessPageSchema,
+  type StaffAccessFunctionEntry,
   type StaffAccessFunctionScope,
   type StaffAccessPageSchema,
 } from "./staff-access-function-shapes.ts";
+
+const topicCount = z.number().int();
+const topicLabelCounts = {
+  /** Conversations whose label names a stored topic (and subtopic, when it has one). */
+  resolved: topicCount,
+  /** Conversations whose label names a topic or subtopic no longer stored. */
+  dangling: topicCount,
+  /** Conversations a repair could not place, marked with an empty label so runs skip them. */
+  empty: topicCount,
+  unlabelled: topicCount,
+};
+
+/** The topic ops function; ids and counts, never a topic name (ADR-202). */
+export const STAFF_ACCESS_TOPIC_FUNCTIONS = {
+  "org.topic_health": entry({
+    title: "Stored topics and how recent conversations' topic labels resolve, per project",
+    scope: "org",
+    answers:
+      "Whether topic clustering is healthy: how many topics each project stores, how many " +
+      "conversations of the last 49 days carry a label that resolves, dangles or was marked " +
+      "unassignable, and how the last clustering run ended.",
+    input: z
+      .object({
+        /** Also answer the labels per UTC week, Monday first. */
+        weekly: z.boolean().optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: staffAccessPageSchema(
+      z
+        .object({
+          projectId: z.string(),
+          topics: topicCount,
+          subtopics: topicCount,
+          /** The 49-day window the labels were counted over. */
+          windowStart: isoTime,
+          windowEnd: isoTime,
+          ...topicLabelCounts,
+          /** Null unless `weekly` was asked. */
+          weeks: staffAccessPageSchema(
+            z.object({ weekStart: isoTime, ...topicLabelCounts }).strict(),
+          ).nullable(),
+          lastRunAt: isoTime.nullable(),
+          lastRunOutcome: z.string().nullable(),
+          lastRunMode: z.string().nullable(),
+          lastRunErrorCode: z.string().nullable(),
+          runInProgress: z.boolean(),
+        })
+        .strict(),
+    ),
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;
+
+// The privacy ops functions (ADR-202): which texts of each project reach the PII redaction
+// model, and the write that sets it on one Strict rule (`org:support` only).
+// Spec: modules/staff-access/specs/staff-access-functions-privacy.feature
+// Data privacy's own words, spelled here so the router's type graph stays off its contract.
+const contentCategorySchema = z.enum(["input", "output", "system", "tools"]);
+const scopeTierSchema = z.enum(["ORGANIZATION", "DEPARTMENT", "TEAM", "PROJECT"]);
+const piiLevelSchema = z.enum(["disabled", "essential", "strict", "custom"]);
+const projectIdInput = z.string().min(1).max(200);
+
+const piiModelScopeRow = z
+  .object({
+    projectId: z.string(),
+    level: piiLevelSchema,
+    /** JSON keys whose values alone reach the model; empty sends every text whole. */
+    fields: z.array(z.string()),
+    skipCategories: z.array(contentCategorySchema),
+    /** The tier whose rule sets the level; null when the platform default applies. */
+    setAt: scopeTierSchema.nullable(),
+    /** Whether that rule is the tier's personal-projects-only rule. */
+    personalOnly: z.boolean(),
+  })
+  .strict();
+
+export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
+  "privacy.pii_model_scope": entry({
+    title:
+      "Each project's PII level, model fields and skipped categories, and which rule sets them",
+    scope: "org",
+    answers:
+      "Which texts of each project the PII redaction model reads under Strict, and whether the " +
+      "project, its team or the organization holds the rule, before a scope is set on it.",
+    input: z.object({ projectId: projectIdInput.optional(), ...pageInput }).strict(),
+    output: staffAccessPageSchema(piiModelScopeRow),
+  }),
+  "privacy.set_pii_model_scope": entry({
+    title: "Set the PII model fields and skipped categories on one Strict rule (changes settings)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Cuts what a project's Strict pass sends to the PII redaction model: writes the JSON keys " +
+      "whose values alone reach it, and the content categories it never reads, on the project's " +
+      "own rule, its team's or its organization's (pass personalOnly when the read named a " +
+      "personal-only rule). The rule must already be at the Strict or " +
+      "Custom level; its other settings are kept. Empty lists send every text whole again.",
+    input: z
+      .object({
+        projectId: projectIdInput,
+        /** The rule written, relative to the project. */
+        scopeType: z.enum(["PROJECT", "TEAM", "ORGANIZATION"]),
+        /** The tier's personal-projects-only rule, when the read named it; false by default. */
+        personalOnly: z.boolean().optional(),
+        fields: z.array(z.string().trim().min(1).max(128)).max(100),
+        skipCategories: z.array(contentCategorySchema).max(4),
+      })
+      .strict(),
+    output: piiModelScopeRow,
+  }),
+} as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 const STAFF_ACCESS_CORE_FUNCTIONS = {
   "orgs.find": entry({
@@ -208,12 +339,18 @@ const STAFF_ACCESS_CORE_FUNCTIONS = {
 export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_CORE_FUNCTIONS,
   ...STAFF_ACCESS_TELEMETRY_FUNCTIONS,
+  ...STAFF_ACCESS_TRACE_FUNCTIONS,
   ...STAFF_ACCESS_LANGY_FUNCTIONS,
   ...STAFF_ACCESS_PEOPLE_FUNCTIONS,
   ...STAFF_ACCESS_ACTIVITY_FUNCTIONS,
   ...STAFF_ACCESS_PLATFORM_FUNCTIONS,
+  ...STAFF_ACCESS_OBSERVABILITY_FUNCTIONS,
   ...STAFF_ACCESS_BILLING_FUNCTIONS,
   ...STAFF_ACCESS_EXPERIMENT_FUNCTIONS,
+  ...STAFF_ACCESS_PROVIDER_FUNCTIONS,
+  ...STAFF_ACCESS_TOPIC_FUNCTIONS,
+  ...STAFF_ACCESS_DIGEST_FUNCTIONS,
+  ...STAFF_ACCESS_PRIVACY_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

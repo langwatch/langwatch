@@ -1,8 +1,3 @@
-/**
- * The analytics feature's application: what both doors call, holding every service and
- * port as the one typed thing a transport is given. A caller is always an argument,
- * never read from a session, so one operation serves a browser, an API key, or a background job.
- */
 import {
   AggregateUnattendedReadError,
   analyticsServerConfig,
@@ -40,6 +35,8 @@ import {
   type LangWatchQLService,
   type LangWatchQLKeyStatementRequest,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
+  type LangWatchQLStatementDescription,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -59,6 +56,12 @@ import { ConfigParseError } from "@langwatch/config";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
+/**
+ * The analytics feature's application: what both doors call, holding every service and
+ * port as the one typed thing a transport is given. A caller is always an argument,
+ * never read from a session, so one operation serves a browser, an API key, or a background job.
+ */
+import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
@@ -90,6 +93,11 @@ import {
 } from "@langwatch/trace-contract";
 
 import type { AnalyticsChannels } from "../channels/analytics.channels.ts";
+import type { AnalyticsTraceErasurePipeline } from "../eventing/analytics-trace-erasure.pipeline.ts";
+import {
+  type AnalyticsTraceRemovalHoldsPipeline,
+  buildAnalyticsTraceRemovalHoldsPipeline,
+} from "../eventing/analytics-trace-removal-holds.pipeline.ts";
 import { lwqlHydrationKeyCap } from "../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import { canProvisionAppFunctions } from "../features/app-functions/rules/langwatch-ql-app-function-store.rules.ts";
 import { statementMightCallEvalFunction } from "../features/app-functions/rules/langwatch-ql-eval-function-catalog.rules.ts";
@@ -112,6 +120,7 @@ import type {
 import { ClickHouseLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { LwqlKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
+import { LwqlPushedKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
 import type { LangWatchQLAccessModelAnswer } from "../repositories/langwatch-ql-access-model-answer.repository.ts";
 import type { LangWatchQLAppFunctionStoreRepository } from "../repositories/langwatch-ql-app-function-store.repository.ts";
@@ -119,6 +128,7 @@ import type {
   LangWatchQLConnection,
   LangWatchQLRouter,
 } from "../repositories/langwatch-ql-executor.repository.ts";
+import type { LwqlKeyMapConflictRepository } from "../repositories/langwatch-ql-key-map-conflict.repository.ts";
 import {
   filterFieldRequiresKey,
   filterFieldRequiresSubkey,
@@ -145,11 +155,19 @@ import {
   resolveLwqlCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
 import {
+  keyMapModeOf,
+  LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
+  type LwqlPrivateKeyMapModes,
+  parsePrivateKeyMapModes,
+  pushedOrganizationIds,
+} from "../rules/lwql-private-key-map-mode.rules.ts";
+import {
   type LwqlPrivateReaderOf,
   parsePrivateReaderPasswords,
   privateReaderLookupOf,
 } from "../rules/lwql-private-reader.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
+import { AnalyticsTraceErasureService } from "../services/analytics-trace-erasure.service.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
 import { AnalyticsService as AnalyticsServiceClass } from "../services/analytics.service.ts";
 import { DashboardWidgetAccessService } from "../services/dashboard-widget-access.service.ts";
@@ -160,19 +178,29 @@ import {
   LangWatchQLConnectionService,
   LWQL_CONNECTION_DEFAULTS,
 } from "../services/langwatch-ql-connection.service.ts";
+import { LwqlRoutedPushTargetsService } from "../services/langwatch-ql-key-map-push-targets.service.ts";
+import {
+  type LwqlKeyMapPushOutcome,
+  LwqlKeyMapPushService,
+} from "../services/langwatch-ql-key-map-push.service.ts";
 import { LwqlKeyMapService } from "../services/langwatch-ql-key-map.service.ts";
 import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
 } from "../services/langwatch-ql-placement-gate.service.ts";
-import { LangWatchQLPrivateAccessModelProbeService } from "../services/langwatch-ql-private-access-model-probe.service.ts";
+import {
+  LangWatchQLPrivateAccessModelProbeService,
+  type PrivateProbeDeps,
+} from "../services/langwatch-ql-private-access-model-probe.service.ts";
 import {
   LangWatchQLQueryScopeService,
   type LangWatchQLQueryScope,
 } from "../services/langwatch-ql-query-scope.service.ts";
 import { LangWatchQLReadableProjectsService } from "../services/langwatch-ql-readable-projects.service.ts";
+import { LangWatchQLReleaseFlagsService } from "../services/langwatch-ql-release-flags.service.ts";
 import { LangWatchQLRunScopeService } from "../services/langwatch-ql-run-scope.service.ts";
 import { LangWatchQLRunTelemetryService } from "../services/langwatch-ql-run-telemetry.service.ts";
+import { LangWatchQLStatementDescriptionService } from "../services/langwatch-ql-statement-description.service.ts";
 import { LangWatchQLValidationReportService } from "../services/langwatch-ql-validation-report.service.ts";
 import {
   DEFAULT_LWQL_DATABASE,
@@ -243,6 +271,8 @@ type AnalyticsFilterOptionsRequest = Readonly<{
 
 /** What the process composes this feature's application from. */
 interface AnalyticsAppDependencies {
+  /** Analytics' part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
+  traceErasure?: AnalyticsTraceErasureService;
   analytics: AnalyticsServiceClass;
   /** The host's filter catalogue; see {@link AnalyticsFilterOptionsLookup}. */
   filterOptions: AnalyticsFilterOptionsLookup;
@@ -274,6 +304,11 @@ interface AnalyticsAppDependencies {
   lwqlProvisioning: LwqlProvisioningOperations;
   /** A new project's key-map row, written on project's created event; no-op without LangWatchQL. */
   lwqlKeyMap: LwqlKeyMapService;
+  /** Pushes a pushed-mode organisation's key map to its own ClickHouse (ADR-200). */
+  lwqlKeyMapPush: LwqlKeyMapPushService;
+  /** The markers a push writes where a server holds another organisation's project. */
+  lwqlKeyMapConflicts: LwqlKeyMapConflictRepository;
+  lwqlPushedOrganizationIds: readonly string[];
   /** How many members one group project's statement may name; the key set's ceiling unset. */
   lwqlAggregateMaxMembers?: number;
 }
@@ -309,6 +344,9 @@ const NO_DRIFT: LwqlAppOwnedDrift = { clickHouse: [], postgres: [], isKeyMapMiss
 
 const lwqlLogger = createLogger("langwatch:analytics:lwql:provisioning");
 
+/** Bounds each request of a push, so one unresponsive customer server cannot hold the worker. */
+const PUSH_REQUEST_TIMEOUT_MS = 15_000;
+
 const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   probeOwner: () => Promise.resolve("none"),
   converge: () => Promise.resolve(),
@@ -336,11 +374,17 @@ function lwqlAccessModelProbe({
 }
 
 /** The private servers' provisioning read: the organisation's derived reader, never an admin. */
-function lwqlPrivateAccessModelProbe({ router }: { router: LangWatchQLRouter | null }): {
-  probe(input: { projectIds: readonly string[] }): Promise<LangWatchQLAccessModelAnswer>;
+function lwqlPrivateAccessModelProbe({
+  router,
+  ...deps
+}: { router: LangWatchQLRouter | null } & Omit<PrivateProbeDeps, "router">): {
+  probe(input: {
+    projectIds: readonly string[];
+    organizationId: string;
+  }): Promise<LangWatchQLAccessModelAnswer>;
 } {
   if (!router) return { probe: () => Promise.resolve("not_provisioned") };
-  return LangWatchQLPrivateAccessModelProbeService.create({ router });
+  return LangWatchQLPrivateAccessModelProbeService.create({ router, ...deps });
 }
 
 /** The server LangWatchQL queries, by origin, for the placement gate to compare (ADR-200). */
@@ -517,6 +561,23 @@ async function queryHashKey(secrets: ScopedSecrets): Promise<Buffer> {
   return key;
 }
 
+/** Each organisation's key map mode (ADR-200); a variable naming nobody is warned by name. */
+function lwqlKeyMapModes(secrets: ScopedSecrets): Promise<LwqlPrivateKeyMapModes> {
+  return secrets.into(AnalyticsModule.secrets.lwqlPrivateKeyMap, (family) => {
+    const parsed = parsePrivateKeyMapModes({
+      source: Object.fromEntries(family),
+      nameOf: privateRouteNameOf,
+    });
+    for (const variable of parsed.ignored) {
+      lwqlLogger.warn(
+        { variable },
+        "LangWatchQL ignores a key map variable naming no organisation",
+      );
+    }
+    return parsed;
+  });
+}
+
 /** Each organisation's private reader (ADR-200); a fallback to the pepper or to none is warned. */
 function lwqlPrivateReaders(secrets: ScopedSecrets): Promise<LwqlPrivateReaderOf> {
   return secrets.into(AnalyticsModule.secrets.lwqlPrivateReaderPasswords, (family) =>
@@ -618,6 +679,8 @@ export class AnalyticsModule
     queryHashKeyLastFallback: sessionSecret,
     /** `LWQL_PRIVATE_READER_PASSWORD__<label>__<orgId>`: each private instance's own password. */
     lwqlPrivateReaderPasswords: Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX),
+    /** `LWQL_PRIVATE_KEY_MAP__<label>__<orgId>`: `pushed` or `postgres`, never a secret. */
+    lwqlPrivateKeyMap: Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX),
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {
@@ -642,6 +705,8 @@ export class AnalyticsModule
       spanAnalyticsFloor: SpanAnalyticsFloorReadService.create({
         read: () => setup.dependencies.traces.getSpanAnalyticsFloor(),
       }),
+      removedTraceHolders: setup.dependencies.traces,
+      traceRemovalHolds: setup.repositories.traceRemovalHolds,
       tripwire: LoggingAnalyticsTripwireService.create({
         isEnabled: (projectId) =>
           setup.dependencies.featureFlags.isEnabled(ANALYTICS_READ_TRIPWIRE_FLAG, {
@@ -705,12 +770,16 @@ export class AnalyticsModule
       queryHashKey: await queryHashKey(setup.secrets),
     });
     const privateReader = await lwqlPrivateReaders(setup.secrets);
+    const keyMapModes = await lwqlKeyMapModes(setup.secrets);
+    const keyMapModeOfOrganisation = ({ organizationId }: { organizationId: string }) =>
+      keyMapModeOf({ organizationId, parsed: keyMapModes });
     const router = connection
       ? RoutedLangWatchQLExecutorRepository.create({
           connection,
           route: langWatchQl.routeTenantSet,
           createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
           privateReader,
+          keyMapModeOf: keyMapModeOfOrganisation,
         })
       : null;
     const langWatchQL = LangWatchQLServiceClass.create({
@@ -719,17 +788,28 @@ export class AnalyticsModule
         placement: setup.repositories.lwqlPlacement,
         target: lwqlTargetOf({ connection }),
         accessModel: lwqlAccessModelProbe({ admin, connection }),
-        privateAccessModel: lwqlPrivateAccessModelProbe({ router }),
+        privateAccessModel: lwqlPrivateAccessModelProbe({
+          router,
+          keyMapModeOf: keyMapModeOfOrganisation,
+          projects: setup.dependencies.projects,
+        }),
         answers: setup.repositories.lwqlAccessModelAnswer,
+        conflicts: setup.repositories.lwqlKeyMapConflicts,
+        keyMapModeOf: keyMapModeOfOrganisation,
       }),
       database: connection?.database ?? DEFAULT_LWQL_DATABASE,
       hydration,
       judging: setup.channels.judge,
       runTelemetry,
+      releaseFlags: LangWatchQLReleaseFlagsService.lookupOver({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
     });
     setup.resources.own("Analytics LangWatchQL identity", () => langWatchQL.close());
     const app = new AnalyticsModule(
       {
+        traceErasure: AnalyticsTraceErasureService.create({ evaluations: evaluationRepository }),
         analytics,
         hydration,
         filterOptions: FilterService.create({ repository: setup.repositories.filterOptions }),
@@ -763,6 +843,27 @@ export class AnalyticsModule
               }
             : {}),
         }),
+        lwqlKeyMapPush: LwqlKeyMapPushService.create({
+          projects: setup.dependencies.projects,
+          targets: LwqlRoutedPushTargetsService.create({
+            route: langWatchQl.routeTenantSet,
+            openRepository: ({ url }) => {
+              const { statements, close } =
+                ClickHouseLangWatchQLProvisioningRepository.openStatements({
+                  url,
+                  requestTimeoutMs: PUSH_REQUEST_TIMEOUT_MS,
+                });
+              return {
+                repository: LwqlPushedKeyMapClickHouseRepository.create({ statements }),
+                close,
+              };
+            },
+          }),
+          conflicts: setup.repositories.lwqlKeyMapConflicts,
+          keyMapModeOf: keyMapModeOfOrganisation,
+        }),
+        lwqlKeyMapConflicts: setup.repositories.lwqlKeyMapConflicts,
+        lwqlPushedOrganizationIds: pushedOrganizationIds({ parsed: keyMapModes }),
         ...(lwqlConfig.aggregateMaxMembers === undefined
           ? {}
           : { lwqlAggregateMaxMembers: lwqlConfig.aggregateMaxMembers }),
@@ -782,8 +883,29 @@ export class AnalyticsModule
   #aggregateScope: LangWatchQLAggregateScopeService;
   #runScope: LangWatchQLRunScopeService;
   #protections: WorkbenchProtectionsService;
+  readonly #statementDescription = LangWatchQLStatementDescriptionService.create();
   #validationReport: LangWatchQLValidationReportService;
   #spanAnalyticsFloor: SpanAnalyticsFloorReadService;
+
+  /** analytics_trace_removal_holds: voids cached answers once a project's traces are removed. */
+  traceRemovalHoldsPipeline(): AnalyticsTraceRemovalHoldsPipeline {
+    return buildAnalyticsTraceRemovalHoldsPipeline({ analytics: this.#dependencies.analytics });
+  }
+
+  /** analytics_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
+  traceErasurePipeline(): AnalyticsTraceErasurePipeline {
+    return this.#traceErasure().pipeline;
+  }
+
+  connectTraceErasure(commands: EventingCommands<AnalyticsTraceErasurePipeline>): void {
+    this.#traceErasure().connect(commands);
+  }
+
+  #traceErasure(): AnalyticsTraceErasureService {
+    const { traceErasure } = this.#dependencies;
+    if (!traceErasure) throw new Error("This analytics app was composed without its trace erasure");
+    return traceErasure;
+  }
 
   private constructor(dependencies: AnalyticsAppDependencies, publicBaseUrl: string | undefined) {
     this.#dependencies = dependencies;
@@ -842,6 +964,27 @@ export class AnalyticsModule
   /** Writes a created project's key-map row; throws on a failed insert so the queue retries. */
   syncLwqlKeyMapRow(input: { projectId: string }): Promise<void> {
     return this.#dependencies.lwqlKeyMap.syncProject(input);
+  }
+
+  /**
+   * Pushes the organisation's key map to its own server. `throw` lets the outbox retry an
+   * event-driven push; `warn` logs a periodic one's failure and returns.
+   */
+  pushLwqlKeyMap(input: {
+    organizationId: string;
+    onFailure: "throw" | "warn";
+  }): Promise<LwqlKeyMapPushOutcome> {
+    return this.#dependencies.lwqlKeyMapPush.push(input);
+  }
+
+  /** The organisations whose key map is in pushed mode, for the 5-minute push to visit. */
+  findPushedLwqlOrganizationIds(): readonly string[] {
+    return this.#dependencies.lwqlPushedOrganizationIds;
+  }
+
+  /** Clears an organisation's key map conflict marker, once its foreign row is deleted. */
+  clearLwqlKeyMapConflict(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.lwqlKeyMapConflicts.clear(input);
   }
 
   /** Whether the project's key-map row is there, written first when missing; never throws. */
@@ -1233,6 +1376,10 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
+  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  }
+
   /**
    * Whether a member's own statement may call an eval function: Instant Evals' answer, so an own
    * decision model or an opted-in organization counts, not the release flag alone.
@@ -1276,14 +1423,55 @@ export class AnalyticsModule
     return this.#hydration.hydrateTexts(input);
   }
 
+  hydrateLangWatchQLTextPage(input: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    return this.#hydration.hydrateTextPage(input);
+  }
+
   validateLangWatchQL(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement {
     return this.#dependencies.langWatchQL.validate(input);
+  }
+
+  /** Judged with the project's own protections, as the job that runs the statement is. */
+  async describeLangWatchQLStatement(
+    input: Readonly<{ projectId: string; sql: string }>,
+  ): Promise<LangWatchQLStatementDescription> {
+    const { projectId, sql } = input;
+    const protections = await this.resolveProjectProtections({ projectId });
+    const isInstantEvalsEnabled =
+      statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
+    return this.#statementDescription.describe({
+      sql,
+      validate: ({ timeWindow }) =>
+        this.#dependencies.langWatchQL.validate({
+          projectId,
+          protections,
+          sql,
+          timeWindow,
+          isInstantEvalsEnabled,
+        }),
+    });
   }
 
   validateLangWatchQLForRun(
     input: LangWatchQLValidationInput,
   ): Promise<LangWatchQLAcceptedStatement> {
     return this.#dependencies.langWatchQL.validateForRun(input);
+  }
+
+  async assertLangWatchQLTimeBoundOnSave(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections?: LangWatchQLProtections;
+  }): Promise<void> {
+    const protections =
+      input.protections ?? (await this.resolveProjectProtections({ projectId: input.projectId }));
+    await this.#dependencies.langWatchQL.assertSavedTimeBound({
+      projectId: input.projectId,
+      projects: input.projects,
+      sql: input.sql,
+      protections,
+    });
   }
 
   /** Where span_metrics' history starts, from trace's span_analytics replay (ADR-006). */

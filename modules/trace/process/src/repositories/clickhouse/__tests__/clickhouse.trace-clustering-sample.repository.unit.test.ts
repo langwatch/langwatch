@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { describe, expect, it } from "vitest";
 
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse.trace-clustering-sample.repository.ts";
@@ -71,7 +72,9 @@ describe("ClickHouseTraceClusteringSampleRepository", () => {
       },
     ]);
     const request = clickhouse.requests[0];
-    expect(request?.query).not.toContain("HAVING");
+    const fence = withoutRemovedTraces("TenantId = {tenantId:String}");
+    expect(request?.query).toContain(fence);
+    expect(request?.query.replaceAll(fence, "")).not.toContain("HAVING");
     expect(request?.query_params).toEqual({
       tenantId: "project-1",
       fetchWindowStartMs: 49,

@@ -56,6 +56,25 @@ function directoryOver({
 }
 
 describe("CliDeviceDirectoryService", () => {
+  describe("when the CLI asks whether the account waits on sign-up review", () => {
+    /** @scenario "The CLI login mints no key for an account under review" */
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("asks organization fail-closed, as a CLI key is a credential mint", async () => {
+      const asked: Parameters<OrganizationApi["isUnderReview"]>[0][] = [];
+      const directory = directoryOver({
+        organizations: {
+          isUnderReview: async (input) => {
+            asked.push(input);
+            return true;
+          },
+        },
+      });
+
+      await expect(directory.isHeldForReview({ userId: "user_sam" })).resolves.toBe(true);
+      expect(asked).toEqual([{ userId: "user_sam", failClosed: true }]);
+    });
+  });
+
   describe("given no organization claims the domain", () => {
     it("refuses with organization_not_found", async () => {
       const directory = directoryOver({ organizations: { findBySsoDomain: async () => null } });

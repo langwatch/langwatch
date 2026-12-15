@@ -57,6 +57,8 @@ vi.mock("../../../../../behavior/scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       testSuites: {
         getAll: { useQuery: mockTestSuitesGetAll },
         create: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },

@@ -65,6 +65,45 @@ Feature: The client address comes only from hops the operator declared
       When the API process reads its configuration
       Then it refuses to start with a configuration error naming the entry
 
+  Rule: Cloudflare's country is read under the same trust as its address
+
+    A page that shows a person where a request came from names the country
+    only when the address beside it is Cloudflare's own. A caller reaching
+    the origin directly cannot pick the country it is shown with.
+
+    @unit
+    Scenario: A trusted Cloudflare peer names the caller's country
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a request arrives from a Cloudflare edge address carrying CF-Connecting-IP and CF-IPCountry "NL"
+      Then the resolved country is "NL"
+
+    @unit
+    Scenario: A forged CF-IPCountry from outside the trusted set is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a request arrives from an address outside the trusted set carrying CF-Connecting-IP and CF-IPCountry
+      Then no country is resolved
+
+    @unit
+    Scenario: CF-IPCountry without a believed CF-Connecting-IP is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      When a trusted peer sends CF-IPCountry with the flag off, or with no usable CF-Connecting-IP
+      Then no country is resolved
+
+    @unit
+    Scenario: A CF-IPCountry that is not a two-character code is ignored
+      Given the trusted proxy addresses are the Cloudflare ranges
+      And TRUST_CLOUDFLARE_CLIENT_IP is on
+      When a Cloudflare edge sends CF-IPCountry holding a word or markup
+      Then no country is resolved
+
+    @unit
+    Scenario: A rebuilt request keeps the caller's resolved country
+      Given a request whose caller's country was resolved
+      When the request is rebuilt with a buffered body or a rewritten path
+      Then the rebuilt request carries the same country
+
   Rule: with no trusted set, the socket is the client and no header is read
 
     @unit

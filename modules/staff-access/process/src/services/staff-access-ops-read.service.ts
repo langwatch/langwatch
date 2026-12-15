@@ -23,6 +23,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { StaffAccessEventRepository } from "../repositories/staff-access.repository.ts";
 import { DAY_MS, pageOf } from "../rules/staff-access-function.rules.ts";
+import { organizationNamed } from "../rules/staff-access-organization.rules.ts";
 import { isoText, STAFF_ACCESS_USAGE_CLASSIFICATION } from "../rules/staff-access.rules.ts";
 import type { StaffAccessRefusalTrailService } from "./staff-access-refusal-trail.service.ts";
 
@@ -253,10 +254,8 @@ export class StaffAccessOpsReadService {
   }): Promise<OrganizationProvisioningSummary> {
     const byId = await this.deps.organizations.findProvisioningSummary(organization);
     if (byId) return byId;
-    const all = await this.deps.organizations.listProvisioningSummaries();
-    const bySlug = all.find((summary) => summary.slug === organization);
-    if (!bySlug) throw new StaffAccessNotFoundError();
-    return bySlug;
+    const summaries = await this.deps.organizations.listProvisioningSummaries();
+    return organizationNamed({ query: organization, summaries });
   }
 }
 

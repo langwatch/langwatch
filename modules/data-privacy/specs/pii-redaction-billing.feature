@@ -261,16 +261,15 @@ Feature: A PII redaction model call is priced per character, written to the spen
 
     @unit
     Scenario: A split span with a failed call is priced for nobody
-      Given a split span one of whose calls fails
+      Given a split span one of whose pieces fails all its tries
       When Presidio redacts it instead
       Then no priced fact is recorded
 
     @unit
-    Scenario: A span over 32,000 characters is redacted by Presidio and priced for nobody
-      Given an organization with a Strict project and splitting on
-      When it sends a span of 40,000 characters
-      Then Presidio redacts the span and no model is called
-      And no priced fact is recorded
+    Scenario: A span over 32,000 characters is split and priced once on its characters
+      Given a paying Cloud organization with a Strict project and splitting on
+      When the model answers a span of 40,000 characters
+      Then one priced fact is recorded with 40,000 characters and the price of 40,000 characters
 
     @unit
     Scenario: An organization that declined Strict at a price stays on Essential and is never priced

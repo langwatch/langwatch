@@ -31,15 +31,16 @@ export class EvaluatorsApiService {
   }
 
   private handleApiError(operation: string, error: unknown, response?: Response): never {
+    const resolvedStatus = response?.status ?? extractStatusFromResponse(error);
     const message = formatApiErrorForOperation({
       operation: operation,
       error: error,
       options: {
-        status: response?.status ?? extractStatusFromResponse(error),
+        status: resolvedStatus,
       },
     });
     throwIfHandledError({ operation, error, message });
-    throw new EvaluatorsApiError(message, operation, error);
+    throw new EvaluatorsApiError(message, operation, error, resolvedStatus);
   }
 
   /**

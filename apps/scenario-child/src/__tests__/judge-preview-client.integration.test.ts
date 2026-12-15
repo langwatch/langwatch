@@ -191,9 +191,16 @@ describe("given the scenario SDK's judge on the model the runner builds for Lang
 
       const request = judgePreviewChatRequestSchema.parse(proxy.received[0]?.body);
       const sent = request.tools?.[0]?.function as typeof LEAF_FINISH_TEST & { name: string };
+      // Each entry's own description names its criterion ("Criterion N: ..."); the rest is shared.
       const leafEntries = Object.values(LEAF_FINISH_TEST.parameters.properties.criteria.properties);
       const sentEntries = Object.values(sent.parameters.properties.criteria.properties);
-      expect(sentEntries).toEqual([leafEntries[0], leafEntries[0]]);
+      const { description: _leafLabel, ...leafEntry } = leafEntries[0] as { description?: string };
+      expect(sentEntries).toEqual(
+        CRITERIA.map((criterion, at) => ({
+          ...leafEntry,
+          description: `Criterion ${at + 1}: ${criterion}`,
+        })),
+      );
       const { criteria: _sentCriteria, ...sentRest } = sent.parameters.properties;
       const { criteria: _leafCriteria, ...leafRest } = LEAF_FINISH_TEST.parameters.properties;
       expect(sentRest).toEqual(leafRest);

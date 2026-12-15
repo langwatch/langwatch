@@ -2,6 +2,7 @@ import {
   DEFAULT_AZURE_API_VERSION,
   expandLatestAlias,
   isCodexModel,
+  isServiceAccountKey,
   ModelProviderInvalidError,
   ModelProviderNotFoundError,
   ModelRestrictedForExecutionError,
@@ -21,6 +22,7 @@ import type { ModelProviderCatalog } from "./registry-model-provider-catalog.ser
 type ModelProviderExecutionOptions = {
   query: ModelProviderQueryService;
   catalog: ModelProviderCatalog;
+  allowAmbientBedrockCredentials?: boolean;
 };
 
 /** Builds the one portable execution parameter shape used by every runner. */
@@ -175,13 +177,19 @@ export class ModelProviderExecutionService {
       return;
     }
 
-    // The service account JSON is stored under the registry's apiKey,
-    // GOOGLE_APPLICATION_CREDENTIALS, not a Vertex-specific key.
+    // Only the row's own service account is sent. With none, the "invalid" sentinel makes the
+    // gateway refuse the call instead of signing in with the deployment's Google login.
     const definition = this.options.catalog.pickExecutionDefinition({
       provider: provider.provider,
     });
-    parameters.vertex_credentials =
-      (definition ? this.executionValue(provider, definition.apiKey) : null) ?? "invalid";
+    const credentials = definition ? this.storedExecutionValue(provider, definition.apiKey) : null;
+    // A row saved before keys were checked on write is checked again here.
+    if (credentials !== null && !isServiceAccountKey(credentials)) {
+      throw new ModelProviderInvalidError(
+        'Vertex AI credentials must be a Google Cloud service account key in JSON ("type": "service_account")',
+      );
+    }
+    parameters.vertex_credentials = credentials ?? "invalid";
     parameters.vertex_project = this.executionValue(provider, "VERTEXAI_PROJECT") ?? "invalid";
     parameters.vertex_location = this.executionValue(provider, "VERTEXAI_LOCATION") ?? "invalid";
   }
@@ -225,9 +233,17 @@ export class ModelProviderExecutionService {
     }
 
     delete parameters.api_key;
-    parameters.aws_access_key_id = this.executionValue(provider, "AWS_ACCESS_KEY_ID") ?? "invalid";
-    parameters.aws_secret_access_key =
-      this.executionValue(provider, "AWS_SECRET_ACCESS_KEY") ?? "invalid";
+    const accessKeyId = this.executionValue(provider, "AWS_ACCESS_KEY_ID");
+    const secretAccessKey = this.executionValue(provider, "AWS_SECRET_ACCESS_KEY");
+    // A missing key gets a sentinel so no runner falls back to its own AWS identity,
+    // unless the operator opted into ambient credentials and the row has no key pair.
+    if (this.options.allowAmbientBedrockCredentials && !accessKeyId && !secretAccessKey) {
+      delete parameters.aws_access_key_id;
+      delete parameters.aws_secret_access_key;
+    } else {
+      parameters.aws_access_key_id = accessKeyId ?? "invalid";
+      parameters.aws_secret_access_key = secretAccessKey ?? "invalid";
+    }
     parameters.aws_region_name = this.executionValue(provider, "AWS_REGION_NAME") ?? "invalid";
   }
 

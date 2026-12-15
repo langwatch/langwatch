@@ -10,6 +10,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/config"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/httpapi"
 )
 
@@ -21,6 +22,9 @@ type Config struct {
 	BlockLocalHTTPCalls           bool   `env:"BLOCK_LOCAL_HTTP_CALLS"`
 	RequireHTTPSCustomerEndpoints bool   `env:"REQUIRE_HTTPS_CUSTOM_ENDPOINTS"`
 	AllowedProxyHosts             string `env:"ALLOWED_PROXY_HOSTS"`
+	// AllowAmbientBedrockCredentials lets a Bedrock provider with no access key
+	// pair sign with this process's own AWS identity. Single-organization installs only.
+	AllowAmbientBedrockCredentials bool `env:"BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS"`
 	// A2APublicBaseURL is the gateway's public origin, used in the URLs of
 	// proxied Agent Cards. Empty refuses Agent Card calls (a2a_public_url_unset).
 	A2APublicBaseURL    string                    `env:"A2A_PUBLIC_BASE_URL"`
@@ -111,10 +115,16 @@ func (c CORSConfig) AllowedOriginList() []string {
 
 // ControlPlaneConfig holds control plane connection settings.
 type ControlPlaneConfig struct {
-	BaseURL        string `env:"BASE_URL"            validate:"required"`
-	InternalSecret string `env:"INTERNAL_SECRET"     validate:"required"`
-	JWTSecret      string `env:"JWT_SECRET"          validate:"required"`
-	JWTSecretPrev  string `env:"JWT_SECRET_PREVIOUS"`
+	BaseURL            string `env:"BASE_URL"                 validate:"required"`
+	InternalSecret     string `env:"INTERNAL_SECRET"          validate:"required"`
+	InternalSecretPrev string `env:"INTERNAL_SECRET_PREVIOUS"`
+	JWTSecret          string `env:"JWT_SECRET"               validate:"required"`
+	JWTSecretPrev      string `env:"JWT_SECRET_PREVIOUS"`
+	// ConfigSealingKey opens the config and Codex refresh answers the control
+	// plane seals to this gateway (ADR-224 decision 7); the previous key is
+	// also held while it rotates. Base64 of a raw X25519 private key.
+	ConfigSealingKey     string `env:"CONFIG_SEALING_PRIVATE_KEY"`
+	ConfigSealingKeyPrev string `env:"CONFIG_SEALING_PRIVATE_KEY_PREVIOUS"`
 	// BaseURLExplicit distinguishes an operator-provided BaseURL from the
 	// compatibility default (see defaultConfig). Not populated by Hydrate
 	// (no env tag): LoadConfig sets it directly from the same env vars
@@ -279,6 +289,12 @@ func LoadConfig(ctx context.Context) (Config, error) {
 	if err := validateSecondsFields(cfg); err != nil {
 		return Config{}, err
 	}
+	if err := validatePreviousSecrets(cfg.ControlPlane); err != nil {
+		return Config{}, err
+	}
+	if _, err := controlplane.ParseSealingKeys(cfg.ControlPlane.ConfigSealingKey, cfg.ControlPlane.ConfigSealingKeyPrev); err != nil {
+		return Config{}, err
+	}
 	if err := validateCodexAPIBase(cfg.CodexAPIBase); err != nil {
 		return Config{}, err
 	}
@@ -295,6 +311,21 @@ func LoadConfig(ctx context.Context) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// validatePreviousSecrets refuses a set but too-short rotation secret: a
+// placeholder such as "unset" would otherwise be a key anyone can sign with.
+func validatePreviousSecrets(cp ControlPlaneConfig) error {
+	for _, prev := range []struct{ env, value string }{
+		{"LW_GATEWAY_INTERNAL_SECRET_PREVIOUS", cp.InternalSecretPrev},
+		{"LW_GATEWAY_JWT_SECRET_PREVIOUS", cp.JWTSecretPrev},
+	} {
+		trimmed := strings.TrimSpace(prev.value)
+		if trimmed != "" && len(trimmed) < httpapi.MinPreviousSecretLength {
+			return fmt.Errorf("%s is shorter than the minimum of %d characters; unset it, or set the old secret it replaces", prev.env, httpapi.MinPreviousSecretLength)
+		}
+	}
+	return nil
 }
 
 // validateCodexAPIBase refuses a CODEX_API_BASE that is set but is not an

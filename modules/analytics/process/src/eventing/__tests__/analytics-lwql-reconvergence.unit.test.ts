@@ -699,6 +699,8 @@ describe("given the pipeline's check, delivered by its outbox", () => {
         findLwqlAppOwnedDrift: () => Promise.resolve(drifts.shift() ?? healthy),
         convergeLwqlAppOwnedObjects: () => Promise.resolve(),
         syncLwqlKeyMapRow: () => Promise.resolve(),
+        pushLwqlKeyMap: () => Promise.resolve({}),
+        findPushedLwqlOrganizationIds: () => [],
         fillLwqlProjectKeys: () => {
           fill.runs += 1;
           if (fill.failuresLeft === 0) return Promise.resolve({});

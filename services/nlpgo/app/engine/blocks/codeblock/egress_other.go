@@ -6,7 +6,7 @@ package codeblock
 
 type egressProxy struct{}
 
-func newEgressProxy(Options) (*egressProxy, error) { return nil, nil }
+func newEgressProxy(Options, string) (*egressProxy, error) { return nil, nil }
 
 func (p *egressProxy) socketName() string { return "" }
 

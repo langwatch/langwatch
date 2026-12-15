@@ -45,7 +45,7 @@ const egressRequestBudget = 10 * time.Second
 type egressProxy struct {
 	name     string
 	listener *net.UnixListener
-	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
+	dial     dialFunc
 
 	mu    sync.Mutex
 	runs  map[string]*egressRun
@@ -58,13 +58,19 @@ type egressRun struct {
 	count int
 }
 
-// egressPolicy is the destination policy of a code block: globally routable
-// addresses only, plus the hosts the operator named. The operator opts a
-// non-public host in through the allow-list; the LangWatch endpoint the run
-// was given is admitted separately, on its own host and port only.
+// egressPolicy is the destination policy of a code block, the operator's own
+// HTTP-block policy: public addresses, private ones where the operator allows
+// local calls, and the hosts the operator named. Without that permission only
+// globally routable addresses pass. The run's LangWatch endpoint is admitted
+// separately, on its own host and port only.
 func egressPolicy(opts Options, extraHosts ...string) httpblock.SSRFOptions {
 	hosts := append(append([]string{}, opts.EgressAllowedHosts...), extraHosts...)
-	return httpblock.SSRFOptions{AllowedHosts: hosts, StrictPublicOnly: true, Logger: opts.Logger}
+	return httpblock.SSRFOptions{
+		AllowedHosts:     hosts,
+		AllowLocal:       opts.EgressAllowLocal,
+		StrictPublicOnly: opts.EgressStrictPublicOnly || !opts.EgressAllowLocal,
+		Logger:           opts.Logger,
+	}
 }
 
 // endpointAddress is the host and port of the sandbox endpoint, or "" when
@@ -85,23 +91,24 @@ func endpointAddress(endpoint string) (host, address string) {
 }
 
 // dialerFor routes the sandbox endpoint's own address through a policy that
-// admits it, and every other destination through the operator's.
-func dialerFor(opts Options) func(ctx context.Context, network, addr string) (net.Conn, error) {
+// admits it, every other destination through the operator's, and none to the
+// Lambda runtime API (runtimeAPI, "" off Lambda).
+func dialerFor(opts Options, runtimeAPI string) dialFunc {
 	general := httpblock.SafeDialer(egressPolicy(opts))
 	host, address := endpointAddress(opts.SandboxEndpoint)
 	if host == "" {
-		return general
+		return refuseRuntimeAPI(general, runtimeAPI)
 	}
 	endpoint := httpblock.SafeDialer(egressPolicy(opts, host))
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return refuseRuntimeAPI(func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if strings.EqualFold(addr, address) {
 			return endpoint(ctx, network, addr)
 		}
 		return general(ctx, network, addr)
-	}
+	}, runtimeAPI)
 }
 
-func newEgressProxy(opts Options) (*egressProxy, error) {
+func newEgressProxy(opts Options, runtimeAPI string) (*egressProxy, error) {
 	suffix, err := newRunToken()
 	if err != nil {
 		return nil, err
@@ -111,7 +118,7 @@ func newEgressProxy(opts Options) (*egressProxy, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codeblock: egress proxy: %w", err)
 	}
-	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts), runs: map[string]*egressRun{}}
+	proxy := &egressProxy{name: name, listener: listener, dial: dialerFor(opts, runtimeAPI), runs: map[string]*egressRun{}}
 	go proxy.serve()
 	return proxy, nil
 }

@@ -3,12 +3,14 @@ import { createHash } from "node:crypto";
 import {
   ACCOUNT_SUSPENSION_DECISION_TTL_MS,
   ACCOUNT_SUSPENSION_MAX_RETRIES,
+  type AccountSuspensionActor,
   type AccountSuspensionCounts,
   type AccountSuspensionRefusal,
   type AccountSuspensionStatus,
   type AccountSuspensionStep,
   type AccountSuspensionView,
 } from "@langwatch/account-suspension-contract";
+import { SYSTEM_ACTORS } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
 
 import type { AccountSuspensionRow } from "../repositories/account-suspension.repository.ts";
@@ -24,6 +26,52 @@ export const ZERO_COUNTS: AccountSuspensionCounts = {
   runners: 0,
   runnersConfigured: false,
 };
+
+/** The reason a suspension the sign-up screening asked for records (ADR-223). */
+export const SIGN_UP_SCREENING_SUSPENSION_REASON = "The sign-up screening refused a company name";
+
+/** Who the owners record a run under: the operator, or the system's sign-up screening. */
+export function ledgerActorOf(actor: AccountSuspensionActor): {
+  type: "user" | "system";
+  id: string;
+} {
+  if (actor.kind === "screening") return { type: "system", id: SYSTEM_ACTORS.signUpScreening };
+  return { type: "user", id: actor.operatorUserId };
+}
+
+/** The sign-up screening's suspension: its run stops at a step that finds a shared organization. */
+export function soleOnly({ row }: { row: Pick<AccountSuspensionRow, "actor"> }): boolean {
+  return row.actor.kind === "screening";
+}
+
+/** A screening's run stops once its person shares an organization; unread, the rest failed. */
+export function screeningStops({
+  row,
+  standing,
+  failedSteps,
+  rest,
+}: {
+  row: Pick<AccountSuspensionRow, "actor">;
+  standing: Readonly<{ unknown: boolean; shared: readonly unknown[] }>;
+  failedSteps: AccountSuspensionStep[];
+  rest: readonly AccountSuspensionStep[];
+}): boolean {
+  if (!soleOnly({ row })) return false;
+  if (standing.unknown) failedSteps.push(...rest);
+  return standing.unknown || standing.shared.length > 0;
+}
+
+/** The shared organizations a last read sees, and those found shared earlier it no longer sees. */
+export function keptShared<T extends { organizationId: string }>({
+  after,
+  earlier,
+}: {
+  after: readonly T[];
+  earlier: readonly T[];
+}): T[] {
+  const seen = new Set(after.map((org) => org.organizationId));
+  return [...after, ...earlier.filter((org) => !seen.has(org.organizationId))];
+}
 
 /** The newest suspension id stands for "none" when the person was never suspended. */
 export const NO_SUSPENSION_BASIS = "none";

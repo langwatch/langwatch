@@ -24,6 +24,7 @@ import type {
 } from "../../../repositories/gateway-realtime-session.repository.ts";
 import { sumRealtimeUsage } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
+import type { GatewayErasedSpendService } from "../../spend/services/gateway-erased-spend.service.ts";
 import type { GatewaySpendRating } from "../../spend/services/model-catalog-gateway-spend-rating.service.ts";
 import {
   GatewayRealtimeSettlementSpanService,
@@ -60,6 +61,8 @@ export type GatewayRealtimeSessionCollaborators = {
   spendRating: GatewaySpendRating;
   /** Sends the confirmation into the gateway spend pipeline. */
   spendConfirmation: GatewaySpendConfirmation;
+  /** Takes the end user off the spend of a session whose trace was deleted forever. */
+  erasedSpend: Pick<GatewayErasedSpendService, "outcomeOfErasedTrace">;
   /**
    * Writes the settlement span. Required: a composition that leaves it out
    * settles money with no cost line on the trace, and nothing else reports it.
@@ -325,9 +328,9 @@ export class GatewayRealtimeSessionService {
   }
 
   /**
-   * Sends one confirmation for a session into the gateway spend pipeline. Emitted here rather
-   * than by the gateway, so it carries what the gateway would have: the session row recorded
-   * the organization, key and trace at the mint, and the owner and team are joined here.
+   * Sends one confirmation for a session into the gateway spend pipeline, carrying what the
+   * gateway would have: the session row holds the organization, key and trace of the mint. An
+   * erased session names no trace to match later, so its end user is taken off here (ADR-217).
    */
   async confirmRealtimeSpend(params: {
     session: GatewayRealtimeSessionRecord;
@@ -341,11 +344,10 @@ export class GatewayRealtimeSessionService {
     attribution?: GatewayRealtimeSessionAttribution;
     collaborators: GatewayRealtimeSessionCollaborators;
   }): Promise<void> {
-    const { session } = params;
+    const { session, collaborators } = params;
     const attribution =
-      params.attribution ??
-      (await this.findRealtimeSessionAttribution({ session, collaborators: params.collaborators }));
-    await params.collaborators.spendConfirmation.confirmSpend({
+      params.attribution ?? (await this.findRealtimeSessionAttribution({ session, collaborators }));
+    const data: ConfirmSpendCommandData = {
       gateway_request_id: params.gatewayRequestId,
       occurred_at: params.occurredAt.epochMilliseconds,
       tenantId: session.projectId,
@@ -366,7 +368,12 @@ export class GatewayRealtimeSessionService {
       team_id: attribution.teamId ?? "",
       labels: [],
       metadata: "",
-    });
+    };
+    await collaborators.spendConfirmation.confirmSpend(
+      session.erasurePending
+        ? await collaborators.erasedSpend.outcomeOfErasedTrace({ status: "confirmed", data })
+        : data,
+    );
   }
 
   /** The owner and team a session's spend is also charged to; neither when none is composed. */

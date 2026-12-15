@@ -23,6 +23,7 @@ from langevals_core.base_evaluator import (
     LLMEvaluatorSettings,
     SingleEvaluationResult,
 )
+from langevals_core.litellm_patch import VertexServiceAccountKeyRequiredError
 
 
 @pytest.fixture(autouse=True)
@@ -96,6 +97,18 @@ def test_bad_request_is_not_retried():
 
     assert len(calls) == 1
     assert result.status == "error"
+
+
+# @scenario "A refused Vertex credential is answered without retrying"
+def test_a_refused_vertex_credential_is_not_retried():
+    calls: list = []
+    evaluator = make_evaluator(VertexServiceAccountKeyRequiredError(), calls)
+
+    result = evaluator._evaluate_entry(CountingEntry(output="x"), retries=3)
+
+    assert len(calls) == 1
+    assert result.status == "error"
+    assert result.error_type == "VertexServiceAccountKeyRequiredError"
 
 
 def test_transient_error_is_still_retried():

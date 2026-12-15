@@ -227,6 +227,15 @@ Feature: Suspending an abusive account
     When Olivia unsuspends Sam, who is not suspended
     Then it is refused with "account_not_suspended"
 
+  # ADR-223: in enforce, a company the sign-up screening refuses switches its founder off through
+  # this same operation, with no operator behind it; the screening is the actor.
+  @unit
+  Scenario: The sign-up screening switches an account off through the same operation
+    When the sign-up screening refuses a company Sam created
+    Then Sam is suspended as by any operator, the actor named the sign-up screening with its screening id
+    And the account is retired and audited as the system's sign-up screening
+    And the same refusal delivered again, even after a lift, suspends Sam no second time
+
   @unit
   Scenario: A platform operator cannot be suspended
     When Olivia suspends Priya, who holds the platform-operator grant

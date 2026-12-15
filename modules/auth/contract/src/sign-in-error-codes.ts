@@ -71,6 +71,10 @@ export const STABLE_AUTH_ERRORS = [
   "auth_sign_up_restricted",
   // The address is on a disposable email domain: a permanent address has to be used instead.
   "auth_sign_up_disposable_email",
+  // An inbox an account already holds: signing in with that account is the way.
+  "auth_sign_up_inbox_taken",
+  // The sign-up screening refused the sign-up (ADR-223): one refusal that gives no reason.
+  "auth_sign_up_closed",
   // The connection's arrival policy refused or held a newcomer: an administrator has to act.
   "identity_jit_disabled",
   "identity_link_proposed",
@@ -93,6 +97,8 @@ export const isStableAuthError = (error: string | null | undefined): boolean =>
 export const SIGN_UP_REFUSAL_CODES = [
   "auth_sign_up_restricted",
   "auth_sign_up_disposable_email",
+  "auth_sign_up_inbox_taken",
+  "auth_sign_up_closed",
 ] as const;
 
 export const isSignUpRefusalCode = (code: string | null | undefined): boolean =>

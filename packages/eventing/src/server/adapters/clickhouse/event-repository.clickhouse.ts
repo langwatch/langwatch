@@ -2,6 +2,11 @@ import { createLogger } from "@langwatch/observability";
 
 import { ConfigurationError, EventNotFoundError } from "../../../services/errorHandling.ts";
 import type { EventLogPageCursor } from "../../../stores/event-log-page-order.ts";
+import {
+  type EventEraseScope,
+  erasesNothing,
+  eventEraseScope,
+} from "../../../stores/eventEraseScope.ts";
 import type {
   EventLogProbe,
   EventOccurredAtWindow,
@@ -13,7 +18,12 @@ import type {
   EventingClickHouseClientResolver,
 } from "../../clickhouse-client-resolver.ts";
 import type { EventingRetentionConfiguration } from "../../eventing-server-runtime.ts";
+import {
+  EVENT_LOG_ERASURE_MAX_AGGREGATES,
+  EventLogErasure,
+} from "../../tables/event-log-erasure.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
+import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
@@ -150,14 +160,21 @@ export class EventingClickHouseEventRepository implements EventRepository {
   private readonly organizationOf: ((tenantId: string) => Promise<string | null>) | undefined;
   /** Bounds an aggregate's reads once its pipeline's flag is on; absent, reads stay as today. */
   private readonly eventLogIndex: EventLogIdIndex | undefined;
+  /** The event-log erasure a GDPR erase runs through (ADR-217); absent, the store cannot erase. */
+  private readonly erasure: EventLogErasure | undefined;
 
   private constructor(options: {
     resolveClient: EventingClickHouseClientResolver;
     retention?: EventingRetentionConfiguration;
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
+    erasureClient?: EventLogRetentionClient;
   }) {
     this.resolveClient = options.resolveClient;
+    this.erasure =
+      options.erasureClient === undefined
+        ? undefined
+        : EventLogErasure.create({ client: options.erasureClient });
     this.retention = options.retention;
     this.organizationOf = options.organizationOf;
     this.eventLogIndex = options.eventLogIndex;
@@ -185,6 +202,8 @@ export class EventingClickHouseEventRepository implements EventRepository {
     /** The directory the routed member places tenants with; folds appends per organisation. */
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
+    /** The routed member's write client; with it the store can erase its aggregates. */
+    erasureClient?: EventLogRetentionClient;
   }): EventingClickHouseEventRepository {
     return new EventingClickHouseEventRepository(options);
   }
@@ -453,6 +472,115 @@ export class EventingClickHouseEventRepository implements EventRepository {
         "Failed to get event records of many aggregates from ClickHouse",
       );
       throw error;
+    }
+  }
+
+  /**
+   * Reads the payloads of the tenant's events of this type, from the earliest time the id index
+   * holds. The caller's floor is on the time the event was received: a caller can backdate the
+   * occurred time, never that one.
+   */
+  async findAggregateIdsOfTraces({
+    tenantId,
+    aggregateType,
+    traceIdPath,
+    traceIds,
+    receivedAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<string[]> {
+    const range = await eventLogOccurredRange({
+      index: this.eventLogIndex,
+      read: "trace",
+      tenantId,
+      aggregateTypes: [aggregateType],
+    });
+    const fromMs = range?.fromMs ?? 0;
+    const hasLowerBound = fromMs > 0;
+    const occurredAtFilter = hasLowerBound
+      ? "AND (EventOccurredAt = 0 OR EventOccurredAt >= {occurredAtFromMs:UInt64})"
+      : "";
+    const receivedAtFilter = receivedAtFromMs
+      ? "AND EventTimestamp >= {receivedAtFromMs:UInt64}"
+      : "";
+    const pathParams = Object.fromEntries(traceIdPath.map((key, i) => [`path${i}`, key]));
+    const pathArgs = traceIdPath.map((_, i) => `{path${i}:String}`).join(", ");
+    const client = await this.getClient(tenantId);
+    const result = await client.query({
+      query: `
+        SELECT DISTINCT AggregateId
+        FROM event_log
+        WHERE TenantId = {tenantId:String}
+          AND AggregateType = {aggregateType:String}
+          ${occurredAtFilter}
+          ${receivedAtFilter}
+          AND JSONExtractString(EventPayload, ${pathArgs}) IN ({traceIds:Array(String)})
+        ORDER BY AggregateId ASC
+      `,
+      query_params: {
+        tenantId,
+        aggregateType,
+        traceIds: [...traceIds],
+        ...pathParams,
+        ...(hasLowerBound ? { occurredAtFromMs: fromMs } : {}),
+        ...(receivedAtFromMs ? { receivedAtFromMs } : {}),
+      },
+      format: "JSONEachRow",
+      // Unbounded, the tenant's events of one type by key, as in `getEventRecords`.
+      ...(hasLowerBound ? {} : { SKIP_COLD_SCAN_CHECK: true as const }),
+    });
+    const rows = await result.json<{ AggregateId: string }>();
+    return rows.map((row) => row.AggregateId);
+  }
+
+  /**
+   * Deletes the aggregates' events and id-index rows through the event-log erasure (ADR-217), or
+   * with a scope only their events naming those traces or ids.
+   */
+  async eraseEventRecordsOfAggregates({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+    ...scoped
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  } & EventEraseScope): Promise<void> {
+    const scope = eventEraseScope(scoped);
+    if (aggregateIds.length === 0 || erasesNothing(scope)) return;
+    const erasure = this.erasure;
+    if (!erasure) {
+      throw new ConfigurationError(
+        "EventingClickHouseEventRepository.eraseEventRecordsOfAggregates",
+        "This event log was composed without an erasure client, so it cannot erase.",
+        { aggregateType },
+      );
+    }
+    for (let at = 0; at < aggregateIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
+      const chunk = aggregateIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
+      if (scope.kind === "traces") {
+        await erasure.eraseEventsOfTraces({
+          tenantId,
+          aggregateType,
+          aggregateIds: chunk,
+          traceIdPath: scope.traceIdPath,
+          traceIds: scope.traceIds,
+        });
+      } else if (scope.kind === "events") {
+        await erasure.eraseEvents({
+          tenantId,
+          aggregateType,
+          aggregateIds: chunk,
+          eventIds: scope.eventIds,
+        });
+      } else {
+        await erasure.eraseAggregates({ tenantId, aggregateType, aggregateIds: chunk });
+      }
     }
   }
 
@@ -878,6 +1006,8 @@ export class EventingClickHouseEventRepository implements EventRepository {
         async_insert: 1,
         wait_for_async_insert: 1,
         async_insert_deduplicate: 0,
+        // A lone surrogate is kept as text: refused, its job retries until the group blocks.
+        input_format_json_throw_on_bad_escape_sequence: 0,
       },
       ...(tenantIds === undefined ? {} : { tenantIds }),
     });

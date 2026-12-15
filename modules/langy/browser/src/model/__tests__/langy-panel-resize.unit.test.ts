@@ -33,6 +33,16 @@ describe("resolvePanelWidthBounds", () => {
     expect(bounds).toEqual({ min: 296, max: 296, default: 296 });
   });
 
+  /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+  it("leaves the page the room asked for, never below the composer-safe minimum", () => {
+    const base = { placement: "sidebar", roomLeftPx: 480 } as const;
+    expect(resolvePanelWidthBounds({ ...base, viewportWidth: 1_280 }).max).toBe(800);
+    expect(resolvePanelWidthBounds({ ...base, viewportWidth: 700 })).toMatchObject({
+      min: 320,
+      max: 320,
+    });
+  });
+
   /** @scenario "The width stays within a usable range" */
   it("caps at the default until the viewport has been measured", () => {
     expect(resolvePanelWidthBounds({ placement: "sidebar", viewportWidth: 0 })).toMatchObject({

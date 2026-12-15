@@ -3,9 +3,9 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import type { GoogleDlpChannel } from "../channels/google-dlp.channel.ts";
 import {
+  analysisWindowsOf,
   googleDlpInfoTypesFor,
   maskGoogleDlpFindings,
-  PII_ANALYSIS_TEXT_BUDGET,
   type PiiClearing,
 } from "../rules/pii-analysis.rules.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
@@ -39,8 +39,6 @@ export class GoogleDlpRedactionService {
     spareNamesAndPlaces?: boolean;
   }): Promise<PiiClearing> {
     this.metrics.analysisCalled("google_dlp");
-    const text = input.text.slice(0, PII_ANALYSIS_TEXT_BUDGET);
-    const remaining = input.text.slice(PII_ANALYSIS_TEXT_BUDGET);
 
     if (this.disabled) {
       throw new Error(
@@ -49,20 +47,25 @@ export class GoogleDlpRedactionService {
           "for this scope.",
       );
     }
-    const findings = await this.dlp.inspect({
-      text,
-      infoTypes: googleDlpInfoTypesFor(input.piiRedactionLevel),
-    });
-    const { redacted, masked } = maskGoogleDlpFindings({
-      text,
-      findings,
-      exceptions: compilePiiExceptPatterns(input.exceptPatterns ?? []),
-      spareNamesAndPlaces: input.spareNamesAndPlaces ?? false,
-    });
+    const exceptions = compilePiiExceptPatterns(input.exceptPatterns ?? []);
+    let stored = "";
+    let maskedCount = 0;
+    for (const text of analysisWindowsOf(input.text)) {
+      const findings = await this.dlp.inspect({
+        text,
+        infoTypes: googleDlpInfoTypesFor(input.piiRedactionLevel),
+      });
+      const { redacted, masked } = maskGoogleDlpFindings({
+        text,
+        findings,
+        exceptions,
+        spareNamesAndPlaces: input.spareNamesAndPlaces ?? false,
+      });
+      stored += masked > 0 ? redacted.replace(/✳+/g, "[REDACTED]") : text;
+      maskedCount += masked;
+    }
 
-    return masked > 0
-      ? { kind: "redacted", text: redacted.replace(/✳+/g, "[REDACTED]") + remaining }
-      : { kind: "unchanged" };
+    return maskedCount > 0 ? { kind: "redacted", text: stored } : { kind: "unchanged" };
   }
 
   close(): Promise<void> {

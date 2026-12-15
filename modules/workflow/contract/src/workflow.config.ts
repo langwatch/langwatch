@@ -1,5 +1,9 @@
 import {
+  allowedProxyHosts,
+  blockLocalHttpCalls,
   Config,
+  deploymentEnvironment,
+  isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   nlpCodeBlockTimeoutSeconds,
@@ -118,7 +122,7 @@ export const { nlpFetchMaxTimeoutMs } = Config.define((c) => ({
   ),
 }));
 
-export const workflowConfig = Config.define(() => ({
+export const workflowConfig = Config.define((c) => ({
   /** The shared NLP engine's address; the process owner holds the same leaf. */
   nlpServiceUrl,
   /** Above this many bytes a payload is staged rather than sent inline. */
@@ -130,6 +134,22 @@ export const workflowConfig = Config.define(() => ({
   publicBaseUrl,
   /** The engine's code-block ceiling, raw; the process owner holds the same leaf. */
   nlpCodeBlockTimeoutSeconds,
+  /** With the fence below, what a per-project studio function's outbound calls answer to. */
+  isSaas,
+  blockLocalHttpCalls,
+  allowedProxyHosts,
+  deploymentEnvironment,
+  /**
+   * The Ed25519 public key a project's studio Lambda checks private endpoint bindings against
+   * (ADR-203), base64. Public by design: tenant code on the Lambda may read it and gains nothing.
+   */
+  privateEndpointsVerifyKey: c.env(
+    "LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY",
+    z
+      .string()
+      .optional()
+      .transform((value) => value?.trim() || void 0),
+  ),
 }));
 
 export type WorkflowServerConfig = ConfigOf<typeof workflowConfig>;

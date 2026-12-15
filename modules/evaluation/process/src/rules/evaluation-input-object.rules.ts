@@ -6,6 +6,9 @@ const EVALUATION_INPUT_RETENTION_CLASS_DAYS = [90, 180, 365, 730] as const;
 
 const INDEFINITE_RETENTION_CLASS = "r-indefinite" as const;
 
+/** The field an offloaded inputs payload is replaced by in a run and its events. */
+export const OFFLOADED_INPUTS_MARKER_KEY = "__lw_stored_object" as const;
+
 export type EvaluationInputRetentionClass =
   | `r${(typeof EVALUATION_INPUT_RETENTION_CLASS_DAYS)[number]}`
   | typeof INDEFINITE_RETENTION_CLASS;
@@ -65,6 +68,24 @@ export function isEvaluationInputKeyOf({
   );
   const legacy = new RegExp(`^${escapeRegExp(tenantId)}/[a-f0-9]{64}$`, "u");
   return current.test(key) || legacy.test(key);
+}
+
+/**
+ * The object a stored marker names: its own key when it is this tenant's, else main's address for
+ * its hash. A preview-only marker (offload failed, or over the ceiling) names none.
+ */
+export function offloadedInputKeysOf({
+  tenantId,
+  key,
+  sha256,
+}: {
+  tenantId: string;
+  key: string;
+  sha256: string;
+}): string[] {
+  if (key && isEvaluationInputKeyOf({ tenantId, key })) return [key];
+  if (isSha256Hex(sha256)) return [legacyEvaluationInputKey({ tenantId, sha256 })];
+  return [];
 }
 
 function escapeRegExp(value: string): string {

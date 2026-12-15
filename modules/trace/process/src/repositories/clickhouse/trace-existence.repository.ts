@@ -1,9 +1,19 @@
 /**
  * Set membership over trace_summaries without dedup via TenantId-first predicate.
  */
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  removedTraceKeys,
+  withoutRemovedTraces,
+} from "@langwatch/clickhouse-client";
 import { createLogger, type Logger } from "@langwatch/observability";
-import type { TraceCost, TracePresence, TraceUsageCount } from "@langwatch/trace-contract";
+import type {
+  TraceCost,
+  TracePresence,
+  TraceStartTime,
+  TraceUsageCount,
+} from "@langwatch/trace-contract";
+import { isStorageAnchoredVersion } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import { TraceExistenceRepository, type TraceProjectCount } from "../trace-existence.repository.ts";
@@ -20,6 +30,14 @@ const projectCountRowsSchema = z.array(
 const PROJECT_COUNT_CHUNK = 1_000;
 const presenceRowsSchema = z.array(
   z.looseObject({ FirstSeenMs: chNumber, LastSeenMs: chNumber, SpanCount: chNumber }),
+);
+const traceStartRowsSchema = z.array(
+  z.looseObject({
+    TraceId: chString,
+    Version: chString,
+    EarliestSpanStartMs: chNumber,
+    OccurredAtMs: chNumber,
+  }),
 );
 const traceCostRowsSchema = z.array(
   z.looseObject({ TraceId: chString, TotalCost: chNumber.nullable() }),
@@ -60,6 +78,7 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
               WHERE TenantId = {tenantId:String}
                 AND TraceId IN ({traceIds:Array(String)})
                 {{idBound:trace_summaries.TraceId:traceIds}}
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             `,
         query_params: { tenantId: projectId, traceIds: [...traceIds] },
         format: "JSONEachRow",
@@ -109,7 +128,8 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
           SELECT DISTINCT TenantId FROM ${table}
           WHERE TenantId IN ({tenantIds:Array(String)})
             AND TraceId = {traceId:String}
-            {{idBound:${table}.TraceId:traceId}}`,
+            {{idBound:${table}.TraceId:traceId}}
+            AND ${withoutRemovedTraces("TenantId IN ({tenantIds:Array(String)})")}`,
         params: { tenantIds, traceId },
         // A ready index's miss means absent; a hit is still confirmed on the source.
         idBound: { onMiss: "none" },
@@ -118,6 +138,30 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     };
     const holders = await Promise.all([holdersIn("trace_summaries"), holdersIn("stored_spans")]);
     return [...new Set(holders.flat())];
+  }
+
+  /** The projects of a tenant set holding a trace whose latest removal is not a restore. */
+  async findProjectsHoldingRemovedTraces({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<string[]> {
+    const tenantIds = [...new Set(projectIds)];
+    const [firstTenantId] = tenantIds;
+    if (firstTenantId === undefined) return [];
+    const clickhouse = this.clickhouse;
+    if (clickhouse === undefined) {
+      throw new Error("No ClickHouse member was composed for a read over a tenant set");
+    }
+    const result = await clickhouse.query({
+      tenantId: firstTenantId,
+      tenantIds,
+      table: "trace_removals",
+      // ID_BOUND_SKIP: a scan of the small removals table, not a by-id read.
+      sql: `SELECT DISTINCT TenantId FROM (${removedTraceKeys({ tenantPredicate: "TenantId IN ({tenantIds:Array(String)})" })})`,
+      params: { tenantIds },
+    });
+    return tenantIdRowsSchema.parse(result.rows).map((row) => row.TenantId);
   }
 
   async findTraceCosts({
@@ -159,6 +203,59 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
     return traceCostRowsSchema
       .parse(await result.json())
       .map((row) => ({ traceId: row.TraceId, totalCost: row.TotalCost }));
+  }
+
+  async findTraceStartTimes({
+    projectId,
+    traceIds,
+    occurredAt,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+    occurredAt: { from: number; to: number };
+  }): Promise<TraceStartTime[]> {
+    if (traceIds.length === 0) return [];
+    const client = await this.resolveClient(projectId);
+    const result = await client.query({
+      // ID_BOUND_SKIP: bounded by the caller's own occurred-time range, not by id.
+      query: `
+          SELECT
+            TraceId,
+            tupleElement(Latest, 1) AS Version,
+            tupleElement(Latest, 2) AS EarliestSpanStartMs,
+            tupleElement(Latest, 3) AS OccurredAtMs
+          FROM (
+            SELECT
+              TraceId,
+              argMax(
+                tuple(Version, EarliestSpanStartMs, toUnixTimestamp64Milli(OccurredAt)),
+                UpdatedAt
+              ) AS Latest
+          FROM trace_summaries
+          WHERE TenantId = {tenantId:String}
+            AND TraceId IN ({traceIds:Array(String)})
+            AND OccurredAt >= fromUnixTimestamp64Milli({from:Int64})
+            AND OccurredAt <= fromUnixTimestamp64Milli({to:Int64})
+          GROUP BY TraceId
+          )
+        `,
+      query_params: {
+        tenantId: projectId,
+        traceIds: [...traceIds],
+        from: occurredAt.from,
+        to: occurredAt.to,
+      },
+      format: "JSONEachRow",
+    });
+    // OccurredAt is the frozen storage anchor (ADR-087); the span baseline is the start, except
+    // on a row written before the split, or a trace with no span yet (baseline 0).
+    return traceStartRowsSchema.parse(await result.json()).map((row) => ({
+      traceId: row.TraceId,
+      startedAt:
+        isStorageAnchoredVersion(row.Version) && row.EarliestSpanStartMs > 0
+          ? row.EarliestSpanStartMs
+          : row.OccurredAtMs,
+    }));
   }
 
   async countUsage({

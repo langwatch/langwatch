@@ -11,7 +11,6 @@ import {
   type InsightRunSettings,
 } from "@langwatch/insight-contract";
 import { LANGY_CONVERSATION_PARAM } from "@langwatch/langy-contract";
-import { isAggregateProjectKind } from "@langwatch/project-contract";
 import { currentTimeZone, nowInstant } from "@langwatch/time";
 import { useEffect, useEffectEvent, useRef } from "react";
 
@@ -23,10 +22,10 @@ import {
   requestedRunEndWords,
   requestedRunOf,
   runTimeWords,
-  TEMPLATE_BOARD_NOTE,
 } from "../model/daily-run.ts";
 import { type InsightHostApi, useInsightHost } from "../model/insight-host.ts";
 import { insightApi } from "./insight-api.ts";
+import { useInsightsShown } from "./use-insights-shown.ts";
 
 const NEVER_DECIDED: InsightDailyRunSetting = {
   state: "undecided",
@@ -46,19 +45,6 @@ const RUN_UNCONFIRMED = {
   title: "Couldn't confirm the run started",
   description: "If a run was already going, its insights will still arrive.",
 };
-
-/** No run reads a From LangWatch board yet, so its toast says so instead of a promise. */
-function turnedOnWords({
-  kind,
-  settings,
-}: {
-  kind: InsightRunBoard["kind"];
-  settings: InsightRunSettings;
-}): string {
-  return kind === "template"
-    ? TEMPLATE_BOARD_NOTE
-    : `Langy reads this board every day ${runTimeWords(settings)}.`;
-}
 
 /** Langy's panel opens on `?langyConversation=` wherever a project page is. */
 function openInLangy({ host, conversationId }: { host: InsightHostApi; conversationId: string }) {
@@ -170,11 +156,7 @@ export function useBoardDailyInsights({ board }: { board: InsightRunBoard }) {
   const project = host.project();
   const projectId = project?.id ?? "";
   // An aggregate takes no setting, and its read answers undecided: no control there at all.
-  const available =
-    project !== undefined &&
-    !isAggregateProjectKind(project.kind) &&
-    host.isEnabled() === true &&
-    host.hasPermission("analytics:view");
+  const available = useInsightsShown();
   const scope = { projectId, board: { kind: board.kind, id: board.id } };
   // The run's start and outcome reach the read as hints; the only timer is the expiry deadline.
   const query = insightApi.insights.getBoardDailyRun.useQuery(scope, { enabled: available });
@@ -244,7 +226,7 @@ export function useBoardDailyInsights({ board }: { board: InsightRunBoard }) {
     write({
       next: (current) => ({ ...current, state: "on", settings, offReason: null }),
       send: (handlers) => configure.mutate({ projectId, board, ...settings }, handlers),
-      done: `${done} ${turnedOnWords({ kind: board.kind, settings })}`,
+      done: `${done} Langy reads this board every day ${runTimeWords(settings)}.`,
       fallbackTitle,
     });
   const turnOffWith = ({ done, fallbackTitle }: { done: string; fallbackTitle: string }) => {

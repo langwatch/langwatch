@@ -235,6 +235,21 @@ Feature: Per-email usage reaches Customer.io from nurturing's own project rows
     Then both are counted, and the row keeps the newer one's time
 
   @unit @integration
+  Scenario: A trace whose id holds a NUL byte is still counted
+    Given a root span and a trace_failed whose trace id holds a NUL byte, which Postgres text refuses
+    When the trace-day folds store their rows
+    Then each row is written with the trace counted
+    And its applied event ids are stored without the NUL byte
+    # Accepted risk: a re-delivery of that one fact no longer matches its stored id, so it can count once more.
+
+  @unit
+  Scenario: A trace-day fold job that keeps failing is dead-lettered, not left blocking its project's day
+    Given a trace-day fold job whose every attempt fails
+    When its attempts are spent
+    Then it is dead-lettered, as trace's own order-insensitive folds are
+    And the project's later traces of that day still fold
+
+  @unit @integration
   Scenario: The spans and failures folds keep their own rows of a day, which the read sums
     Given a project's root spans and trace_failed facts on one UTC day
     When both trace-day folds store their rows

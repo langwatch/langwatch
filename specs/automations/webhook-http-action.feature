@@ -150,6 +150,13 @@ Feature: Webhook (generic HTTP) automation action
       And it carries no socket detail, address or stack
 
     @unit
+    Scenario: A send-time refusal of the URL's form says the URL is not valid
+      Given a URL past the entry checks is refused at send time as not a valid http or https URL
+      When that transport failure is described to the customer
+      Then the copy says the URL is not valid
+      And it does not blame the outbound address policy
+
+    @unit
     Scenario: A test answered with an error status names the status
       Given the endpoint answers 500
       When the test fire completes

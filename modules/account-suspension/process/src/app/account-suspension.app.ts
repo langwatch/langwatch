@@ -104,6 +104,11 @@ export class AccountSuspensionModule implements AccountSuspensionApiContract {
     return this.#decisions.findSuspensionBases(input);
   }
 
+  /** The worker's switch-off of an account whose company the sign-up screening refused. */
+  suspendForRefusedCompany(input: { userId: string; screeningId: string }): Promise<void> {
+    return this.#operation.suspendForRefusedCompany(input);
+  }
+
   /** The worker's sweep: reruns part-way suspensions, then fails and alerts (ADR-209). */
   retryStuckSuspensions(): Promise<{ retried: number; failed: number }> {
     return this.#operation.retryStuck();

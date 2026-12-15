@@ -3,7 +3,7 @@ Feature: A package's integration suite runs in CI when it declares one
   I want CI to run both lanes
   So that the split does not quietly become a place where tests go to stop running
 
-  # `.github/scripts/run-package-suites.ts` discovers workspace packages and runs
+  # `cmd/packagesuites` discovers workspace packages and runs
   # one script each: `test:unit` where a package draws the distinction, `test`
   # otherwise. Most packages are fine with that — a bare `vitest run` collects
   # `*.unit.test.ts` and `*.integration.test.ts` alike.
@@ -105,6 +105,68 @@ Feature: A package's integration suite runs in CI when it declares one
       Given PACKAGE_SUITES_SHARD is not "<index>/<total>"
       When the package suites job starts
       Then it fails instead of running every package on every shard
+
+  # One package script can outlast every other shard on its own: analytics-process's
+  # integration lane ran 639s of shard 1's 13 minutes while the others ran 4 to 9.
+  # `.github/package-suites.split` names such a script and a part count; each part runs
+  # the script with vitest's `--shard=<index>/<parts>`, which splits its files by a hash
+  # of their path, so the parts together run every file exactly once.
+  Rule: A slow script runs as parts on different shards
+
+    @unit
+    Scenario: A split register line names a package, a script and its part count
+      Given a split register line "<package>  <script>  <parts>" with an optional note
+      When the package suites job starts
+      Then it splits that script of that package into that many parts
+
+    @unit
+    Scenario: A malformed split register is refused
+      Given a split line without a part count, with fewer than two parts, or naming a script twice
+      When the package suites job starts
+      Then it fails instead of running the script whole
+
+    @unit
+    Scenario: A split naming a script no package runs is refused
+      Given a split naming a package the workspace does not have, a script the gate does not run, or a script that does not end in vitest run
+      When the package suites job starts
+      Then it fails, naming the line
+
+    @unit
+    Scenario: A split script runs as parts the balancer places apart
+      Given a package whose integration script is split into three parts
+      When the units are split over the shards
+      Then the package's other scripts stay one unit and each part is a unit of its own
+      And every unit is run by exactly one shard, heavy parts on different shards
+
+    @unit
+    Scenario: A part weighs its share of the script
+      Given a weights file with the package's seconds and a line for the split script
+      When the units are weighed
+      Then each part weighs the script's seconds divided by the part count
+      And the package's other scripts weigh what is left of the package
+      And a split script without its own line weighs its package's even share
+
+    @unit
+    Scenario: A part runs its script with vitest's shard argument, uncached
+      Given one part of a split script
+      When the package suites job runs it
+      Then it runs through pnpm with "--shard=<index>/<parts>" appended, even for a script Nx caches
+
+    @unit
+    Scenario: A part's log group and report name its shard
+      Given one part of a split script
+      When it ends, in the package suites job or the nightly flaky-test hunt
+      Then its log group names the script with its shard argument
+      And its nightly report has a name of its own that reads back as the command to rerun
+
+    # Shard 1 also runs the repo-scanning suites, the api's Postgres suites, the live api suite
+    # and the LWQL manifest check, about 240s, after its package suites.
+    @unit
+    Scenario: Shard 1 gets fewer suites for the steps it runs after them
+      Given PACKAGE_SUITES_FIRST_SHARD_SECONDS names what shard 1 runs after its suites
+      When the units are split over the shards
+      Then shard 1 starts the balance with those seconds already counted
+      And a malformed value is refused
 
   Rule: A pull request runs the suites its change reaches
 
@@ -314,12 +376,19 @@ Feature: A package's integration suite runs in CI when it declares one
       Then the older template is dropped
       And databases that are not a version of that template stay
 
+    @integration
+    Scenario: A suite's migrated database is copied once and reused after
+      Given a suite whose database was copied from the migrated template
+      When the suite asks for its migrated database again
+      Then it gets the same database with the rows it wrote, without a new copy
+
   Rule: The api's suites that read only the test Postgres run where it is migrated
 
     # @langwatch/platform-api is in the excluded register because test-unit runs its suite, and
     # test-unit starts no datastore. Its suites that open the test Postgres themselves run in the
     # package suites job instead (cmd/apipostgressuites). The live api suites, which also need
-    # Redis and ClickHouse beside a booted api, are not picked here.
+    # Redis and ClickHouse beside a booted api, are picked only when named in LiveAdmitted
+    # (tools/apipostgres), once seen passing in that job, which stands up all three stores.
 
     @unit
     Scenario: An api suite that reads the test database itself is run by the package suites job
@@ -332,6 +401,12 @@ Feature: A package's integration suite runs in CI when it declares one
       Given an api integration suite that reaches the stores only through the live fixture
       When the api's Postgres suites are picked
       Then it is not picked
+
+    @unit
+    Scenario: A live api suite admitted by name is run by the package suites job
+      Given a live api suite named in the admitted list, beside one that is not
+      When the api's Postgres suites are picked
+      Then only the admitted one is picked, and a skipped run of it fails the job
 
     @unit
     Scenario: An api Postgres suite that passes no test fails the job

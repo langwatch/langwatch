@@ -115,6 +115,34 @@ export class StoredObjectRetentionService {
     }
   }
 
+  /**
+   * Erases what these owners hold (ADR-217): ends their links now, deletes every object no other
+   * owner still holds and removes the ended links. Safe to repeat; throws when an object could
+   * not be deleted, so the caller retries.
+   */
+  async deleteOwnerObjects(input: {
+    tenantId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+  }): Promise<{ deletedObjects: number }> {
+    const now = this.options.now();
+    const objectIds = await this.options.ownerLinks.endForOwners({ ...input, at: now });
+    const failures: unknown[] = [];
+    const { deletedObjects } = await this.#settle({
+      tenantId: input.tenantId,
+      objectIds,
+      now,
+      failures,
+    });
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures,
+        "Some stored objects of the erased owners were not deleted",
+      );
+    }
+    return { deletedObjects };
+  }
+
   /** One page from each tenant; answers the tenants with more to take, none once over budget. */
   async #sweepTurn(input: {
     tenants: readonly StoredObjectProjectId[];
@@ -156,7 +184,27 @@ export class StoredObjectRetentionService {
       before: input.now,
       limit: input.pageSize,
     });
-    const objectIds = [...new Set(page.map((link) => link.objectId))];
+    const settled = await this.#settle({
+      tenantId: input.tenantId,
+      objectIds: [...new Set(page.map((link) => link.objectId))],
+      now: input.now,
+      failures: input.failures,
+    });
+
+    return { ...settled, isFull: page.length >= input.pageSize };
+  }
+
+  /**
+   * Deletes each object no live link holds, then removes the ended links: all of a gone object's,
+   * and on a held object every ended link while one live link remains.
+   */
+  async #settle(input: {
+    tenantId: StoredObjectProjectId;
+    objectIds: readonly StoredObjectId[];
+    now: Instant;
+    failures: unknown[];
+  }): Promise<{ removedLinks: number; deletedObjects: number }> {
+    const { objectIds } = input;
     const gone: StoredObjectId[] = [];
     const held: StoredObjectId[] = [];
     let deletedObjects = 0;
@@ -185,11 +233,7 @@ export class StoredObjectRetentionService {
         keepingLastLink: true,
       }));
 
-    return {
-      removedLinks,
-      deletedObjects,
-      isFull: page.length >= input.pageSize,
-    };
+    return { removedLinks, deletedObjects };
   }
 
   async #isAvailable(input: {

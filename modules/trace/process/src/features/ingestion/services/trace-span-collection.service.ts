@@ -57,6 +57,12 @@ export type RecordSpanOutcome =
   | Readonly<{ status: "recorded" }>
   | Readonly<{ status: "failed"; error: unknown }>;
 
+/** Collection answered fewer spans than it was handed: the missing ones did not land. */
+const NO_COLLECTION_ANSWER: SpanIngestionResult = {
+  status: "failed",
+  error: "The trace pipeline gave no answer for this span",
+};
+
 /** The pipeline answered fewer spans than it was handed: the missing ones did not land. */
 const NO_HAND_OFF_ANSWER: RecordSpanOutcome = {
   status: "failed",
@@ -71,6 +77,20 @@ export abstract class TraceIngressCommand {
     data: readonly RecordSpanCommandData[],
   ): Promise<readonly RecordSpanOutcome[]>;
 }
+
+/**
+ * Which traces a GDPR request erased. Their late spans are declined before any claim, media
+ * upload or event, so nothing of an erased trace is stored again (ADR-217 §9).
+ */
+export abstract class TraceIngressErasures {
+  abstract erasedTraceIds(params: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ReadonlySet<string>>;
+}
+
+/** A span of an erased trace: declined on purpose, so the sender does not retry it. */
+const ERASED_TRACE_SPAN: SpanIngestionResult = { status: "filtered" };
 
 /** Optional edge/blob preparation, composed by the application when enabled. */
 export abstract class TraceIngressPayload {
@@ -90,6 +110,7 @@ export class TraceSpanCollectionService {
     private readonly options: {
       dedup: TraceSpanDedupRepository;
       commands: TraceIngressCommand;
+      erasures: TraceIngressErasures;
       payloads?: TraceIngressPayload;
     },
   ) {
@@ -99,12 +120,15 @@ export class TraceSpanCollectionService {
   static create(options: {
     dedup: TraceSpanDedupRepository;
     commands: TraceIngressCommand;
+    erasures: TraceIngressErasures;
     payloads?: TraceIngressPayload;
   }): TraceSpanCollectionService {
     return new TraceSpanCollectionService(options);
   }
 
   async ingestNormalizedSpan(input: NormalizedSpanInput): Promise<SpanIngestionResult> {
+    const [isErased] = await this.erasedOf([input]);
+    if (isErased) return ERASED_TRACE_SPAN;
     const ref = spanDedupRefOf(input);
     const [claim = UNANSWERED_CLAIM] = await this.options.dedup.claimProcessing([ref]);
     const closed: StagingClosedTally = { spans: 0, tenantId: input.tenantId };
@@ -134,11 +158,7 @@ export class TraceSpanCollectionService {
     return results;
   }
 
-  /**
-   * One claim round trip, the claimed spans prepared 16 at a time and handed off together, one
-   * confirmation for those the pipeline took. A failed span releases its claim, so a resend
-   * reaches the pipeline under the same identity (specs/span-admission-batch-hand-off.feature).
-   */
+  /** A batch's spans of erased traces answered at once; the rest collected as one batch. */
   private async collectBatch({
     inputs,
     closed,
@@ -146,6 +166,52 @@ export class TraceSpanCollectionService {
     inputs: readonly NormalizedSpanInput[];
     closed: StagingClosedTally;
   }): Promise<SpanIngestionResult[]> {
+    const erased = await this.erasedOf(inputs);
+    const kept = inputs.filter((_, index) => !erased[index]);
+    const collected = await this.collectKept({ inputs: kept, closed });
+    let next = 0;
+    return inputs.map((_, index) =>
+      erased[index] ? ERASED_TRACE_SPAN : (collected[next++] ?? NO_COLLECTION_ANSWER),
+    );
+  }
+
+  /** Per input, whether its trace was erased: one lookup per tenant of the batch. */
+  private async erasedOf(inputs: readonly NormalizedSpanInput[]): Promise<boolean[]> {
+    const traceIdsByTenant = new Map<string, Set<string>>();
+    for (const { tenantId, span } of inputs) {
+      const traceIds = traceIdsByTenant.get(tenantId) ?? new Set<string>();
+      traceIds.add(span.traceId);
+      traceIdsByTenant.set(tenantId, traceIds);
+    }
+    const erasedByTenant = new Map(
+      await Promise.all(
+        [...traceIdsByTenant].map(
+          async ([tenantId, traceIds]) =>
+            [
+              tenantId,
+              await this.options.erasures.erasedTraceIds({ tenantId, traceIds: [...traceIds] }),
+            ] as const,
+        ),
+      ),
+    );
+    return inputs.map(
+      ({ tenantId, span }) => erasedByTenant.get(tenantId)?.has(span.traceId) ?? false,
+    );
+  }
+
+  /**
+   * One claim round trip, the claimed spans prepared 16 at a time and handed off together, one
+   * confirmation for those the pipeline took. A failed span releases its claim, so a resend
+   * reaches the pipeline under the same identity (specs/span-admission-batch-hand-off.feature).
+   */
+  private async collectKept({
+    inputs,
+    closed,
+  }: {
+    inputs: readonly NormalizedSpanInput[];
+    closed: StagingClosedTally;
+  }): Promise<SpanIngestionResult[]> {
+    if (inputs.length === 0) return [];
     const claims = await this.options.dedup.claimProcessing(inputs.map(spanDedupRefOf));
     const results: SpanIngestionResult[] = [];
     const failures: Promise<void>[] = [];

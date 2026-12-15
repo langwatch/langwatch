@@ -90,7 +90,9 @@ async function harness(tripwireOn: boolean, { kind = "application" }: { kind?: s
         findById: (id) => Promise.resolve({ id, kind } as Project),
       }),
       plans: createApiFixture<EntitlementApi>(),
-      traces: createApiFixture<TraceApi>(),
+      traces: createApiFixture<TraceApi>({
+        findProjectsHoldingRemovedTraces: () => Promise.resolve([]),
+      }),
       retention: createApiFixture<DataRetentionApi>({
         getPlatformDefaultRetentionDays: () => 30,
       }),

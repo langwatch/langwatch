@@ -3,6 +3,7 @@ import { memoryObjectStorage } from "@langwatch/process-stores";
 import { ObjectStorageNlpPayloadStagingRepository } from "../object-storage/object-storage.nlp-payload-staging.repository.ts";
 import type { WorkflowRepositories } from "../workflow-repositories.registry.ts";
 import { MemoryNlpLambdaArnRepository } from "./memory.nlp-lambda-arn.repository.ts";
+import { MemoryWorkflowEvaluationStopRepository } from "./memory.workflow-evaluation-stop.repository.ts";
 import { WorkflowLineageMemoryRepository } from "./memory.workflow-lineage.repository.ts";
 import { WorkflowRowMemoryRepository } from "./memory.workflow-row.repository.ts";
 import { WorkflowMemoryRepository } from "./memory.workflow.repository.ts";
@@ -23,6 +24,7 @@ export class MemoryWorkflowRepositories {
       workflowRows: WorkflowRowMemoryRepository.create(store),
       lineage: WorkflowLineageMemoryRepository.create(store),
       nlpLambdaArns: MemoryNlpLambdaArnRepository.create(),
+      evaluationStops: MemoryWorkflowEvaluationStopRepository.create(),
       payloadStaging: ObjectStorageNlpPayloadStagingRepository.create({
         objectStorage: memoryObjectStorage(),
       }),

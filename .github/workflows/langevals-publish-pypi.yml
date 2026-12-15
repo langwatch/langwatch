@@ -62,7 +62,9 @@ jobs:
             echo "langevals-core $PACKAGE_VERSION already exists on PyPI, skipping"
           else
             echo "Publishing langevals-core $PACKAGE_VERSION"
-            uv build
+            # In a uv workspace, a member's `uv build` writes to the workspace
+            # root's dist/, while `uv publish` reads ./dist/: keep them together.
+            uv build --out-dir dist
             uv publish --token ${{ secrets.PYPI_API_TOKEN }}
           fi
 
@@ -78,7 +80,7 @@ jobs:
                 echo "langevals-$DIR_NAME $PACKAGE_VERSION already exists on PyPI, skipping"
               else
                 echo "Publishing langevals-$DIR_NAME $PACKAGE_VERSION"
-                uv build
+                uv build --out-dir dist
                 uv publish --token ${{ secrets.PYPI_API_TOKEN }}
               fi
               cd ../..
@@ -91,6 +93,6 @@ jobs:
             echo "langevals version already exists on PyPI, skipping"
           else
             echo "Publishing langevals"
-            uv build
+            uv build --out-dir dist
             uv publish --token ${{ secrets.PYPI_API_TOKEN }}
           fi

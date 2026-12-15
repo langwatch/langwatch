@@ -7,6 +7,11 @@ import type {
   AutomationRestUpdateInput,
 } from "./automation-rest.schemas.ts";
 import type {
+  AutomationEvaluationAlertFire,
+  AutomationEvaluationAlertFireQuery,
+  AutomationTriggerSentRetention,
+} from "./automation.ops.ts";
+import type {
   AutomationListRow,
   CustomGraphNameRef,
   AutomationPersistCapStatus,
@@ -244,6 +249,15 @@ export interface AutomationApi {
     projectIds: readonly string[];
     since?: number;
   }): Promise<AutomationUsageCount>;
+  /** Staff investigation read (ADR-202): the TriggerSent prune's last runs and what it has left. */
+  getTriggerSentRetention(): Promise<AutomationTriggerSentRetention>;
+  /**
+   * Staff investigation read (ADR-202): sent alerts of triggers that read evaluations, across
+   * every project, fired in `[since, until)`, newest first, at most `limit`.
+   */
+  findEvaluationAlertFires(
+    input: AutomationEvaluationAlertFireQuery,
+  ): Promise<AutomationEvaluationAlertFire[]>;
 }
 
 export const AutomationApi = moduleApi<AutomationApi>()("automation");

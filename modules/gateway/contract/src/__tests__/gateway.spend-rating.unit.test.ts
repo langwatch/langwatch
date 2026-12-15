@@ -204,3 +204,27 @@ describe("rateSpendNanoUsd marking unpriced spend", () => {
     });
   });
 });
+
+describe("rateSpendNanoUsd for a model with long-context tiers", () => {
+  describe("given one request whose prompt passes the threshold", () => {
+    /** @scenario "A single gateway request is priced by its own prompt" */
+    it("rates 150,000 Claude Haiku 5.5 input tokens at the long-context input rate", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "claude-haiku-5-5",
+        usage: usage({ input_tokens: 150_000 }),
+      });
+      expect(costNanoUsd).toBe(Math.round(150_000 * 5e-7 * 1e9));
+    });
+  });
+
+  describe("given a sum of calls that names each call's prompt as 0", () => {
+    it("rates 150,000 Claude Haiku 5.5 input tokens at the base input rate", () => {
+      const { costNanoUsd } = rateSpendNanoUsd({
+        model: "claude-haiku-5-5",
+        usage: usage({ input_tokens: 150_000 }),
+        promptTokensForTier: 0,
+      });
+      expect(costNanoUsd).toBe(Math.round(150_000 * 1e-7 * 1e9));
+    });
+  });
+});

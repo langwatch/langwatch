@@ -50,6 +50,8 @@ function harness({
     authz,
     grants: createApiFixture<AuthzApi>({
       attachBindings: async () => ({ attached: [], duplicates: [] }),
+      resolveGrantId: async ({ principal, scope, resourceToken }) =>
+        `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
     }),
     organizations: createApiFixture<OrganizationApi>({}),
     projects: createApiFixture<ProjectApi>({}),

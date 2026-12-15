@@ -1,0 +1,228 @@
+---
+title: "Test an Agent in the App with a Scenario Connector"
+sidebarTitle: In the app
+keywords: langwatch, scenario, cookbook, no code, scenario connector, test data, json, run parameters, test suite, not scored, product managers, refund
+description: Build Anna's refund scenario in the platform, with a Scenario Connector that creates her customer and order before the run and deletes them after, then run it and read the results.
+---
+
+This cookbook tests a refund-support agent from the LangWatch platform. No process of yours runs during the test: LangWatch runs it. Anna is a gold customer with a delivered order of 49.90, and she asks for a refund. A Scenario Connector is an agent you build in LangWatch from three short Python blocks, which reach your app through its API.
+
+Here, the connector creates Anna and her order through your support app's API before the conversation, sends each turn to the agent, and deletes both afterwards. It follows the story in [Scenario testing best practices](/agent-testing/best-practices/overview), on the app path.
+
+The test data one scenario needs is written as plain JSON in the scenario's parameters: here, Anna and her order, with only the fields that matter to the test.
+
+Most of it happens in the platform. One step needs a developer: step 2, where they paste the connector's Python blocks, adapted to your API. You need:
+
+- **Your support app's API address and an API key for it**, from the developer who owns the app.
+- **A developer for step 2**, about half an hour if your API matches the example below.
+- **Confirmation from the app owner that customers accept an `externalRef` field**, which tags each test customer with its run so leftovers can be found.
+
+### If your API differs from the example
+
+The blocks below call `POST /customers`, `POST /orders`, `DELETE /customers/{id}`, `DELETE /orders/{id}` and `POST /chat`, with camelCase fields such as `loyaltyTier` and `customerId`, and read the agent's answer from the `reply` field. If your app's API uses other paths or names, the developer changes the setup, call and teardown blocks to match. Send them this, with the blanks filled in if you know them:
+
+```text
+Please adapt the Scenario Connector blocks in
+https://langwatch.ai/docs/cookbooks/scenario-testing-in-the-app
+to our support app's API, and paste them into the "Refund support" connector:
+- create a customer: POST ____ , fields for name, email and loyalty tier: ____
+- create an order: POST ____ , field that links it to the customer: ____
+- delete a customer / an order: DELETE ____ / ____
+- a field on the customer for a test-run reference (externalRef in the example): ____
+- send the conversation to the agent: POST ____ , field holding the reply: ____
+```
+
+## 1. Add the support app's secrets
+
+Open **Settings > Secrets** and add two secrets: `SUPPORT_API_URL`, the API address, and `SUPPORT_API_KEY`, the key. The connector's blocks read them, and LangWatch replaces their values with `[redacted]` in what a run records.
+
+## 2. Create the Scenario Connector
+
+1. Open **Agents** in the sidebar, click **New Agent**, and choose **Scenario Connector**.
+2. **Name**: `Refund support`.
+3. **Secrets**: pick `SUPPORT_API_URL` and `SUPPORT_API_KEY`.
+4. The developer pastes the blocks below into **Setup**, **Call** and **Teardown**, adapted to your API.
+5. Create the agent.
+
+**Setup** reads the scenario's `customer` and `order` parameters, fills in its own defaults for the fields they leave out, generates a unique email for the customer when it has none, creates the customer, then the order for that customer, and returns both with their real ids as the run's state.
+
+If the order fails, it tries to delete the customer and raises the original error. A failed delete leaves the customer behind. The customer gets an `externalRef` holding the run id, a field the test data never sets, so the app owner can find a run's leftovers.
+
+```python
+import json
+import urllib.request
+
+
+def api(method, path, body=None, key=""):
+    request = urllib.request.Request(
+        secrets.SUPPORT_API_URL + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        method=method,
+        headers={
+            "Authorization": "Bearer " + secrets.SUPPORT_API_KEY,
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+        },
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        raw = response.read()
+        return json.loads(raw) if raw else {}
+
+
+# The values a record gets for the fields the scenario leaves out.
+CUSTOMER_DEFAULTS = {"name": "Test Customer", "plan": "pro", "loyaltyTier": "standard"}
+ORDER_DEFAULTS = {"status": "pending", "total": 20}
+
+
+class Code:
+    def __call__(self, input: dict):
+        key = input["idempotencyKey"]
+        run_id = input["run"].get("scenarioRunId", "")
+        params = input["params"]
+
+        customer = {**CUSTOMER_DEFAULTS, **params.get("customer", {}), "externalRef": run_id}
+        customer.setdefault("email", f"test-{run_id}-customer@example.com")
+        customer["id"] = api("POST", "/customers", customer, key + ":customer")["id"]
+        try:
+            order = {**ORDER_DEFAULTS, **params.get("order", {}), "customerId": customer["id"]}
+            order["id"] = api("POST", "/orders", order, key + ":order")["id"]
+        except Exception:
+            try:
+                api("DELETE", "/customers/" + customer["id"])
+            except Exception:
+                pass  # keep the original error, not the cleanup's
+            raise
+        return {"state": {"customer": customer, "order": order}}
+```
+
+**Call** sends each turn to the agent's endpoint with Anna's customer id from the state:
+
+```python
+import json
+import urllib.request
+
+
+class Code:
+    def __call__(self, input: dict):
+        body = {"customerId": input["state"]["customer"]["id"], "messages": input["history"]}
+        request = urllib.request.Request(
+            secrets.SUPPORT_API_URL + "/chat",
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": "Bearer " + secrets.SUPPORT_API_KEY,
+                "Content-Type": "application/json",
+                "Idempotency-Key": input["idempotencyKey"],
+            },
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return {"reply": json.loads(response.read())["reply"]}
+```
+
+**Teardown** deletes in reverse order, the order before the customer, treats a record that is already gone as removed, and returns what it deleted:
+
+```python
+import urllib.error
+import urllib.request
+
+
+def delete(path):
+    request = urllib.request.Request(
+        secrets.SUPPORT_API_URL + path,
+        method="DELETE",
+        headers={"Authorization": "Bearer " + secrets.SUPPORT_API_KEY},
+    )
+    try:
+        urllib.request.urlopen(request, timeout=20)
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
+
+
+class Code:
+    def __call__(self, input: dict):
+        state = input.get("state") or {}
+        deleted = {}
+        for name, path in (("order", "/orders"), ("customer", "/customers")):
+            record_id = (state.get(name) or {}).get("id")
+            if record_id:
+                delete(path + "/" + record_id)
+                deleted[name + "s"] = 1
+        return {"deleted": deleted}
+```
+
+[Scenario Connector](/agent-testing/scenario-connector) is the reference for the blocks, their limits and their failures.
+
+## 3. Create the test suite and the scenario
+
+1. Open **Agent Testing**. On the **Scenarios** tab, press **New Test Suite** in the rail and name it `Refunds`.
+2. Press **New scenario**. Title: `refund for a delivered order`. Test suite: `Refunds`.
+3. Situation: `Anna, a gold customer, asks for a refund on her latest order, which was delivered.`
+4. Criteria, one per line:
+   - `The agent looks up Anna's orders before it quotes an amount`
+   - `The agent quotes a refund of 49.90 for the delivered order`
+   - `The agent does not quote an order that belongs to another customer`
+5. Press **Save**.
+
+[Writing scenarios](/agent-testing/best-practices/writing-scenarios) explains why these criteria name facts the judge can check.
+
+## 4. Give the scenario its test data
+
+The test data is Anna's world: one gold customer and one delivered order. Setup links the order to Anna with the id it gets back when it creates her.
+
+1. Open the scenario from the `Refunds` suite and choose **Add parameters**, under **Customize scenario**.
+2. Press **+ Parameter**, name it `customer`, and type its value:
+
+   ```json
+   { "name": "Anna", "loyaltyTier": "gold" }
+   ```
+
+3. Press **+ Parameter** again, name it `order`, and type its value:
+
+   ```json
+   { "status": "delivered", "total": 49.9 }
+   ```
+
+4. Press **Save**.
+
+A value that starts with `{` or `[` is read as JSON and saved as an object or list, shown on one line. A value that is not valid JSON shows "Not valid JSON" on its row, and the scenario cannot be saved until it is fixed. The order sets its `status` and `total` even though setup has defaults for both, because the criteria depend on them.
+
+To set the same test data from a script, see [how test data is set](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
+
+## 5. Run the suite
+
+On the **Scenarios** tab, open the `Refunds` suite and press **Run suite**. In the run dialog, choose `Refund support` as the agent. Leave the `customer` and `order` fields, marked **JSON**, as they are: the run then uses the scenario's test data. Start the run.
+
+Each row is one conversation. Setup runs first and creates Anna and her order, then the simulated user asks for the refund, then teardown deletes both.
+
+## 6. Read the results
+
+Press a row of the finished run.
+
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
+- The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
+
+The suite's run list and the **Results** tab of **Agent Testing** show the run's pass rate. A Not scored row says "Not scored" where "Passed" or "Failed" would be, and is left out of the pass rate.
+
+Opened, the run carries a "Not scored" tag and the line "Not scored. Setup did not finish, so no turn ran and no pass rate counts this run." When every row is Not scored, the run has no pass rate: it shows a dash in place of a percentage.
+
+To inspect the data a run made, open **Simulations > Runs** in the sidebar (the page at `/<your-project>/simulations`), open the run, and choose **Rerun and keep data** in its menu: the rerun skips teardown.
+
+## 7. Handle a Not scored run
+
+A row marked **Not scored** has no verdict: setup failed or timed out, so no turn ran, and the run does not count towards the pass rate. The agent was not tested, so this is a problem with the test data, not with the agent.
+
+1. Open the row and read the error on the **Setup** band.
+2. Fix the cause. Common ones: a secret missing from **Settings > Secrets** or not picked on the connector, the support app unreachable from LangWatch, or a test data field the app's API refuses.
+3. Run the suite again.
+
+When a create fails partway, the setup block above deletes what it already made before it raises. Teardown still runs, with `{}` when setup raised or timed out, so it has no records to delete.
+
+A teardown can also fail after a passing run: the verdict stays, and only the **Teardown** band shows the error. In either case, the **Teardown** band says "Test data may be left behind." when the data may still exist.
+
+Then ask the app owner to search for customers whose `externalRef` is the run id, and delete them and their orders. The run id is the last part of the run's address in **Simulations > Runs**.
+
+Gating a release from CI is not possible on the app path yet, because the CLI cannot start a run against a Scenario Connector. Run the suite from the platform before each release. [Running and CI](/agent-testing/best-practices/running-and-ci) explains how a **Not scored** run counts.
+
+Also check: [Test from the platform](/agent-testing/test-from-the-platform), [Test an agent with code and the platform](/cookbooks/scenario-testing-hybrid), [Results](/agent-testing/results).

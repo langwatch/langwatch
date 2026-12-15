@@ -5,6 +5,7 @@ import type {
   FoldStateRead,
 } from "@langwatch/eventing";
 
+import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST } from "./evaluation-analytics-fold.projection.ts";
 import {
   type EvaluationAnalyticsData,
@@ -26,8 +27,13 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
   static create(input: {
     analytics: EvaluationAnalyticsFoldWrites;
     defaultRetentionDays: () => number;
+    erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">;
   }): EvaluationAnalyticsStore {
-    return new EvaluationAnalyticsStore(input.analytics, input.defaultRetentionDays);
+    return new EvaluationAnalyticsStore(
+      input.analytics,
+      input.defaultRetentionDays,
+      input.erasedTraces,
+    );
   }
 
   private readonly rowProjection = EvaluationAnalyticsRowProjection.create();
@@ -35,16 +41,26 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
   private constructor(
     private readonly analytics: EvaluationAnalyticsFoldWrites,
     private readonly defaultRetentionDays: () => number,
+    private readonly erasedTraces: Pick<EvaluationErasedTraceService, "withoutErased">,
   ) {}
 
-  async store(state: EvaluationAnalyticsData, context: ProjectionStoreContext): Promise<void> {
+  /**
+   * A fold still queued when its trace was erased stores no row (ADR-217 §9), and answers the state
+   * without the verdict and its label, which is what the cache in front keeps.
+   */
+  async store(
+    state: EvaluationAnalyticsData,
+    context: ProjectionStoreContext,
+  ): Promise<EvaluationAnalyticsData> {
+    const [kept] = await this.keptEntries([{ state, context }]);
+    if (!kept) return { ...state, label: null, score: null, passed: null };
     const entry = this.toRow(state, context);
-    if (!entry) return;
     await this.analytics.upsertEvaluationAnalytics({
       row: entry.row,
       retentionDays: entry.retentionDays,
       appliedEventIds: entry.appliedEventIds,
     });
+    return state;
   }
 
   async storeBatch(
@@ -53,10 +69,8 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
       context: ProjectionStoreContext;
     }[],
   ): Promise<void> {
-    const batchRows = entries
-      .map(({ state, context }) => this.toRow(state, context))
-      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
+    const kept = await this.keptEntries(entries);
+    const batchRows = kept.map(({ state, context }) => this.toRow(state, context));
     if (batchRows.length === 0) return;
 
     await this.analytics.upsertEvaluationAnalyticsBatch(
@@ -68,6 +82,15 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
     );
   }
 
+  private keptEntries(
+    entries: readonly { state: EvaluationAnalyticsData; context: ProjectionStoreContext }[],
+  ): Promise<{ state: EvaluationAnalyticsData; context: ProjectionStoreContext }[]> {
+    return this.erasedTraces.withoutErased(entries, ({ state, context }) => ({
+      tenantId: String(context.tenantId),
+      traceId: state.traceId,
+    }));
+  }
+
   private toRow(
     state: EvaluationAnalyticsData,
     context: ProjectionStoreContext,
@@ -75,7 +98,7 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
     row: EvaluationAnalyticsRow;
     retentionDays: number;
     appliedEventIds: string[];
-  } | null {
+  } {
     // ALWAYS writes; gate removed because evaluationId stamped from aggregateId always.
     const stateWithId: EvaluationAnalyticsData = state.evaluationId
       ? state

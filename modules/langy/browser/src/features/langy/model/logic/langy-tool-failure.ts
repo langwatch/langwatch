@@ -168,7 +168,7 @@ const ACCESS_DENIAL_CODES = new Set([
   "api_key_scope_violation",
   "permission_denied",
   "project_permission_denied",
-  // From the governance CLI client; a body-less 403 becomes "unauthorized" in codeForStatus.
+  // The platform's own 403, and codeForStatus's reading of a body-less one.
   "forbidden",
 ]);
 

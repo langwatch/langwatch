@@ -85,7 +85,15 @@ describe("the Dashboards library", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
 
-      expect(headers.slice(0, 5)).toEqual(["Name", "Product", "Shared with", "Owner", "Updated"]);
+      // The star column leads (dashboards-v4 item 4); its name is hidden text.
+      expect(headers.slice(0, 6)).toEqual([
+        "In the sidebar",
+        "Name",
+        "Product",
+        "Shared with",
+        "Owner",
+        "Updated",
+      ]);
       expect(boardNames()).toEqual(["Agent spend", "Shop board", "Key spend"]);
       expect(rowOf(screen.getByRole("link", { name: "Key spend" }))).toHaveTextContent("Gateway");
       expect(screen.getByText("Checkout health at a glance")).toBeVisible();

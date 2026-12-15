@@ -270,6 +270,36 @@ describe.skipIf(!databaseUrl)("given nurturing's trace-day rows in Postgres", ()
         repository.forSource("spans").getWithApplied?.(failed.key, failed.context),
       ).resolves.toMatchObject({ state: { lastTraceAt: at, lastFailedTraceAt: null } });
     });
+
+    /** @scenario "A trace whose id holds a NUL byte is still counted" */
+    it("writes each row of a trace whose id holds a NUL byte, its ids stored without it", async () => {
+      const failed = failuresRowOf("2026-12-09");
+      const traceId = "trace\u0000nul";
+      const spanToken = `${otherProjectId}:${traceId}:span-1`;
+      const failedToken = `${otherProjectId}:trace_failed:${traceId}`;
+      const spans = { ...failed.state, traceCount: 1, errorCount: 0, lastTraceAt: NOON };
+      const failures = repository.forSource("failures");
+
+      await repository
+        .forSource("spans")
+        .store(
+          { ...spans, lastFailedTraceAt: null },
+          { ...failed.context, appliedEventIds: [spanToken] },
+        );
+      await failures.store(failed.state, { ...failed.context, appliedEventIds: [failedToken] });
+      await failures.store(failed.state, { ...failed.context, appliedEventIds: [failedToken] });
+
+      await expect(
+        repository.forSource("spans").getWithApplied?.(failed.key, failed.context),
+      ).resolves.toMatchObject({
+        state: { traceCount: 1 },
+        appliedEventIds: [spanToken.replaceAll("\u0000", "")],
+      });
+      await expect(failures.getWithApplied?.(failed.key, failed.context)).resolves.toMatchObject({
+        state: { errorCount: 1 },
+        appliedEventIds: [failedToken.replaceAll("\u0000", "")],
+      });
+    });
   });
 
   describe("when a project traces before nurturing copied its placement", () => {

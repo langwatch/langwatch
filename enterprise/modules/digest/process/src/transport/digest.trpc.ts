@@ -22,11 +22,6 @@ const OWN_PREFERENCE = "operates on the session user's own opt-out, so no tenant
 
 export const digestTrpcTransport: TrpcRouterDeclaration<DigestApi, typeof digestTrpc> =
   defineTrpcRouter(DigestApi, digestTrpc)
-    .procedure("setArmed")
-    .withMiddlewareContext(operatorContext)
-    .withPermission("ops:manage", STAFF)
-    .handle(({ app, input }, operator) => app.setArmed({ ...input, operator }))
-
     .procedure("sendTest")
     .withMiddlewareContext(operatorContext)
     .withPermission("ops:manage", STAFF)

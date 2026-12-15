@@ -134,6 +134,9 @@ export abstract class OrganizationHostApi {
    */
   abstract hasEmailProvider(): boolean;
 
+  /** Auth's Turnstile site key where invitations ask a human check (ADR-211); else null. */
+  abstract turnstileSiteKey(): string | null;
+
   /** Whether a feature flag is on. Fail-closed while it is still arriving. */
   abstract isFeatureEnabled(flag: ReleaseFlagToken): boolean;
 

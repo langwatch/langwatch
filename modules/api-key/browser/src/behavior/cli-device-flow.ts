@@ -16,6 +16,7 @@ import type {
 type LookupBody = {
   user_code: string;
   status: string;
+  created_at: number;
   expires_at: number;
   credential_type: "device_session" | "project_api_key";
   /** Absent from deployments that predate `--management`. */
@@ -24,6 +25,9 @@ type LookupBody = {
   client?: string | null;
   /** Absent from deployments and CLIs that predate multi-organization logins. */
   multi_organization?: boolean;
+  /** Absent from deployments that predate showing where a request came from. */
+  requester_address?: string | null;
+  requester_country?: string | null;
 };
 
 type ApproveBody = { organizations?: CliReachedOrganization[] };
@@ -70,6 +74,9 @@ export async function lookupCliDeviceCode(userCode: string): Promise<CliDeviceCo
     management: body.management === true,
     client: knownClientOf(body.client),
     multiOrganization: body.multi_organization === true,
+    createdAt: body.created_at,
+    requesterAddress: body.requester_address ?? null,
+    requesterCountry: body.requester_country ?? null,
   };
 }
 

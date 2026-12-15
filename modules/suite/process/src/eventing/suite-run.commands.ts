@@ -1,8 +1,10 @@
 import { defineCommand } from "@langwatch/eventing";
 import {
+  suiteRunCancelRequestedEventDataSchema,
   suiteRunItemCompletedEventDataSchema,
   suiteRunItemRegradedEventDataSchema,
   suiteRunItemStartedEventDataSchema,
+  suiteRunItemTeardownRecordedEventDataSchema,
   suiteRunStartedEventDataSchema,
 } from "@langwatch/suite-contract";
 
@@ -79,4 +81,33 @@ export const CompleteSuiteRunItemCommand = defineCommand({
     "payload.status": d.status,
   }),
   makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemCompleted`,
+});
+
+/** An item's teardown reported; one per item, so a repeated report records nothing twice. */
+export const RecordSuiteRunItemTeardownCommand = defineCommand({
+  commandType: "lw.suite_run.record_item_teardown",
+  eventType: "lw.suite_run.item_teardown_recorded",
+  eventVersion: "2026-12-09",
+  aggregateType: "suite_run",
+  schema: suiteRunItemTeardownRecordedEventDataSchema,
+  aggregateId: (d) => d.batchRunId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemTeardownRecorded`,
+  spanAttributes: (d) => ({
+    "payload.batchRun.id": d.batchRunId,
+    "payload.scenarioRun.id": d.scenarioRunId,
+  }),
+  makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:${d.scenarioRunId}:itemTeardownRecorded`,
+});
+
+/** The suite run was stopped; one per suite run, so a repeated stop records nothing twice. */
+export const CancelSuiteRunCommand = defineCommand({
+  commandType: "lw.suite_run.cancel",
+  eventType: "lw.suite_run.cancel_requested",
+  eventVersion: "2026-12-10",
+  aggregateType: "suite_run",
+  schema: suiteRunCancelRequestedEventDataSchema,
+  aggregateId: (d) => d.batchRunId,
+  idempotencyKey: (d) => `${d.tenantId}:${d.batchRunId}:cancelRequested`,
+  spanAttributes: (d) => ({ "payload.batchRun.id": d.batchRunId }),
+  makeJobId: (d) => `${d.tenantId}:${d.batchRunId}:cancelRequested`,
 });

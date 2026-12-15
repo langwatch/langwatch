@@ -26,24 +26,30 @@ const LIMITS = {
   sidebar: { min: SIDEBAR_MIN_WIDTH },
 } as const;
 
+/** The page room a panel must leave free; beside a companion dialog it is the dialog's minimum. */
+export interface LangyPanelRoom {
+  roomLeftPx?: number;
+}
+
 /**
- * The widest the panel may be (whatever the window can show, less its edge gutter), the
- * narrowest that keeps the composer usable, and the default, all for one viewport. A viewport
- * not yet measured (<= 0) caps at the default so the bound stays finite.
+ * The widest the panel may be (whatever the window can show, less `roomLeftPx`, by default its
+ * edge gutter), the narrowest that keeps the composer usable, and the default, all for one
+ * viewport. A viewport not yet measured (<= 0) caps at the default so the bound stays finite.
  */
 export function resolvePanelWidthBounds({
   placement,
   viewportWidth,
+  roomLeftPx = FLOATING_PANEL_VIEWPORT_GUTTER,
 }: {
   placement: LangyResizablePlacement;
   viewportWidth: number;
-}): LangyPanelWidthBounds {
+} & LangyPanelRoom): LangyPanelWidthBounds {
   const measured = viewportWidth > 0;
   const fitsViewport = measured ? viewportWidth - FLOATING_PANEL_VIEWPORT_GUTTER : Infinity;
   const min = Math.min(LIMITS[placement].min, fitsViewport);
   const preferred =
     placement === "floating" ? resolveFloatingPanelWidth(viewportWidth) : SIDEBAR_PANEL_WIDTH;
-  const max = Math.floor(Math.max(min, measured ? fitsViewport : preferred));
+  const max = Math.floor(Math.max(min, measured ? viewportWidth - roomLeftPx : preferred));
   return { min, max, default: Math.round(Math.min(max, Math.max(min, preferred))) };
 }
 
@@ -53,12 +59,13 @@ export function clampPanelWidth({
   placement,
   viewportWidth,
   width,
+  roomLeftPx,
 }: {
   placement: LangyResizablePlacement;
   viewportWidth: number;
   width: number;
-}): number {
-  const { min, max } = resolvePanelWidthBounds({ placement, viewportWidth });
+} & LangyPanelRoom): number {
+  const { min, max } = resolvePanelWidthBounds({ placement, viewportWidth, roomLeftPx });
   return Math.min(max, Math.max(min, Math.round(width)));
 }
 
@@ -67,13 +74,16 @@ export function resolvePanelWidth({
   placement,
   viewportWidth,
   stored,
+  roomLeftPx,
 }: {
   placement: LangyResizablePlacement;
   viewportWidth: number;
   stored: number | undefined;
-}): number {
-  if (stored === undefined) return resolvePanelWidthBounds({ placement, viewportWidth }).default;
-  return clampPanelWidth({ placement, viewportWidth, width: stored });
+} & LangyPanelRoom): number {
+  if (stored === undefined) {
+    return resolvePanelWidthBounds({ placement, viewportWidth, roomLeftPx }).default;
+  }
+  return clampPanelWidth({ placement, viewportWidth, width: stored, roomLeftPx });
 }
 
 /** Whatever the storage held, reduced to the widths that are usable numbers. */

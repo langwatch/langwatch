@@ -1,7 +1,7 @@
 ---
 title: Check the World, Not the Words
 sidebarTitle: Check the world
-keywords: langwatch, agent testing, state of world, side effects, seed data, test data, fixtures, run parameters, connected agent, tool span, evaluator, exact match, refund, booking
+keywords: langwatch, agent testing, state of world, side effects, seed data, test data, run parameters, connected agent, tool span, evaluator, exact match, refund, booking
 description: Test an agent that changes data by what changed, not by what it says it did. Parameters describe the case, the first turn builds it, and a state_of_world span shows the judge the result.
 ---
 
@@ -52,7 +52,7 @@ async def support_agent(
     ...
 ```
 
-Write parameters as readable facts about the case: a tier, a count, an amount. Prefer these to an opaque fixture id or a database dump. The person who reads the run should understand the case from the parameter values alone.
+Write parameters as readable facts about the case: a tier, a count, an amount. Prefer these to an opaque record id or a database dump. The person who reads the run should understand the case from the parameter values alone.
 
 ## Level 2: seed the world, report its state
 

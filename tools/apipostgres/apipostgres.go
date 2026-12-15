@@ -17,6 +17,11 @@ import (
 // suites read the stores through api-live.fixture.ts, which also needs Redis and ClickHouse.
 const DatabaseVariable = "process.env.LANGWATCH_TEST_DATABASE_URL"
 
+// LiveAdmitted names the live api suites the package suites job runs too: the job stands up all
+// three stores, and each one named here was seen passing there. Any other live suite keeps its
+// own lane until it is proven and named.
+var LiveAdmitted = []string{"staff-access-lease-live.integration.test.ts"}
+
 // suffix names the files that may reach a datastore (testing-rules.md, section 4).
 const suffix = ".integration.test.ts"
 
@@ -26,7 +31,8 @@ type Suite struct {
 	Passed int
 }
 
-// Select answers, sorted, the integration suites in dir that read the test database themselves.
+// Select answers, sorted, the integration suites in dir that read the test database themselves,
+// and the live suites admitted by name.
 func Select(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -41,7 +47,7 @@ func Select(dir string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if strings.Contains(string(body), DatabaseVariable) {
+		if strings.Contains(string(body), DatabaseVariable) || slices.Contains(LiveAdmitted, entry.Name()) {
 			picked = append(picked, entry.Name())
 		}
 	}

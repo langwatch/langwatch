@@ -6,6 +6,8 @@
 
 import prompts from "prompts";
 
+import { isLangWatchHandledError } from "@/internal/api/errors";
+
 import { lwTag } from "./brand";
 import { GovernanceCliError } from "./cli-api";
 import type { GovernanceConfig } from "./config";
@@ -13,15 +15,19 @@ import { isLoggedIn } from "./config";
 import { runDeviceFlowLogin } from "./login-flow";
 
 /**
- * Why direct-OTLP setup failed: `expired_session` (a fresh login fixes it), `tool_disabled`
- * (the org admin turned both paths off — no login helps, the user needs their admin), or
- * `other` (control plane unreachable, no personal workspace yet, mint refused).
+ * Why direct-OTLP setup failed: `expired_session` (a fresh login fixes it, as after an ended
+ * membership), `tool_disabled` (both paths turned off: the user needs their admin), or `other`
+ * (control plane unreachable, no personal workspace yet, mint refused).
  */
 export type IngestionSetupFailureKind = "expired_session" | "tool_disabled" | "other";
 
 export function classifyIngestionSetupError(err: unknown): IngestionSetupFailureKind {
+  // The seat is gone, so this login is over: signing in again is the way on (tasks#1132).
+  if (isLangWatchHandledError(err) && err.code === "membership_ended") return "expired_session";
   if (!(err instanceof GovernanceCliError)) return "other";
   if (err.code === "tool_disabled") return "tool_disabled";
+  // Any other 403 is missing access: a fresh login cannot grant it (tasks#1132).
+  if (err.status === 403) return "other";
   if (err.status === 401) return "expired_session";
   if (err.code === "unauthorized" || err.code === "not_logged_in") {
     return "expired_session";

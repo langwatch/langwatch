@@ -172,7 +172,7 @@ describe("useProviderFormSubmit()", () => {
           error: {
             code: "model_provider_invalid",
             httpStatus: 400,
-            meta: { reason: "endpoint_not_allowed", refusal: "cloud_internal_domain" },
+            meta: { reason: "endpoint_not_allowed" },
           },
         },
       });

@@ -13,6 +13,8 @@ export type StoredGatewayConnectUpstream = Readonly<{
 export abstract class GatewayConnectUpstreamRepository {
   /** The organization's slot, or an empty list where it has none. */
   abstract findForOrganization(organizationId: string): Promise<StoredGatewayConnectUpstream[]>;
+  /** Whether the organization has a slot, without reading its token. */
+  abstract existsForOrganization(organizationId: string): Promise<boolean>;
   /** Replaces the organization's slot whole. */
   abstract save(slot: StoredGatewayConnectUpstream): Promise<void>;
   /** Drops the organization's slot. Safe to repeat. */

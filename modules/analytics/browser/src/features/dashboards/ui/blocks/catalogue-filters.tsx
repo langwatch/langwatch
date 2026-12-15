@@ -4,18 +4,17 @@
  * picked chip again clears it. The ask bar is the one search box; the finder has none of its own.
  */
 
-import { Button, HStack, Text } from "@langwatch/design-system/primitives";
-import { Activity, BadgeCheck, DollarSign, type LucideIcon, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
-
 import {
   AGENT_KIND_CHIP_LABELS,
   AGENT_KINDS,
   type AgentKind,
-  TRUNKS,
   type Trunk,
-} from "../../catalogue/index.ts";
-import type { TrunkCounts } from "../../model/catalogue-filter.ts";
+  type TrunkCounts,
+  TRUNKS,
+} from "@langwatch/analytics-catalogue";
+import { Button, HStack, Text } from "@langwatch/design-system/primitives";
+import { Activity, BadgeCheck, DollarSign, type LucideIcon, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
 
 /** One design-system palette per trunk: its chip, its icon and its section headings. */
 export const TRUNK_PALETTES: Readonly<Record<Trunk, string>> = {

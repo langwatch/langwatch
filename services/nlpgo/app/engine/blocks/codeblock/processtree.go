@@ -2,6 +2,7 @@ package codeblock
 
 import (
 	"os/exec"
+	"strings"
 	"sync"
 )
 
@@ -25,6 +26,14 @@ type runScope struct {
 	dir   string
 	// strays: teardown also claims what PID 1 adopted; see runTeardown.
 	strays bool
+	// argv is the interpreter's command line as /proc shows it, which a fork
+	// that never exec'd keeps; see commandLine.
+	argv string
+}
+
+// commandLine is args as /proc/<pid>/cmdline reads: each one NUL-terminated.
+func commandLine(args []string) string {
+	return strings.Join(args, "\x00") + "\x00"
 }
 
 // runTeardown is how runs are kept from outliving themselves, decided once in

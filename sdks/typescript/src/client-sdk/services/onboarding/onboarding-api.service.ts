@@ -35,6 +35,8 @@ export class OnboardingApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "OnboardingApiError";
@@ -93,7 +95,7 @@ export class OnboardingApiService {
         options: { status: response.status },
       });
       throwIfHandledError({ operation, error: parsed, status: response.status, message });
-      throw new OnboardingApiError(message, operation, parsed);
+      throw new OnboardingApiError(message, operation, parsed, response.status);
     }
 
     return (await response.json()) as T;

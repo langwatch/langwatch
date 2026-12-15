@@ -50,6 +50,13 @@ Feature: HTTP agent credentials on read and write
     And a failure with no known code keeps the title "The test request failed"
 
   @unit
+  Scenario: An HTTP agent test the server refused for an unconfirmed email reads in words
+    Given the server refuses an HTTP agent test with the email_confirmation_required error
+    When the test panel shows the failure
+    Then its title is "Confirm your email address to continue" with the Settings > Security pointer
+    And the raw code is not shown
+
+  @unit
   Scenario: An HTTP agent test whose reply misses the output path points at the output path
     Given an HTTP agent test where the agent replied but the output path matched nothing
     When the test panel shows the failure

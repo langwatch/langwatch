@@ -121,7 +121,7 @@ async function appOver({
   await memory.lwqlAccessModelAnswer.recordAnswer({ origin: TARGET_ORIGIN, answer: "provisioned" });
   if (routedAnswer) {
     await memory.lwqlAccessModelAnswer.recordAnswer({
-      origin: `private:${ROUTED_ORIGIN}:${ROUTED}`,
+      origin: `private:${ROUTED_ORIGIN}:${ROUTED}:postgres`,
       answer: routedAnswer,
     });
   }

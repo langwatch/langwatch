@@ -24,6 +24,7 @@ import type {
   ModelProviderLegacyColumnsUpdate,
   ModelProviderLineage,
   ModelProviderRepository,
+  ModelProviderWithKeyState,
 } from "../model-provider.repository.ts";
 
 type Database = Pick<
@@ -214,6 +215,20 @@ export class PrismaModelProviderRepository implements ModelProviderRepository {
       orderBy: { createdAt: "asc" },
     });
     return rows.map((row) => PrismaModelProviderRepository.toModelProvider(row, this.credentials));
+  }
+
+  async findWithKeyStateForOrganization(
+    organizationId: string,
+  ): Promise<ModelProviderWithKeyState[]> {
+    const rows = await this.database.modelProvider.findMany({
+      where: { organizationId },
+      include: { scopes: true },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((row) => ({
+      provider: PrismaModelProviderRepository.toModelProvider(row, this.credentials),
+      keyState: this.credentials.decode(row.customKeys).state,
+    }));
   }
 
   async create(input: ModelProvider, lineage: ModelProviderLineage): Promise<ModelProvider> {

@@ -87,7 +87,12 @@ interface LangWatchQLViewJoin {
    */
   readonly on: string;
   /** Join kind. `INNER` when absent. */
-  readonly kind?: "INNER" | "LEFT";
+  readonly kind?: "INNER" | "LEFT" | "ASOF LEFT";
+  /**
+   * A derived relation over {@link table} joined in its place, reading only {@link sourceColumns}.
+   * Given a floored twin's bound, it may read only what primary rows from it join to (ADR-005).
+   */
+  readonly select?: (table: string, floor?: string) => string;
   /**
    * Columns of {@link table} the view reads, granted on that table. Must
    * include every column {@link on} and the joined expressions read.

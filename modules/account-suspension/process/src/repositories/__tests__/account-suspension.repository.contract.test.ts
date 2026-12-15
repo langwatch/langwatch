@@ -238,6 +238,8 @@ function contract({ name, make }: { name: string; make: () => AccountSuspensionR
       await repository.finishLift({ id: later, attemptId: "attempt_behind" });
 
       expect((await repository.findNewest({ userId: skewedUser }))[0]?.id).toBe(later);
+      const history = await repository.findForUser({ userId: skewedUser });
+      expect(history.map((row) => row.id)).toEqual([later, earlier]);
       const next = `suspension_crashed_${run}`;
       await repository.createOpen({ ...base, id: next, suspendedAt: AT });
       const quietSince = AT.add({ minutes: 3 }).subtract({ minutes: 2 });

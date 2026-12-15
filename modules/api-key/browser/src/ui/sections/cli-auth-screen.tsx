@@ -44,6 +44,7 @@ import {
   type CliDeviceClient,
 } from "../../model/api-key-host.ts";
 import type { CliAuthProjectOption, CliAuthTeamOption } from "../../model/cli-auth-projects.ts";
+import { DeviceRequesterNotice } from "../blocks/device-requester-notice.tsx";
 import {
   PermissionCategoryList,
   PermissionCounter,
@@ -82,6 +83,26 @@ type ActionState =
  */
 function userCodeOf(reading: ApiKeyRouteReading): string {
   return reading.query.user_code ?? "";
+}
+
+function RequesterNoticeFor({
+  lookup,
+  isApprovalReady,
+  client,
+}: {
+  lookup: DeviceCodeLookupState;
+  isApprovalReady: boolean;
+  client: CliDeviceClient | null;
+}) {
+  if (!isApprovalReady || lookup.kind !== "ready") return null;
+  return (
+    <DeviceRequesterNotice
+      address={lookup.requesterAddress}
+      country={lookup.requesterCountry}
+      createdAt={lookup.createdAt}
+      client={client}
+    />
+  );
 }
 
 function expiryTextFor(lookup: DeviceCodeLookupState): string | null {
@@ -585,6 +606,8 @@ export default function CliAuthScreen() {
     <CliAuthContainer {...screenHeadingFor({ requiresProject, client })}>
       <VStack align="stretch" gap={6}>
         <LookupStatus userCode={userCode} lookup={lookup} />
+
+        <RequesterNoticeFor lookup={lookup} isApprovalReady={isApprovalReady} client={client} />
 
         {isApprovalReady && !isCodeConfirmed && (
           <CodeConfirmation

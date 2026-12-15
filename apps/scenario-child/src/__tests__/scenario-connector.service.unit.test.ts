@@ -28,7 +28,6 @@ const config: ConnectorAgentData = {
   setup: block,
   teardown: block,
   secrets: { SHOP_ADMIN_KEY: "shop-admin-key-value" },
-  rows: [{ persona: "gold" }, { persona: "basic" }],
   timeoutMs: 60_000,
 };
 
@@ -88,8 +87,8 @@ describe("connectorRunThreadId", () => {
 
 describe("ScenarioConnectorService", () => {
   describe("when setup, a call and teardown run", () => {
-    /** @scenario "Every connector block gets the run, the parameters, the fixture rows and its idempotency key" */
-    it("sends each block the run, the parameters, the rows and its own key", async () => {
+    /** @scenario "Every connector block gets the run, the parameters and its idempotency key" */
+    it("sends each block the run, the parameters and its own key", async () => {
       const { connector, hooks, posts } = connectorWith(
         {},
         { setup: { state: { accountId: "acc_1" } } },
@@ -104,14 +103,12 @@ describe("ScenarioConnectorService", () => {
           run,
           idempotencyKey: "run_1:att_1:setup",
           params: { persona: "gold" },
-          rows: config.rows,
         },
         {
           kind: "call",
           run,
           idempotencyKey: "run_1:att_1:call:0",
           params: { persona: "gold" },
-          rows: config.rows,
           state: { accountId: "acc_1" },
           message: "hello",
           history: turn.history,
@@ -121,10 +118,32 @@ describe("ScenarioConnectorService", () => {
           run,
           idempotencyKey: "run_1:att_1:teardown",
           params: { persona: "gold" },
-          rows: config.rows,
           state: { accountId: "acc_1" },
         },
       ]);
+    });
+
+    /** @scenario "Object and list values reach every connector block as params, unchanged" */
+    it("sends each block the run's object and list values as params", async () => {
+      const values = { customers: [{ name: "Anna" }], ids: [1, 2] };
+      const { channel, posts } = fakeChannel();
+      const connector = ScenarioConnectorService.create({
+        config,
+        channel,
+        projectApiKey: "sk-lw-run-key-value",
+        parameters: values,
+        run: { scenarioRunId: "run_1", scenarioName: "Refund", batchRunId: "batch_1" },
+        attemptId: "att_1",
+      });
+      const hooks = ScenarioRunHooksService.create({
+        caller: connector,
+        declared: connector.declared,
+      });
+
+      await hooks.around(() => connector.callTurn(turn));
+
+      expect(posts.map(({ kind }) => kind)).toEqual(["setup", "call", "teardown"]);
+      for (const { input } of posts) expect(input.params).toEqual(values);
     });
 
     /** @scenario "Each call turn of a connector run gets its own idempotency key" */
@@ -596,12 +615,11 @@ describe("ScenarioConnectorService", () => {
   describe("when the connector carries a refusal", () => {
     /**
      * @scenario "A connector agent that names a missing secret fails setup before any block runs"
-     * @scenario "A connector agent whose fixtures are over 64 KiB fails setup before any block runs"
      * @scenario "A refused connector records its teardown as not run"
      */
     it.each([
       "The connector names project secrets that do not exist: GONE_KEY.",
-      "The connector's fixtures dataset is over the 64 KiB a block may receive.",
+      "The connector names 51 secrets; at most 50 may be named.",
     ])("records setup failed with %j and never calls the code runner", async (refusal) => {
       const { connector, hooks, posts } = connectorWith({ refusal, secrets: {} });
 
@@ -613,7 +631,7 @@ describe("ScenarioConnectorService", () => {
       expect(recorded.teardown?.error).not.toContain(refusal);
     });
 
-    /** @scenario "Without the release flag a connector agent runs no block and is not scored" */
+    /** @scenario "With the release flag switched off a connector agent runs no block and is not scored" */
     it("records the release refusal as a failed setup even without a setup block", async () => {
       const refusal = "Connector steps are not released for this project yet.";
       const { connector, hooks, posts } = connectorWith({

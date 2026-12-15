@@ -82,6 +82,9 @@ export class LangyUnattendedTurnService {
         countTurn: input.isExemptFromRateLimit
           ? async () => {}
           : () => bounds.assertUnattendedTurnWithinBounds({ projectId: project.id }),
+        ...(input.heldKeyMinRemainingMs
+          ? { heldKeyMinRemainingMs: input.heldKeyMinRemainingMs }
+          : {}),
       },
     });
   }

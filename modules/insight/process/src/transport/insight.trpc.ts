@@ -40,6 +40,7 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
 
     // Each run is a Langy turn paid for in LLM calls, so turning one on also asks langy:create.
     .procedure("configureBoardDailyRun")
+    .spends()
     .refusedOnAggregate()
     .withPermission(["analytics:view", "langy:create"])
     .handle(({ app, input, actor }) => app.configureDailyRun({ ...input, userId: actor.id }))
@@ -51,6 +52,7 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
 
     // The same run the schedule asks for, so it files into the same inbox; refused unless on.
     .procedure("runBoardDailyRunNow")
+    .spends()
     .refusedOnAggregate()
     .withPermission(["analytics:view", "langy:create"])
     .handle(({ app, input, actor }) => app.runDailyRunNow({ ...input, userId: actor.id }))

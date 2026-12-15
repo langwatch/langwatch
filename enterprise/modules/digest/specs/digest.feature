@@ -1,14 +1,15 @@
 Feature: Weekly digest emails
   LangWatch Cloud sends each person a weekly email for each organization they are in, about that
   organization's week alone and naming it: one feed of up to five rows picked from what their data
-  shows (ADR-003), sent through our own mailer. Every organization is in: there is no enrolment. Operators arm
-  the send in Cloud admin; nothing is sent until they do. A person opts out once, for every
+  shows (ADR-003), sent through our own mailer. There is no enrolment: an organization is sent the
+  digest once the release flag release_weekly_digest_enabled is on for it, off by default and
+  switched on per organization like any other rollout (ADR-006). A person opts out once, for every
   organization, in one click from the email or with a switch in their settings; an unsubscribe is
   recorded.
   Design: dev/docs/plans/weekly-digest.md
 
   # Built: the row pick, the folds' redelivery rule, the weekly send through our own mailer, the
-  # one-click unsubscribe and its rate limit, the operators' switch and clearing digest rows on
+  # one-click unsubscribe and its rate limit, the per-organization release flag and clearing digest rows on
   # user erasure, and the settings switch. The other folds' peer intake, click tracking and its
   # rate limit, and the Cloud admin gallery and its metrics are @unimplemented.
 
@@ -309,28 +310,41 @@ Feature: Weekly digest emails
   # Sending
 
   @integration
-  Scenario: Nothing is sent while the send is disarmed
-    Given the week is built and the send is not armed
+  Scenario: Nothing is sent to an organization the digest is not released to
+    Given the week is built and the release flag is off for the organization
     When the scheduled wake runs
-    Then no email is sent
+    Then its plan is not asked and no email is sent
+
+  @integration
+  Scenario: Released to one organization, only its members are sent to
+    Given a member of two organizations and the release flag on for one of them
+    When the scheduled wake runs and a send is asked for each organization
+    Then only the released organization is planned
+    And the member receives that organization's email alone
+
+  @integration
+  Scenario: An organization released after the week is planned starts the next week
+    Given the week is planned while the release flag is off for every organization
+    When the flag is switched on and the wake runs again that week
+    Then no plan is asked and no email is sent
 
   @integration
   Scenario: An organization that was never enrolled is sent to
-    Given the send is armed and an organization that was never enrolled with three members
+    Given the digest is released and an organization that was never enrolled with three members
     When the scheduled wake runs
     Then each member receives an email for it
 
   @integration
   Scenario: Each member gets one email a week
-    Given the send is armed and an organization with three members
+    Given the digest is released and an organization with three members
     When the scheduled wake runs twice
     Then each member receives exactly one email for this ISO week
     And every email carries an RFC 8058 one-click unsubscribe
 
   @integration
-  Scenario: Arming before Monday 08:00 UTC sends last week once, from 08:00
+  Scenario: Released before Monday 08:00 UTC, last week is sent once, from 08:00
     Given an organization with three members
-    When the send is armed at 03:00 UTC on a Monday and the wake runs every hour
+    When the digest is released to it at 03:00 UTC on a Monday and the wake runs every hour
     Then nothing is planned before 08:00
     And from 08:00 each member receives exactly one email, for last week
 
@@ -342,21 +356,21 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: An email that cannot be rendered claims nothing and is sent on a retry
-    Given the send is armed and a member whose email the template or the mailer's command refuses
+    Given the digest is released and a member whose email the template or the mailer's command refuses
     When their send is handled
     Then the attempt fails, no send is recorded for them and no email is sent
     And once it renders, the retried send mails them exactly once
 
   @integration
   Scenario: A send without a public base URL is refused by name
-    Given the send is armed and no public base URL is configured
+    Given the digest is released and no public base URL is configured
     When a member's send is handled
     Then it is refused with digest_public_base_url_missing
     And no email is sent and no send is recorded for them
 
   @integration
   Scenario: An organization admin near the plan limit is sent the plan's numbers
-    Given the send is armed and an organization at 90% of its monthly limit
+    Given the digest is released and an organization at 90% of its monthly limit
     When the week's emails are sent
     Then its admin's email leads with the plan row, its count and its limit
     And its subject names the organization once: "Acme: You have used 90% of this month's traces"
@@ -364,7 +378,7 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: A member with coding-agent sessions is sent their coding-agent week
-    Given the send is armed and a member with 5 coding-agent sessions in two repositories
+    Given the digest is released and a member with 5 coding-agent sessions in two repositories
     When their send is handled
     Then their email has a coding-agent row with their sessions and metric totals, and no cost
     And it names the repository where most of their sessions ran
@@ -384,7 +398,7 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: An unsubscribed member is skipped
-    Given the send is armed and a member who unsubscribed
+    Given the digest is released and a member who unsubscribed
     When the week's emails are sent
     Then that member receives none
 
@@ -409,14 +423,14 @@ Feature: Weekly digest emails
     And a member who may view it is sent its scenario row
 
   @integration
-  Scenario: Disarming after the week is planned sends nothing more
+  Scenario: Switching the flag off after the week is planned sends nothing more
     Given the week's sends are planned for an organization
-    When the send is disarmed before its sends are handled
-    Then no member receives one
+    When the release flag is switched off for it before its sends are handled
+    Then no member receives one and no send is recorded
 
   @integration
   Scenario: A member whose week has nothing to show is sent nothing
-    Given the send is armed and a member whose week has no row besides New
+    Given the digest is released and a member whose week has no row besides New
     When the week's emails are sent
     Then that member receives none and no send is recorded for them
 
@@ -448,13 +462,13 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: A deactivated person is sent nothing
-    Given the send is armed and a member whose profile is deactivated
+    Given the digest is released and a member whose profile is deactivated
     When the week's emails are sent
     Then that member receives none and no send is recorded for them
 
   @integration
   Scenario: A member with no email address is skipped
-    Given the send is armed and a member the user module has no record of
+    Given the digest is released and a member the user module has no record of
     When the week's emails are sent
     Then that member receives none
     And the organization's other members are each sent theirs
@@ -483,7 +497,7 @@ Feature: Weekly digest emails
 
   @unit @integration
   Scenario: A simple-stats person with a traced project is sent the simple stats email
-    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    Given the digest is released and a member in the simple-stats half whose feed would be sent
     And their busiest visible project had traces this week
     When their week is sent
     Then they receive the simple stats email about that project
@@ -491,7 +505,7 @@ Feature: Weekly digest emails
 
   @unit @integration
   Scenario: A simple-stats person with no traced project is sent the feed
-    Given the send is armed and a member in the simple-stats half whose feed would be sent
+    Given the digest is released and a member in the simple-stats half whose feed would be sent
     And none of their visible projects had traces this week
     When their week is sent
     Then they receive the feed email
@@ -499,14 +513,14 @@ Feature: Weekly digest emails
 
   @integration
   Scenario: An opted-out simple-stats person gets no email
-    Given the send is armed and a simple-stats member whose busiest project had traces
+    Given the digest is released and a simple-stats member whose busiest project had traces
     And the member has opted out of the digest
     When their week is sent
     Then no email goes out and no send is recorded
 
   @integration
   Scenario: A feed person is sent the feed
-    Given the send is armed and a member in the feed half whose busiest project had traces
+    Given the digest is released and a member in the feed half whose busiest project had traces
     When their week is sent
     Then they receive the feed email
     And the send records "digest-week"
@@ -525,10 +539,24 @@ Feature: Weekly digest emails
     Then every link into LangWatch carries utm_content=digest-week and utm_term=simple-stats
 
   @integration
-  Scenario: A staff test send is always the feed
+  Scenario: A staff test of what they'd get is the feed, whatever the member's arm
     Given a member in the simple-stats half whose busiest project had traces
-    When staff send themselves a test of that member's email
+    When staff send themselves a test of what that member would get
     Then the test is the feed email
+
+  @integration
+  Scenario: A staff stats test sends the simple stats email, whatever the member's arm
+    Given a member in the feed half whose busiest project had traces
+    When staff send themselves the simple stats test of that member's email
+    Then the test is the simple stats email about that project
+    And no DigestSend row is written
+
+  @integration
+  Scenario: A staff stats test is marked [Test] and carries the test campaign
+    Given a member in the feed half whose busiest project had traces
+    When staff send themselves the simple stats test of that member's email
+    Then its subject is marked [Test]
+    And its link into LangWatch carries utm_campaign=weekly-digest-test, so staff clicks count for no version
 
   @unit @integration
   Scenario: A staff test send's links carry the test campaign
@@ -649,45 +677,38 @@ Feature: Weekly digest emails
   @unit
   Scenario: The digest admin is refused where cloud ops is off
     Given ops's cloud-ops capability is off
-    When staff on the ops list arm the send
+    When staff on the ops list send a test
     Then the call is refused with not_found
 
   @unit
   Scenario: Only operators on the ops list use the digest admin
     Given a signed-in user who is not on the ops back-office list
-    When they arm the send
+    When they send a test
     Then the call is refused with not_found
 
   @unit
   Scenario: Someone who is not staff is answered not-found by the digest admin door
     Given a signed-in person who is not Cloud admin staff
-    When they arm the send, send a test, or send themself their own or a person's digests
+    When they send a test, or send themself their own or a person's digests
     Then each call is refused with not_found and the digest is never reached
 
   @unit
   Scenario: A digest admin write needs ops:manage, not ops:view
     Given Cloud admin staff who hold ops:view but not ops:manage
-    When they arm the send, send a test, or send themself their own or a person's digests
+    When they send a test, or send themself their own or a person's digests
     Then each call is refused with permission_denied and the digest is never reached
 
   @unit
   Scenario: Staff holding ops:manage reach the digest as themselves
     Given Cloud admin staff who hold ops:manage
-    When they arm the send, send a test, or send themself their own or a person's digests
+    When they send a test, or send themself their own or a person's digests
     Then each call reaches the digest, naming them as the operator
 
   @unit
   Scenario: The digest asks ops to admit the operator behind every admin control
     Given Cloud admin staff the platform door admits, where ops's cloud-ops capability is off
-    When they arm the send, send a test, or send themself their own or a person's digests
-    Then each call is refused with not_found and nothing is armed or sent
-
-  @unit
-  Scenario: An operator arms and disarms the weekly send
-    Given an operator ops admits to manage the digest
-    When they arm the send and then disarm it
-    Then each call answers the settings with the switch as set
-    And the stored switch matches it
+    When they send a test, or send themself their own or a person's digests
+    Then each call is refused with not_found and nothing is sent
 
   @integration @unimplemented
   Scenario: The gallery previews a person's email for every eligible template
@@ -844,6 +865,56 @@ Feature: Weekly digest emails
     And the other is reported as skipped with no row with data
 
   @integration
+  Scenario: Staff send themselves a person's simple stats email
+    Given a member in the feed half, in two organizations, each with a traced project, and an operator
+    When the operator sends themself the member's digests as the simple stats email
+    Then the operator receives one simple stats test per organization, marked [Test]
+    And the member is sent nothing
+    And the answer lists each organization as sent with "digest-traces-week"
+
+  @integration
+  Scenario: Staff send a person their simple stats email
+    Given a member in the feed half, in two organizations, each with a traced project, and an operator
+    When the operator sends the member's digests as the simple stats email to the person
+    Then the member receives one simple stats test per organization at their own address, marked [Test]
+    And the operator is sent nothing
+
+  @integration
+  Scenario: Staff send a person their every-row digests
+    Given a member in two organizations, each with a traced project, and an operator
+    When the operator sends the member's digests with every row to the person
+    Then the member receives one feed test per organization at their own address, marked [Test]
+    And the operator is sent nothing
+
+  @integration
+  Scenario: A stats test where no visible project had traces is skipped, not sent
+    Given a member of two organizations, one of which had no traces on any project they may view
+    When the operator sends themself the member's digests as the simple stats email
+    Then the one with traces is sent as the simple stats email
+    And the other is reported as skipped with no data for that version, never sent as the feed
+
+  @integration
+  Scenario: A staff session sends a member every version of their digest
+    Given an active member of the session's organization with a traced project
+    When the session sends the member the "auto", "every-row" and "stats" tests
+    Then the member receives two feed tests and one simple stats test at their own address
+    And each is marked [Test]
+
+  @integration
+  Scenario: A staff session's stats test where the member's projects had no traces is skipped
+    Given an active member of the session's organization whose projects had no traces
+    When the session sends the member the "stats" test
+    Then the test is reported as skipped with no data for that version
+    And no email is sent
+
+  @unit
+  Scenario: Every test version needs staff holding ops:manage
+    Given a signed-in person who is not staff, and staff holding ops:view but not ops:manage
+    When either asks a person's test as what they'd get, every row or the simple stats email
+    Then each call is refused and the digest is never reached
+    And staff holding ops:manage reach the digest with each version
+
+  @integration
   Scenario: Sending a person's digests to an address no account has is refused
     Given an address no account has
     When an operator sends themself that person's digests
@@ -853,7 +924,7 @@ Feature: Weekly digest emails
   @integration
   Scenario: Staff send themselves a person's digests from their settings
     Given Cloud admin staff holding ops:manage on their Profile page
-    When they enter a person's email, choose what they'd get or every row, and press "Send test to me"
+    When they enter a person's email, choose what they'd get, every row or the simple stats email, and press "Send test to me"
     Then the person and each of their organizations are listed with what was sent, or why nothing was
 
   @integration
@@ -861,6 +932,12 @@ Feature: Weekly digest emails
     Given Cloud admin staff holding ops:manage on their Profile page
     When they enter a person's email and choose "Send to them"
     Then the button reads "Send test to them" and the tests go to that person, not to the staff member
+
+  @integration
+  Scenario: Staff send a person's simple stats email from their settings
+    Given Cloud admin staff holding ops:manage on their Profile page
+    When they enter a person's email, choose "Simple stats email" and "Send to them", and press the button
+    Then the stats version is asked for, delivered to that person
 
   # The owner's agent endpoint (ADR-005)
 

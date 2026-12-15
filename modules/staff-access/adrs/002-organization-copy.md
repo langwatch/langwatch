@@ -49,10 +49,13 @@ The copy is an ops operation of the `staff-access` module:
   `staffAccess.orgCopy` before a real run (which also records that copied
   monitors start paused). A failed write copies nothing. The source ops token
   is never written to a trail row, an audit row or an answer.
-- **A revoke stops a running copy.** Before each item the run rereads both
-  approvals. Once either is revoked, lapsed or ended, nothing more is made,
-  the remaining items are reported `stopped` and the report says why. A prompt
-  checks both approvals again before each later version, and one that stops
+- **A revoke, the switch or a lost operator stops a running copy.** Before each
+  item the run asks what the door asks on every request: both approvals live,
+  ops agent access on, and the approving operator still one (`access_unavailable`,
+  `operator_lost`; a check that cannot be read stops it as `liveness_unreadable`).
+  Once any of them fails, nothing more is made, the remaining items are
+  reported `stopped` and the report says why. An item already being made
+  finishes. A prompt asks again before each later version, and one that stops
   between versions keeps what it wrote as `prompt_versions_incomplete`. Each
   audit log is then sent a `staffAccess.orgCopyStopped` row naming every target
   the run made, failed items that hold a target included,
@@ -75,6 +78,15 @@ The copy is an ops operation of the `staff-access` module:
   project's, an evaluator resolves the target project's models, and a monitor
   pinned to an evaluator label runs its copied evaluator's only version,
   since the source's labelled versions are not copied.
+  A copied monitor holds the check its copy runs (its copied evaluator's engine
+  when that names one), with a code evaluator's id moved to its copy in the
+  same target project; a monitor whose code evaluator was not copied there is
+  skipped `evaluator_not_copied`. Workflows are not copied, so a monitor whose
+  check runs a workflow is skipped `workflow_not_copied`, and an evaluator
+  whose config runs a workflow or another evaluator is skipped
+  `evaluator_names_another_check`: no copied check names a source object.
+  Free-text monitor settings (preconditions, mappings, parameters) are copied
+  as written; the copy cannot tell an id in them from text.
 - **Owners' APIs only.** Each kind is read and created through its owner's
   `*Api` (`ProjectApi`, `EvaluatorApi`, `MonitorApi`, `PromptApi`,
   `DatasetApi`, `OrganizationApi`). The copy uses plain create operations, not

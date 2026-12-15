@@ -179,6 +179,21 @@ describe("given an infrastructure failure the platform did NOT name", () => {
   });
 });
 
+describe("given a 403 the platform did not explain", () => {
+  const unexplainedRefusal = () => Object.assign(new Error("Forbidden"), { status: 403 });
+
+  describe("when rendering it for a machine", () => {
+    /** @scenario "A refusal the CLI could not read says access is missing, not that the login lapsed" */
+    it("reads as missing access and never sends the caller to sign in again", () => {
+      const parsed = cliErrorDocument(renderErrorAsJson(readCommandError(unexplainedRefusal())));
+
+      expect(parsed.code).toBe("forbidden");
+      expect(parsed.suggestions?.length).toBeGreaterThan(0);
+      expect(parsed.suggestions?.join(" ")).not.toMatch(/log ?in|sign in|re-authenticate/i);
+    });
+  });
+});
+
 describe("given a server echoes a credential back in its message", () => {
   const API_KEY = "sk-live-abcdef0123456789";
 

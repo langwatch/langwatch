@@ -1,0 +1,69 @@
+import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+
+import type { WriteGatewayDebitsPayload } from "../eventing/gateway-debit.intent.ts";
+import type {
+  AdmitSpendCommandData,
+  ConfirmSpendCommandData,
+  FailSpendCommandData,
+} from "../eventing/gateway-spend-commands.process.ts";
+
+/** Who a debit is charged to, from the outcome itself or the admission remembered. */
+export type DebitAttribution = Pick<
+  AdmitSpendCommandData,
+  "organization_id" | "team_id" | "virtual_key_id" | "principal_user_id" | "end_user_id"
+>;
+
+export type SpendOutcome =
+  | { status: "confirmed"; data: ConfirmSpendCommandData }
+  | { status: "failed"; data: FailSpendCommandData };
+
+/**
+ * Whether an outcome debits a budget: rejections admit and fail at zero, while an unpriced model
+ * still burned real quantities. A spent AI budget must never turn redaction off (ADR-201 §8).
+ */
+export function isDebitedOutcome({ data }: SpendOutcome): boolean {
+  if (data.request_type === PII_REDACTION_REQUEST_TYPE) return false;
+  return data.cost_nano_usd !== 0 || Object.values(data.usage).some((quantity) => quantity !== 0);
+}
+
+/** An older gateway build sends outcomes without attribution; the organization tells. */
+export function hasAttribution({ data }: SpendOutcome): boolean {
+  return Boolean(data.organization_id);
+}
+
+export function attributionOfOutcome({ data }: SpendOutcome): DebitAttribution {
+  return {
+    organization_id: data.organization_id,
+    team_id: data.team_id,
+    virtual_key_id: data.virtual_key_id,
+    principal_user_id: data.principal_user_id,
+    end_user_id: data.end_user_id,
+  };
+}
+
+/** The debit one outcome writes, charged to `attribution`. */
+export function debitOfOutcome({
+  attribution,
+  projectId,
+  outcome,
+}: {
+  attribution: DebitAttribution;
+  projectId: string;
+  outcome: SpendOutcome;
+}): WriteGatewayDebitsPayload {
+  const { data } = outcome;
+  return {
+    gateway_request_id: data.gateway_request_id,
+    project_id: projectId,
+    ...attribution,
+    model: data.model,
+    model_provider_id: data.model_provider_id,
+    usage: data.usage,
+    cost_nano_usd: data.cost_nano_usd,
+    rate_version: data.rate_version,
+    status: outcome.status,
+    error_type: outcome.status === "failed" ? outcome.data.error.type : "",
+    duration_ms: data.duration_ms,
+    occurred_at: data.occurred_at,
+  };
+}

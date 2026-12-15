@@ -5,13 +5,26 @@ import type {
 import type { EventingCommandSender } from "@langwatch/eventing";
 import { nowInstant } from "@langwatch/time";
 
-import type { RecordRetentionAppliedToExistingDataCommandData } from "../eventing/data-retention-facts.commands.ts";
+import type {
+  RecordDataRetentionTraceRowsEraseFailedCommandData,
+  RecordDataRetentionTraceRowsErasedCommandData,
+  RecordRetentionAppliedToExistingDataCommandData,
+} from "../eventing/data-retention-facts.commands.ts";
 import type { DataRetentionService } from "./data-retention.service.ts";
 
 /** data_retention_facts' senders, bound once the pipeline registers in this process. */
 export type DataRetentionFactSenders = Readonly<{
   recordRetentionAppliedToExistingData: Pick<
     EventingCommandSender<RecordRetentionAppliedToExistingDataCommandData>,
+    "send"
+  >;
+  /** Bound only where the pipeline registers; the GDPR erasure records through it (ADR-217). */
+  recordTraceRowsErased?: Pick<
+    EventingCommandSender<RecordDataRetentionTraceRowsErasedCommandData>,
+    "send"
+  >;
+  recordTraceRowsEraseFailed?: Pick<
+    EventingCommandSender<RecordDataRetentionTraceRowsEraseFailedCommandData>,
     "send"
   >;
 }>;

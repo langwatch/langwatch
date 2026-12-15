@@ -1,4 +1,8 @@
-import type { LLMModelEntry, LLMModelPricing } from "@langwatch/model-provider-contract";
+import type {
+  LLMModelEntry,
+  LLMModelPricing,
+  LLMModelPricingTier,
+} from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
 /**
@@ -8,27 +12,29 @@ import { z } from "zod";
  */
 
 /** The subset of a litellm price entry this mapper reads, parsed where the body enters. */
-export const litellmPriceEntrySchema = z.object({
-  mode: z.string().optional(),
-  litellm_provider: z.string().optional(),
-  input_cost_per_character: z.number().optional(),
-  input_cost_per_second: z.number().optional(),
-  input_cost_per_token: z.number().optional(),
-  input_cost_per_audio_token: z.number().optional(),
-  input_cost_per_image_token: z.number().optional(),
-  output_cost_per_token: z.number().optional(),
-  output_cost_per_audio_token: z.number().optional(),
-  output_cost_per_image_token: z.number().optional(),
-  output_cost_per_second: z.number().optional(),
-  output_cost_per_character: z.number().optional(),
-  input_cost_per_image: z.number().optional(),
-  output_cost_per_image: z.number().optional(),
-  input_cost_per_pixel: z.number().optional(),
-  output_cost_per_pixel: z.number().optional(),
-  cache_read_input_token_cost: z.number().optional(),
-  /** The standard (five-minute) prompt-cache write rate. */
-  cache_creation_input_token_cost: z.number().optional(),
-});
+export const litellmPriceEntrySchema = z
+  .object({
+    mode: z.string().optional(),
+    litellm_provider: z.string().optional(),
+    input_cost_per_character: z.number().optional(),
+    input_cost_per_second: z.number().optional(),
+    input_cost_per_token: z.number().optional(),
+    input_cost_per_audio_token: z.number().optional(),
+    input_cost_per_image_token: z.number().optional(),
+    output_cost_per_token: z.number().optional(),
+    output_cost_per_audio_token: z.number().optional(),
+    output_cost_per_image_token: z.number().optional(),
+    output_cost_per_second: z.number().optional(),
+    output_cost_per_character: z.number().optional(),
+    input_cost_per_image: z.number().optional(),
+    output_cost_per_image: z.number().optional(),
+    input_cost_per_pixel: z.number().optional(),
+    output_cost_per_pixel: z.number().optional(),
+    cache_read_input_token_cost: z.number().optional(),
+    /** The standard (five-minute) prompt-cache write rate. */
+    cache_creation_input_token_cost: z.number().optional(),
+  })
+  .catchall(z.unknown());
 
 export type LitellmPriceEntry = z.infer<typeof litellmPriceEntrySchema>;
 
@@ -129,6 +135,35 @@ function unrepresentableFields(price: LitellmPriceEntry, mode: string): string[]
   return fields;
 }
 
+/** litellm's long-context keys (`input_cost_per_token_above_200k_tokens`), standard tier only. */
+const LITELLM_TIER_KEY =
+  /^(input_cost_per_token|output_cost_per_token|cache_read_input_token_cost|cache_creation_input_token_cost|cache_creation_input_token_cost_above_1hr)_above_(\d+)(k?)_tokens$/;
+
+const LITELLM_TIER_FIELD: Record<string, keyof Omit<LLMModelPricingTier, "promptTokensAbove">> = {
+  input_cost_per_token: "inputCostPerToken",
+  output_cost_per_token: "outputCostPerToken",
+  cache_read_input_token_cost: "inputCacheReadPerToken",
+  cache_creation_input_token_cost: "inputCacheWritePerToken",
+  cache_creation_input_token_cost_above_1hr: "inputCacheWrite1hPerToken",
+};
+
+/** litellm's prompt-size tiers, lowest threshold first. */
+function tiersOf(price: LitellmPriceEntry): LLMModelPricingTier[] {
+  const byThreshold = new Map<number, LLMModelPricingTier>();
+  for (const [key, value] of Object.entries(price)) {
+    const match = LITELLM_TIER_KEY.exec(key);
+    const rate = typeof value === "number" ? pickPositive(value) : undefined;
+    const field = match?.[1] === undefined ? undefined : LITELLM_TIER_FIELD[match[1]];
+    if (!match || rate === undefined || field === undefined) continue;
+    const threshold = Number(match[2]) * (match[3] === "k" ? 1000 : 1);
+    const tier = byThreshold.get(threshold) ?? { promptTokensAbove: threshold };
+    byThreshold.set(threshold, { ...tier, [field]: rate });
+  }
+  return [...byThreshold.values()].toSorted(
+    (left, right) => left.promptTokensAbove - right.promptTokensAbove,
+  );
+}
+
 /** Maps the litellm rate set onto catalog pricing fields. */
 function toPricing(price: LitellmPriceEntry): LLMModelPricing | null {
   const pricing: LLMModelPricing = {
@@ -165,6 +200,9 @@ function toPricing(price: LitellmPriceEntry): LLMModelPricing | null {
   // `pickPositive` drops, so those entries carry no write rate rather than a zero one.
   const cacheWrite = pickPositive(price.cache_creation_input_token_cost);
   if (cacheWrite !== undefined) pricing.inputCacheWritePerToken = cacheWrite;
+
+  const tiers = tiersOf(price);
+  if (tiers.length > 0) pricing.tiers = tiers;
 
   const priced =
     pricing.inputCostPerToken > 0 ||

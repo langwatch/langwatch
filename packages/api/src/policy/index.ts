@@ -24,3 +24,19 @@ export {
   browserBundleDefaults,
   type SurfaceDefaultsOptions,
 } from "./defaults.ts";
+export {
+  InternalNetworkGate,
+  InternalRouteOutsideNetworkError,
+  INTERNAL_ROUTE_PREFIX,
+  PROXY_HEADERS,
+  isInternalPath,
+  isPrivateAddress,
+  refusalReasonOf,
+  type InternalNetworkRefusalReason,
+} from "./internal-network.ts";
+export {
+  CONNECT_ROUTE_PREFIX,
+  RequestTargetScope,
+  type RequestTargetRefusal,
+  type ScopedRequest,
+} from "./request-target-scope.ts";

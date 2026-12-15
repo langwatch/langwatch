@@ -51,6 +51,7 @@ import type {
   TraceListPage,
   TraceLogRecordDto,
   TraceResourceInfoDto,
+  traceRemovalTrpc,
 } from "@langwatch/trace-contract";
 
 import type { CodingAgentSessionDisplay } from "../model/coding-agent/trace/session-display.ts";
@@ -785,3 +786,8 @@ export const traceApi = createModuleApi<TraceApiMap>();
 
 /** The name a hundred moved call sites already write. */
 export const api = traceApi;
+
+export type TraceRemovalApiMap = ContractApiMap<typeof traceRemovalTrpc>;
+
+/** The `traceRemoval` procedures, derived from trace's own contract (ADR-217). */
+export const traceRemovalApi = createModuleApi<TraceRemovalApiMap>();

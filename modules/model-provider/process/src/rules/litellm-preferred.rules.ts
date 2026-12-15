@@ -77,10 +77,25 @@ export function applyLitellmPreference({
         touched = true;
       }
     }
+    if (takeLitellmTiers({ pricing, upstream })) touched = true;
     if (touched) {
       models[modelId] = { ...entry, pricing };
       changed.push(modelId);
     }
   }
   return changed.toSorted();
+}
+
+/** The long-context tiers follow the base rates they scale: litellm's, or none. */
+function takeLitellmTiers({
+  pricing,
+  upstream,
+}: {
+  pricing: LLMModelPricing;
+  upstream: LLMModelPricing;
+}): boolean {
+  if (JSON.stringify(pricing.tiers) === JSON.stringify(upstream.tiers)) return false;
+  if (upstream.tiers) pricing.tiers = upstream.tiers;
+  else delete pricing.tiers;
+  return true;
 }

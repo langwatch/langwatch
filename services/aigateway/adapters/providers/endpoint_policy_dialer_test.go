@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 )
 
 func TestAllowsDialAddressHonoursOnlyExactAllowlistEntries(t *testing.T) {
@@ -63,5 +65,5 @@ func TestPolicyDialerConnectsToAnAllowlistedPrivateHostOnly(t *testing.T) {
 	refused := newRealtimeClient(newCustomerEndpointPolicy(true, false, []string{"10.0.0.5"}))
 	_, err = refused.Get(server.URL)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "non-public address")
+	assert.Contains(t, err.Error(), egress.ErrBlocked.Error())
 }

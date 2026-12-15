@@ -125,7 +125,17 @@ export interface CliDeviceCodeRecord {
   /** For a multi-organization approval: what the person approved, and each part to mint. */
   reach?: CliLoginReach;
   login_plan?: CliLoginPlannedPart[];
+  /**
+   * Where the device-code request came from, as the door resolved it, shown on the approval page
+   * so a person can spot a code someone else started. Absent on records minted before the field.
+   */
+  requester_address?: string;
+  /** The requester's two-letter country, only from a trusted Cloudflare edge. */
+  requester_country?: string;
 }
+
+/** Where a device-code request came from: the resolved address and country, or null each. */
+export type CliDeviceRequester = Readonly<{ address: string | null; country: string | null }>;
 
 export interface CliRefreshTokenRecord {
   user_id: string;

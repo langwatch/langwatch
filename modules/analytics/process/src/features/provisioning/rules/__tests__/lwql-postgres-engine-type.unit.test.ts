@@ -110,6 +110,8 @@ describe("given the shipped Postgres-backed views", () => {
         sourceDatabase: NAMES.database,
         view,
         dedup: SHIPPED_LWQL_DEDUP,
+        // A removed trace's id is blanked on top of this: langwatch-ql-removed-traces.unit.test.ts
+        traceRemovalsGranted: false,
       });
 
     /** @scenario "The view still shows millisecond dates" */

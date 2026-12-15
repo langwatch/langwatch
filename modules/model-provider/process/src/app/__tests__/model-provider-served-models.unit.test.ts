@@ -46,7 +46,11 @@ describe("given a project with an OpenAI provider", () => {
       await settle();
 
       expect(modelList.asked).toEqual([
-        { provider: "openai", customKeys: expect.objectContaining({ OPENAI_API_KEY: "sk-test" }) },
+        {
+          provider: "openai",
+          customKeys: expect.objectContaining({ OPENAI_API_KEY: "sk-test" }),
+          privateEndpoints: [],
+        },
       ]);
     });
   });

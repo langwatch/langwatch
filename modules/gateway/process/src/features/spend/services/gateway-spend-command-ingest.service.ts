@@ -106,7 +106,8 @@ export class GatewaySpendCommandIngestService {
       return { status: "unattributed" } as const;
     }
     const usage = spendUsageSchema.parse(input.usage);
-    const rated = pipeline.rating.rate({ model: input.model, usage });
+    // An entry sums a run's calls per model and cannot say one call's prompt: base rates.
+    const rated = pipeline.rating.rate({ model: input.model, usage, promptTokensForTier: 0 });
     await sender.send(
       providerUsageCommandData({
         input,

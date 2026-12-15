@@ -1,6 +1,7 @@
 import { BrandedCard, BrandedCardPage } from "@langwatch/design-system/branded-card";
 import { Dialog } from "@langwatch/design-system/dialog";
 import { Button, Text } from "@langwatch/design-system/primitives";
+import { TurnstileChallenge } from "@langwatch/design-system/turnstile-challenge";
 import type { JoinOfferProps } from "@langwatch/organization-client";
 import type { ReactNode } from "react";
 
@@ -37,12 +38,15 @@ export function JoinYourTeamTakeover({
         intro={`${invitation.inviterName ?? "An administrator"} has already invited you, with the ${seat} seat.`}
         testId="join-team-invitation"
       >
+        {offer.humanCheck ? (
+          <TurnstileChallenge key={offer.humanCheck.round} {...offer.humanCheck} />
+        ) : null}
         <Button
           colorPalette="orange"
           width="full"
           minHeight="44px"
           loading={offer.accepting}
-          onClick={() => offer.accept(invitation.inviteCode)}
+          onClick={() => void offer.accept(invitation.inviteCode)}
         >
           Accept the invitation to {invitation.organizationName}
         </Button>

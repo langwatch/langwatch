@@ -71,6 +71,12 @@ Scope is fixed after creation. To move a configuration to another scope, delete 
 
 Keys are encrypted at rest with AES-GCM. After save the drawer shows a masked placeholder instead of the key; type a new value to replace it, or leave the placeholder to keep it.
 
+## Set credentials from the CLI or API
+
+An API key can write providers without the dashboard. `langwatch model-provider set` writes the key's project provider, and `--scope organization` writes the organization-level row. It reads credential fields from flags, the environment or standard input, so a secret never has to appear on the command line. See [Model provider credentials](/integration/cli#model-provider-credentials).
+
+Over REST, `PUT /api/model-providers/:provider` writes the key's project provider and needs `project:update`. `GET /api/model-providers/organization` and `PUT /api/model-providers/organization/:provider` read and write the organization's own rows and need `organization:view` and `organization:manage` at the organization. Secret fields you leave out, or send back masked, keep their stored value.
+
 ## Custom models
 
 Every LLM provider has a **Custom Models** section. Click **Add**, choose a chat model or an embeddings model, and enter the model id. The entry appears in the model pickers next to the vendor's known models, which **See all models** lists. Use it for fine-tuned models, new releases and the models behind a Custom (OpenAI-compatible) endpoint.

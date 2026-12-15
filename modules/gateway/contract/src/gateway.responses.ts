@@ -10,6 +10,7 @@ import {
   gatewayCacheRuleMatchersSchema,
 } from "./gateway-cache-rule.ts";
 import { resourceMetadataSchema } from "./gateway.resource-metadata.ts";
+import { virtualKeyProviderCredentialSummarySchema } from "./virtual-key-provider-credential.ts";
 
 const virtualKeyScopeEntrySchema = z
   .object({ scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]), scopeId: z.string() })
@@ -38,6 +39,7 @@ const virtualKeyCamelDtoSchemaDefinition = z
     routingPolicyId: z.string().nullable(),
     routingMode: z.enum(["NONE", "FALLBACK_ALL", "POLICY"]),
     config: z.unknown(),
+    providerCredential: virtualKeyProviderCredentialSummarySchema.nullable(),
     revision: z.string(),
     createdAt: z.string(),
     updatedAt: z.string(),

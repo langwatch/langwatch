@@ -92,6 +92,15 @@ Feature: Langy session key lifecycle
       When a worker must be spawned and the session key is only whitespace
       Then the manager refuses the spawn and says credentials are required
 
+    # A keyless turn cannot boot a successor, so it must not kill the worker it
+    # would have replaced; the control plane retries with a key.
+    @unit
+    Scenario: A keyless turn on a replaced Langy key does not kill the live worker
+      Given a live worker booted on a Langy key that has since been replaced
+      When a turn arrives with the replacement key's signature and no session key
+      Then the manager says credentials are required
+      And the live worker keeps running with its key unrevoked
+
   Rule: A worker never outlives its key
 
     # The key is injected at spawn and lives six hours, but a conversation that

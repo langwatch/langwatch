@@ -1,12 +1,24 @@
 import chalk from "chalk";
 
-import { VirtualKeysApiService } from "@/client-sdk/services/virtual-keys/virtual-keys-api.service";
+import {
+  type VirtualKey,
+  VirtualKeysApiService,
+} from "@/client-sdk/services/virtual-keys/virtual-keys-api.service";
 
 import { resolveCredentials } from "../../utils/apiKey";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
 import { formatScope, formatStatus, virtualKeyDetailUrl } from "./_shared";
+
+/** The secret is write-only: a read carries its kind, base URL and models only. */
+function printProviderCredential(credential: VirtualKey["provider_credential"]): void {
+  if (!credential) return;
+  const details = [credential.base_url, credential.models?.join(", ")].filter(Boolean).join(", ");
+  console.log(
+    `${chalk.bold("Provider key:")}   ${credential.kind}${details ? ` (${details})` : ""}`,
+  );
+}
 
 /**
  * Returns the virtual key rather than printing it (output port renders
@@ -47,6 +59,7 @@ export const getVirtualKeyCommand = async (id: string): Promise<CommandResult | 
           console.log(`${chalk.bold("Trace project:")}  ${vk.trace_project_id}${deletedSuffix}`);
         }
         console.log(`${chalk.bold("Routing mode:")}   ${vk.routing_mode}`);
+        printProviderCredential(vk.provider_credential);
         console.log(
           `${chalk.bold("Routing policy:")} ${vk.routing_policy_id ?? chalk.gray("(none)")}`,
         );

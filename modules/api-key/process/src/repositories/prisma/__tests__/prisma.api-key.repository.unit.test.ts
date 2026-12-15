@@ -22,14 +22,9 @@ function repositoryWithSpy() {
 }
 
 function repositoryWithSweepSpy(count = 0) {
-  const revoked = Array.from({ length: count }, (_, index) => ({
-    id: `key-${index}`,
-    organizationId: "org-1",
-    lookupId: `lookup-${index}`,
-  }));
-  const sweep = vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => revoked);
+  const sweep = vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => count);
   const database = prismaDouble({
-    $queryRaw: (query, ...values) => {
+    $executeRaw: (query, ...values) => {
       if ("sql" in query) throw new Error("the sweep writes through a tagged template");
       return sweep(query, ...values);
     },
@@ -132,16 +127,12 @@ describe("PrismaApiKeyRepository", () => {
     });
 
     /** @scenario "The sandbox sweep reports how many keys it retired" */
-    it("answers the rows Postgres returned, so their grants can be released", async () => {
-      const { repository, sweep } = repositoryWithSweepSpy(3);
+    it("answers the row count Postgres reported", async () => {
+      const { repository } = repositoryWithSweepSpy(3);
 
-      const revoked = await repository.revokeExpiredByName({
-        name: "Agent sandbox run",
-        now: nowInstant(),
-      });
-
-      expect(revoked.map((key) => key.id)).toEqual(["key-0", "key-1", "key-2"]);
-      expect(sweptSql(sweep).text).toContain('RETURNING "id", "organizationId", "lookupId"');
+      await expect(
+        repository.revokeExpiredByName({ name: "Agent sandbox run", now: nowInstant() }),
+      ).resolves.toBe(3);
     });
 
     it("keeps to marked rows for a name a customer key could also carry", async () => {

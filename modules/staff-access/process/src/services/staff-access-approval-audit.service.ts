@@ -9,6 +9,7 @@ import type {
   StaffAccessRequestRepository,
   StaffAccessRequestRow,
 } from "../repositories/staff-access.repository.ts";
+import { customerAuditAddress } from "../rules/staff-access-audit-address.rules.ts";
 
 const logger = createLogger("langwatch:staff-access:request");
 
@@ -51,7 +52,7 @@ export class StaffAccessApprovalAuditService {
         action: "staffAccess.approved",
         targetKind: "staffAccess",
         targetId: row.id,
-        ...(row.requestIp ? { ipAddress: row.requestIp } : {}),
+        ...customerAuditAddress({ address: row.requestIp }),
         metadata: {
           principal: STAFF_ACCESS_PRINCIPAL,
           approvedBy: { id: userId, name: approver?.name ?? null, email: approver?.email ?? null },

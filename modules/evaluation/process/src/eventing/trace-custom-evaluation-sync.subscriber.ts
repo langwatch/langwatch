@@ -1,23 +1,22 @@
 /**
- * Customer-reported evaluations, read back out of trace's spans, from our SDKs' event and from
- * OpenTelemetry's: derived ids so redelivery replaces rather than duplicates, and a payload
- * that must parse before anything is reported.
+ * Customer-reported evaluations, read back out of trace's spans. Both span events, the standard
+ * `gen_ai.evaluation.result` and our older SDKs' `langwatch.evaluation.custom` (rewritten into the
+ * standard's attributes first, ADR-231), go through one parser.
  */
-
-import crypto from "node:crypto";
 
 import type { ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { normalizeOtlpAttributeMap } from "@langwatch/otlp";
 import { type OtlpSpan, spanSchema } from "@langwatch/otlp/trace-request";
 import { nowInstant } from "@langwatch/time";
-import {
-  type SdkEvaluation,
-  sdkEvaluationSchema,
-  STALE_TRACE_THRESHOLD_MS,
-} from "@langwatch/trace-contract";
+import { STALE_TRACE_THRESHOLD_MS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import {
+  customEvaluationAttributes,
+  LANGWATCH_EVALUATION_CUSTOM_EVENT_NAME,
+  LANGWATCH_EVALUATION_CUSTOM_PAYLOAD_KEY,
+} from "../rules/langwatch-evaluation-custom.rules.ts";
 import {
   namesOtelEvaluation,
   OTEL_EVALUATION_RESULT_EVENT_NAME,
@@ -31,70 +30,21 @@ export const CUSTOM_EVAL_SYNC_DEDUP_TTL_MS = 30_000;
 
 export interface CustomEvaluationSyncSubscriberDeps {
   reportEvaluation: (data: ReportEvaluationCommandData) => Promise<void>;
-  /** The evaluator id an SDK evaluation naming no `evaluator_id` gets (the autoslug rule). */
+  /** The evaluator id a result naming no evaluator id gets (the autoslug rule). */
   deriveEvaluatorId: (evaluationName: string) => string;
 }
 
-const EVAL_EVENT_NAME = "langwatch.evaluation.custom";
-
 type OtlpSpanEvent = NonNullable<OtlpSpan["events"]>[number];
 
-/**
- * Generates a deterministic evaluation ID by hashing the evaluation JSON.
- * Matches the legacy `mapEvaluations` behavior for idempotency.
- */
-function deterministicEvaluationId({
-  traceId,
-  evaluation,
-}: {
-  traceId: string;
-  evaluation: SdkEvaluation;
-}): string {
-  const hash = crypto
-    .createHash("md5")
-    .update(JSON.stringify({ traceId, evaluation }))
-    .digest("hex");
-  return `eval_md5_${hash}`;
-}
-
-function extractEvaluationPayload(event: OtlpSpanEvent): string | undefined {
-  if (event.name !== EVAL_EVENT_NAME) return undefined;
-  const jsonAttr = event.attributes.find((attr) => attr.key === "json_encoded_event");
-  return jsonAttr?.value && "stringValue" in jsonAttr.value
-    ? (jsonAttr.value.stringValue ?? undefined)
-    : undefined;
-}
-
-function parseEvaluation(jsonPayload: string): SdkEvaluation | undefined {
-  try {
-    const result = sdkEvaluationSchema.safeParse(JSON.parse(jsonPayload));
-    return result.success ? result.data : undefined;
-  } catch {
-    logger.warn(
-      { payloadLength: jsonPayload.length },
-      "Failed to parse json_encoded_event from evaluation span event",
-    );
-    return undefined;
-  }
-}
-
-/**
- * Cheap presence check — no JSON.parse. Runs on the projection hot path
- * with attacker-supplied payloads, so it only looks for an evaluation
- * event carrying a string payload; parsing stays in the handler.
- */
-function spanHasEvaluationEvents(span: Pick<OtlpSpan, "events">): boolean {
-  return (span.events ?? []).some(
-    (event) =>
-      isOtelEvaluationEvent(event) ||
-      (event.name === EVAL_EVENT_NAME &&
-        event.attributes.some(
-          (attr) =>
-            attr.key === "json_encoded_event" &&
-            attr.value !== undefined &&
-            "stringValue" in attr.value,
-        )),
+/** The older event's string payload: one, or none on any other event. */
+function customEvaluationPayloads(event: OtlpSpanEvent): string[] {
+  if (event.name !== LANGWATCH_EVALUATION_CUSTOM_EVENT_NAME) return [];
+  const jsonAttr = event.attributes.find(
+    (attr) => attr.key === LANGWATCH_EVALUATION_CUSTOM_PAYLOAD_KEY,
   );
+  const payload =
+    jsonAttr?.value && "stringValue" in jsonAttr.value ? jsonAttr.value.stringValue : undefined;
+  return typeof payload === "string" ? [payload] : [];
 }
 
 function isOtelEvaluationEvent(event: OtlpSpanEvent): boolean {
@@ -105,10 +55,37 @@ function isOtelEvaluationEvent(event: OtlpSpanEvent): boolean {
 }
 
 /**
- * The reports of a span's OpenTelemetry evaluation events. An event has no id of its own, so its
- * place on the span and its time tell two results of one name apart, on every delivery alike.
+ * Cheap presence check, no JSON.parse: it runs on the projection hot path with attacker-supplied
+ * payloads, so the older event only needs a string payload here; parsing stays in the handler.
  */
-function otelReportsOfSpan({
+function spanHasEvaluationEvents(span: Pick<OtlpSpan, "events">): boolean {
+  return (span.events ?? []).some(
+    (event) => isOtelEvaluationEvent(event) || customEvaluationPayloads(event).length > 0,
+  );
+}
+
+/** One event's attributes in the canonical shape: one map, or none without an evaluation. */
+function canonicalAttributesOf({
+  event,
+  traceId,
+}: {
+  event: OtlpSpanEvent;
+  traceId: string;
+}): Record<string, string>[] {
+  if (event.name === OTEL_EVALUATION_RESULT_EVENT_NAME) {
+    return [normalizeOtlpAttributeMap(event.attributes)];
+  }
+  return customEvaluationPayloads(event).flatMap((payload) =>
+    customEvaluationAttributes({ traceId, payload }),
+  );
+}
+
+/**
+ * The reports of a span's evaluation events. An event naming no evaluation id has no id of its
+ * own, so its place on the span and its time tell two results of one name apart, on every
+ * delivery alike.
+ */
+function reportsOfSpan({
   span,
   ...target
 }: {
@@ -119,14 +96,14 @@ function otelReportsOfSpan({
   deriveEvaluatorId: CustomEvaluationSyncSubscriberDeps["deriveEvaluatorId"];
 }): ReportEvaluationCommandData[] {
   return (span.events ?? []).flatMap((event, index) =>
-    isOtelEvaluationEvent(event)
-      ? otelEvaluationReports({
-          ...target,
-          spanId: span.spanId,
-          identity: JSON.stringify([index, event.timeUnixNano]),
-          attributes: normalizeOtlpAttributeMap(event.attributes),
-        })
-      : [],
+    canonicalAttributesOf({ event, traceId: target.traceId }).flatMap((attributes) =>
+      otelEvaluationReports({
+        ...target,
+        spanId: span.spanId,
+        identity: JSON.stringify([index, event.timeUnixNano]),
+        attributes,
+      }),
+    ),
   );
 }
 
@@ -147,52 +124,6 @@ async function reportEvaluations({
     if (report.outcome === "failed") errors.push(report.error);
   }
   return errors;
-}
-
-/**
- * A verdict is only real when the evaluator ran to completion — an
- * errored/skipped run's stray passed/score/label must not reach analytics
- * or triggers as a real result (#6833). Same gate as verdictGate.
- */
-function verdictFields(evaluation: SdkEvaluation, hasVerdict: boolean) {
-  return {
-    score: hasVerdict ? (evaluation.score ?? null) : null,
-    passed: hasVerdict ? (evaluation.passed ?? null) : null,
-    label: hasVerdict ? (evaluation.label ?? null) : null,
-  };
-}
-
-function buildReportPayload({
-  tenantId,
-  traceId,
-  evaluation,
-  occurredAt,
-  deriveEvaluatorId,
-}: {
-  tenantId: string;
-  traceId: string;
-  evaluation: SdkEvaluation;
-  occurredAt: number;
-  deriveEvaluatorId: CustomEvaluationSyncSubscriberDeps["deriveEvaluatorId"];
-}): ReportEvaluationCommandData {
-  const status = evaluation.status ?? (evaluation.error ? "error" : "processed");
-
-  return {
-    tenantId,
-    evaluationId: evaluation.evaluation_id ?? deterministicEvaluationId({ traceId, evaluation }),
-    evaluatorId: evaluation.evaluator_id ?? deriveEvaluatorId(evaluation.name),
-    evaluatorType: "custom",
-    evaluatorName: evaluation.name,
-    traceId,
-    isGuardrail: evaluation.is_guardrail ?? undefined,
-    status,
-    ...verdictFields(evaluation, status === "processed"),
-    details: evaluation.details ?? null,
-    error: evaluation.error?.message ?? null,
-    errorDetails: evaluation.error?.stacktrace?.join("\n") ?? null,
-    costId: evaluation.cost_id ?? null,
-    occurredAt,
-  };
 }
 
 /**
@@ -243,22 +174,6 @@ export function traceCustomEvaluationSyncDedupId(event: {
   return `subscriber:traceCustomEvaluationSync:${event.tenantId}:${event.aggregateId}:${event.id}`;
 }
 
-/**
- * Extracts SDK evaluations directly from OTLP span events: reads
- * `langwatch.evaluation.custom` events from the raw span and parses each
- * `json_encoded_event` attribute.
- */
-export function extractEvaluationsFromSpan(span: Pick<OtlpSpan, "events">): SdkEvaluation[] {
-  const evaluations: SdkEvaluation[] = [];
-  for (const event of span.events ?? []) {
-    const jsonPayload = extractEvaluationPayload(event);
-    if (typeof jsonPayload !== "string") continue;
-    const evaluation = parseEvaluation(jsonPayload);
-    if (evaluation) evaluations.push(evaluation);
-  }
-  return evaluations;
-}
-
 /** Pre-enqueue relevance: only a span carrying an evaluation event mints a job. */
 export function hasSyncableEvaluations(
   data: z.output<typeof traceCustomEvaluationSpanSchema>,
@@ -282,12 +197,7 @@ export function createTraceCustomEvaluationSync(
   return async ({ tenantId, traceId, occurredAt, span }) => {
     if (occurredAt < nowInstant().epochMilliseconds - STALE_TRACE_THRESHOLD_MS) return;
     const target = { tenantId, traceId, occurredAt, deriveEvaluatorId: deps.deriveEvaluatorId };
-    const payloads = [
-      ...extractEvaluationsFromSpan(span).map((evaluation) =>
-        buildReportPayload({ ...target, evaluation }),
-      ),
-      ...otelReportsOfSpan({ ...target, span }),
-    ];
+    const payloads = reportsOfSpan({ ...target, span });
     if (payloads.length === 0) return;
 
     logger.debug(

@@ -1,4 +1,6 @@
+import type { LedgerActor } from "@langwatch/authorization";
 import { generate } from "@langwatch/ksuid";
+import { inboxOf } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 import {
   EmailAlreadyRegisteredError,
@@ -6,6 +8,7 @@ import {
   userAccountInfoSchema,
   userFullProfileSchema,
   userPasskeyNudgeStatusSchema,
+  userAccountOnDomainSchema,
   userProfileSchema,
   userTourPreferenceSchema,
   UserNotFoundError,
@@ -14,6 +17,8 @@ import {
   USER_KSUID_RESOURCE,
   type AdoptUnconfirmedAccountOutcome,
   type CreateUserInput,
+  type EmailConfirmationOutcome,
+  type ProofAdoption,
   type CreatedUser,
   type SetFirstUserPasswordResult,
   type UserAccountInfo,
@@ -24,9 +29,12 @@ import {
   type UserNotificationTopic,
   type UserTourPreference,
   type UserCodeAccessPreference,
+  type UserAccountOnDomain,
   type UserUsageCount,
+  type InboxHolder,
 } from "@langwatch/user-contract";
 
+import { createdByOf } from "../../rules/user-created-by.rules.ts";
 import type {
   CreateCredentialUserRow,
   CreatedCredentialUser,
@@ -39,6 +47,7 @@ import type {
   UserDeactivationOutcome,
   UserRepository,
   StoredProfileChange,
+  FederatedProof,
 } from "../user.repository.ts";
 import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.database.ts";
 
@@ -93,6 +102,43 @@ export class MemoryUserRepository implements UserRepository {
     return this.#database
       .rows()
       .some((row) => row.email?.trim().toLowerCase().split("@")[1] === domain);
+  }
+
+  async findCreatedSince({
+    since,
+    limit,
+  }: {
+    since: number;
+    limit: number;
+  }): Promise<UserProfile[]> {
+    return this.#database
+      .rows()
+      .filter((row) => row.createdAt.epochMilliseconds >= since)
+      .toReversed()
+      .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
+  async findAccountsOnDomain({
+    domains,
+    limit,
+  }: {
+    domains: readonly string[];
+    limit: number;
+  }): Promise<UserAccountOnDomain[]> {
+    const suffixes = domains.flatMap((domain) => [`@${domain}`, `.${domain}`]);
+    return this.#database
+      .rows()
+      .filter((row) => {
+        const email = row.email?.toLowerCase() ?? "";
+        return suffixes.some((suffix) => email.endsWith(suffix));
+      })
+      .toSorted((a, b) => a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds)
+      .slice(0, limit)
+      .map((row) =>
+        userAccountOnDomainSchema.parse({ id: row.id, createdAt: toDate(row.createdAt) }),
+      );
   }
 
   async hasAnyAccount(): Promise<boolean> {
@@ -196,6 +242,22 @@ export class MemoryUserRepository implements UserRepository {
       .map((row) => userProfileSchema.parse(profileOf(row)));
   }
 
+  async findInboxHolders(input: Readonly<{ inbox: string }>): Promise<InboxHolder[]> {
+    return this.#database
+      .rows()
+      .toSorted(
+        (a, b) =>
+          a.createdAt.epochMilliseconds - b.createdAt.epochMilliseconds || a.id.localeCompare(b.id),
+      )
+      .flatMap((row) => {
+        if (row.email === null) return [];
+        const held = inboxOf({ email: row.email });
+        return held.kind === "inbox" && held.inbox === input.inbox
+          ? [{ userId: row.id, email: row.email, createdBy: row.createdBy ?? null }]
+          : [];
+      });
+  }
+
   async findByEmailAnyCase(email: string): Promise<UserProfile[]> {
     const wanted = email.toLowerCase();
 
@@ -210,8 +272,13 @@ export class MemoryUserRepository implements UserRepository {
     if (this.#database.usersWithEmail(input.email).length > 0) {
       throw new EmailAlreadyRegisteredError();
     }
-    const row = this.#insertUser({ name: input.name, email: input.email, emailVerified: false });
-    await this.#appendMintFacts({ row });
+    const row = this.#insertUser({
+      name: input.name,
+      email: input.email,
+      emailVerified: input.addressConfirmed === true,
+      createdBy: input.actor ? createdByOf({ actor: input.actor }) : null,
+    });
+    await this.#appendMintFacts({ row, actor: input.actor });
 
     return userProfileSchema.parse(profileOf(row));
   }
@@ -321,9 +388,116 @@ export class MemoryUserRepository implements UserRepository {
       this.#database.deleteAccount(account.id);
     }
     this.#database.deletePasskeysOf(input.id);
-    this.#database.writeUser({ ...row, emailVerified: true });
+    this.#database.writeUser({ ...row, emailVerified: true, signupConfirmationPending: false });
 
     return "adopted";
+  }
+
+  async markEmailConfirmed({
+    id,
+    email,
+  }: {
+    id: string;
+    email: string;
+  }): Promise<EmailConfirmationOutcome> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) return "not_held";
+    if (row.emailVerified) return "already_confirmed";
+    this.#database.writeUser({
+      ...row,
+      emailVerified: true,
+      signupConfirmationPending: false,
+      updatedAt: nowInstant(),
+    });
+
+    return "confirmed";
+  }
+
+  async adoptByPasswordReset({ id, email }: { id: string; email: string }): Promise<ProofAdoption> {
+    return this.#adoptByProof({
+      id,
+      email,
+      keeps: (account) => account.provider === CREDENTIAL_PROVIDER,
+    });
+  }
+
+  async adoptByFederatedSignIn({
+    id,
+    email,
+    vouchedBy,
+    vouchingLinkWritten,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+    vouchingLinkWritten: boolean;
+  }): Promise<ProofAdoption> {
+    return this.#adoptByProof({
+      id,
+      email,
+      keptMustExist: vouchingLinkWritten,
+      keeps: (account) =>
+        account.provider === vouchedBy.provider &&
+        account.providerAccountId === vouchedBy.providerAccountId,
+    });
+  }
+
+  async countFederatedAdoptionDrops({
+    id,
+    email,
+    vouchedBy,
+  }: {
+    id: string;
+    email: string;
+    vouchedBy: FederatedProof;
+  }): Promise<number> {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase() || row.emailVerified) return 0;
+    const accounts = this.#database
+      .accountsOf(id)
+      .filter(
+        (account) =>
+          account.provider !== vouchedBy.provider ||
+          account.providerAccountId !== vouchedBy.providerAccountId,
+      );
+
+    return accounts.length + this.#database.passkeyCount(id) + this.#database.twoFactorCount(id);
+  }
+
+  /** Drops each account `keeps` refuses, every passkey and two-step enrolment; confirms nothing. */
+  #adoptByProof({
+    id,
+    email,
+    keeps,
+    keptMustExist = false,
+  }: {
+    id: string;
+    email: string;
+    keeps: (account: { provider: string; providerAccountId: string }) => boolean;
+    keptMustExist?: boolean;
+  }): ProofAdoption {
+    const [row] = this.#database.usersById([id]);
+    if (!row || row.email?.toLowerCase() !== email.toLowerCase()) {
+      return { outcome: "not_held", droppedWaysIn: 0, removedAccountIds: [] };
+    }
+    if (keptMustExist && !this.#database.accountsOf(id).some(keeps))
+      return { outcome: "link_gone", droppedWaysIn: 0, removedAccountIds: [] };
+    if (row.emailVerified)
+      return { outcome: "already_confirmed", droppedWaysIn: 0, removedAccountIds: [] };
+
+    const dropped = this.#database.accountsOf(id).filter((account) => !keeps(account));
+    for (const account of dropped) this.#database.deleteAccount(account.id);
+    const passkeys = this.#database.passkeyCount(id);
+    const twoFactors = this.#database.twoFactorCount(id);
+    this.#database.deletePasskeysOf(id);
+    this.#database.deleteTwoFactorsOf(id);
+    this.#database.writeUser({ ...row, twoFactorEnabled: false, updatedAt: nowInstant() });
+
+    return {
+      outcome: "adopted",
+      droppedWaysIn: dropped.length + passkeys + twoFactors,
+      removedAccountIds: dropped.map((account) => account.id),
+    };
   }
 
   async findPasskeyNudgeStatus(id: string): Promise<UserPasskeyNudgeStatus> {
@@ -529,11 +703,18 @@ export class MemoryUserRepository implements UserRepository {
   async #appendMintFacts({
     row,
     registration,
+    actor,
   }: {
     row: MemoryUserRow;
     registration?: { accountId: string; createdAtMs: number; email: string };
+    actor?: LedgerActor;
   }): Promise<void> {
-    const fact = { tenantId: row.id, userId: row.id, occurredAt: row.createdAt.epochMilliseconds };
+    const fact = {
+      tenantId: row.id,
+      userId: row.id,
+      occurredAt: row.createdAt.epochMilliseconds,
+      ...(actor ? { actor } : {}),
+    };
     await this.#database.appendFacts({
       userId: row.id,
       intents: [
@@ -549,6 +730,7 @@ export class MemoryUserRepository implements UserRepository {
     name: string | null;
     email: string;
     emailVerified: boolean;
+    createdBy?: string | null;
   }): MemoryUserRow {
     const stamp = nowInstant();
     const row: MemoryUserRow = {
@@ -568,6 +750,7 @@ export class MemoryUserRepository implements UserRepository {
       twoFactorEnabled: false,
       joinOfferDismissedDomains: [],
       notificationPreferences: {},
+      createdBy: input.createdBy ?? null,
     };
     this.#database.writeUser(row);
 

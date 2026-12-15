@@ -2,6 +2,7 @@
  * A monitor whose judge is on Instant Evals, run through the real command, receipt and
  * execution services. Only the judge leaf's Api and the trace read are doubles.
  */
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluationProcessingEvent } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -128,6 +129,7 @@ export function buildInstantEvalMonitor({
     monitorJudgments,
     projects,
     installEnvironment: {},
+    privacy: createApiFixture<DataPrivacyApi>(),
   });
   const costRecorder = new TestCostRecorder();
   const deps = buildExecutionDeps({

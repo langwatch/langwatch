@@ -261,7 +261,7 @@ describe("<ScenarioRunDetailDrawer/> setup and teardown", () => {
 
       const band = screen.getByTestId("hook-band-teardown");
       expect(band).toHaveTextContent("Returned by teardown");
-      expect(within(band).getByTestId("hook-teardown-returned")).toHaveTextContent("deleted3");
+      expect(within(band).getByTestId("hook-teardown-returned")).toHaveTextContent('"deleted": 3');
     });
   });
 

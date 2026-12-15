@@ -98,11 +98,11 @@ func TestAdversarialNamesResolvingToPrivateAreRefused(t *testing.T) {
 	open := NewValidator(Policy{BlockLocal: false, AllowedHosts: []string{"imds6.example"}}, dns)
 	for _, raw := range []string{"http://mixed.example/", "http://mapped.example/", "http://ula.example/"} {
 		_, err := strict.Validate(context.Background(), raw)
-		require.ErrorContains(t, err, msgResolvesPrivate, raw)
+		require.ErrorContains(t, err, msgAddressRefused, raw)
 	}
 	for _, raw := range []string{"http://imds6.example/", "http://imds-mapped.example/"} {
 		_, err := open.Validate(context.Background(), raw)
-		require.ErrorContains(t, err, msgResolvesMetadata, raw)
+		require.ErrorContains(t, err, msgAddressRefused, raw)
 	}
 }
 

@@ -6,6 +6,7 @@ import { defineMigrationStep, type MigrationStepRun } from "@langwatch/upgrade/s
 
 import { AutomationModule } from "./app/automation.app.ts";
 import { automationChannels } from "./channels/automation-channels.registry.ts";
+import { automationTraceErasureEventing } from "./eventing/automation-trace-erasure.pipeline.ts";
 import { automationsEventing } from "./eventing/automations.pipeline.ts";
 import { slackClaimReconcileCursorSchema } from "./features/slack/services/automation-slack-claim-reconcile.service.ts";
 import { automationRepositories } from "./repositories/automation-repositories.registry.ts";
@@ -114,4 +115,5 @@ export const automationProcessModule: PublishedProcessModule<
       }),
     ];
   })
-  .withEventing(automationsEventing);
+  .withEventing(automationsEventing)
+  .withEventing(automationTraceErasureEventing);

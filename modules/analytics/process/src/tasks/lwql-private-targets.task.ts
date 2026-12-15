@@ -10,11 +10,18 @@ import { LWQL_PROJECT_KEYS_VIEW } from "../features/provisioning/rules/lwql-scop
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
+  type LwqlPushedKeyMapTable,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LangWatchQLProvisioningRepository } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import {
+  keyMapModeOf,
+  LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
+  type LwqlKeyMapMode,
+  type LwqlPrivateKeyMapModes,
+} from "../rules/lwql-private-key-map-mode.rules.ts";
 import { unguardedTables } from "../rules/lwql-private-policies.rules.ts";
 import {
   type LwqlPrivateReader,
@@ -139,13 +146,45 @@ export async function assertRenderedPrivateServer({
   );
   if (hostCount <= 1) return;
   const database = sqlText.assertIdentifier(names.database, "database");
-  const [row] = await query(
-    `SELECT engine FROM system.databases WHERE name = ${clickHouseLiteral(database)}`,
-  );
-  const engine = typeof row?.engine === "string" ? row.engine : "absent";
+  const engine = (await findDatabaseEngine({ repository, database })) ?? "absent";
   if (engine !== "Replicated") {
     throw new LwqlPrivateDatabaseNotReplicatedError({ database, engine, hostCount });
   }
+}
+
+/** The database's `system.databases.engine`; undefined where the server has no such database. */
+async function findDatabaseEngine({
+  repository,
+  database,
+}: {
+  repository: RowReader;
+  database: string;
+}): Promise<string | undefined> {
+  const name = sqlText.assertIdentifier(database, "database");
+  const [row] = await repository.queryRows(
+    `SELECT engine FROM system.databases WHERE name = ${clickHouseLiteral(name)}`,
+  );
+  return typeof row?.engine === "string" ? row.engine : undefined;
+}
+
+/** What a pushed server's key map is built from: its database's engine and the table it holds. */
+export async function readPushedKeyMapTable({
+  repository,
+  names,
+}: {
+  repository: RowReader;
+  names: LangWatchQLNames;
+}): Promise<LwqlPushedKeyMapTable> {
+  const database = sqlText.assertIdentifier(names.database, "database");
+  const table = sqlText.assertIdentifier(names.keyMapTable, "keyMapTable");
+  const [row] = await repository.queryRows(
+    `SELECT engine FROM system.tables ` +
+      `WHERE database = ${clickHouseLiteral(database)} AND name = ${clickHouseLiteral(table)}`,
+  );
+  return {
+    databaseEngine: await findDatabaseEngine({ repository, database }),
+    existingEngine: typeof row?.engine === "string" ? row.engine : undefined,
+  };
 }
 
 /** Bounds each request, not each target, so one unresponsive server cannot hold the deploy. */
@@ -173,7 +212,7 @@ export function privateNamesOf({
     database,
     restrictedUser: reader.username,
     settingsProfile: reader.settingsProfile,
-    // A PostgreSQL-engine table over the scoped project keys: no key row lives on this server.
+    // In postgres mode a PostgreSQL-engine table over the scoped project keys; pushed, a local one.
     keyMapTable: LWQL_PROJECT_KEYS_VIEW,
     tenantSetting,
   };
@@ -189,11 +228,14 @@ export function privatePlanOf({
   endpoint,
   address,
   reader,
+  keyMapMode,
 }: {
   shared: LwqlConvergencePlan;
   endpoint: LwqlPrivateEndpoint;
   address: LwqlServerAddress;
   reader: LwqlPrivateReader;
+  /** The organisation's own `LWQL_PRIVATE_KEY_MAP__` mode, already read as admissible. */
+  keyMapMode: LwqlKeyMapMode;
 }): LwqlConvergencePlan {
   const { database } = address;
   // A private server is judged by its own access store, never by the shared run's bypass.
@@ -216,6 +258,7 @@ export function privatePlanOf({
       endpoint: { host: "", port: 0, database: "" },
     },
     names: privateNamesOf({ database, reader, tenantSetting: shared.names.tenantSetting }),
+    keyMapMode,
     settings,
     sourceDatabase: () => database,
     openRepository: () =>
@@ -427,12 +470,40 @@ function warnReaderFallback({
   }
 }
 
+/** Variables that change nothing: no organisation named, or pushed with no route. Names only. */
+function warnIgnoredKeyMapVariables({
+  endpoints,
+  keyMapModes,
+}: {
+  endpoints: readonly LwqlPrivateEndpoint[];
+  keyMapModes: LwqlPrivateKeyMapModes;
+}): void {
+  for (const variable of keyMapModes.ignored) {
+    logger.warn(
+      { variable },
+      "LangWatchQL ignored a key map variable that names no organisation; nothing changes",
+    );
+  }
+  const routed = new Set(endpoints.map((endpoint) => endpoint.organizationId));
+  for (const [organizationId, mode] of keyMapModes.modes) {
+    if (mode !== "pushed" || routed.has(organizationId)) continue;
+    logger.warn(
+      {
+        organizationId,
+        variable: `${LWQL_PRIVATE_KEY_MAP_ENV_PREFIX}<label>__${organizationId}`,
+      },
+      "LangWatchQL ignored a pushed key map for an organisation with no private route; nothing changes",
+    );
+  }
+}
+
 /** Each endpoint in turn, claimed then converged as its organisation's reader; none throws. */
 async function provisionInOrder({
   ordered,
   sharedOrigins,
   keyPepper,
   readerPasswords,
+  keyMapModes,
   shared,
   converge,
 }: {
@@ -440,6 +511,7 @@ async function provisionInOrder({
   sharedOrigins: readonly string[];
   keyPepper: string | undefined;
   readerPasswords: LwqlPrivateReaderPasswords;
+  keyMapModes: LwqlPrivateKeyMapModes;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<void> {
@@ -449,6 +521,14 @@ async function provisionInOrder({
     if ("skipped" in claimed) continue;
     const { organizationId } = endpoint;
     if (organizationId === undefined) continue;
+    const keyMap = keyMapModeOf({ organizationId, parsed: keyMapModes });
+    if (keyMap.kind === "refused") {
+      logger.warn(
+        { organizationId, variables: keyMap.variables },
+        "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, or is set twice; nothing runs on its server and it stays refused",
+      );
+      continue;
+    }
     const resolved = resolvePrivateReader({
       organizationId,
       passwords: readerPasswords,
@@ -458,7 +538,13 @@ async function provisionInOrder({
     if (resolved.kind !== "own" && resolved.kind !== "derived") continue;
     const { reader } = resolved;
     try {
-      const plan = privatePlanOf({ shared, endpoint, address: claimed.claimed, reader });
+      const plan = privatePlanOf({
+        shared,
+        endpoint,
+        address: claimed.claimed,
+        reader,
+        keyMapMode: keyMap.mode,
+      });
       await provisionOne({ plan, reader, organizationId, converge });
     } catch (error) {
       warnNotProvisioned({ organizationId, error });
@@ -476,6 +562,7 @@ export async function provisionLwqlPrivateTargets({
   sharedUrl,
   keyPepper,
   readerPasswords,
+  keyMapModes,
   shared,
   converge,
 }: {
@@ -484,9 +571,12 @@ export async function provisionLwqlPrivateTargets({
   keyPepper: string | undefined;
   /** Each organisation's own reader password, which wins over the key pepper's. */
   readerPasswords: LwqlPrivateReaderPasswords;
+  /** Each organisation's key map mode; one no variable names is postgres. */
+  keyMapModes: LwqlPrivateKeyMapModes;
   shared: LwqlConvergencePlan;
   converge: (plan: LwqlConvergencePlan) => Promise<void>;
 }): Promise<void> {
+  warnIgnoredKeyMapVariables({ endpoints, keyMapModes });
   if (endpoints.length === 0) return;
   if (keyPepper === undefined && readerPasswords.passwords.size === 0) {
     logger.warn(
@@ -502,5 +592,13 @@ export async function provisionLwqlPrivateTargets({
   const ordered = [...endpoints].toSorted((a, b) =>
     compareCodePoints({ left: a.organizationId ?? "", right: b.organizationId ?? "" }),
   );
-  await provisionInOrder({ ordered, sharedOrigins, keyPepper, readerPasswords, shared, converge });
+  await provisionInOrder({
+    ordered,
+    sharedOrigins,
+    keyPepper,
+    readerPasswords,
+    keyMapModes,
+    shared,
+    converge,
+  });
 }

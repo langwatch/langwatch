@@ -21,6 +21,9 @@ if TYPE_CHECKING:
     from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_metadata import (
         PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata,
     )
+    from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0 import (
+        PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0,
+    )
     from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_scopes_item import (
         PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyScopesItem,
     )
@@ -51,6 +54,7 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
         routing_policy_id (None | str):
         routing_mode (PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyRoutingMode):
         config (Any):
+        provider_credential (None | PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0):
         revision (str):
         created_at (datetime.datetime):
         updated_at (datetime.datetime):
@@ -76,6 +80,7 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
     routing_policy_id: None | str
     routing_mode: PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyRoutingMode
     config: Any
+    provider_credential: None | PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0
     revision: str
     created_at: datetime.datetime
     updated_at: datetime.datetime
@@ -84,6 +89,10 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
     expires_at: datetime.datetime | None
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0 import (
+            PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0,
+        )
+
         id = self.id
 
         organization_id = self.organization_id
@@ -123,6 +132,14 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
         routing_mode = self.routing_mode.value
 
         config = self.config
+
+        provider_credential: dict[str, Any] | None
+        if isinstance(
+            self.provider_credential, PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0
+        ):
+            provider_credential = self.provider_credential.to_dict()
+        else:
+            provider_credential = self.provider_credential
 
         revision = self.revision
 
@@ -168,6 +185,7 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
                 "routing_policy_id": routing_policy_id,
                 "routing_mode": routing_mode,
                 "config": config,
+                "provider_credential": provider_credential,
                 "revision": revision,
                 "created_at": created_at,
                 "updated_at": updated_at,
@@ -183,6 +201,9 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_metadata import (
             PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyMetadata,
+        )
+        from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_provider_credential_type_0 import (
+            PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0,
         )
         from ..models.patch_api_gateway_v1_virtual_keys_by_id_response_200_virtual_key_scopes_item import (
             PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyScopesItem,
@@ -250,6 +271,25 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
         routing_mode = PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyRoutingMode(d.pop("routing_mode"))
 
         config = d.pop("config")
+
+        def _parse_provider_credential(
+            data: object,
+        ) -> None | PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0 = (
+                    PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0.from_dict(data)
+                )
+
+                return provider_credential_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(None | PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKeyProviderCredentialType0, data)
+
+        provider_credential = _parse_provider_credential(d.pop("provider_credential"))
 
         revision = d.pop("revision")
 
@@ -319,6 +359,7 @@ class PatchApiGatewayV1VirtualKeysByIdResponse200VirtualKey:
             routing_policy_id=routing_policy_id,
             routing_mode=routing_mode,
             config=config,
+            provider_credential=provider_credential,
             revision=revision,
             created_at=created_at,
             updated_at=updated_at,

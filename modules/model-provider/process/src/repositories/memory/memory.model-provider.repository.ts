@@ -11,6 +11,7 @@ import type {
   ModelProviderLineage,
   ModelProviderRecord,
   ModelProviderRepository,
+  ModelProviderWithKeyState,
 } from "../model-provider.repository.ts";
 import type { MemoryModelProviderDatabase } from "./memory.model-provider.database.ts";
 import { byCreatedAtAscending, matchesAnyScope } from "./memory.model-provider.database.ts";
@@ -133,6 +134,16 @@ export class MemoryModelProviderRepository implements ModelProviderRepository {
         .filter((row) => row.organizationId === organizationId)
         .toSorted(byCreatedAtAscending),
     );
+  }
+
+  async findWithKeyStateForOrganization(
+    organizationId: string,
+  ): Promise<ModelProviderWithKeyState[]> {
+    const rows = await this.findForOrganization(organizationId);
+    return rows.map((provider) => ({
+      provider,
+      keyState: provider.customKeys === null ? "absent" : "read",
+    }));
   }
 
   // `async` so a refused handle arrives as a rejected promise, which is how

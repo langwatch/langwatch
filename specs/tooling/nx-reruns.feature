@@ -158,6 +158,18 @@ Feature: test:affected and lint:changed rerun only what an edit can change
     Then the SDK build's cache key changes
     And it stays the same when only a file the build itself writes changes, so a build never misses its own entry
 
+  Scenario: An SDK file its built JavaScript never holds replays the dependants' tests
+    Given a package that depends on the SDK and runs the JavaScript its build wrote
+    When an SDK example, an SDK spec or the generated REST types change
+    Then the package's test cache key is unchanged
+    But any other change to the SDK's source or manifest changes it, except one to its CLI
+    And the generated REST types compile to no JavaScript
+
+  Scenario: A test that reads a file outside its key declares it
+    Given a test that reads a dependency's file or lists its directory, which nx.json or that dependency leaves out of its dependants' test keys
+    When the CI check compares the recorded reads with the key
+    Then it fails with the row to add, until the reading package declares the file
+
   Scenario: A cache replay never writes over a committed file
     Given every cached target
     Then none of its outputs is a file git tracks, so a replay leaves the checkout's own files alone

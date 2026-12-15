@@ -2,6 +2,7 @@ package egress
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"net/url"
@@ -15,15 +16,38 @@ import (
 )
 
 // Refusal messages, word for word the ones packages/egress throws, so a run
-// that the fence refuses reads the same whichever runner refused it.
+// that the fence refuses reads the same whichever runner refused it. Every
+// address refusal shares one message: whether a name resolved, and where to,
+// is not the run's to learn (addressRefusal keeps the reason).
 const (
-	msgInvalidURL       = "Invalid URL format"
-	msgMetadataHost     = "Access to cloud metadata endpoints is not allowed for security reasons"
-	msgCloudDomain      = "Access to cloud provider internal domains is not allowed for security reasons"
-	msgPrivateLiteral   = "Access to private or localhost IP addresses is not allowed for security reasons"
-	msgResolvesMetadata = "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons"
-	msgResolvesPrivate  = "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons"
+	msgInvalidURL     = "Invalid URL format"
+	msgAddressRefused = "This destination is not allowed by the outbound address policy"
 )
+
+// Why the address policy refused a destination, as packages/egress names it.
+const (
+	reasonMetadata     = "metadata_endpoint"
+	reasonCloudDomain  = "cloud_internal_domain"
+	reasonOnPremise    = "on_premise_domain"
+	reasonPrivate      = "private_address"
+	reasonUnresolvable = "unresolvable_host"
+)
+
+// addressRefusal is an address the policy refused: it reads as
+// msgAddressRefused whatever its reason, which only RefusalReason tells.
+type addressRefusal struct{ reason string }
+
+func (addressRefusal) Error() string { return msgAddressRefused }
+
+// RefusalReason is why err refused an address, for a log line, never for the
+// run; "" when err is not an address refusal.
+func RefusalReason(err error) string {
+	var refused addressRefusal
+	if errors.As(err, &refused) {
+		return refused.reason
+	}
+	return ""
+}
 
 // blockedCloudDomains are refused by suffix whatever the local policy says
 // (packages/egress blocked-hosts.ts).
@@ -112,19 +136,22 @@ func (v *Validator) Validate(ctx context.Context, raw string) (Destination, erro
 		return Destination{}, err
 	}
 	if isCloudMetadataHost(dest.Hostname) {
-		return Destination{}, refusal(msgMetadataHost)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
 	allowlisted := v.isAllowlisted(dest.Hostname)
 	onPremiseAllowed := allowlisted && isOnPremiseDomain(dest.Hostname)
 	if !onPremiseAllowed && isBlockedCloudDomain(dest.Hostname) {
-		return Destination{}, refusal(msgCloudDomain)
+		if isOnPremiseDomain(dest.Hostname) {
+			return Destination{}, addressRefusal{reasonOnPremise}
+		}
+		return Destination{}, addressRefusal{reasonCloudDomain}
 	}
 	if allowlisted {
 		return v.allowlisted(ctx, dest)
 	}
 	if literal, err := netip.ParseAddr(dest.Hostname); err == nil {
 		if v.policy.BlockLocal && ssrf.Classify(literal) != ssrf.CategoryGlobal {
-			return Destination{}, refusal(msgPrivateLiteral)
+			return Destination{}, addressRefusal{reasonPrivate}
 		}
 		dest.Kind, dest.Pinned = KindResolved, literal.Unmap()
 		return dest, nil
@@ -140,7 +167,7 @@ func (v *Validator) allowlisted(ctx context.Context, dest Destination) (Destinat
 	}
 	addrs := v.resolve(ctx, dest.Hostname)
 	if anyMetadata(addrs) {
-		return Destination{}, refusal(msgResolvesMetadata)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
 	if len(addrs) > 0 {
 		dest.Pinned = addrs[0]
@@ -155,15 +182,15 @@ func (v *Validator) resolved(ctx context.Context, dest Destination) (Destination
 			dest.Kind = KindUnresolved
 			return dest, nil
 		}
-		return Destination{}, refusalf("Unable to resolve hostname %q. Please verify the URL is correct.", dest.Hostname)
+		return Destination{}, addressRefusal{reasonUnresolvable}
 	}
 	if anyMetadata(addrs) {
-		return Destination{}, refusal(msgResolvesMetadata)
+		return Destination{}, addressRefusal{reasonMetadata}
 	}
 	if v.policy.BlockLocal {
 		for _, a := range addrs {
 			if ssrf.Classify(a) != ssrf.CategoryGlobal {
-				return Destination{}, refusal(msgResolvesPrivate)
+				return Destination{}, addressRefusal{reasonPrivate}
 			}
 		}
 	}

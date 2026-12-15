@@ -43,7 +43,6 @@
     "@langwatch/redis-client": "workspace:*",
     "@langwatch/secrets": "workspace:*",
     "@langwatch/time": "workspace:*",
-    "@langwatch/upgrade": "workspace:*",
     "@trpc/server": "catalog:",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
@@ -52,7 +51,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@langwatch/authz-process": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",

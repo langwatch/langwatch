@@ -14,6 +14,7 @@ import { ExperimentModule } from "#app/experiment.app";
 
 import { experimentLifecycleEventing } from "./eventing/experiment-lifecycle.pipeline.ts";
 import { experimentRunProcessingEventing } from "./eventing/experiment-run-processing.pipeline.ts";
+import { experimentTraceErasureEventing } from "./eventing/experiment-trace-erasure.pipeline.ts";
 import {
   EXPERIMENT_ID_INDEXES,
   EXPERIMENT_SECOND_ID_INDEXES,
@@ -90,6 +91,8 @@ export const experimentProcessModule: PublishedProcessModule<
   })
   .withEventing(experimentRunProcessingEventing)
   .withEventing(experimentLifecycleEventing)
+  // Its part of a GDPR erasure: the run items of erased traces (ADR-217).
+  .withEventing(experimentTraceErasureEventing)
   .withIdIndexes(EXPERIMENT_ID_INDEXES, {
     after: ["analytics:fill-id-indexes"],
     description:

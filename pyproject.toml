@@ -14,6 +14,11 @@ members = ["sdks/python", "packages/ksuid-python"]
 # uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 exclude-newer = "7 days"
+# Temporary security exception: litellm 1.112.2 (GHSA-mr5r-2ffj-28wp,
+# published 2026-12-04T22:26Z) is inside the 7-day window above. It is admitted
+# up to a fixed date so the rest of the tree keeps the cooldown. Remove it after
+# 2026-12-11 (dev/docs/best_practices/dependency-age-gates.md).
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z" }
 # soupsieve 4 (the security floor below) needs Python 3.11.5+, so the lock
 # resolves for that range only instead of forking an ancient beautifulsoup4
 # onto 3.11.0-3.11.4. Emscripten is left out: with environments set, uv needs

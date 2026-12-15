@@ -17,6 +17,7 @@ import {
   cloneClickHouseTemplate,
   testClickHouseProfilePins,
 } from "@langwatch/clickhouse-client/testing";
+import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 import { ClickHouseMigrateTask, shippedMigrationsDigest } from "@langwatch/clickhouse-migrations";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -81,7 +82,7 @@ export const ADMIN_PASSWORD = "test";
 /** The 26.2 setting behind NAMED_COLLECTION_IS_USED; absent on older servers. */
 const NAMED_COLLECTION_DEPENDENCY_CHECK = "check_named_collection_dependencies";
 
-/** Password of the restricted identity. Never leaves the harness. */
+/** Password of the restricted identity, for tests only. */
 const RESTRICTED_PASSWORD = "lwql-reader-test-password";
 
 /**
@@ -222,6 +223,12 @@ const HARNESS_NAMED_COLLECTION_STUB = {
 const RESTRICTED_PASSWORD_SHA256_HEX = (): string =>
   createHash("sha256").update(RESTRICTED_PASSWORD).digest("hex");
 
+/** What a test that provisions its own reader names it by, and signs in with. */
+export const restrictedReaderCredentials = (): { password: string; passwordSha256Hex: string } => ({
+  password: RESTRICTED_PASSWORD,
+  passwordSha256Hex: RESTRICTED_PASSWORD_SHA256_HEX(),
+});
+
 /**
  * Where the fact tables the proof reads come from.
  */
@@ -327,7 +334,7 @@ export function carryCapability({
       ...params,
       query: OWN_SETTINGS_CLAUSE.test(params.query)
         ? params.query
-        : withTenantCapability({ sql: params.query, setting, capability, projectIds }),
+        : withTenantCapability({ sql: params.query, setting, capability, projectIds }).sql,
     })) as ClickHouseClient["query"];
 }
 
@@ -1518,6 +1525,8 @@ export interface LangWatchQLQueryMeasurement {
   bytesRead: number;
   resultRows: number;
   durationMs: number;
+  /** Peak memory the query took, in bytes. */
+  memoryUsage: number;
 }
 
 /**
@@ -1538,15 +1547,16 @@ export async function measureQuery({
   // The server queues QueryFinish after the last byte is sent, so one flush can race it.
   const entry = await vi.waitFor(
     async () => {
-      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS"]);
+      await harness.applyAsAdmin(["SYSTEM FLUSH LOGS query_log"]);
       const [found] = await selectRows<{
         read_rows: string;
         read_bytes: string;
         result_rows: string;
         query_duration_ms: string;
+        memory_usage: string;
       }>(
         harness.admin,
-        `SELECT read_rows, read_bytes, result_rows, query_duration_ms ` +
+        `SELECT read_rows, read_bytes, result_rows, query_duration_ms, memory_usage ` +
           `FROM system.query_log WHERE query_id = '${queryId}' AND type = 'QueryFinish'`,
       );
       if (!found) {
@@ -1563,6 +1573,7 @@ export async function measureQuery({
     bytesRead: Number(entry.read_bytes),
     resultRows: Number(entry.result_rows),
     durationMs: Number(entry.query_duration_ms),
+    memoryUsage: Number(entry.memory_usage),
   };
 }
 
@@ -2123,6 +2134,18 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
       "langwatch.test": "true",
       "langwatch.test.type": "integration",
     })
+    // A throwaway server: data in memory and no flush to disk, which takes the image's init
+    // and the migration replay below from tens of seconds to a few on a loaded runner.
+    .withTmpFs({ "/var/lib/postgresql/data": "rw" })
+    .withCommand([
+      "postgres",
+      "-c",
+      "fsync=off",
+      "-c",
+      "synchronous_commit=off",
+      "-c",
+      "full_page_writes=off",
+    ])
     .withStartupTimeout(120_000)
     .start();
 
@@ -2295,6 +2318,27 @@ export async function startLangWatchQLPostgres(): Promise<LangWatchQLPostgresHar
 }
 
 /**
+ * Where the ClickHouse container dials PostgreSQL: the host's published port, as CI does, or the
+ * PostgreSQL container on the default bridge when a host firewall drops container-to-host traffic.
+ */
+async function postgresAddressFromClickHouse({
+  harness,
+  postgres,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  postgres: LangWatchQLPostgresHarness;
+}): Promise<{ host: string; port: number }> {
+  const published = { host: "host.docker.internal", port: postgres.container.getPort() };
+  const probe = await harness.container.exec([
+    "bash",
+    "-c",
+    `timeout 3 bash -c '</dev/tcp/${published.host}/${published.port}'`,
+  ]);
+  if (probe.exitCode === 0) return published;
+  return { host: postgres.container.getIpAddress("bridge"), port: 5432 };
+}
+
+/**
  * Maps every PostgreSQL-resident catalog entry into the LangWatchQL ClickHouse database as an
  * engine table, and policies each exactly like a native table. Stops at the engine tables.
  */
@@ -2321,10 +2365,7 @@ export async function mapPostgresIntoClickHouse({
     passwordSha256Hex: RESTRICTED_PASSWORD_SHA256_HEX(),
     namedCollection: {
       collection,
-      // The docker host as seen from inside the ClickHouse container; see the
-      // module comment for why this is not a shared docker network.
-      host: "host.docker.internal",
-      port: postgres.container.getPort(),
+      ...(await postgresAddressFromClickHouse({ harness, postgres })),
       database: PG_DATABASE,
       user: PG_READER_ROLE,
       password: PG_READER_PASSWORD,
@@ -2332,6 +2373,10 @@ export async function mapPostgresIntoClickHouse({
     sourceDatabase: harness.names.database,
   });
   await harness.applyAsAdmin([
+    // Views over a trace id leave removed traces out, so they read this table beside the others.
+    `CREATE TABLE IF NOT EXISTS ${harness.factDatabase}.${TRACE_REMOVALS_TABLE} ` +
+      "(TenantId String, TraceId String, State LowCardinality(String), UpdatedAt DateTime64(3)) " +
+      "ENGINE = ReplacingMergeTree(UpdatedAt) ORDER BY (TenantId, TraceId, State)",
     ...accessModelDefinition.renderNamedCollectionDdl(pgDefinition),
     ...lwqlTables.map(
       (lwqlTable) => `DROP TABLE IF EXISTS ${harness.names.database}.${lwqlTable.table}`,

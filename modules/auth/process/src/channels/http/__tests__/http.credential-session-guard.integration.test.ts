@@ -22,7 +22,8 @@ const credentialPassword = "test-password-1";
 const secret = "test-secret-test-secret-test-secret";
 const identitySchema = z.object({ user: z.object({ id: z.string() }) });
 const enrollmentSchema = z.object({ backupCodes: z.array(z.string()) });
-const ceremonySchema = z.object({
+/** Loose, so a tampered companion keeps the fields this suite does not change. */
+const ceremonySchema = z.looseObject({
   challengeId: z.string(),
   userId: z.string(),
   email: z.string(),

@@ -6,7 +6,7 @@ The server half of [instant-eval](../README.md). Instant evaluations: the opt-in
 
 ## Installation
 
-`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withMigrations(…)`, `src/instant-eval.module.ts:18`.
+`defineProcessModule("instant-eval").withRepositories(instantEvalRepositories).withChannels(instantEvalChannels).withApi(InstantEvalModule).withTransports(instantEvalRest, instantEvalTrpcTransport).provideMiddlewareContext(…).withEventing(instantEvalEventing).withEventing(instantEvalTraceErasureEventing).withMigrations(…)`, `src/instant-eval.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -422,6 +422,16 @@ Declared at `src/eventing/instant-eval-processing.pipeline.ts:62`. Events: `inst
 | command             | `recordPageFailed`                                                      | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:89` |
 | process manager     | `instantEval`                                                           | intents `billLatePage`, `finish`, `judgePage`, `plan` (outbox) | `src/eventing/instant-eval-processing.pipeline.ts:90` |
 | Postgres projection | `≈ createInstantEvalRunProjection({ store: deps.instantEvalRunStore })` | –                                                              | `src/eventing/instant-eval-processing.pipeline.ts:77` |
+
+### Pipeline `instant_eval_trace_erasure` (aggregate `instant_eval_trace_erasure`)
+
+Declared at `src/eventing/instant-eval-trace-erasure.pipeline.ts:168`. Events: `instantEvalTraceRowsErasedEventSchema`, `instantEvalTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                               |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:173` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/instant-eval-trace-erasure.pipeline.ts:174` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/instant-eval-trace-erasure.pipeline.ts:175` |
 
 ## Configuration
 

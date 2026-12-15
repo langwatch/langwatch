@@ -176,6 +176,7 @@ describe("given a caller that only needs the role retired", () => {
       });
 
       expect(sent.map((command) => command.verb)).toEqual(["deleteRole"]);
+      expect(db.role.updateMany).toHaveBeenCalledTimes(1);
       expect(db.role.findFirst).not.toHaveBeenCalled();
       expect(epoch.bump).toHaveBeenCalledWith({ organizationId: ORG_ID });
     });

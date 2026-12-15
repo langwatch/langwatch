@@ -162,6 +162,16 @@ describe("ClickHouse migration safety", () => {
         ),
       ).toEqual([]);
       expect(
+        rules(
+          "-- +goose Up\nALTER TABLE t ADD COLUMN IF NOT EXISTS `Attrs` Map(LowCardinality(String), String) DEFAULT map() CODEC(ZSTD(1));\n",
+        ),
+      ).toEqual([]);
+      expect(
+        rules(
+          "-- +goose Up\nALTER TABLE t ADD COLUMN IF NOT EXISTS `Attrs` Map(LowCardinality(String), String), ADD COLUMN `N` UInt8 DEFAULT 0;\n",
+        ),
+      ).toContain("add-variable-size-column-without-default");
+      expect(
         rules("-- +goose Up\nALTER TABLE t ADD COLUMN IF NOT EXISTS `Count` UInt64;\n"),
       ).toEqual([]);
     });

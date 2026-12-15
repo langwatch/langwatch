@@ -1,9 +1,10 @@
 // Target identity: agent plus its parameter overrides.
 
-import type {
-  RunParameterValues,
-  ScenarioParameterDefinition,
-  ScenarioParameterValue,
+import {
+  parameterValueText,
+  type RunParameterValues,
+  type ScenarioParameterDefinition,
+  type ScenarioParameterValue,
 } from "@langwatch/scenario-contract";
 
 /** How many hex characters of the hash a key keeps. */
@@ -178,7 +179,7 @@ function parameterPairs({
   if (!hasParameterOverrides(runParameters)) return [];
   return sortedEntries(runParameters)
     .filter(([name]) => names === undefined || names.has(name))
-    .map(([name, value]) => `${name}=${value}`);
+    .map(([name, value]) => `${name}=${parameterValueText(value)}`);
 }
 
 /** A target as the label rules read it: its agent and its overrides. */

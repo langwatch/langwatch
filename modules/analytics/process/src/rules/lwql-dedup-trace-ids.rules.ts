@@ -7,7 +7,8 @@ import { isLangWatchQLAggregateFunction } from "../features/app-functions/rules/
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
-import { collectNodes, flooredViewName, getSpan, nodesOf } from "./lwql-dedup-floor.rules.ts";
+import { collectNodes, flooredViewName, getSpan } from "./lwql-dedup-floor.rules.ts";
+import { nodesOf } from "./lwql-lower-bound.rules.ts";
 
 /** The parameter a trace-ids twin takes the traces it reads in. */
 export const LWQL_TRACE_IDS_PARAMETER = "lwql_trace_ids";

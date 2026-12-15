@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
         SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
     )
+    from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_2 import (
+        SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2,
+    )
     from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
         SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
     )
@@ -40,7 +43,8 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
         status (SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionStatus):
         reason (str):
         actor (SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0 |
-            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1):
+            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1 |
+            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2):
         failed_steps (list[SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem]):
         retries (int):
         counts (SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts):
@@ -60,6 +64,7 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
     actor: (
         SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0
         | SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1
+        | SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2
     )
     failed_steps: list[SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionFailedStepsItem]
     retries: int
@@ -75,6 +80,9 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
         from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_0 import (
             SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0,
         )
+        from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
+            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
+        )
 
         id = self.id
 
@@ -89,6 +97,8 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
 
         actor: dict[str, Any]
         if isinstance(self.actor, SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0):
+            actor = self.actor.to_dict()
+        elif isinstance(self.actor, SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1):
             actor = self.actor.to_dict()
         else:
             actor = self.actor.to_dict()
@@ -153,6 +163,9 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
         from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_1 import (
             SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1,
         )
+        from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_actor_type_2 import (
+            SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2,
+        )
         from ..models.suspend_staff_access_account_response_200_outcomes_item_type_0_result_suspension_counts import (
             SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionCounts,
         )
@@ -181,6 +194,7 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
         ) -> (
             SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType0
             | SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1
+            | SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2
         ):
             try:
                 if not isinstance(data, dict):
@@ -192,13 +206,23 @@ class SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspension:
                 return actor_type_0
             except (TypeError, ValueError, AttributeError, KeyError):
                 pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                actor_type_1 = (
+                    SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1.from_dict(data)
+                )
+
+                return actor_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
             if not isinstance(data, dict):
                 raise TypeError()
-            actor_type_1 = SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType1.from_dict(
+            actor_type_2 = SuspendStaffAccessAccountResponse200OutcomesItemType0ResultSuspensionActorType2.from_dict(
                 data
             )
 
-            return actor_type_1
+            return actor_type_2
 
         actor = _parse_actor(d.pop("actor"))
 

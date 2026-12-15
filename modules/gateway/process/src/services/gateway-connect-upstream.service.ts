@@ -12,6 +12,8 @@ import type { ProviderSlot } from "../rules/gateway-config-wire.rules.ts";
 
 /** The row id the synthesized slot carries: fixed, so a refresh never reads as a new provider. */
 export const CONNECT_LANGWATCH_PROVIDER_ID = "connect-langwatch";
+/** The provider type the synthesized slot carries. */
+export const CONNECT_LANGWATCH_PROVIDER_TYPE = "langwatch";
 
 const logger = createLogger("langwatch:gateway:connect-upstream");
 
@@ -68,12 +70,17 @@ export class GatewayConnectUpstreamService {
     }));
   }
 
+  /** Whether the organization has an upstream slot, without reading its token. */
+  async existsForOrganization(organizationId: string): Promise<boolean> {
+    return this.repository.existsForOrganization(organizationId);
+  }
+
   /** The dispatch-chain slot the upstream becomes, named for its place after `index` others. */
   static providerSlot(upstream: GatewayConnectUpstream, index: number): ProviderSlot {
     return {
       id: CONNECT_LANGWATCH_PROVIDER_ID,
       slot: `fallback_${index}`,
-      type: "langwatch",
+      type: CONNECT_LANGWATCH_PROVIDER_TYPE,
       credentials: { api_key: upstream.token, instance_id: upstream.instanceId },
       base_url: `${upstream.baseUrl.replace(/\/+$/, "")}/v1`,
       models: [],

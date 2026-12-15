@@ -6,6 +6,7 @@
 
 import { useUiAnalytics } from "@langwatch/browser-host/analytics";
 import type {
+  DashboardDataFrom,
   DashboardHomeProduct,
   DashboardProject,
   DashboardScope,
@@ -30,6 +31,8 @@ export type SavedBoard = {
   organizationId: string | null;
   /** The member whose own My dashboard it is; absent from an older server. */
   myDashboardOfUserId?: string | null;
+  /** Where its widgets read; null or absent where Data from was never picked. */
+  dataFrom?: DashboardDataFrom | null;
   /** The owning project, named only where the board is listed in another project. */
   ownerProject: DashboardProject | null;
   /** Whether the member reading the list has starred it. */
@@ -49,6 +52,7 @@ function savedBoardOf({
   homeProduct,
   organizationId,
   myDashboardOfUserId,
+  dataFrom,
   ownerProject,
   isStarred,
   updatedAt,
@@ -63,6 +67,7 @@ function savedBoardOf({
     homeProduct,
     organizationId,
     myDashboardOfUserId,
+    dataFrom,
     ownerProject,
     isStarred,
     updatedAt,

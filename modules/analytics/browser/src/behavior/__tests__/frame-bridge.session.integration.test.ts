@@ -37,6 +37,7 @@ function attach(
   executeQuery: ChartFrameExecuteQuery = () => new Promise(() => undefined),
   queryLane: WidgetQueryLane = createWidgetQueryLane({ limit: 8 }),
   readDashboardContext: () => typeof CONTEXT | typeof DARK_CONTEXT = () => CONTEXT,
+  readStacked?: () => boolean,
 ) {
   const iframe = document.createElement("iframe");
   document.body.appendChild(iframe);
@@ -50,6 +51,7 @@ function attach(
     executeQuery,
     queryLane,
     readDashboardContext,
+    readStacked,
     onLog: (entry) => events.push({ log: entry }),
     onHeightChange: (px) => events.push({ height: px }),
     onNavigate: (args) => events.push({ navigate: args }),
@@ -88,6 +90,7 @@ describe("the frame bridge session", () => {
           dashboardContext: CONTEXT,
           params: {},
           source: "export default () => null;",
+          stacked: false,
         },
         target: "*",
       },
@@ -287,6 +290,29 @@ describe("the frame bridge session", () => {
     expect(fromParent).toEqual([
       { type: "lw:dashboard-context-change", dashboardContext: { ...CONTEXT, theme: "dark" } },
     ]);
+  });
+
+  /** @scenario "Stacking a card re-runs none of its queries" */
+  it("tells the frame its stacking on init, as read when it loads, then on its own message until disposed", async () => {
+    let stacked = false;
+    const { inits, fromParent, load, bridge } = attach(
+      undefined,
+      undefined,
+      undefined,
+      () => stacked,
+    );
+    stacked = true;
+    bridge.postStackedChange(true);
+    load();
+    expect(inits).toMatchObject([{ message: { type: "lw:init", stacked: true } }]);
+
+    bridge.postStackedChange(false);
+    await flush();
+    bridge.dispose();
+    bridge.postStackedChange(true);
+    await flush();
+
+    expect(fromParent).toEqual([{ type: "lw:stacked-change", stacked: false }]);
   });
 
   /** @scenario "A widget whose code is still loading keeps its skeleton" */

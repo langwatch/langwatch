@@ -676,3 +676,88 @@ describe("given a run supplying a value for a parameter its agent defaults", () 
     });
   });
 });
+
+describe("SuiteService.runPlan, max parallel runs", () => {
+  type ExecuteInput = Parameters<SuiteExecution["execute"]>[0];
+
+  function recordingExecution(executed: ExecuteInput[]): SuiteExecution {
+    return {
+      execute: async (input) => {
+        executed.push(input);
+        return {
+          batchRunId: "batch-1",
+          setId: `suiteset_${input.suiteId}`,
+          jobCount: 1,
+          skippedArchived: input.skippedArchived,
+          items: [],
+        };
+      },
+    };
+  }
+
+  const run = { projectId, organizationId: "org-1", name: "Refunds prod-agent", config };
+
+  /** A service whose stored plan carries the given max. */
+  function planWithMax(executed: ExecuteInput[], maxParallel: number) {
+    return buildService({
+      execution: recordingExecution(executed),
+      repository: {
+        findOrCreatePlanByName: async ({ id, projectId: pid, name, scope, targets }) => ({
+          suite: baseSuite({ id, projectId: pid, name, scope, targets, maxParallel }),
+          created: false,
+        }),
+      },
+    });
+  }
+
+  describe("when the run asks for a max and the plan has none", () => {
+    /** @scenario "A run request's max overrides the plan's" */
+    it("runs it with the request's max and writes nothing of it onto the plan", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service, findOrCreatePlanByName } = buildService({
+        execution: recordingExecution(executed),
+      });
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1", maxParallel: 1 });
+
+      expect(executed[0]?.maxParallel).toBe(1);
+      expect(findOrCreatePlanByName.mock.calls[0]?.[0].config).not.toHaveProperty("maxParallel");
+    });
+  });
+
+  describe("when the run asks for a max and the plan has another", () => {
+    /** @scenario "A run request's max overrides the plan's" */
+    it("runs it with the request's max", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service } = planWithMax(executed, 3);
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1", maxParallel: 1 });
+
+      expect(executed[0]?.maxParallel).toBe(1);
+    });
+  });
+
+  describe("when neither the run nor the plan has a max", () => {
+    /** @scenario "With no max, every run is queued at once" */
+    it("runs everything at once", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service } = buildService({ execution: recordingExecution(executed) });
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1" });
+
+      expect(executed[0]?.maxParallel).toBeUndefined();
+    });
+  });
+
+  describe("when the plan has a max", () => {
+    /** @scenario "With a max, only that many runs are queued" */
+    it("runs with the plan's max without the run asking", async () => {
+      const executed: ExecuteInput[] = [];
+      const { service } = planWithMax(executed, 2);
+
+      await service.runPlan({ ...run, idempotencyKey: "idem-1" });
+
+      expect(executed[0]?.maxParallel).toBe(2);
+    });
+  });
+});

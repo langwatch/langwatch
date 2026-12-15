@@ -83,6 +83,7 @@ import type {
   LangyConversationListPageDto,
   LangyConversationMessagesDto,
   langyConversationUpdateFrameSchema,
+  LangyTeamAccessDto,
 } from "./langy.dtos.ts";
 import type { LangyStreamFrame } from "./langy.stream-entry.ts";
 import type { LangyCredentialSession, LangyEgressAllowlist, LangyStopTurnInput } from "./langy.ts";
@@ -242,6 +243,8 @@ export type LangyStartUnattendedTurnInput = Readonly<{
   idempotencyKey: string;
   text: string;
   title: string;
+  /** The life the run's held key must still have when handed out, to outlast the run's lease. */
+  heldKeyMinRemainingMs?: number;
   /** True: not counted against `langyUnattendedTurnsPerMinute`. Omitted, the turn is counted. */
   isExemptFromRateLimit?: boolean;
 }>;
@@ -518,6 +521,8 @@ export interface LangyApi {
   getModelsAllowed(
     input: LangyPanelCall<typeof langyProjectInputSchema>,
   ): Promise<{ modelsAllowed: string[] | null }>;
+  /** Team only for a member where team Langy is released; anything else is no team. */
+  getTeamAccess(input: LangyPanelCall<typeof langyProjectInputSchema>): Promise<LangyTeamAccessDto>;
   recordFeedback(input: LangyPanelCall<typeof langyRecordFeedbackInputSchema>): Promise<void>;
   markFeedbackPromptShown(
     input: LangyPanelCall<typeof langyFeedbackPromptShownInputSchema>,

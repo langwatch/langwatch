@@ -7,6 +7,7 @@
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -73,6 +74,7 @@ async function digestWithOwner({ ownerEmail }: { ownerEmail: string | undefined 
         "UserApi",
       ),
       entitlement: createApiFixture<EntitlementApi>({}, "EntitlementApi"),
+      featureFlags: createApiFixture<FeatureFlagApi>({}, "FeatureFlagApi"),
     },
     config: { publicBaseUrl: "https://app.example.test", opsApiKey: undefined, ownerEmail },
     resources: { own: () => void 0, ownService: () => void 0 },

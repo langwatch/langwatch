@@ -118,6 +118,38 @@ describe("sign-up installation", () => {
     });
   });
 
+  describe("when the sign-up request carries the first touch it began with", () => {
+    /** @scenario "A sign-up confirmed on another device keeps the first touch the link carries" */
+    it("mails a link that carries the campaign, the site's referrer and visitor id", async () => {
+      const sent: SendEmailCommand[] = [];
+      const runtime = await bootAuth({ sent });
+      try {
+        await runtime.service(AuthApi).requestNewAccountVerification({
+          email: "sam@acme.com",
+          firstTouch: {
+            utmSource: "linkedin",
+            utmCampaign: "launch week",
+            referrer: "https://langwatch.ai/pricing",
+            websiteDistinctId: "019a7c2e-1b2c-7d3e-8f40-123456789abc",
+          },
+        });
+
+        const href = /href="(https:\/\/app\.acme\.test\/auth\/signup\?verify=[^"]+)"/.exec(
+          sent[0]?.html ?? "",
+        )?.[1];
+        const link = new URL((href ?? "").replaceAll("&amp;", "&"));
+        expect(link.searchParams.get("verify")).toBeTruthy();
+        expect(link.searchParams.get("utm_source")).toBe("linkedin");
+        expect(link.searchParams.get("utm_campaign")).toBe("launch week");
+        expect(link.searchParams.get("lw_referrer")).toBe("https://langwatch.ai/pricing");
+        expect(link.searchParams.get("lw_did")).toBe("019a7c2e-1b2c-7d3e-8f40-123456789abc");
+        expect(link.searchParams.get("lw_ft")).toBe("1");
+      } finally {
+        await runtime.stop();
+      }
+    });
+  });
+
   describe("when this installation has no email configured at all", () => {
     /** @scenario "An installation that cannot send email signs up with a password and leaves the address unconfirmed" */
     it("mails nothing and answers the unconfirmed proof a password sign-up spends", async () => {

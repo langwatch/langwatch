@@ -6,6 +6,7 @@ import type {
 } from "@langwatch/webhook-contract";
 
 import type { WebhookRequestAttemptRow } from "../webhook-endpoint.repository.ts";
+import { ERASED_ANSWER_ERROR } from "../webhook-retention.repository.ts";
 
 export type MemoryWebhookEndpointRow = {
   id: string;
@@ -49,8 +50,18 @@ type MemoryWebhookDeliveryRow = {
   responseStatus: number | null;
   latencyMs: number | null;
   error: string | null;
+  response: unknown;
   firedAt: Instant;
 };
+
+type StoredAnswer = Pick<
+  MemoryWebhookDeliveryRow,
+  "error" | "response" | "responseStatus" | "firedAt"
+>;
+
+function answerOf(row: StoredAnswer): string {
+  return JSON.stringify([row.response ?? null, row.error]);
+}
 
 /**
  * The rows the webhook repositories share when the module is installed over
@@ -105,6 +116,31 @@ export class MemoryWebhookDatabase {
 
   addRequestDelivery(row: WebhookRequestAttemptRow): void {
     this.#requestDeliveries.push(row);
+  }
+
+  /** Clears the stored answers whose text names something; answers the count cleared. */
+  clearDeliveryAnswers({
+    organizationId,
+    projectId,
+    firedAtFromMs,
+    names,
+  }: {
+    organizationId: string;
+    projectId: string;
+    firedAtFromMs: number;
+    names: (text: string) => boolean;
+  }): number {
+    const isNamed = (row: StoredAnswer): boolean =>
+      row.firedAt.epochMilliseconds >= firedAtFromMs && names(answerOf(row));
+    const cleared = [
+      ...this.#deliveries.filter((row) => row.organizationId === organizationId && isNamed(row)),
+      ...this.#requestDeliveries.filter((row) => row.projectId === projectId && isNamed(row)),
+    ];
+    for (const row of cleared) {
+      row.response = null;
+      row.error = row.responseStatus === null ? ERASED_ANSWER_ERROR : `HTTP ${row.responseStatus}`;
+    }
+    return cleared.length;
   }
 
   /** Drops delivery rows fired before the cutoff; answers the count removed. */

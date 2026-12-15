@@ -59,6 +59,7 @@ import { ModelProviderDefaultsWriteService } from "../features/defaults/services
 import { ModelProviderDefaultsService } from "../features/defaults/services/model-provider-defaults.service.ts";
 import { ModelProviderOnboardingDefaultsService } from "../features/defaults/services/model-provider-onboarding-defaults.service.ts";
 import { ModelProviderCostsService } from "../features/model-cost/services/model-provider-costs.service.ts";
+import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import type { ModelProviderModelImportService } from "../features/served-models/services/model-provider-model-import.service.ts";
 import type { ModelCostRepository } from "../repositories/model-cost.repository.ts";
 import type { ModelDefaultRepository } from "../repositories/model-default.repository.ts";
@@ -85,6 +86,8 @@ interface ModelProviderServiceOptions {
   projects: ProjectApi;
   organizations: OrganizationApi;
   credentialPolicy: ModelProviderCredentialPolicy;
+  /** Operator opt-in: a keyless Bedrock row signs with the server's own AWS identity. */
+  allowAmbientBedrockCredentials?: boolean;
   codexTokenRefresher: CodexTokenRefresher;
   connectionRateLimiter: ModelProviderConnectionRateLimiter;
   defaults: ModelDefaultRepository;
@@ -104,6 +107,8 @@ interface ModelProviderServiceOptions {
   modelImport?: ModelProviderModelImportService;
   /** The requesting key a new row's person is read from (ADR-210). */
   apiKeys: Pick<ApiKeyApi, "findById">;
+  /** Private endpoints and hostname bindings (ADR-203). */
+  privateEndpoints: PrivateModelEndpointService;
 }
 
 /**
@@ -147,6 +152,7 @@ export class ModelProviderService {
     this.execution = ModelProviderExecutionService.create({
       query: this.query,
       catalog: options.catalog,
+      allowAmbientBedrockCredentials: options.allowAmbientBedrockCredentials,
     });
     this.gatewayKeys = ModelProviderGatewayKeysService.create({
       repository: options.repository,
@@ -170,6 +176,7 @@ export class ModelProviderService {
       modelImport: options.modelImport,
       standing: options.authorization,
       apiKeys: options.apiKeys,
+      privateEndpoints: options.privateEndpoints,
     });
     this.costs = ModelProviderCostsService.create({
       costs: options.costs,
@@ -224,6 +231,7 @@ export class ModelProviderService {
       codexChannel: this.options.codexGatewayPing,
       secrets: this.options.secrets,
       execution: this.execution,
+      privateEndpoints: this.options.privateEndpoints,
     });
   }
 
@@ -464,6 +472,9 @@ export class ModelProviderService {
         ...parsed,
         model: resolved.model,
         modelProviders: this,
+        privateEndpointsHeaders: await this.options.privateEndpoints.headersForProject({
+          projectId: parsed.projectId,
+        }),
       }),
     };
   }

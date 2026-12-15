@@ -56,6 +56,7 @@ func Serve(ctx context.Context, application *app.App, deps *Deps, cfg Config) er
 		Health:              deps.Health,
 		Version:             info.Version,
 		InternalSecret:      cfg.InternalSecret,
+		InternalSecretPrev:  cfg.InternalSecretPrev,
 		MaxRequestBodyBytes: cfg.Server.MaxRequestBodyBytes,
 	})
 

@@ -238,6 +238,19 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     Then each read returns every judgement with that status
 
   @integration
+  Scenario: A run's results leave out archived and deleted traces
+    Given a run that judged a kept, an archived, a restored and a deleted trace
+    When its results are read page by page
+    Then only the kept and the restored trace's judgements are returned
+    And a removed trace takes no place on a page
+
+  @integration
+  Scenario: A run's sample is filled with traces that are neither archived nor deleted
+    Given a run whose only matches are on an archived and a deleted trace
+    When a sample of two traces is requested, matches first
+    Then both places go to the traces a person can still open
+
+  @integration
   Scenario: A sample re-reads the text that was judged without judging it again
     Given a finished run
     When a sample of five rows is requested

@@ -20,7 +20,8 @@ export type HttpExchange = Readonly<{
   socketAddress: string | undefined;
   headers: Headers;
 }>;
-export type HttpMiddleware = Readonly<{ handle(exchange: HttpExchange): void }>;
+/** A preamble policy; one that returns a response answers the request before any route. */
+export type HttpMiddleware = Readonly<{ handle(exchange: HttpExchange): void | Response }>;
 export type HttpReporter = Readonly<{ error(context: object, message: string): void }>;
 export type HttpFailureAnswer = (failure: unknown) => Response;
 export type HttpTarget = Readonly<{
@@ -104,24 +105,13 @@ export class HttpMux {
     const request = canonicalOtlpRequest(received);
     const router = this.#compile();
     const exchange: HttpExchange = { request, socketAddress, headers: new Headers() };
-    let failure: unknown;
-    let failed = false;
-
-    // All preamble policies run, so an earlier failure cannot omit the security floor.
-    for (const middleware of this.#middleware) {
-      try {
-        middleware.handle(exchange);
-      } catch (error) {
-        if (!failed) failure = error;
-
-        failed = true;
-      }
-    }
+    const preamble = runPreamble({ middleware: this.#middleware, exchange });
 
     let response: Response;
 
     try {
-      if (failed) response = this.#answerFailure(failure, request);
+      if (preamble.failed) response = this.#answerFailure(preamble.failure, request);
+      else if (preamble.answered) response = preamble.answered;
       else response = await router.fetch(request);
     } catch (error) {
       response = this.#answerFailure(error, request);
@@ -210,4 +200,32 @@ function pathsOf(prefix: string, exact: boolean): string[] {
   if (exact) return prefix === "/" ? ["/"] : [prefix, `${prefix}/`];
 
   return prefix === "/" ? ["*"] : [prefix, `${prefix}/*`];
+}
+
+/**
+ * Every preamble policy, in order: all of them run, so an earlier failure or answer cannot omit
+ * the security floor. The first failure, else the first answer, decides the request.
+ */
+function runPreamble({
+  middleware,
+  exchange,
+}: {
+  middleware: readonly HttpMiddleware[];
+  exchange: HttpExchange;
+}): { failed: boolean; failure: unknown; answered: Response | undefined } {
+  let failure: unknown;
+  let failed = false;
+  let answered: Response | undefined;
+
+  for (const policy of middleware) {
+    try {
+      const answer = policy.handle(exchange);
+      if (answer instanceof Response && answered === undefined) answered = answer;
+    } catch (error) {
+      if (!failed) failure = error;
+      failed = true;
+    }
+  }
+
+  return { failed, failure, answered };
 }

@@ -32,6 +32,7 @@ type Basis = {
   suspensionId: string | undefined;
   basis: string;
   liftUnfinished: boolean;
+  suspension: AccountSuspensionBasis["suspension"];
 };
 
 type Deps = Readonly<{
@@ -157,7 +158,12 @@ export class AccountSuspensionDecisionService {
     userIds: readonly string[];
   }): Promise<AccountSuspensionBasis[]> {
     const bases = await this.basesOf({ userIds });
-    return bases.map(({ userId, basis, liftUnfinished }) => ({ userId, basis, liftUnfinished }));
+    return bases.map(({ userId, basis, liftUnfinished, suspension }) => ({
+      userId,
+      basis,
+      liftUnfinished,
+      suspension,
+    }));
   }
 
   /** Each person's unlifted suspension, else their newest: what is signed and a lift claims. */
@@ -171,6 +177,7 @@ export class AccountSuspensionDecisionService {
           suspensionId: newest?.id,
           basis: suspensionBasisOf(newest),
           liftUnfinished: newest?.status === "lifting",
+          suspension: suspensionStateOf({ newest }),
         };
       }),
     );
@@ -195,4 +202,14 @@ export class AccountSuspensionDecisionService {
       issuedAtMs,
     });
   }
+}
+
+/** A lift claimed but not finished is a person's lift already: it counts as lifted. */
+function suspensionStateOf({
+  newest,
+}: {
+  newest: { liftedAt: unknown } | undefined;
+}): AccountSuspensionBasis["suspension"] {
+  if (!newest) return "none";
+  return newest.liftedAt === null ? "open" : "lifted";
 }

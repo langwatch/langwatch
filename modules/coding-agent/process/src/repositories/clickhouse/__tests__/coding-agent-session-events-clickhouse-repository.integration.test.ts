@@ -85,6 +85,7 @@ function eventRecord(
     repositoryOwner: "",
     repositoryName: "",
     branch: "",
+    attributes: {},
     ...NO_ACCOUNT_COLUMNS,
     ...over,
   };
@@ -507,6 +508,82 @@ describe.skipIf(clickHouseUrl === null)("CodingAgentSessionEventsClickHouseRepos
         AccountUsageReadAt: null,
         AccountLimitedUntil: null,
       });
+    });
+  });
+
+  describe("given calls of turns with custom attributes", () => {
+    const attributesSession = `${tag}-attributes`;
+
+    /** @scenario A dashboard groups a session's cost by an attribute */
+    it("stores the attributes as a map a query can group cost by", async () => {
+      await repository.ensure([
+        eventRecord({
+          sessionId: attributesSession,
+          recordId: "7".repeat(64),
+          costUsd: 0.25,
+          attributes: { "kanban.conversation": "swift-otter", "kanban.card": "card_1" },
+        }),
+        eventRecord({
+          sessionId: attributesSession,
+          recordId: "6".repeat(64),
+          costUsd: 0.5,
+          attributes: { "laze.channel": "general" },
+        }),
+        eventRecord({ sessionId: attributesSession, recordId: "5".repeat(64), costUsd: 1 }),
+      ]);
+
+      const result = await ch.query({
+        query: `
+          SELECT Attributes['laze.channel'] AS Channel,
+            Attributes['kanban.conversation'] AS Conversation,
+            round(sum(CostUsd), 4) AS Cost
+          FROM coding_agent_session_events
+          WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}
+          GROUP BY Channel, Conversation
+          ORDER BY Cost
+        `,
+        query_params: { tenantId, sessionId: attributesSession },
+        format: "JSONEachRow",
+      });
+
+      expect(await result.json<Record<string, unknown>>()).toEqual([
+        { Channel: "", Conversation: "swift-otter", Cost: 0.25 },
+        { Channel: "general", Conversation: "", Cost: 0.5 },
+        { Channel: "", Conversation: "", Cost: 1 },
+      ]);
+    });
+  });
+
+  describe("given a session with a declaration row among its events", () => {
+    const declaringSession = `${tag}-declaring`;
+
+    /** @scenario A session's event list leaves declaration rows out unless asked for */
+    it("lists the declaration only when its kind is asked for", async () => {
+      await repository.ensure([
+        eventRecord({ sessionId: declaringSession, recordId: "4".repeat(64) }),
+        eventRecord({
+          sessionId: declaringSession,
+          recordId: "3".repeat(64),
+          eventKind: "prompt_attributes_declared",
+          costUsd: 0,
+          attributes: { "kanban.conversation": "swift-otter" },
+        }),
+      ]);
+
+      const all = await repository.listBySessionId({
+        tenantId,
+        sessionId: declaringSession,
+        limit: 10,
+      });
+      const declarations = await repository.listBySessionId({
+        tenantId,
+        sessionId: declaringSession,
+        kinds: ["prompt_attributes_declared"],
+        limit: 10,
+      });
+
+      expect(all.events.map((event) => event.eventKind)).toEqual(["model_call"]);
+      expect(declarations.events.map((event) => event.recordId)).toEqual(["3".repeat(64)]);
     });
   });
 });

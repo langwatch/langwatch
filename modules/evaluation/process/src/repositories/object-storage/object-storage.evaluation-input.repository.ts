@@ -68,6 +68,11 @@ export class ObjectStorageEvaluationInputRepository implements EvaluationInputRe
       throw error;
     }
   }
+
+  async remove(input: { tenantId: string; key: string }): Promise<void> {
+    if (!isEvaluationInputKeyOf(input)) return;
+    await this.objects.remove(addressOf(input.tenantId, input.key));
+  }
 }
 
 function addressOf(tenantId: string, key: string): StoredObjectAddress {

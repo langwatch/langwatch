@@ -6,10 +6,11 @@ import type { EvaluationRetentionLookup } from "../../../repositories/evaluation
 import {
   isSha256Hex,
   legacyEvaluationInputKey,
+  OFFLOADED_INPUTS_MARKER_KEY,
   retentionClassOf,
 } from "../../../rules/evaluation-input-object.rules.ts";
 
-export const STORED_OBJECT_MARKER_KEY = "__lw_stored_object" as const;
+export const STORED_OBJECT_MARKER_KEY = OFFLOADED_INPUTS_MARKER_KEY;
 
 interface StoredObjectInputsMarker {
   [STORED_OBJECT_MARKER_KEY]: {

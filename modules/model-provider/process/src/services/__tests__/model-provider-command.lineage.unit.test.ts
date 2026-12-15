@@ -50,6 +50,7 @@ function harness({ organization = true }: { organization?: boolean } = {}) {
     apiKeys: createApiFixture<ApiKeyApi>({
       findById: async ({ id }) => (id === SERVICE_KEY.id ? SERVICE_KEY : null),
     }),
+    privateEndpoints: { bindingsForOrganization: async () => [] },
   } as never);
 
   return { service, create, update, getStanding };

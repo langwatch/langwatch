@@ -265,8 +265,6 @@ jobs:
 
       - name: Run npx @langwatch/server in a sandbox
         id: start
-        env:
-          OPENAI_API_KEY: ${{ secrets.NPX_SERVER_OPENAI_API_KEY }}
         run: |
           set -e
           mkdir -p "$LANGWATCH_HOME"

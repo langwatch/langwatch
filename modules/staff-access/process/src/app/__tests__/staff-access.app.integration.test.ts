@@ -390,6 +390,7 @@ function scenarios(backend: Backend): void {
       });
 
       /** @scenario "An approval lands in the customer's audit log and notifies the other operators" */
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("writes staffAccess.approved to ACME's log and emails the other operators", async () => {
         const w = world();
         const { requestId } = await pending(w, ["org:support"]);
@@ -404,6 +405,7 @@ function scenarios(backend: Backend): void {
             organizationId: ACME.id,
             action: "staffAccess.approved",
             userId: OLIVIA,
+            ipAddress: "203.0.113.0/24",
             metadata: expect.objectContaining({
               principal: "LangWatch Support",
               approvedBy: expect.objectContaining({ name: "Olivia" }),
@@ -536,6 +538,7 @@ function scenarios(backend: Backend): void {
         ).resolves.toBe("staff_spend_not_approved");
       });
 
+      /** @scenario "A customer's audit log shows the staff agent's network, not its machine" */
       it("admits a spending route once spend was approved and writes staffAccess.write", async () => {
         const w = world();
         const { requestId } = await redeemed(w, { scopes: ["org:support"], spendApproved: true });
@@ -557,6 +560,7 @@ function scenarios(backend: Backend): void {
           action: "staffAccess.write",
           organizationId: ACME.id,
           userId: OLIVIA,
+          ipAddress: "203.0.113.0/24",
           metadata: { principal: "LangWatch Support", reason: "fix ACME's broken evaluator" },
         });
         await expect(w.repositories.events.findByRequest({ requestId })).resolves.toEqual([
@@ -849,7 +853,7 @@ function scenarios(backend: Backend): void {
         const w = world();
         await redeemed(w, { scopes: ["org:content"] });
         const apiKeyId = w.state.minted[0]?.apiKeyId ?? "";
-        w.state.operators = [PEDRO];
+        await w.revokeOperator(OLIVIA);
 
         await expect(codeOf(w.app.staffAccessGate.admit(gateRequest({ apiKeyId })))).resolves.toBe(
           "staff_access_operator_lost",

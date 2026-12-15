@@ -56,6 +56,10 @@ class FakeRepository extends EvaluationRunRepository {
     this.value = input.data;
   }
   async upsertBatch(): Promise<void> {}
+  async eraseTraces(): Promise<void> {}
+  async findInputObjectsOnlyOfTraces(): Promise<never[]> {
+    return [];
+  }
   async getByEvaluationId(input: { evaluationId: string }): Promise<EvaluationRunData> {
     if (!this.value) throw new EvaluationNotFoundError(input.evaluationId);
     return this.value;
@@ -141,6 +145,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
 
   async findTypeUsageRows(): Promise<EvaluatorTypeUsageRow[]> {
     return [];
+  }
+
+  async findTypeVersionRows() {
+    return { rows: [], unreadServers: 0 };
   }
 
   async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {

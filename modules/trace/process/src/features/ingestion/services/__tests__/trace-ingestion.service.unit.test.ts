@@ -28,6 +28,9 @@ import {
   TraceIngressPayload,
 } from "../trace-span-collection.service.ts";
 
+/** No trace of these tenants was erased. */
+const NO_ERASURES = { erasedTraceIds: async () => new Set<string>() };
+
 /** Each span of a batched hand-off goes through `record`, so one spy sees both paths. */
 class TestTraceIngressCommand extends TraceIngressCommand {
   readonly record = vi.fn(async (_data: RecordSpanCommandData) => void 0);
@@ -119,6 +122,7 @@ function fixture(
     codingAgentSpanFilterEnabled: options.codingAgentSpanFilterEnabled ?? false,
     dedup,
     commands,
+    erasures: NO_ERASURES,
   });
   return { commands, dedup, service };
 }
@@ -739,6 +743,7 @@ describe("TraceIngestionService.handleOtlpTraceRequest edge media fail-open seri
         codingAgentSpanFilterEnabled: false,
         dedup: new TestTraceSpanDedup(),
         commands,
+        erasures: NO_ERASURES,
         payloads: TraceEdgeMediaPayloadService.create({
           deps: {
             featureFlags: {
@@ -891,6 +896,7 @@ describe("TraceIngestionService batched hand-off", () => {
         codingAgentSpanFilterEnabled: false,
         dedup,
         commands,
+        erasures: NO_ERASURES,
         payloads: new FailingPayloads(),
       });
 

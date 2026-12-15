@@ -137,6 +137,18 @@ describe("given the memory API-key repository", () => {
     });
   });
 
+  describe("when another organization activates a pending key", () => {
+    it("answers not found, a refusal no retry changes, and leaves the key pending", async () => {
+      const { repository: keys } = repository();
+      const pending = await keys.create(record({ startsDisabled: true }));
+
+      await expect(
+        keys.activate({ id: pending.id, organizationId: "org_other" }),
+      ).rejects.toMatchObject({ code: "api_key_not_found" });
+      expect((await keys.findById({ id: pending.id }))?.revokedAt).not.toBeNull();
+    });
+  });
+
   describe("when the expired keys of one reserved name are swept", () => {
     it("revokes only the elapsed ones and never a key without an expiry", async () => {
       const { repository: keys } = repository();
@@ -155,8 +167,9 @@ describe("given the memory API-key repository", () => {
         now: fromDate(new Date()),
       });
 
-      expect(swept.map((key) => key.id)).toEqual([elapsed.id]);
+      expect(swept).toBe(1);
       expect((await keys.findById({ id: elapsed.id }))?.revokedAt).not.toBeNull();
+      expect((await keys.findById({ id: elapsed.id }))?.revocationCause).toBe("expired");
       expect((await keys.findById({ id: live.id }))?.revokedAt).toBeNull();
       expect((await keys.findById({ id: endless.id }))?.revokedAt).toBeNull();
     });
@@ -177,7 +190,7 @@ describe("given the memory API-key repository", () => {
         systemManagedOnly: true,
       });
 
-      expect(swept.map((key) => key.id)).toEqual([minted.id]);
+      expect(swept).toBe(1);
       expect((await keys.findById({ id: minted.id }))?.revokedAt).not.toBeNull();
       expect((await keys.findById({ id: customers.id }))?.revokedAt).toBeNull();
     });

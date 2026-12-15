@@ -36,6 +36,8 @@ function makeRepo(
     getVisibleById: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     findOwnership: vi.fn(async () => "missing" as const),
     findAllForUser: vi.fn(async () => []),
+    findVisibleTeamRowsByCreation: vi.fn(async () => []),
+    findRecentTeamConversationIds: vi.fn(async () => []),
     findActiveOwnedIds: vi.fn(async () => []),
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),
@@ -464,9 +466,11 @@ describe("LangyConversationService", () => {
         conversationId: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         adoptUnknownId: true,
       });
+      // An existing conversation says it is private, so its turn never asks team membership.
       expect(result).toEqual({
         id: "scenariothread_3I8C5T9e7qLkChHcSqdFitI9wjp",
         isNew: false,
+        visibility: "private",
       });
     });
 
@@ -616,6 +620,7 @@ describe("LangyConversationService", () => {
       expect(findAllForUser).toHaveBeenCalledWith({
         projectId: "p1",
         userId: "alice",
+        teamRows: "none",
         limit: 3,
         cursor,
         query: "latency",

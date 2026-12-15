@@ -4,6 +4,7 @@
  * (dashboards-v2.feature). `organization-curated.screen.tsx` opens it at the organization level.
  */
 
+import { curatedBoardPointerId } from "@langwatch/analytics-catalogue";
 import { UiPageNotFound } from "@langwatch/browser/page-fallbacks";
 import { Button, VStack } from "@langwatch/design-system/primitives";
 import { LayoutTemplate } from "lucide-react";
@@ -35,7 +36,6 @@ import {
   widgetPromptDraft,
 } from "../../langy/model/board-langy.ts";
 import { BoardLangy } from "../../langy/ui/sections/board-langy.tsx";
-import { CURATED_SEGMENT } from "../../model/boards.ts";
 import { type CuratedBoard, curatedBoardById } from "../../model/curated-boards.ts";
 import { AddBlockCard } from "../blocks/blank-board.tsx";
 import { BoardHeader } from "../blocks/board-header.tsx";
@@ -81,9 +81,10 @@ function OpenCuratedBoard({
   const { grain, custom, period, setRange, setCustom, setGrain } = useBoardPeriod({
     refreshedAt: autoRefresh.refreshedAt,
   });
+  const boardPointerId = curatedBoardPointerId(board.templateId);
   const subject = boardSubject({
     board: {
-      id: `${CURATED_SEGMENT}/${board.templateId}`,
+      id: boardPointerId,
       name: board.name,
       templateId: board.templateId,
     },
@@ -142,6 +143,7 @@ function OpenCuratedBoard({
           pointer={{
             boardKind: "template",
             boardId: board.templateId,
+            boardPointerId,
             widgetCount: board.widgets.length,
           }}
           action={

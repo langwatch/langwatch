@@ -302,5 +302,19 @@ describe("LangWatchQLService.executePass", () => {
 
       expect(codeOf(refusal)).toBe("lwql_unavailable");
     });
+
+    it("marks it not retryable, since only provisioning an identity clears it", async () => {
+      const refusal = await refusalOf(
+        serviceOver(null).executePass({
+          project: PROJECT,
+          protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+          sql: STATEMENT,
+          pass: { kind: "probe" },
+          isInstantEvalsEnabled: true,
+        }),
+      );
+
+      expect(refusal).toMatchObject({ code: "lwql_unavailable", retryable: false });
+    });
   });
 });

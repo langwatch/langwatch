@@ -34,6 +34,17 @@ export interface StoredObjectOwnerLinkRepository {
     now: Instant;
   }): Promise<number>;
 
+  /**
+   * Ends these owners' links at `at` (a link already ended earlier keeps its end) and returns
+   * every object they link, ended or not, so a retried erasure finds the same objects.
+   */
+  endForOwners(input: {
+    tenantId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+    at: Instant;
+  }): Promise<StoredObjectId[]>;
+
   /** Removes every link the tenant holds; a tenant with none is not an error. */
   deleteForTenant(input: { tenantId: StoredObjectProjectId }): Promise<void>;
 

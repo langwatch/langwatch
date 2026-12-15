@@ -96,6 +96,8 @@ export interface EvalTraceResult {
 }
 
 export interface EvalResultsRepository {
+  /** Deletes every result of these traces, whoever asked (a GDPR erasure, ADR-217). */
+  eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
   /** Every row in as few inserts as the partition limit allows. */
   insert(records: readonly EvalResultRecord[]): Promise<void>;
   /**

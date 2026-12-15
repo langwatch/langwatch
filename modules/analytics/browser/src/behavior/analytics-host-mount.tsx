@@ -27,6 +27,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsReleaseFlag,
   type AnalyticsRouteReading,
@@ -178,6 +179,14 @@ class CapabilityAnalyticsHost extends AnalyticsHostApi {
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     if (!this.langy) return;
     void this.langy().then((langy) => langy.onScreen(about));
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    if (!this.langy) return;
+    // The board this chat is about is already made; a chat Langy cannot start changes nothing.
+    void this.langy()
+      .then((langy) => langy.startChat(start))
+      .catch(() => void 0);
   }
 }
 

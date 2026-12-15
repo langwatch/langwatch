@@ -230,7 +230,7 @@ LangWatch reads OpenTelemetry's standard evaluation event, `gen_ai.evaluation.re
 https://app.langwatch.ai/api/otel/v1/logs
 ```
 
-See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and the attributes it reads.
+Add `langwatch.evaluation.*` attributes for what the convention has no attribute for, such as `langwatch.evaluation.passed` for a pass or fail. See [Custom Scoring](/evaluations/evaluators/custom-scoring#from-any-opentelemetry-sdk) for a full example and every attribute it reads.
 
 ## Environment Variables
 

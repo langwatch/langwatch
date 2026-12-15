@@ -253,7 +253,7 @@ Feature: paymentsim, a local stand-in for Stripe
     @unit
     Scenario: A repeated meter event identifier is refused
       When a meter event reuses an identifier
-      Then paymentsim answers 400 with code resource_already_exists
+      Then paymentsim answers 400 with no code, naming the repeated identifier in its message, as Stripe does
 
     @unit
     Scenario: Event summaries need minute-aligned windows

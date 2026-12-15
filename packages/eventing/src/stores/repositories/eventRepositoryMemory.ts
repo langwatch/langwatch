@@ -3,6 +3,13 @@ import { createLogger } from "@langwatch/observability";
 import { EventNotFoundError } from "../../services/errorHandling.ts";
 import { compareOrdinal } from "../../utils/compareOrdinal.ts";
 import { compareEventLogPagePositions, type EventLogPageCursor } from "../event-log-page-order.ts";
+import {
+  type EventEraseScope,
+  eventEraseScope,
+  payloadStringAt,
+  type ResolvedEventEraseScope,
+} from "../eventEraseScope.ts";
+import { parseEventPayload } from "../eventStoreUtils.ts";
 import type {
   EventLogProbe,
   EventOccurredAtWindow,
@@ -29,7 +36,7 @@ export class EventRepositoryMemory implements EventRepository {
   private readonly eventsByKey = new Map<string, EventRecord[]>();
   private readonly warnOnDuplicateEvent: boolean;
 
-  private constructor(options: EventRepositoryMemoryOptions = {}) {
+  protected constructor(options: EventRepositoryMemoryOptions = {}) {
     this.warnOnDuplicateEvent = options.duplicateEventWarnings !== "disabled";
   }
 
@@ -111,6 +118,57 @@ export class EventRepositoryMemory implements EventRepository {
         )
         .map((record) => ({ ...record })),
     );
+  }
+
+  async findAggregateIdsOfTraces({
+    tenantId,
+    aggregateType,
+    traceIdPath,
+    traceIds,
+    receivedAtFromMs,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<string[]> {
+    const prefix = `${tenantId}:${aggregateType}:`;
+    const scope = { kind: "traces", traceIdPath, traceIds } as const;
+    return [...this.eventsByKey]
+      .filter(
+        ([key, records]) =>
+          key.startsWith(prefix) &&
+          records.some(
+            (record) =>
+              record.EventTimestamp >= (receivedAtFromMs ?? 0) && isInScope({ record, scope }),
+          ),
+      )
+      .map(([key]) => key.slice(prefix.length));
+  }
+
+  async eraseEventRecordsOfAggregates({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+    ...scoped
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  } & EventEraseScope): Promise<void> {
+    const scope = eventEraseScope(scoped);
+    for (const aggregateId of aggregateIds) {
+      const key = `${tenantId}:${aggregateType}:${String(aggregateId)}`;
+      if (scope.kind === "aggregates") {
+        this.eventsByKey.delete(key);
+        continue;
+      }
+      const kept = (this.eventsByKey.get(key) ?? []).filter(
+        (record) => !isInScope({ record, scope }),
+      );
+      this.eventsByKey.set(key, kept);
+    }
   }
 
   async getEventRecordsUpTo(request: {
@@ -342,4 +400,21 @@ function withinOccurredAt({
   const recorded = record.EventOccurredAt;
   if (occurredAt === undefined || recorded === null || recorded === 0) return true;
   return recorded >= occurredAt.fromMs && recorded <= occurredAt.toMs;
+}
+
+/** Whether a trace- or id-scoped erase deletes this record, matched as ClickHouse does. */
+/** Whether the bound keeps the record, as the SQL does: an unknown occurred time always stays. */
+function isInScope({
+  record,
+  scope,
+}: {
+  record: EventRecord;
+  scope: Exclude<ResolvedEventEraseScope, { kind: "aggregates" }>;
+}): boolean {
+  if (scope.kind === "events") return scope.eventIds.includes(record.EventId);
+  const traceId = payloadStringAt({
+    payload: parseEventPayload(record.EventPayload),
+    path: scope.traceIdPath,
+  });
+  return traceId !== undefined && scope.traceIds.includes(traceId);
 }

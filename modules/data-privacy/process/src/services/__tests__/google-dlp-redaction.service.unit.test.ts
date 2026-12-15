@@ -84,10 +84,11 @@ describe("GoogleDlpRedactionService", () => {
       expect(clearing).toEqual({ kind: "unchanged" });
     });
 
-    it("converts codepoint offsets past a surrogate pair and keeps text past the budget", async () => {
+    it("converts codepoint offsets past a surrogate pair and scans every window of a long text", async () => {
       const { dlp, service } = setup();
       dlp.answerWith([{ start: 2, end: 5, quote: "Ana" }]);
-      const tail = "x".repeat(10);
+      dlp.answerWith([{ start: 5, end: 8, quote: "Bob" }]);
+      const tail = "from Bob";
 
       const clearing = await service.clear({
         text: `😀 Ana${" ".repeat(250_000 - 6)}${tail}`,
@@ -95,8 +96,8 @@ describe("GoogleDlpRedactionService", () => {
       });
 
       expect(clearing.kind === "redacted" && clearing.text.startsWith("😀 [REDACTED] ")).toBe(true);
-      expect(clearing.kind === "redacted" && clearing.text.endsWith(` ${tail}`)).toBe(true);
-      expect(dlp.inspections[0]!.text).toHaveLength(250_000);
+      expect(clearing.kind === "redacted" && clearing.text.endsWith(" from [REDACTED]")).toBe(true);
+      expect(dlp.inspections.map(({ text }) => text.length)).toEqual([250_000, 8]);
     });
   });
 

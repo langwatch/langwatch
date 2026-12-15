@@ -30,6 +30,8 @@ import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.inten
 import { createEvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationCommandService } from "../services/evaluation-command.service.ts";
+import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
+import { ErasedTraces } from "./support/erased-traces.fixture.ts";
 
 const tenantId = createTenantId("project-1");
 
@@ -256,6 +258,7 @@ describe("evaluation processing live FIFO", () => {
       executeEvaluationCommand: ExecuteEvaluationCommand.create({
         execute: async () => [],
       }),
+      erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
     });
 
     expect(

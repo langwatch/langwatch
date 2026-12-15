@@ -3,9 +3,9 @@
  * @see modules/dashboard/specs/dashboards-v2.feature
  */
 
+import { CATALOGUE_TEMPLATES } from "@langwatch/analytics-catalogue";
 import { describe, expect, it } from "vitest";
 
-import { CATALOGUE_TEMPLATES } from "../catalogue/index.ts";
 import { boardFromTemplateId } from "../model/boards.ts";
 
 const TEMPLATE = "Running costs";

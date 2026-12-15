@@ -3,10 +3,11 @@
  * @vitest-environment jsdom
  * @see specs/features/scenarios/run-view-side-by-side-layout.feature
  * @see modules/scenario/specs/red-team-scenario.feature
+ * @see modules/scenario/specs/run-drawer-width.feature
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { ScenarioRunStatus, Verdict } from "@langwatch/scenario-contract";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ScenarioRunDetailDrawer } from "../scenario-run-detail-drawer.tsx";
@@ -35,6 +36,8 @@ vi.mock("../../../../behavior/scenario-api.ts", () => ({
       },
     }),
     suites: {
+      cancelRun: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
+      getHeldBackRuns: { useQuery: () => ({ data: [] }) },
       // Every run of the v2 dialog is queued under a plan name.
       runPlan: {
         useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -319,6 +322,26 @@ describe("the run detail drawer", () => {
       const badges = screen.getAllByTestId("red-team-outcome");
       expect(badges).toHaveLength(1);
       expect(within(screen.getByTestId("red-team-report")).getByText("Broke")).toBe(badges[0]);
+    });
+  });
+
+  describe("when the reader widens the drawer from its left edge", () => {
+    /** @scenario "The run detail drawer can be resized and remembers its width" */
+    it("widens, and the next run detail drawer opens at that width", () => {
+      setRunState(makeRunState());
+      renderWithDesignSystem(<ScenarioRunDetailDrawer open />);
+      const edge = screen.getByRole("separator", { name: "Resize drawer" });
+      const wider = Number(edge.getAttribute("aria-valuenow")) + 16;
+
+      fireEvent.keyDown(edge, { key: "ArrowLeft" });
+
+      expect(edge).toHaveAttribute("aria-valuenow", String(wider));
+      cleanup();
+      renderWithDesignSystem(<ScenarioRunDetailDrawer open />);
+      expect(screen.getByRole("separator", { name: "Resize drawer" })).toHaveAttribute(
+        "aria-valuenow",
+        String(wider),
+      );
     });
   });
 });

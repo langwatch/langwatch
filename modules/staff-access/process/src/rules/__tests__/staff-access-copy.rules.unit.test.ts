@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   auditedPlan,
+  checkRuns,
   COPY_AUDIT_NAMES_MAX,
   COPY_SOURCE_SCOPES,
   COPY_TARGET_SCOPES,
@@ -209,5 +210,18 @@ describe("failureReason", () => {
   it("answers a handled code and hides anything else", () => {
     expect(failureReason({ code: "dataset_not_found" })).toBe("dataset_not_found");
     expect(failureReason(new Error("connection reset by 10.0.0.4"))).toBe("unexpected_error");
+  });
+});
+
+describe("checkRuns", () => {
+  it.each([
+    ["code/evaluator_1", { kind: "evaluator", id: "evaluator_1" }],
+    ["custom/workflow_1", { kind: "workflow", id: "workflow_1" }],
+    ["langevals/exact_match", { kind: "built_in" }],
+    ["workflow", { kind: "built_in" }],
+    ["Code/evaluator_1", { kind: "built_in" }],
+    ["", { kind: "built_in" }],
+  ])("reads what %j runs from its id", (check, runs) => {
+    expect(checkRuns(check)).toEqual(runs);
   });
 });

@@ -1,6 +1,5 @@
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { DEFAULT_MODEL, type ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -25,10 +24,12 @@ import { ScenarioExecutionPrefetcherService } from "../features/prefetch/service
 import { ScenarioVoiceTargetService } from "../features/voice/services/scenario-voice-target.service.ts";
 import type { VoiceNonceRegistryService } from "../features/voice/services/voice-nonce-registry.service.ts";
 import type { VoicePublicUrl } from "../features/voice/services/voice-public-url.service.ts";
+import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
 import type { ScenarioRunSecretSeal } from "../repositories/scenario.repository.ts";
 import type { ScenarioExecutionPoolService } from "./scenario-execution-pool.service.ts";
 import { ScenarioExecutionService } from "./scenario-execution.service.ts";
 import { ScenarioFailureHandlerService } from "./scenario-failure-handler.service.ts";
+import { ScenarioJudgeTraceReadService } from "./scenario-judge-trace-read.service.ts";
 import { ScenarioProcessorMetricsService } from "./scenario-processor-metrics.service.ts";
 import { ScenarioProcessorService } from "./scenario-processor.service.ts";
 import type { ScenarioService } from "./scenario.service.ts";
@@ -40,8 +41,6 @@ type ScenarioExecutorPeers = Readonly<{
   agents: AgentApi;
   prompts: PromptApi;
   secrets: SecretApi;
-  /** A connector agent's fixture rows (ADR-194). */
-  datasets: Pick<DatasetApi, "findDatasetPage">;
   traces: TraceApi;
   workflows: WorkflowApi;
   projects: ProjectApi;
@@ -69,6 +68,8 @@ type ScenarioExecutorInput = Readonly<{
   runSecretSeal: ScenarioRunSecretSeal;
   cancellations: CancellationPublisher;
   cancellationSubscriptions: CancellationSubscriber;
+  /** Read-only: the worker reads a batch's stop mark, it never writes one. */
+  batchStops: ScenarioBatchStopReader;
   config: ScenarioServerConfig;
   host: ScenarioExecutorHost;
   /** The module's one availability check, asked before a run on LangWatch Judge (preview). */
@@ -147,7 +148,6 @@ export class ScenarioExecutorService {
       connectorTargets: ScenarioConnectorTargetService.create({
         agents: peers.agents,
         secrets: peers.secrets,
-        datasets: peers.datasets,
         featureFlags: peers.featureFlags,
         projects: peers.projects,
       }),
@@ -165,6 +165,7 @@ export class ScenarioExecutorService {
       cancellations: this.input.cancellationSubscriptions,
       childProcesses: this.#childProcesses(pool),
       metrics: ScenarioProcessorMetricsService.create(),
+      batchStops: this.input.batchStops,
     });
   }
 
@@ -175,6 +176,8 @@ export class ScenarioExecutorService {
       featureFlags: this.input.peers.featureFlags,
       pool,
       nonces: this.input.voiceNonces,
+      judgeTraces: ({ projectId }) =>
+        ScenarioJudgeTraceReadService.create({ traces: this.input.peers.traces, projectId }),
       voicePublicUrl: this.input.host.voicePublicUrl,
     });
   }

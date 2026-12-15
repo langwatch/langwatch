@@ -4,6 +4,7 @@ import type { AggregateType } from "../domain/aggregateType.ts";
 import { type TenantId, TenantIdSchema } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
 import type { EventLogPageCursor } from "./event-log-page-order.ts";
+import type { EventEraseScope } from "./eventEraseScope.ts";
 import type { EventLogProbe } from "./repositories/eventRepository.types.ts";
 
 /**
@@ -176,5 +177,29 @@ export interface EventStore<EventType extends Event = Event> extends ReadOnlyEve
     events: readonly EventType[],
     context: EventStoreReadContext<EventType>,
     aggregateType: AggregateType,
+  ): Promise<void>;
+
+  /**
+   * The ids of one tenant's aggregates of one type with an event naming one of `traceIds` at
+   * `traceIdPath`, each once (ADR-217 §12). Optional: a store without it refuses by name.
+   */
+  findAggregateIdsOfTraces?(request: {
+    tenantId: string;
+    aggregateType: AggregateType;
+    traceIdPath: readonly string[];
+    traceIds: readonly string[];
+    receivedAtFromMs?: number | undefined;
+  }): Promise<readonly string[]>;
+
+  /**
+   * Deletes every event of the named aggregates of one type on one tenant (GDPR, ADR-217) and
+   * waits for it. Optional: a store whose log cannot erase leaves it out.
+   */
+  eraseAggregates?(
+    request: {
+      tenantId: string;
+      aggregateType: AggregateType;
+      aggregateIds: readonly string[];
+    } & EventEraseScope,
   ): Promise<void>;
 }

@@ -4,6 +4,7 @@ import type {
   OrganizationInvite,
   OrganizationUser,
   OrganizationUserRole,
+  OrganizationOpenInviteRefs,
   PendingInvitationsByEmail,
 } from "@langwatch/organization-contract";
 
@@ -73,9 +74,10 @@ export abstract class OrganizationInviteRepository {
     teamIds: string[];
     organizationId: string;
   }): Promise<string[]>;
-  /** Each custom role in the organization with its stored `permissions` value. */
+  /** Each of these custom roles in the organization with its stored `permissions` value. */
   abstract findCustomRolePermissions(input: {
     organizationId: string;
+    customRoleIds: string[];
   }): Promise<{ id: string; permissions: unknown }[]>;
   /** Throws `OrganizationNotFoundError`. */
   abstract getOrganization(input: { organizationId: string }): Promise<Organization>;
@@ -145,6 +147,13 @@ export abstract class OrganizationInviteRepository {
   abstract findPendingInvitesForAddress(input: {
     address: string;
   }): Promise<PendingInvitationsByEmail>;
+  /**
+   * Every open invite (pending, waiting for approval or payment pending, unexpired) on one
+   * address, in any organization: an operator's read.
+   */
+  abstract findOpenInvitesForAddress(input: {
+    address: string;
+  }): Promise<OrganizationOpenInviteRefs>;
   /**
    * The oldest pending, unexpired invite on ONE address, in any organization
    * (ADR-171 v6). One address per read: the tenancy guard admits a

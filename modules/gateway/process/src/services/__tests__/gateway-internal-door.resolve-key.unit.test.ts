@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { VirtualKeyCryptoService } from "../../features/virtual-key/services/virtual-key-crypto.service.ts";
 import { GatewayInternalDoorService } from "../gateway-internal-door.service.ts";
+import { GatewayInternalSealingService } from "../gateway-internal-sealing.service.ts";
 
 const AT = Temporal.Instant.from("2026-09-01T00:00:00.000Z");
 
@@ -54,6 +55,7 @@ describe("the internal door's resolve-key", () => {
       const findVirtualKeyBySecret = vi.fn(async () => customerKey);
       const signJwt = vi.fn(() => ({ jwt: "signed.jwt", expiresAt: 1 }));
       const door = GatewayInternalDoorService.create({
+        sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
         protocol: createApiFixture<GatewayInternalProtocol>({
           findVirtualKeyBySecret,
           resolveLicenseToken,
@@ -89,6 +91,7 @@ describe("the internal door's resolve-key", () => {
       const keyExpiresAt = Temporal.Now.instant().add({ hours: 1 });
       const signJwt = vi.fn(() => ({ jwt: "signed.jwt", expiresAt: 1 }));
       const door = GatewayInternalDoorService.create({
+        sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
         protocol: createApiFixture<GatewayInternalProtocol>({
           findVirtualKeyBySecret: vi.fn(async () => ({
             ...customerKey,
@@ -117,6 +120,7 @@ describe("the internal door's resolve-key", () => {
     it("keeps the current secret's token at its normal expiry", async () => {
       const signJwt = vi.fn(() => ({ jwt: "signed.jwt", expiresAt: 1 }));
       const door = GatewayInternalDoorService.create({
+        sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
         protocol: createApiFixture<GatewayInternalProtocol>({
           findVirtualKeyBySecret: vi.fn(async () => ({
             ...customerKey,
@@ -145,6 +149,7 @@ describe("the internal door's resolve-key", () => {
     it("refuses the previous secret and mints no token", async () => {
       const signJwt = vi.fn(() => ({ jwt: "signed.jwt", expiresAt: 1 }));
       const door = GatewayInternalDoorService.create({
+        sealing: GatewayInternalSealingService.create({ publicKey: undefined, strict: false }),
         protocol: createApiFixture<GatewayInternalProtocol>({
           findVirtualKeyBySecret: vi.fn(async () => ({
             ...customerKey,

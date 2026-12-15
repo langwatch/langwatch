@@ -62,6 +62,9 @@ function logClickHouseResolver(clickhouse: ClickHouseQueryClient): LogClickHouse
 }
 
 const logger = createLogger("langwatch:log:canonical-log-record-repository");
+/** A record belongs to a trace by the id it was correlated to or the one it arrived with. */
+const OF_TRACES =
+  "TenantId = {tenantId:String} AND (CorrelationTraceId IN {traceIds:Array(String)} OR WireTraceId IN {traceIds:Array(String)})";
 const MAX_UINT64 = 18_446_744_073_709_551_615n;
 
 function dedupVersion(acceptedAt: number): string {
@@ -211,6 +214,7 @@ export class ClickHouseCanonicalLogRecordAppendRepository extends CanonicalLogRe
   private constructor(
     private readonly resolveClient: LogClickHouseClientResolver,
     private readonly defaultRetentionDays: number,
+    private readonly erasureClient: ClickHouseQueryClient | undefined,
   ) {
     super();
   }
@@ -223,11 +227,55 @@ export class ClickHouseCanonicalLogRecordAppendRepository extends CanonicalLogRe
   static create(options: {
     resolveClient: LogClickHouseClientResolver;
     defaultRetentionDays: number;
+    /** The routed client a GDPR erase deletes through (ADR-217); absent, an erase throws. */
+    erasureClient?: ClickHouseQueryClient;
   }): ClickHouseCanonicalLogRecordAppendRepository {
     return new ClickHouseCanonicalLogRecordAppendRepository(
       options.resolveClient,
       options.defaultRetentionDays,
+      options.erasureClient,
     );
+  }
+
+  async findRecordIdsOfTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    if (traceIds.length === 0) return [];
+    const found = await this.requireErasureClient().query<{ recordId: string }>({
+      tenantId,
+      table: "log_records",
+      sql: `SELECT DISTINCT RecordId AS recordId FROM log_records WHERE ${OF_TRACES}`,
+      params: { tenantId, traceIds: [...traceIds] },
+    });
+    return found.rows.map((row) => row.recordId);
+  }
+
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    await this.requireErasureClient().command({
+      tenantId,
+      table: "log_records",
+      kind: "write",
+      sql: `ALTER TABLE log_records DELETE WHERE ${OF_TRACES}`,
+      params: { tenantId, traceIds: [...traceIds] },
+      settings: { mutations_sync: 2 },
+    });
+  }
+
+  private requireErasureClient(): ClickHouseQueryClient {
+    if (!this.erasureClient)
+      throw new Error("The log record repository was built without its routed client");
+    return this.erasureClient;
   }
 
   async ensureLogRecord(

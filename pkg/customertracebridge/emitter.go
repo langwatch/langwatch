@@ -284,11 +284,14 @@ func (e *Emitter) EndSpan(ctx context.Context, params aitrace.Params) {
 	isError := params.UpstreamStatusCode >= 400 || params.UpstreamErrorType != ""
 	span.SetAttributes(endSpanAttributes(ctx, params)...)
 
-	if input := extractInputMessages(params.RequestBody, params.RequestType); input != "" {
+	// A structural key's spans keep no message bodies; the output is still read
+	// so an answered call is never mistaken for an empty probe below.
+	keepsBodies := params.TraceContent != aitrace.TraceContentStructural
+	if input := extractInputMessages(params.RequestBody, params.RequestType); input != "" && keepsBodies {
 		span.SetAttributes(attrInputMessages.String(input))
 	}
 	output := extractOutputMessages(params.ResponseBody, params.RequestType)
-	if output != "" {
+	if output != "" && keepsBodies {
 		span.SetAttributes(attrOutputMessages.String(output))
 	}
 
@@ -579,7 +582,8 @@ func endUserID(ctx context.Context, params aitrace.Params) string {
 	case aitrace.RequestTypeDecisions:
 		return DecisionsEndUserIDFromBody(params.RequestBody)
 	case aitrace.RequestTypeMessages, aitrace.RequestTypePassthrough,
-		aitrace.RequestTypeTranscription, aitrace.RequestTypeRealtimeSession:
+		aitrace.RequestTypeTranscription, aitrace.RequestTypeRealtimeSession,
+		aitrace.RequestTypeSystemOne:
 		// No OpenAI-wire `user` field to read on these shapes: the Anthropic
 		// messages body carries attribution under metadata.user_id, passthrough
 		// bodies are provider-shaped and forwarded verbatim, transcription
@@ -638,7 +642,8 @@ func clientSessionID(ctx context.Context, params aitrace.Params) string {
 	case aitrace.RequestTypeChat, aitrace.RequestTypeEmbeddings, aitrace.RequestTypePassthrough,
 		aitrace.RequestTypeSpeech, aitrace.RequestTypeTranscription,
 		aitrace.RequestTypeImageGeneration, aitrace.RequestTypeImageEdit,
-		aitrace.RequestTypeRealtimeSession, aitrace.RequestTypeDecisions:
+		aitrace.RequestTypeRealtimeSession, aitrace.RequestTypeDecisions,
+		aitrace.RequestTypeSystemOne:
 		// No inline session id on these request shapes (audio and image bodies
 		// carry no session field at all, and a realtime mint's session id is
 		// the one the gateway itself hands back); the header lifted above
@@ -661,7 +666,7 @@ func extractInputMessages(body []byte, reqType aitrace.RequestType) string {
 		return ""
 	}
 	switch reqType {
-	case aitrace.RequestTypeDecisions:
+	case aitrace.RequestTypeDecisions, aitrace.RequestTypeSystemOne:
 		// Never captured: decision inputs are often private messages under
 		// review, so the span keeps model, usage and cost only.
 		return ""
@@ -902,7 +907,7 @@ func extractOutputMessages(body []byte, reqType aitrace.RequestType) string {
 	// stream extractor first for every type, then fall back to the
 	// single-object JSON shape for non-streamed (sync) responses.
 	switch reqType {
-	case aitrace.RequestTypeDecisions:
+	case aitrace.RequestTypeDecisions, aitrace.RequestTypeSystemOne:
 		// Never captured, for the same reason as the input.
 		return ""
 	case aitrace.RequestTypeChat:

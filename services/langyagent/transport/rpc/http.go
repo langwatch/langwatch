@@ -9,6 +9,7 @@ package rpc
 import (
 	"crypto/subtle"
 	"net/http"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -29,6 +30,9 @@ type RouterDeps struct {
 	Version string
 	// InternalSecret is the shared bearer secret protecting POST /chat.
 	InternalSecret string
+	// InternalSecretPrev is also accepted while InternalSecret rotates. Empty
+	// accepts InternalSecret alone.
+	InternalSecretPrev string
 	// MaxRequestBodyBytes caps the /chat body. 0 disables the reader cap (the
 	// service always configures a value — 1 MiB by default).
 	MaxRequestBodyBytes int64
@@ -42,6 +46,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	httprpc.RegisterStatuses() // bad_request / payload_too_large from the shared decoder
 
 	mux := http.NewServeMux()
+	secrets := acceptedSecrets(deps.InternalSecret, deps.InternalSecretPrev)
 
 	if deps.Health != nil {
 		mux.HandleFunc("GET /healthz", deps.Health.Liveness)
@@ -60,7 +65,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// request/response RPC and stays a bespoke handler.
 	for _, intent := range []string{workerIntentCreate, workerIntentRevive, workerIntentContinue} {
 		mux.Handle("POST /worker/"+intent, requireInternalSecret(
-			deps.InternalSecret,
+			secrets,
 			chatHandler(deps.App, deps.MaxRequestBodyBytes, intent),
 		))
 	}
@@ -71,18 +76,18 @@ func NewRouter(deps RouterDeps) http.Handler {
 	// control plane can skip minting a session key a reused worker would discard.
 	rpc := NewRPC(deps.App, deps.MaxRequestBodyBytes)
 	mux.Handle("POST /warm", requireInternalSecret(
-		deps.InternalSecret,
+		secrets,
 		httprpc.HandleNoContent(rpc.maxBodyBytes, rpc.HandleWarm),
 	))
 	mux.Handle("POST /worker/probe", requireInternalSecret(
-		deps.InternalSecret,
+		secrets,
 		httprpc.Handle(rpc.maxBodyBytes, rpc.HandleProbe),
 	))
 	// Cancel aborts the named in-flight turn on the conversation's worker, the
 	// token-burn half of the user's Stop (ADR-078). Fire-and-forget: 204
 	// whether or not anything was left to halt.
 	mux.Handle("POST /worker/cancel", requireInternalSecret(
-		deps.InternalSecret,
+		secrets,
 		httprpc.HandleNoContent(rpc.maxBodyBytes, rpc.HandleCancel),
 	))
 
@@ -108,14 +113,40 @@ func NewRouter(deps RouterDeps) http.Handler {
 // surface, so any pod that can route to it could otherwise probe the secret one
 // byte at a time via response-timing differences. On failure it writes the
 // standard herr envelope (not the flat manager's ad-hoc map).
-func requireInternalSecret(secret string, next http.Handler) http.Handler {
-	expected := []byte("Bearer " + secret)
+func requireInternalSecret(secrets []string, next http.Handler) http.Handler {
+	expected := make([][]byte, 0, len(secrets))
+	for _, secret := range secrets {
+		expected = append(expected, []byte("Bearer "+secret))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := []byte(r.Header.Get("Authorization"))
-		if len(got) != len(expected) || subtle.ConstantTimeCompare(got, expected) != 1 {
+		if !bearerMatchesAny([]byte(r.Header.Get("Authorization")), expected) {
 			herr.WriteHTTP(w, herr.New(r.Context(), domain.ErrUnauthorized, herr.M{"message": "unauthorized"}))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// minPreviousSecretLength is the shortest previous secret accepted; a shorter
+// one is a placeholder such as "unset", never a real key.
+const minPreviousSecretLength = 32
+
+// acceptedSecrets lists the current secret, then the previous one when set
+// and at least minPreviousSecretLength long.
+func acceptedSecrets(current, previous string) []string {
+	if len(strings.TrimSpace(previous)) < minPreviousSecretLength {
+		return []string{current}
+	}
+	return []string{current, previous}
+}
+
+// bearerMatchesAny compares against every candidate, so the timing does not
+// tell which one matched.
+func bearerMatchesAny(got []byte, candidates [][]byte) bool {
+	matched := false
+	for _, candidate := range candidates {
+		equal := len(got) == len(candidate) && subtle.ConstantTimeCompare(got, candidate) == 1
+		matched = matched || equal
+	}
+	return matched
 }

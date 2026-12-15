@@ -23,22 +23,54 @@ export interface RoutableStatementClient extends ClickHouseCloseableClient {
   }>;
 }
 
-async function serverFor<Client extends RoutableStatementClient>(
-  connection: ClickHouseConnection<Client>,
-  request: Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">,
-): Promise<Client> {
-  if (request.tenantIds !== void 0) {
-    return connection.resolveTenantSet({
+/** What a statement names its route by. */
+export type StatementRouteKey = Pick<QueryRequest, "tenantId" | "organizationId" | "tenantIds">;
+
+/**
+ * The one order a statement's route is chosen in: a declared tenant set, then an explicit
+ * organisation, then the shared instance for no tenant, else its tenant. The driver picks its
+ * server by it and the client picks the statement bound by it, so the two never disagree.
+ */
+export function byStatementRoute<Result>({
+  request,
+  tenantSet,
+  organization,
+  shared,
+  tenant,
+}: {
+  request: StatementRouteKey;
+  tenantSet: (input: {
+    tenantId: string;
+    tenantIds: readonly string[];
+    organizationId: string | undefined;
+  }) => Result;
+  organization: (organizationId: string) => Result;
+  shared: () => Result;
+  tenant: (tenantId: string) => Result;
+}): Result {
+  if (request.tenantIds !== undefined) {
+    return tenantSet({
       tenantId: request.tenantId,
       tenantIds: request.tenantIds,
       organizationId: request.organizationId,
     });
   }
-  if (request.organizationId !== void 0) {
-    return connection.resolveOrganization(request.organizationId);
-  }
+  if (request.organizationId !== undefined) return organization(request.organizationId);
+  return request.tenantId === "" ? shared() : tenant(request.tenantId);
+}
 
-  return request.tenantId === "" ? connection.shared() : connection.resolve(request.tenantId);
+function serverFor<Client extends RoutableStatementClient>(
+  connection: ClickHouseConnection<Client>,
+  request: StatementRouteKey,
+): Promise<Client> {
+  return byStatementRoute<Promise<Client>>({
+    request,
+    tenantSet: (tenantSet) => connection.resolveTenantSet(tenantSet),
+    organization: (organizationId) =>
+      Promise.resolve(connection.resolveOrganization(organizationId)),
+    shared: () => Promise.resolve(connection.shared()),
+    tenant: (tenantId) => connection.resolve(tenantId),
+  });
 }
 
 /** Whether an insert's `async_insert` turns async off: the one rule both insert paths use. */

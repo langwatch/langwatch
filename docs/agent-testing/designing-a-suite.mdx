@@ -219,7 +219,7 @@ For every field of the state you can check, see [Scripted simulations](https://l
 Seed the data in the test itself, and compute every date from the current time. In the app, see [seed the world](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state).
 
 <Warning>
-Look for paths where your own system skips the model. For example, if the nightly review exits early when there are no new requests, a "quiet day" scenario with an empty fixture tests that early exit and not the agent. Seed ordinary, uneventful requests instead, and before you assert that the review flagged none, assert that the model was called, for example by checking that the run has a trace or a tool call.
+Look for paths where your own system skips the model. For example, if the nightly review exits early when there are no new requests, a "quiet day" scenario with no test data tests that early exit and not the agent. Seed ordinary, uneventful requests instead, and before you assert that the review flagged none, assert that the model was called, for example by checking that the run has a trace or a tool call.
 </Warning>
 
 ### How to test an agent with no user turn

@@ -7,8 +7,14 @@ import {
   ApiKeyScopeViolationError,
   cliKeyManagementPermissions,
 } from "@langwatch/api-key-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  callerAddressContext,
+  callerCountryContext,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import { CliSessionRecordNotFoundError, cliRefreshTokenKey } from "@langwatch/auth-contract";
+import type { EmailContent } from "@langwatch/mail";
 import { OrganizationNotFoundError } from "@langwatch/organization-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
 import { MemorySharedCredentialStore } from "@langwatch/secrets/shared-credential";
@@ -18,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { MemoryCliDeviceSettlementChannel } from "../../channels/memory/memory.cli-device-settlement.channel.ts";
+import { SesCliSignInNoticeMailChannel } from "../../channels/ses/ses.cli-sign-in-notice-mail.channel.ts";
 import {
   deviceCodeKey,
   userCodeKey,
@@ -26,11 +33,13 @@ import type { CliDeviceDirectory } from "../../features/cli-device/services/cli-
 import {
   CliDeviceFlowService,
   type CliDeviceFlowCollaborators,
+  type CliSignInNotice,
 } from "../../features/cli-device/services/cli-device-flow.service.ts";
 import {
   CliDeviceSessionService,
   DEFAULT_REFRESH_TOKEN_TTL_SECONDS,
 } from "../../features/cli-device/services/cli-device-session.service.ts";
+import { CliSignInNoticeService } from "../../features/cli-device/services/cli-sign-in-notice.service.ts";
 import type { CliDeviceSessionRepository } from "../../repositories/cli-device-session.repository.ts";
 import { authCliDeviceFlowRest, type AuthCliDeviceFlowApi } from "../auth-cli-device-flow.rest.ts";
 
@@ -1089,6 +1098,36 @@ describe("given a CLI starting a device login", () => {
       expect(approved.status).toBe(200);
       expect(world.mintedKeys).toEqual([]);
     });
+
+    it("refuses a code another tab denied after it was read, and mails nobody", async () => {
+      let denyInAnotherTab = async (): Promise<void> => {};
+      const world = deviceFlowWorld({
+        governanceFlag: async () => {
+          await denyInAnotherTab();
+          return true;
+        },
+      });
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+      denyInAnotherTab = async () => {
+        denyInAnotherTab = async () => {};
+        await api.post("/api/auth/cli/deny", { user_code: grant.user_code });
+      };
+
+      const approved = await api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ORGANIZATION_ID,
+        key_selection: organizationKey,
+      });
+
+      expect(approved.status).toBe(409);
+      await expect(approved.json()).resolves.toMatchObject({ error: "already_resolved" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(world.mails).toEqual([]);
+      expect(world.mintedKeys).toEqual([]);
+    });
   });
 
   /**
@@ -1319,6 +1358,19 @@ describe("given a CLI starting a device login", () => {
     });
   });
 
+  describe("when the browser half is reached with its session cookie", () => {
+    it("hands that cookie to the session check on the lookup, the approval and the denial", async () => {
+      const world = deviceFlowWorld();
+      const api = mount(world);
+
+      await api.get("/api/auth/cli/lookup?user_code=ABCD-1234");
+      await api.post("/api/auth/cli/approve", { user_code: "ABCD-1234", organization_id: "org-1" });
+      await api.post("/api/auth/cli/deny", { user_code: "ABCD-1234" });
+
+      expect(world.sessionCookies).toEqual([BROWSER_COOKIE, BROWSER_COOKIE, BROWSER_COOKIE]);
+    });
+  });
+
   describe("when the browser half is reached with no session", () => {
     it("refuses the lookup, the approval and the denial alike", async () => {
       const world = deviceFlowWorld({ signedIn: false });
@@ -1478,6 +1530,185 @@ describe("given a known app connecting a project", () => {
   });
 });
 
+describe("given a device code request from somewhere", () => {
+  describe("when the approval page looks the code up", () => {
+    /** @scenario a device code records the requester's address and country, and the lookup answers them */
+    it("answers the address, the country and the time the code was created", async () => {
+      const world = deviceFlowWorld({ requester: { address: "203.0.113.7", country: "NL" } });
+      const api = mount(world);
+      const before = Date.now();
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+
+      const looked = (await (
+        await api.get(`/api/auth/cli/lookup?user_code=${encodeURIComponent(grant.user_code)}`)
+      ).json()) as Record<string, unknown>;
+
+      expect(looked).toMatchObject({
+        requester_address: "203.0.113.7",
+        requester_country: "NL",
+      });
+      expect(looked.created_at).toBeGreaterThanOrEqual(before);
+    });
+
+    /** @scenario a device code requested with no resolved address or country answers null for each */
+    it("answers null for each when the door resolved neither", async () => {
+      const world = deviceFlowWorld({ requester: { address: null, country: null } });
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+
+      const looked = await api.get(
+        `/api/auth/cli/lookup?user_code=${encodeURIComponent(grant.user_code)}`,
+      );
+
+      await expect(looked.json()).resolves.toMatchObject({
+        requester_address: null,
+        requester_country: null,
+      });
+      expect(world.store.dump().join("")).not.toContain("requester_");
+    });
+  });
+
+  describe("when the code was stored before the requester fields existed", () => {
+    /** @scenario a device code stored before the requester fields reads as unknown */
+    it("answers null for the address and the country", async () => {
+      const world = deviceFlowWorld();
+      const api = mount(world);
+      const now = Date.now();
+      await world.store.set({
+        key: deviceCodeKey("old-device"),
+        value: JSON.stringify({
+          device_code: "old-device",
+          user_code: "OLDR-EQU1",
+          status: "pending",
+          created_at: now,
+          expires_at: now + 600_000,
+          credential_type: "device_session",
+        }),
+      });
+      await world.store.set({ key: userCodeKey("OLDR-EQU1"), value: "old-device" });
+
+      const looked = await api.get("/api/auth/cli/lookup?user_code=OLDR-EQU1");
+
+      await expect(looked.json()).resolves.toMatchObject({
+        requester_address: null,
+        requester_country: null,
+      });
+    });
+  });
+
+  describe("when the request names a client outside the known list", () => {
+    /** @scenario a client outside the known list is still refused */
+    it("refuses it and stores no device code", async () => {
+      const world = deviceFlowWorld();
+      const api = mount(world);
+
+      const started = await api.post("/api/auth/cli/device-code", {
+        credential_type: "project_api_key",
+        client: "acme",
+      });
+
+      expect(started.status).toBe(400);
+      expect(world.store.dump()).toEqual([]);
+    });
+  });
+});
+
+describe("given a person approving a device code", () => {
+  describe("when a member approves a device login for their organization", () => {
+    /** @scenario approving a device login mails the approver what was signed in and from where */
+    it("mails the approver the CLI, the address, the country, the time and the organization", async () => {
+      const world = deviceFlowWorld({ requester: { address: "203.0.113.7", country: "NL" } });
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+      const before = Date.now();
+
+      const approved = await api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ORGANIZATION_ID,
+      });
+
+      expect(approved.status).toBe(200);
+      expect(world.notices).toEqual([
+        {
+          email: "bob@example.test",
+          client: null,
+          credentialType: "device_session",
+          requester: { address: "203.0.113.7", country: "NL" },
+          approvedAtMs: expect.any(Number) as number,
+          reaches: ["Acme"],
+          reachesLaterOrganizations: false,
+        },
+      ]);
+      expect(world.notices[0]?.approvedAtMs).toBeGreaterThanOrEqual(before);
+      await vi.waitFor(() => expect(world.mails).toHaveLength(1));
+      expect(world.mails[0]).toMatchObject({ to: "bob@example.test" });
+      expect(world.mails[0]?.html).toContain("203.0.113.7");
+      expect(world.mails[0]?.html).toContain(
+        "https://app.test/coding-agents/configure?tab=devices",
+      );
+    });
+  });
+
+  describe("when a member connects a project for an app", () => {
+    /** @scenario approving a project connection for an app mails the claimed app and the project */
+    it("mails the approver the app the request named and the project it reaches", async () => {
+      const world = deviceFlowWorld();
+      world.project = liveProject();
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (
+          await api.post("/api/auth/cli/device-code", {
+            credential_type: "project_api_key",
+            client: "laze",
+          })
+        ).json(),
+      );
+
+      await api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ORGANIZATION_ID,
+        project_id: "project-shared",
+      });
+
+      expect(world.notices).toEqual([
+        expect.objectContaining({
+          client: "laze",
+          credentialType: "project_api_key",
+          reaches: ["Shared project in Acme"],
+          reachesLaterOrganizations: false,
+        }),
+      ]);
+    });
+  });
+
+  describe("when the approval is refused", () => {
+    /** @scenario a refused approval mails nothing */
+    it("mails nothing to a person outside the organization", async () => {
+      const world = deviceFlowWorld();
+      world.activeMembership = false;
+      const api = mount(world);
+      const grant = deviceGrantSchema.parse(
+        await (await api.post("/api/auth/cli/device-code", {})).json(),
+      );
+
+      const approved = await api.post("/api/auth/cli/approve", {
+        user_code: grant.user_code,
+        organization_id: ORGANIZATION_ID,
+      });
+
+      expect(approved.status).toBe(403);
+      expect(world.notices).toEqual([]);
+      expect(world.mails).toEqual([]);
+    });
+  });
+});
+
 /** The grant's substrate, in memory, with no expiry sweeping of its own. */
 class InMemoryDeviceSessionStore implements CliDeviceSessionRepository {
   private readonly values = new Map<string, string>();
@@ -1602,6 +1833,8 @@ function deviceFlowWorld(
     /** What the governance flag answers; enabled when unset. */
     governanceFlag?: () => Promise<boolean>;
     publicBaseUrl?: string | undefined;
+    /** Where the device-code request came from, as the door resolved it. */
+    requester?: { address: string | null; country: string | null };
   } = {},
 ) {
   const store = new InMemoryDeviceSessionStore();
@@ -1626,6 +1859,13 @@ function deviceFlowWorld(
     extendedExpiries: (KeyExpiryInput & { apiKeyId: string })[];
     /** Every key selection validated, in order, the approval's own last. */
     validatedSelections: { permissions: string[] }[];
+    /** Every sign-in notice the approver was mailed, in order. */
+    notices: CliSignInNotice[];
+    /** Every mail the notices sent, rendered from the real template. */
+    mails: EmailContent[];
+    /** The cookie each session check was handed, in order. */
+    sessionCookies: (string | null)[];
+    requester: { address: string | null; country: string | null };
   }
   const world: DeviceFlowWorld = {
     activeMembership: true,
@@ -1641,7 +1881,21 @@ function deviceFlowWorld(
     mintedExpiries: [],
     extendedExpiries: [],
     validatedSelections: [],
+    notices: [],
+    mails: [],
+    sessionCookies: [],
+    requester: overrides.requester ?? { address: "203.0.113.7", country: "NL" },
   };
+
+  const noticeService = CliSignInNoticeService.create({
+    mail: SesCliSignInNoticeMailChannel.create({
+      mailer: { send: async (content) => world.mails.push(content) },
+    }),
+    publicBaseUrl: () => "https://app.test",
+    reportError: (error) => {
+      throw error;
+    },
+  });
 
   const directory: CliDeviceDirectory = {
     getOrganizationIdBySsoDomain: () => Promise.reject(new OrganizationNotFoundError()),
@@ -1662,6 +1916,7 @@ function deviceFlowWorld(
         : Promise.resolve(world.project),
     listActiveOrganizationIds: () => Promise.resolve([]),
     findLiveProjectAnywhere: () => Promise.resolve(null),
+    isHeldForReview: () => Promise.resolve(false),
     getLiveProjectByRef: () =>
       world.project === null
         ? Promise.reject(new ProjectNotFoundError())
@@ -1677,12 +1932,15 @@ function deviceFlowWorld(
   const collaborators: CliDeviceFlowCollaborators = {
     sessions: () => sessions,
     directory: () => directory,
-    session: () =>
-      Promise.resolve(
+    session: (headers) => {
+      world.sessionCookies.push(headers.get("cookie"));
+
+      return Promise.resolve(
         overrides.signedIn === false
           ? null
           : { id: USER_ID, name: "Bob", email: "bob@example.test" },
-      ),
+      );
+    },
     apiKeys: () =>
       ({
         mintCliLoginKey: (input: { userId: string; deviceLabel: string } & KeyExpiryInput) => {
@@ -1758,6 +2016,10 @@ function deviceFlowWorld(
     audit: () => Promise.resolve(),
     publicBaseUrl: () =>
       "publicBaseUrl" in overrides ? overrides.publicBaseUrl : "https://app.test",
+    noticeSignIn: (notice) => {
+      world.notices.push(notice);
+      return noticeService.notice(notice);
+    },
   };
   const flow = CliDeviceFlowService.create({ collaborators });
   const door: AuthCliDeviceFlowApi = {
@@ -1791,6 +2053,8 @@ async function personSession(world: ReturnType<typeof deviceFlowWorld>) {
   return { api, accessToken: exchanged.access_token, refreshToken: exchanged.refresh_token };
 }
 
+const BROWSER_COOKIE = "better-auth.session_token=browser-session";
+
 function mount(world: ReturnType<typeof deviceFlowWorld>) {
   const runtime = createRestRuntime({
     audit: { record: () => {} },
@@ -1804,6 +2068,10 @@ function mount(world: ReturnType<typeof deviceFlowWorld>) {
   const hono = runtime.mount(authCliDeviceFlowRest.router(), {
     app: () => world.door,
     credential: "public",
+    middlewareContext: [
+      bindMiddlewareContext(callerAddressContext, () => world.requester.address),
+      bindMiddlewareContext(callerCountryContext, () => world.requester.country),
+    ],
     // The refusal the family's own boundary renders, reduced to the two fields
     // this suite reads: a handled error keeps its code, anything else is a 500.
     onError: (error, context) => {
@@ -1818,11 +2086,11 @@ function mount(world: ReturnType<typeof deviceFlowWorld>) {
     hono.fetch(new Request(`http://api.test${path}`, init));
 
   return {
-    get: (path: string) => fetchAt(path),
+    get: (path: string) => fetchAt(path, { headers: { cookie: BROWSER_COOKIE } }),
     post: (path: string, body: unknown) =>
       fetchAt(path, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", cookie: BROWSER_COOKIE },
         body: JSON.stringify(body),
       }),
   };

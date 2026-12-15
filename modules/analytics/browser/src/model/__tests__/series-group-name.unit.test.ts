@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSeriesGroupName, formatSingleSeriesName } from "../series-group-name.ts";
+import {
+  formatSeriesGroupName,
+  formatSeriesName,
+  formatSingleSeriesName,
+} from "../series-group-name.ts";
 
 const groupName = (overrides: Partial<Parameters<typeof formatSeriesGroupName>[0]> = {}) =>
   formatSeriesGroupName({
@@ -153,6 +157,77 @@ describe("formatSingleSeriesName", () => {
   describe("given an empty group name", () => {
     it("passes it through, so the series keeps its own name", () => {
       expect(formatSingleSeriesName("")).toBe("");
+    });
+  });
+});
+
+describe("formatSeriesName", () => {
+  describe("given a chart grouped by topic", () => {
+    const topicNames = new Map([
+      ["topic_a1", "Data Queries"],
+      ["topic_b2", "evaluation label quality"],
+    ]);
+    const topic = ({ groupKey, seriesCount = 1 }: { groupKey: string; seriesCount?: number }) =>
+      formatSeriesName({
+        seriesName: "Traces count",
+        seriesCount,
+        groupBy: "topics.topics",
+        groupKey,
+        groupLabel: "Topic",
+        hideGroupLabel: false,
+        topicNames,
+      });
+
+    it("names a topic after its stored name, not its id", () => {
+      expect(topic({ groupKey: "topic_a1" })).toBe("Data Queries");
+    });
+
+    it("shows the stored name verbatim, as Top Topics does", () => {
+      expect(topic({ groupKey: "topic_b2" })).toBe("evaluation label quality");
+    });
+
+    it("names the bucket of traces without a topic 'No topic'", () => {
+      expect(topic({ groupKey: "unknown" })).toBe("No topic");
+      expect(topic({ groupKey: "" })).toBe("No topic");
+    });
+
+    it("puts the topic name in brackets after the series name when there are several", () => {
+      expect(topic({ groupKey: "topic_a1", seriesCount: 2 })).toBe("Traces count (Data Queries)");
+    });
+
+    /** @scenario "A topic the chart cannot name keeps its id" */
+    it("keeps the id of a topic it has no name for", () => {
+      expect(topic({ groupKey: "topic_gone" })).toBe("Topic topic_gone");
+    });
+  });
+
+  describe("given a series that is not grouped", () => {
+    it("keeps the series' own name", () => {
+      expect(
+        formatSeriesName({
+          seriesName: "Traces count",
+          seriesCount: 1,
+          groupBy: undefined,
+          groupKey: undefined,
+          groupLabel: undefined,
+          hideGroupLabel: false,
+        }),
+      ).toBe("Traces count");
+    });
+  });
+
+  describe("given any other single-series group", () => {
+    it("keeps the existing single-series wording", () => {
+      expect(
+        formatSeriesName({
+          seriesName: "Traces count",
+          seriesCount: 1,
+          groupBy: "evaluations.evaluation_label",
+          groupKey: "helpful",
+          groupLabel: "Evaluation Label",
+          hideGroupLabel: false,
+        }),
+      ).toBe("helpful");
     });
   });
 });

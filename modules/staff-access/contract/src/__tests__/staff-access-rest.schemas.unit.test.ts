@@ -201,3 +201,137 @@ describe("a signup:ban-domain request", () => {
     ).toBe(false);
   });
 });
+
+describe("a signup:allow-plus-domain request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const plus = {
+    ...base,
+    scopes: ["signup:allow-plus-domain"],
+    plusAddressChange: "allow",
+    plusAddressDomains: ["acme-labs.example"],
+  };
+  const domains = (count: number) => Array.from({ length: count }, (_, i) => `d${i}.example`);
+
+  /** @scenario "A plus-address request names the change and one to 25 domains and nothing else" */
+  it("names the change and one to 25 different domains and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(plus)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...plus,
+        plusAddressChange: "remove",
+        plusAddressDomains: domains(3),
+      }),
+    ).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({ ...plus, plusAddressDomains: domains(25) }),
+    ).toBe(true);
+    const { plusAddressChange: _change, ...withoutChange } = plus;
+    const { plusAddressDomains: _domains, ...withoutDomain } = plus;
+    for (const invalid of [
+      withoutChange,
+      withoutDomain,
+      { ...plus, plusAddressChange: "ban" },
+      { ...plus, plusAddressDomains: [] },
+      { ...plus, plusAddressDomains: domains(26) },
+      { ...plus, plusAddressDomains: ["a.example", "A.example"] },
+      { ...plus, organization: "acme" },
+      { ...plus, functions: ["signup.plus_address_domains"] },
+      { ...plus, bannedDomains: ["a.example"] },
+      { ...plus, scopes: ["signup:allow-plus-domain", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+    const ban = { ...base, scopes: ["signup:ban-domain"], bannedDomains: ["a.example"] };
+    for (const otherScope of [
+      { ...request, plusAddressDomains: ["a.example"] },
+      { ...request, plusAddressChange: "allow" },
+      { ...ban, plusAddressDomains: ["a.example"], plusAddressChange: "allow" },
+      { ...base, scopes: ["ops:lease"], plusAddressChange: "remove" },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(otherScope), JSON.stringify(otherScope)).toBe(
+        false,
+      );
+    }
+  });
+});
+
+describe("an ops:lease request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const lease = { ...base, scopes: ["ops:lease"], leaseMinutes: 240 };
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("is approved alone, names no target and asks for 60 to 480 minutes", () => {
+    expect(staffAccessRequestBodySchema.validate(lease)).toBe(true);
+    const { leaseMinutes: _minutes, ...withoutLength } = lease;
+    expect(staffAccessRequestBodySchema.validate(withoutLength)).toBe(true);
+    for (const invalid of [
+      { ...lease, scopes: ["ops:lease", "ops:read"] },
+      { ...lease, organization: "acme" },
+      { ...lease, subjectUserIds: ["user_sam"] },
+      { ...lease, bannedDomains: ["a.example"] },
+      { ...lease, leaseMinutes: 59 },
+      { ...lease, leaseMinutes: 481 },
+      { ...lease, leaseMinutes: 90.5 },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A lease request is approved alone and names no target" */
+  it("refuses a lease length on any other scope", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, leaseMinutes: 120 })).toBe(false);
+    expect(staffAccessRequestBodySchema.parse(request).leaseMinutes).toBeUndefined();
+  });
+});
+
+describe("a platform:feature-flag-rule request", () => {
+  const { organization: _organization, functions: _functions, ...base } = request;
+  const featureFlagRule = {
+    flagKey: "release_pii_redaction_model_free",
+    enabled: true,
+    organizationIds: ["org_acme", "org_globex"],
+  };
+  const rule = { ...base, scopes: ["platform:feature-flag-rule"], featureFlagRule };
+  const organizations = (count: number) => Array.from({ length: count }, (_, i) => `org_${i}`);
+
+  /** @scenario "A feature flag request names one rule and nothing else" */
+  it("names one rule for one to 50 different organizations and nothing else", () => {
+    expect(staffAccessRequestBodySchema.validate(rule)).toBe(true);
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, enabled: false, organizationIds: organizations(50) },
+      }),
+    ).toBe(true);
+    const { featureFlagRule: _rule, ...withoutRule } = rule;
+    for (const invalid of [
+      withoutRule,
+      { ...rule, featureFlagRule: { ...featureFlagRule, organizationIds: [] } },
+      { ...rule, featureFlagRule: { ...featureFlagRule, organizationIds: ["org_a", "org_a"] } },
+      { ...rule, featureFlagRule: { ...featureFlagRule, flagKey: "" } },
+      { ...rule, organization: "acme" },
+      { ...rule, functions: ["org.snapshot"] },
+      { ...rule, scopes: ["platform:feature-flag-rule", "ops:read"] },
+    ]) {
+      expect(staffAccessRequestBodySchema.validate(invalid), JSON.stringify(invalid)).toBe(false);
+    }
+  });
+
+  /** @scenario "A feature flag request names one rule and nothing else" */
+  it("refuses any other scope naming a rule", () => {
+    expect(staffAccessRequestBodySchema.validate({ ...request, featureFlagRule })).toBe(false);
+    expect(
+      staffAccessRequestBodySchema.validate({ ...base, scopes: ["ops:read"], featureFlagRule }),
+    ).toBe(false);
+  });
+
+  /** @scenario "A request naming more organizations than the cap is refused before anyone is asked" */
+  it("refuses 51 organizations", () => {
+    expect(
+      staffAccessRequestBodySchema.validate({
+        ...rule,
+        featureFlagRule: { ...featureFlagRule, organizationIds: organizations(51) },
+      }),
+    ).toBe(false);
+  });
+});

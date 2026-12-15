@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Everything the auth module does for a caller: the signed-in browser session, and the signed-out front door that stands before they have one — one interface because it is one module, meeting at the same person.
 
-Peers call these through the token, declared at `../contract/src/auth.api.ts:117`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/auth.api.ts:136`; nothing else in this package is public.
 
 #### `offersPasskeys`
 
@@ -38,6 +38,14 @@ Whether sign-up's Turnstile check runs: both keys resolved (ADR-211). The page i
 
 ```typescript
 offersSignUpChallenge(): boolean;
+```
+
+#### `assertHumanCheckPassed`
+
+Refuses with `auth_human_check_failed` unless the Turnstile token passes, and with `auth_human_check_unavailable` when Cloudflare cannot answer; a deployment without both keys asks nothing. Organization asks it before an invitation is accepted or sent (ADR-211 v5).
+
+```typescript
+assertHumanCheckPassed(input: { token: string | undefined; callerAddress: string | null; purpose: "invite_acceptance" | "invite_sending"; }): Promise<void>;
 ```
 
 #### `getSignedInWith`
@@ -332,10 +340,26 @@ requestSignUpVerification(input: Readonly<{ email: string }>): Promise<void>;
 
 #### `requestNewAccountVerification`
 
-Mails a sign-up confirmation link, refusing an address that already has an account. Where the installation has no email at all, it mails nothing and answers an unconfirmed proof. Where a Turnstile challenge is configured, every request passes it first (ADR-211).
+Mails a sign-up confirmation link; a confirmed account gets the same answer and a sign-in mail. With no email at all it mails nothing: an unconfirmed proof, or the account named. A Turnstile challenge, where configured, comes first (ADR-211); abuse is announced with `callerCountry`.
 
 ```typescript
-requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; captchaToken?: string }>): Promise<SignUpVerificationRequest>;
+requestNewAccountVerification(input: Readonly<{ email: string; callbackUrl?: string; /** The sign-up's first touch, carried on the link so any tab or device it opens keeps it. */ firstTouch?: FirstTouch; captchaToken?: string; callerCountry?: string | null; }>): Promise<SignUpVerificationRequest>;
+```
+
+#### `recordBlockedSignUp`
+
+Records a sign-up auth refused as abuse: keeps the address 24 hours by a new `blockId` and records `sign_up_blocked`. Never awaited, never throws: a failure is logged (ADR-228).
+
+```typescript
+recordBlockedSignUp(input: BlockedSignUpRefusal): void;
+```
+
+#### `findBlockedSignUp`
+
+The refused sign-up kept under `blockId`; empty once its 24 hours have passed.
+
+```typescript
+findBlockedSignUp(input: Readonly<{ blockId: string }>): Promise<BlockedSignUp[]>;
 ```
 
 #### `sendMyAddressConfirmation`
@@ -526,52 +550,52 @@ findSessionUsersSince(input: { userIds: readonly string[]; since: number; }): Pr
 
 ### `authCliDeviceFlowRest`
 
-|             |                                                 |
-| ----------- | ----------------------------------------------- |
-| Declared at | `src/transport/auth-cli-device-flow.rest.ts:88` |
-| Base URL    | none: each route's path is its address          |
-| Addressing  | literal                                         |
-| Credential  | project                                         |
+|             |                                                  |
+| ----------- | ------------------------------------------------ |
+| Declared at | `src/transport/auth-cli-device-flow.rest.ts:101` |
+| Base URL    | none: each route's path is its address           |
+| Addressing  | literal                                          |
+| Credential  | project                                          |
 
 #### `POST /api/auth/cli/device-code` · `startCliDeviceCode`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:93`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:106`.
 
 Answers at `/api/auth/cli/device-code`, `/api/v1/auth/cli/device-code`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:96)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:99
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:109)
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:113
 type Response = unknown;
 ```
 
 #### `POST /api/auth/cli/exchange` · `exchangeCliDeviceCode`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:104`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:121`.
 
 Answers at `/api/auth/cli/exchange`, `/api/v1/auth/cli/exchange`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:107)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:110
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:124)
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:127
 type Response = unknown;
 ```
 
 #### `POST /api/auth/cli/refresh` · `refreshCliDeviceSession`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:115`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:132`.
 
 Answers at `/api/auth/cli/refresh`, `/api/v1/auth/cli/refresh`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:118)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:121
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:135)
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:138
 type Response = unknown;
 ```
 
 #### `GET /api/auth/cli/lookup` · `lookupCliDeviceCode`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:131`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:148`.
 
 Answers at `/api/auth/cli/lookup`, `/api/v1/auth/cli/lookup`.
 
@@ -580,49 +604,52 @@ Answers at `/api/auth/cli/lookup`, `/api/v1/auth/cli/lookup`.
 interface Query {
   user_code?: string;
 }
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:134
+type Headers = z.infer<typeof BROWSER_SESSION_HEADERS>; // src/transport/auth-cli-device-flow.rest.ts:25
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:152
 type Response = unknown;
 ```
 
 #### `POST /api/auth/cli/approve` · `approveCliDeviceCode`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:139`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:160`.
 
 Answers at `/api/auth/cli/approve`, `/api/v1/auth/cli/approve`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:142)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:145
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:163)
+type Headers = z.infer<typeof BROWSER_SESSION_HEADERS>; // src/transport/auth-cli-device-flow.rest.ts:25
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:167
 type Response = unknown;
 ```
 
 #### `POST /api/auth/cli/deny` · `denyCliDeviceCode`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:150`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:175`.
 
 Answers at `/api/auth/cli/deny`, `/api/v1/auth/cli/deny`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:153)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:156
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:178)
+type Headers = z.infer<typeof BROWSER_SESSION_HEADERS>; // src/transport/auth-cli-device-flow.rest.ts:25
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:182
 type Response = unknown;
 ```
 
 #### `POST /api/auth/cli/logout` · `endCliDeviceSession`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:166`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:195`.
 
 Answers at `/api/auth/cli/logout`, `/api/v1/auth/cli/logout`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:169)
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:172
+// Rawbody: "text" (inline, src/transport/auth-cli-device-flow.rest.ts:198)
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:201
 type Response = unknown;
 ```
 
 #### `GET /api/auth/cli/device-approval` · `watchCliDeviceApproval`
 
-Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:182`.
+Public: the device flow authenticates the caller inside its own handlers (the CLI half by device code and refresh token, the browser half by the session cookie the process resolves) and answers its own 401, 403 and RFC 8628 refusals. Declared at `src/transport/auth-cli-device-flow.rest.ts:211`.
 
 Answers at `/api/auth/cli/device-approval`, `/api/v1/auth/cli/device-approval`.
 
@@ -631,7 +658,7 @@ Answers at `/api/auth/cli/device-approval`, `/api/v1/auth/cli/device-approval`.
 interface Query {
   device_code: string;
 }
-// Response: inline, src/transport/auth-cli-device-flow.rest.ts:185
+// Response: inline, src/transport/auth-cli-device-flow.rest.ts:214
 type Response = unknown;
 ```
 
@@ -707,7 +734,7 @@ type Response = unknown;
 
 ### `auth`
 
-Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:89`.
+Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:92`.
 
 | Procedure                        | Kind     | Gate                                                                                                                                                                                                                | Input                              | Output                            |
 | -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | --------------------------------- |
@@ -730,7 +757,7 @@ Contract `../contract/src/auth.trpc.ts:42`, router `src/transport/auth.trpc.ts:8
 
 ```typescript
 // auth.signUpEnrollment
-// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:90
+// Input: signUpEnrollmentInputSchema, ../contract/src/front-door.schemas.ts:93
 interface Input {
   email: string;
   addressProof: string;
@@ -738,7 +765,7 @@ interface Input {
 type Output = z.infer<typeof signUpEnrollmentSchema>; // ../contract/src/front-door.responses.ts:110
 
 // auth.route
-// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:24
+// Input: frontDoorRouteInputSchema, ../contract/src/front-door.schemas.ts:25
 interface Input {
   identifier: string | null;
   breakGlass?: boolean;
@@ -746,12 +773,7 @@ interface Input {
 type Output = z.infer<typeof routingDecisionSchema>; // ../../identity/contract/src/features/signin/signin-routing.ts:155
 
 // auth.requestSignUpVerification
-// Input: signUpVerificationInputSchema, ../contract/src/front-door.schemas.ts:47
-interface Input {
-  email: string;
-  callbackUrl?: string;
-  captchaToken?: string;
-}
+type Input = z.infer<typeof signUpVerificationInputSchema>; // ../contract/src/front-door.schemas.ts:50
 // Output: signUpVerificationRequestSchema, ../contract/src/front-door.responses.ts:25
 type Output =
   | {
@@ -763,7 +785,7 @@ type Output =
     };
 
 // auth.inviteLanding
-// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:78
+// Input: frontDoorInviteCodeInputSchema, ../contract/src/front-door.schemas.ts:81
 interface Input {
   inviteCode: string;
 }
@@ -775,7 +797,7 @@ interface Output {
 }
 
 // auth.requestFreshInvite
-type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:78
+type Input = z.infer<typeof frontDoorInviteCodeInputSchema>; // ../contract/src/front-door.schemas.ts:81
 // Output: frontDoorAskedSchema, ../contract/src/front-door.responses.ts:42
 interface Output {
   asked: boolean;
@@ -792,7 +814,7 @@ interface Output {
 }
 
 // auth.sendMyAddressConfirmation
-// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:60
+// Input: frontDoorOwnAddressInputSchema, ../contract/src/front-door.schemas.ts:63
 interface Input {
   codeChallenge: string;
 }
@@ -884,7 +906,7 @@ interface Input {
   password: string;
   addressProof: string;
 }
-// Output: createdUserSchema, ../../user/contract/src/user.ts:115
+// Output: createdUserSchema, ../../user/contract/src/user.ts:135
 interface Output {
   id: string;
 }
@@ -949,14 +971,15 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `auth_lifecycle` (aggregate `user`)
 
-Declared at `src/eventing/auth-lifecycle.pipeline.ts:34`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`.
+Declared at `src/eventing/auth-lifecycle.pipeline.ts:36`. Events: `sessionStartedEventSchema`, `ssoAutoAddedEventSchema`, `signedUpEventSchema`, `appPageOpenedEventSchema`, `signUpBlockedEventSchema`.
 
 | Kind    | Name                   | Handles | Declared at                                  |
 | ------- | ---------------------- | ------- | -------------------------------------------- |
-| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:44` |
-| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:45` |
-| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:46` |
-| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
+| command | `recordSessionStarted` | –       | `src/eventing/auth-lifecycle.pipeline.ts:47` |
+| command | `recordSsoAutoAdded`   | –       | `src/eventing/auth-lifecycle.pipeline.ts:48` |
+| command | `recordSignedUp`       | –       | `src/eventing/auth-lifecycle.pipeline.ts:49` |
+| command | `recordAppPageOpened`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:50` |
+| command | `recordSignUpBlocked`  | –       | `src/eventing/auth-lifecycle.pipeline.ts:51` |
 
 ### Pipeline `sign_in_lock_maintenance` (aggregate `global`)
 
@@ -985,34 +1008,33 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-| Kind   | Leaf                          | Environment variable                      | Declared at                                          |
-| ------ | ----------------------------- | ----------------------------------------- | ---------------------------------------------------- |
-| secret | `session`                     | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:292`                            |
-| secret | `googleClientSecret`          | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:80` |
-| secret | `githubClientSecret`          | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:81` |
-| secret | `gitlabClientSecret`          | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:82` |
-| secret | `azureAdClientSecret`         | `AZURE_AD_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:83` |
-| secret | `auth0ClientSecret`           | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:84` |
-| secret | `oktaClientSecret`            | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:85` |
-| secret | `cognitoClientSecret`         | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:86` |
-| secret | `oneLoginClientSecret`        | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:87` |
-| secret | `oidcClientSecret`            | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:88` |
-| secret | `internalSlackSignupsWebhook` | `SLACK_CHANNEL_SIGNUPS`                   | `src/app/auth.app.ts:295`                            |
-| secret | `turnstileSecretKey`          | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:297`                            |
-| config | `sessionUrl`                  | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                  |
-| config | `mfaEnrollmentOpen`           | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                  |
-| config | `passkeysEnabled`             | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                  |
-| config | `passkeyHandleSecret`         | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                  |
-| config | `trustedIdpOrigins`           | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                  |
-| config | `idpSimulatorUrl`             | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                  |
-| config | `localPasswords`              | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                  |
-| config | `signInProviders`             | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                  |
-| config | `socialProviderBases`         | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                  |
-| config | `isSaas`                      | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                  |
-| config | `signUpMode`                  | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                  |
-| config | `publicBaseUrl`               | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                  |
-| config | `nodeEnvironment`             | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                  |
-| config | `cliRefreshTokenTtlSeconds`   | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                  |
-| config | `turnstileSiteKey`            | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                  |
+| Kind   | Leaf                        | Environment variable                      | Declared at                                           |
+| ------ | --------------------------- | ----------------------------------------- | ----------------------------------------------------- |
+| secret | `session`                   | `NEXTAUTH_SECRET`                         | `src/app/auth.app.ts:302`                             |
+| secret | `googleClientSecret`        | `GOOGLE_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:92`  |
+| secret | `githubClientSecret`        | `GITHUB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:93`  |
+| secret | `gitlabClientSecret`        | `GITLAB_CLIENT_SECRET`                    | `../../../packages/secrets/src/shared-secrets.ts:94`  |
+| secret | `azureAdClientSecret`       | `AZURE_AD_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:95`  |
+| secret | `auth0ClientSecret`         | `AUTH0_CLIENT_SECRET`                     | `../../../packages/secrets/src/shared-secrets.ts:96`  |
+| secret | `oktaClientSecret`          | `OKTA_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:97`  |
+| secret | `cognitoClientSecret`       | `COGNITO_CLIENT_SECRET`                   | `../../../packages/secrets/src/shared-secrets.ts:98`  |
+| secret | `oneLoginClientSecret`      | `ONELOGIN_CLIENT_SECRET`                  | `../../../packages/secrets/src/shared-secrets.ts:99`  |
+| secret | `oidcClientSecret`          | `OIDC_CLIENT_SECRET`                      | `../../../packages/secrets/src/shared-secrets.ts:100` |
+| secret | `turnstileSecretKey`        | `TURNSTILE_SECRET_KEY`                    | `src/app/auth.app.ts:305`                             |
+| config | `sessionUrl`                | `NEXTAUTH_URL`                            | `../contract/src/auth.config.ts:48`                   |
+| config | `mfaEnrollmentOpen`         | `MFA_ENROLLMENT_OPEN`                     | `../contract/src/auth.config.ts:50`                   |
+| config | `passkeysEnabled`           | `PASSKEYS_ENABLED`                        | `../contract/src/auth.config.ts:51`                   |
+| config | `passkeyHandleSecret`       | `PASSKEY_HANDLE_SECRET`                   | `../contract/src/auth.config.ts:53`                   |
+| config | `trustedIdpOrigins`         | `SSO_TRUSTED_IDP_ORIGINS`                 | `../contract/src/auth.config.ts:55`                   |
+| config | `idpSimulatorUrl`           | `LANGWATCH_IDPSIM_URL`                    | `../contract/src/auth.config.ts:56`                   |
+| config | `localPasswords`            | `LOCAL_PASSWORDS_ENABLED`                 | `../contract/src/auth.config.ts:58`                   |
+| config | `signInProviders`           | `AUTH_PROVIDER`                           | `../contract/src/auth.config.ts:60`                   |
+| config | `socialProviderBases`       | `GOOGLE_SIGN_IN_BASE`                     | `../contract/src/auth.config.ts:61`                   |
+| config | `isSaas`                    | `IS_SAAS`                                 | `../contract/src/auth.config.ts:63`                   |
+| config | `signUpMode`                | `SIGN_UP_MODE`                            | `../contract/src/auth.config.ts:65`                   |
+| config | `publicBaseUrl`             | `BASE_HOST`                               | `../contract/src/auth.config.ts:67`                   |
+| config | `nodeEnvironment`           | `NODE_ENV`                                | `../contract/src/auth.config.ts:68`                   |
+| config | `cliRefreshTokenTtlSeconds` | `LANGWATCH_CLI_REFRESH_TOKEN_TTL_SECONDS` | `../contract/src/auth.config.ts:73`                   |
+| config | `turnstileSiteKey`          | `TURNSTILE_SITE_KEY`                      | `../contract/src/auth.config.ts:81`                   |
 
 <!-- readme:generated:end -->

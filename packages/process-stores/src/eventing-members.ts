@@ -18,6 +18,7 @@ import {
   pipelineRetentionOf,
   pipelineUpcastsOf,
   type ProcessStore,
+  RedisReplayMarkerChecker,
   replayLeanOf,
   ReplayService,
   unionReplayTenants,
@@ -129,6 +130,11 @@ export function buildEventing(options: {
       : {
           maintenance: eventingMaintenance({ redis: options.redis, processStore }),
           readHints: readHintsOver(options.redis),
+          // A live fold waits out a replay of its aggregate, then skips what the replay wrote.
+          // A Cluster runs no replay, and its marker keys span slots one pipeline cannot read.
+          ...(options.redis.isCluster
+            ? {}
+            : { replayMarkerChecker: new RedisReplayMarkerChecker(options.redis) }),
         }),
     ...(options.redis === undefined || options.eventLog === undefined
       ? {}
@@ -292,6 +298,7 @@ function eventingEventStore(options: {
     repository: EventingClickHouseEventRepository.create({
       resolveClient: eventingClickHouseResolver(eventLog.clickhouse),
       retention,
+      erasureClient: eventLog.clickhouse,
       ...(eventLog.organizationOf === undefined ? {} : { organizationOf: eventLog.organizationOf }),
       ...(options.eventLogIndex === undefined ? {} : { eventLogIndex: options.eventLogIndex }),
     }),

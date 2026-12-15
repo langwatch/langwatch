@@ -557,3 +557,124 @@ describe("given a pending ban-domain request naming two domains", () => {
     );
   });
 });
+
+describe("given a pending plus-address request naming two domains", () => {
+  const plusView = (change: "allow" | "remove") =>
+    approvalView({
+      scopes: ["signup:allow-plus-domain"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      plusAddressDomains: ["a.example", "b.example"],
+      plusAddressChange: change,
+      reason: "Team testing with plus addresses",
+    });
+
+  /** @scenario "The approval page shows the change and the domains" */
+  it("lists both domains to allow beside the reason and says the approval changes nothing else", () => {
+    backend.approval = plusView("allow");
+    renderPage();
+
+    expect(screen.getByText("Domains to allow (2)")).toBeInTheDocument();
+    expect(
+      screen.getAllByTestId("staff-access-plus-address-domain").map((node) => node.textContent),
+    ).toEqual(["a.example", "b.example"]);
+    expect(screen.getByTestId("staff-access-reason")).toHaveTextContent(
+      "Team testing with plus addresses",
+    );
+    expect(screen.getByTestId("staff-access-plus-address-domains-limit")).toHaveTextContent(
+      "The agent can make this change once, then the approval ends. It cannot change any other domain with this approval.",
+    );
+    expect(
+      screen.getByText("None. Plus-address domains apply to new sign-ups across the installation."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Change which domains let plus addresses share an inbox"),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "The approval page shows the change and the domains" */
+  it("lists the domains to stop allowing on a request to remove them", () => {
+    backend.approval = plusView("remove");
+    renderPage();
+
+    expect(screen.getByText("Domains to stop allowing (2)")).toBeInTheDocument();
+    expect(screen.queryByText("Domains to allow (2)")).not.toBeInTheDocument();
+    expect(
+      screen.getAllByTestId("staff-access-plus-address-domain").map((node) => node.textContent),
+    ).toEqual(["a.example", "b.example"]);
+  });
+});
+
+describe("given a pending lease request of 240 minutes", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["ops:lease"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      leaseMinutes: 240,
+      reason: "Review new sign-ups",
+    });
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it("shows the four hour lease and what the lease may and may not do", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-lease-length")).toHaveTextContent(
+      "4 hours, from when the agent starts it",
+    );
+    expect(screen.getByText(/It cannot undo either/)).toBeInTheDocument();
+  });
+
+  /** @scenario "The approval page shows the lease length and the mail names it" */
+  it.each([
+    ["approved", { status: "approved" as const }, "staff-access-phase-approved"],
+    ["in use", { status: "redeemed" as const }, "staff-access-phase-live"],
+  ])("names the lease length, not one hour, once %s", (_label, overrides, testId) => {
+    backend.approval = {
+      ...backend.approval,
+      ...approvalView({ ...overrides, leaseMinutes: 240 }),
+    };
+    renderPage();
+
+    expect(screen.getByTestId(testId)).toHaveTextContent("lasts 4 hours from pickup");
+    expect(screen.getByTestId(testId)).not.toHaveTextContent("one hour");
+  });
+});
+
+describe("given a pending feature flag request for two organizations", () => {
+  beforeEach(() => {
+    backend.approval = approvalView({
+      scopes: ["platform:feature-flag-rule"],
+      organizationId: null,
+      organizationName: null,
+      functions: [],
+      featureFlagRule: {
+        flagKey: "release_pii_redaction_model_free",
+        enabled: true,
+        organizations: [
+          { id: "org_acme", name: "ACME" },
+          { id: "org_globex", name: "Globex" },
+        ],
+      },
+      reason: "Free PII model",
+    });
+  });
+
+  /** @scenario "The approval page shows the flag, the value and every organization by name" */
+  it("shows the flag, on, and both organizations by name before signing", () => {
+    renderPage();
+
+    expect(screen.getByTestId("staff-access-feature-flag-key")).toHaveTextContent(
+      "release_pii_redaction_model_free",
+    );
+    expect(screen.getByTestId("staff-access-feature-flag-value")).toHaveTextContent("On");
+    expect(
+      screen
+        .getAllByTestId("staff-access-feature-flag-organization")
+        .map((node) => node.textContent),
+    ).toEqual(["ACME", "Globex"]);
+  });
+});

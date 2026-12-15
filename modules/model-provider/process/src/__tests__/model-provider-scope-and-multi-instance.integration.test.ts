@@ -85,6 +85,7 @@ describe.skipIf(!DB_URL)(
         onboardingDefaults: noopOnboardingDefaults,
         ids: idService,
         defaults: {} as never,
+        privateEndpoints: { bindingsForOrganization: async () => [] },
         ...lineageCollaborators,
       } as never);
     }
@@ -195,7 +196,7 @@ describe.skipIf(!DB_URL)(
             actorId: fixture.adminUserId,
             provider: "bedrock",
             enabled: true,
-            customKeys: { AWS_ACCESS_KEY_ID: `ak-${ns}` },
+            customKeys: { AWS_ACCESS_KEY_ID: `ak-${ns}`, AWS_SECRET_ACCESS_KEY: `sk-${ns}` },
             scopes: [{ scopeType: "ORGANIZATION", scopeId: fixture.organizationId }],
           } as never);
 

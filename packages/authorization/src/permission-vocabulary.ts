@@ -29,6 +29,8 @@ export const Actions = {
   VIEW_OTHER_PERSONAL: "viewOtherPersonal",
   // Starts a paid subscription for the organization.
   UPGRADE: "upgrade",
+  // Calls a LangWatch hosted model through the gateway.
+  CALL: "call",
 } as const;
 
 export type Action = (typeof Actions)[keyof typeof Actions];
@@ -37,6 +39,7 @@ export type Action = (typeof Actions)[keyof typeof Actions];
  * Resources in the system that can have permissions
  */
 export const Resources = {
+  MODELS: "models",
   ORGANIZATION: "organization",
   PROJECT: "project",
   TEAM: "team",

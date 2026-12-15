@@ -7,6 +7,9 @@ import type { TraceIngestSourceBillingRepository } from "../features/ingestion/r
 import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
+import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
+import type { TraceErasureStorageRepository } from "../features/removal/repositories/trace-erasure-storage.repository.ts";
+import type { TraceRemovalRepository } from "../features/removal/repositories/trace-removal.repository.ts";
 import type { TraceClusteringSampleRepository } from "../features/topic/repositories/trace-clustering-sample.repository.ts";
 import type { TraceTopicNamesReadRepository } from "../features/topic/repositories/trace-topic-names.repository.ts";
 import type { TraceClickHouse } from "./clickhouse/clickhouse.trace-member-client.repository.ts";
@@ -46,6 +49,12 @@ import type { TraceUsageCountRepository } from "./trace-usage-count.repository.t
  */
 export interface TraceRepositories {
   readonly editOverlay: TraceEditOverlayRepository;
+  /** Archive, restore and erasure markers (`trace_removals`) and removal's reads (ADR-217). */
+  readonly removals: TraceRemovalRepository;
+  /** Erases a trace's own rows and events on a GDPR request. */
+  readonly erasureStorage: TraceErasureStorageRepository;
+  /** The erasure requests' folded rows (`TraceErasureRequest`). */
+  readonly erasureRequests: TraceErasureRequestRepository;
   /** Governance's coding-assistant billing fact as trace folded it; read at OTLP ingest. */
   readonly ingestSourceBilling: TraceIngestSourceBillingRepository;
   /** The ingestion doors' plan-limit refusals per project and day, for staff investigations. */

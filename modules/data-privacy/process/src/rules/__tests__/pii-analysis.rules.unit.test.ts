@@ -1,8 +1,53 @@
 import { describe, expect, it } from "vitest";
 
-import { clearingOfAnswer, redactSparingNamesAndPlaces } from "../pii-analysis.rules.ts";
+import {
+  analysisWindowsOf,
+  clearingOfAnswer,
+  redactSparingNamesAndPlaces,
+} from "../pii-analysis.rules.ts";
 
 const PHONE = { entity_type: "PHONE_NUMBER", start: 18, end: 29, score: 0.75 };
+
+describe("analysisWindowsOf", () => {
+  it("leaves a text of one window whole", () => {
+    const text = "x".repeat(250_000);
+
+    expect(analysisWindowsOf(text)).toEqual([text]);
+  });
+
+  it("cuts after whitespace, so no word is split, and joins back to the text", () => {
+    const text = "lorem ipsum ".repeat(50_000);
+
+    const windows = analysisWindowsOf(text);
+
+    expect(windows).toHaveLength(3);
+    expect(windows.join("")).toBe(text);
+    expect(windows.every((window) => window.length <= 250_000 && window.endsWith(" "))).toBe(true);
+  });
+
+  /** @scenario "A pass ends at the best separator before its limit" */
+  it.each([
+    ["an email address in JSON without spaces", '","email":"', "ana@example.com", '"}'],
+    ["an email address in a list without spaces", ",", "ana@example.com", ",next"],
+    ["a name in a list", "Rui Costa, ", "Ana Silva", ", next"],
+    ["a name in prose", "and then he left. ", "Ana Silva", " said so"],
+  ])("keeps %s in one window", (_what, before, value, after) => {
+    const padding = "x".repeat(249_995 - before.length);
+
+    const windows = analysisWindowsOf(`${padding}${before}${value}${after}`);
+
+    expect(windows).toEqual([`${padding}${before}`, `${value}${after}`]);
+  });
+
+  it("never cuts a surrogate pair in two", () => {
+    const text = `x${"\u{1F600}".repeat(130_000)}`;
+
+    const windows = analysisWindowsOf(text);
+
+    expect(windows.join("")).toBe(text);
+    expect(windows[0]).toHaveLength(249_999);
+  });
+});
 
 describe("redactSparingNamesAndPlaces", () => {
   describe("given only name and place findings", () => {

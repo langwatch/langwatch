@@ -16,6 +16,7 @@ export function PasswordInput({
   registration,
   inputRef,
   onFocus,
+  readOnly = false,
 }: {
   id: string;
   /** `current-password` where one is being given, `new-password` where one is
@@ -27,6 +28,8 @@ export function PasswordInput({
   /** Where reaching the field is itself the signal — the sign-up step opens
    *  the rest of the form on it. */
   onFocus?: () => void;
+  /** Shown but fixed, as when the account was already created with this password. */
+  readOnly?: boolean;
 }) {
   const [isRevealed, setIsRevealed] = useState(false);
 
@@ -43,6 +46,7 @@ export function PasswordInput({
         {...FIELD_SURFACE}
         _focusVisible={FIELD_FOCUS}
         {...registration}
+        readOnly={readOnly}
         onFocus={onFocus}
         ref={(node: HTMLInputElement | null) => {
           registration.ref(node);

@@ -4,13 +4,17 @@
  * second parse; the other rules read the returned rows.
  */
 import type { LangWatchQLDiagnostic } from "@langwatch/analytics-contract";
+import type { LangWatchQLSlowQueryThresholds } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
 import {
   type LangWatchQLDiagnosticsInput,
-  resolveTableReferences,
+  timeWindowReads,
+  unboundedReadsOnce,
 } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
+import { bareViewName, periodLowerBound } from "../rules/langwatch-ql-time-window-hints.rules.ts";
 import { LangWatchQLBucketDiagnosticsService } from "./langwatch-ql-bucket-diagnostics.service.ts";
 import { LangWatchQLFanoutDiagnosticsService } from "./langwatch-ql-fanout-diagnostics.service.ts";
+import { LangWatchQLSlowQueryDiagnosticsService } from "./langwatch-ql-slow-query-diagnostics.service.ts";
 
 /** The project-identifier column, matched however the caller cased it. */
 const PROJECT_ID_COLUMN = "tenantid";
@@ -96,64 +100,50 @@ function appFunctionDiagnostics({
   return diagnostics;
 }
 
-function unboundedTimeRangeDiagnostics({
-  validation,
-  database,
-  views,
-}: LangWatchQLDiagnosticsInput): LangWatchQLDiagnostic[] {
-  const seen = new Set<string>();
-  const diagnostics: LangWatchQLDiagnostic[] = [];
-
-  for (const block of validation.blocks) {
-    const filtered = new Set(block.filteredColumns);
-    for (const reference of resolveTableReferences({
-      block,
-      database,
-      views,
-    })) {
-      const { timeColumn } = reference.view;
-      // A view with no time column has nothing to bound a scan on, so there is
-      // no unbounded-range advice to give.
-      if (!timeColumn) {
-        continue;
-      }
-
-      const isFiltered = filtered.has(timeColumn.toLowerCase());
-      if (isFiltered) {
-        continue;
-      }
-
-      if (seen.has(reference.viewName)) {
-        continue;
-      }
-
-      seen.add(reference.viewName);
-
-      diagnostics.push({
+/**
+ * One note per view read with no lower bound its scan can use: with no condition on its time
+ * column, or with one the scan cannot use. The two say so apart (specs/lwql/query-errors.feature).
+ */
+function unboundedTimeRangeDiagnostics(
+  input: LangWatchQLDiagnosticsInput,
+): LangWatchQLDiagnostic[] {
+  return unboundedReadsOnce({ reads: timeWindowReads(input) }).map(
+    ({ viewName, timeColumn, window }) => {
+      const view = bareViewName(viewName);
+      const condition =
+        window === "none"
+          ? `with no condition on ${timeColumn}`
+          : `with a condition on ${timeColumn} the scan cannot use`;
+      return {
         code: "UNBOUNDED_TIME_RANGE",
         message:
-          `${bareViewName(reference.viewName)} was read with no condition on ${timeColumn}, so the read ` +
-          `covers the whole history this project has rather than a window of it. Add a range ` +
-          `on ${timeColumn} to bound the scan.`,
+          `${view} was read ${condition}, so the read covers the whole history this project ` +
+          `has rather than a window of it. Add a bare lower bound, such as ` +
+          `${periodLowerBound(timeColumn)}.`,
         meta: {
-          view: bareViewName(reference.viewName),
+          view,
           /** Filter on this column to bound the read. */
           timeColumn,
         },
-      });
-    }
-  }
-
-  return diagnostics;
+      };
+    },
+  );
 }
 
 /** Advisory notes about a result: what the query did that the caller may not have meant. */
 export class LangWatchQLDiagnosticsService {
-  static create(): LangWatchQLDiagnosticsService {
-    return new LangWatchQLDiagnosticsService();
+  static create({
+    slowQueryThresholds,
+  }: { slowQueryThresholds?: LangWatchQLSlowQueryThresholds } = {}): LangWatchQLDiagnosticsService {
+    return new LangWatchQLDiagnosticsService(
+      LangWatchQLSlowQueryDiagnosticsService.create(
+        slowQueryThresholds ? { thresholds: slowQueryThresholds } : {},
+      ),
+    );
   }
 
   private constructor(
+    private readonly slowQuery: LangWatchQLSlowQueryDiagnosticsService,
     private readonly fanout = LangWatchQLFanoutDiagnosticsService.create(),
     private readonly buckets = LangWatchQLBucketDiagnosticsService.create(),
   ) {}
@@ -170,11 +160,7 @@ export class LangWatchQLDiagnosticsService {
       ...this.fanout.diagnose(input),
       ...unboundedTimeRangeDiagnostics(input),
       ...this.buckets.diagnose(input),
+      ...this.slowQuery.diagnose(input),
     ];
   }
-}
-
-/** The view as a statement names it, without the database this deployment keeps it in. */
-function bareViewName(viewName: string): string {
-  return viewName.slice(viewName.lastIndexOf(".") + 1);
 }

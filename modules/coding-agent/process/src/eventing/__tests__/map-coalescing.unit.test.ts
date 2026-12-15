@@ -16,6 +16,7 @@ const persistence = {
   appendTraceSessions: async () => void 0,
   appendMetricSeries: async () => void 0,
   appendSessionEvents: async () => void 0,
+  deleteSession: async () => void 0,
 } satisfies CodingAgentProjectionPersistence;
 
 /**

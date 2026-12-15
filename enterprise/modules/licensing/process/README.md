@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable signed-license capability supplied to process peers.
 
-Peers call these through the token, declared at `../contract/src/licensing.api.ts:78`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/licensing.api.ts:79`; nothing else in this package is public.
 
 #### `resolve`
 
@@ -74,6 +74,14 @@ Whether a signed license on this deployment permits platform single sign-on.
 
 ```typescript
 isPlatformSsoLicensed(): Promise<boolean>;
+```
+
+#### `getPlatformSsoLicence`
+
+The same answer for a rule that refuses when it cannot tell (ADR-221).
+
+```typescript
+getPlatformSsoLicence(): Promise<PlatformSsoLicence>;
 ```
 
 #### `getDomainClaimAuthority`
@@ -698,7 +706,7 @@ type Output = z.infer<typeof licenseStatusSchema>; // ../contract/src/license.ts
 // license.getSsoGateStatus
 // Input: inline, ../contract/src/licensing.trpc.ts:36
 type Input = Record<string, unknown>;
-// Output: ssoGateStatusSchema, ../contract/src/license.ts:292
+// Output: ssoGateStatusSchema, ../contract/src/license.ts:296
 interface Output {
   configuredProvider: string | null;
   licensed: boolean;
@@ -711,7 +719,7 @@ interface Input {
   organizationId: string;
   licenseKey: string;
 }
-type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:306
+type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:310
 
 // license.activate
 // Input: inline, ../contract/src/licensing.trpc.ts:45
@@ -719,11 +727,11 @@ interface Input {
   organizationId: string;
   code: string;
 }
-type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:306
+type Output = z.infer<typeof licenseUploadedSchema>; // ../contract/src/license.ts:310
 
 // license.remove
 type Input = z.infer<typeof licenseOrganizationQuerySchema>; // ../contract/src/licensing.trpc.ts:24
-// Output: licenseRemovedSchema, ../contract/src/license.ts:313
+// Output: licenseRemovedSchema, ../contract/src/license.ts:317
 interface Output {
   success: true;
   removed: true;
@@ -792,9 +800,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                 | Declared at                              |
 | ------ | -------------------------------- | ------------------------------------ | ---------------------------------------- |
-| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:184`           |
-| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:185`           |
-| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:186`           |
+| secret | `instanceLicenseKey`             | `LANGWATCH_LICENSE_KEY`              | `src/app/licensing.app.ts:185`           |
+| secret | `licensePrivateKey`              | `LANGWATCH_LICENSE_PRIVATE_KEY`      | `src/app/licensing.app.ts:186`           |
+| secret | `upgradeDiagnosticsSlackWebhook` | `SLACK_CHANNEL_UPGRADE_DIAGNOSTICS`  | `src/app/licensing.app.ts:187`           |
 | config | `publicKey`                      | `LANGWATCH_LICENSE_PUBLIC_KEY`       | `../contract/src/licensing.config.ts:46` |
 | config | `connectDisabled`                | `LANGWATCH_CONNECT_DISABLED`         | `../contract/src/licensing.config.ts:54` |
 | config | `connectGatewayEndpoint`         | `LANGWATCH_CONNECT_GATEWAY_ENDPOINT` | `../contract/src/licensing.config.ts:61` |

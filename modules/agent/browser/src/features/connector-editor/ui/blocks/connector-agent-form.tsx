@@ -5,11 +5,7 @@ import { editedRunParameterRows } from "../../../../model/run-parameter-rows.ts"
 import { RunParametersEditor } from "../../../../ui/blocks/run-parameters-editor.tsx";
 import { CodeEditorModalHost } from "../../../../ui/elements/workflow/code/code-editor-modal-host.tsx";
 import { WorkflowCodeEditorModal } from "../../../../ui/elements/workflow/code/workflow-code-editor.tsx";
-import type {
-  ConnectorDatasetOption,
-  ConnectorForm,
-  ConnectorFormErrors,
-} from "../../model/connector-form.ts";
+import type { ConnectorForm, ConnectorFormErrors } from "../../model/connector-form.ts";
 import {
   BLOCK_INPUTS,
   BLOCK_OUTPUTS_BY_KIND,
@@ -18,7 +14,7 @@ import {
 } from "../../model/connector-starters.ts";
 import { ConnectorBlockField } from "./connector-block-field.tsx";
 import { ConnectorSecretsField } from "./connector-secrets-field.tsx";
-import { ConnectorDatasetField, ConnectorTimeoutField } from "./connector-settings-fields.tsx";
+import { ConnectorTimeoutField } from "./connector-settings-fields.tsx";
 
 const CODE_KEY_BY_KIND = {
   setup: "setupCode",
@@ -49,14 +45,12 @@ export function ConnectorAgentForm({
   onChange,
   projectId,
   projectSecretNames,
-  datasets,
 }: {
   form: ConnectorForm;
   errors: ConnectorFormErrors;
   onChange: (values: Partial<ConnectorForm>) => void;
   projectId: string;
   projectSecretNames: readonly string[];
-  datasets: readonly ConnectorDatasetOption[];
 }) {
   const [editing, setEditing] = useState<ConnectorBlockKind | null>(null);
   const codeOf = (kind: ConnectorBlockKind) => form[CODE_KEY_BY_KIND[kind]];
@@ -94,11 +88,6 @@ export function ConnectorAgentForm({
         secretNames={form.secretNames}
         error={errors.secretNames}
         onChange={(secretNames) => onChange({ secretNames })}
-      />
-      <ConnectorDatasetField
-        datasets={datasets}
-        fixturesDatasetId={form.fixturesDatasetId}
-        onChange={(fixturesDatasetId) => onChange({ fixturesDatasetId })}
       />
       <ConnectorTimeoutField
         timeoutSeconds={form.timeoutSeconds}

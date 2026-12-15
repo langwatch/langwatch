@@ -4,11 +4,11 @@
  * this template" alike. An empty board's templates fill that board instead (use-apply-template).
  */
 
+import type { BoardTemplate } from "@langwatch/analytics-catalogue";
 import type { DashboardProject } from "@langwatch/dashboard-contract";
 
 import { useLangyAsk } from "../langy/behavior/use-board-langy.ts";
 import { boardPromptDraft, boardSubject } from "../langy/model/board-langy.ts";
-import type { BoardTemplate } from "../templates/index.ts";
 import { useBoardFromTemplate } from "./use-board-from-template.ts";
 import { useBoardPeriod } from "./use-board-period.ts";
 

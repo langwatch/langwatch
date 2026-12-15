@@ -1,4 +1,4 @@
-import { ClickHouseColumns } from "@langwatch/clickhouse-client";
+import { ClickHouseColumns, type ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type {
   Projection,
   ProjectionStoreReadContext,
@@ -106,16 +106,39 @@ export class ClickHouseExperimentRunStateRepository<
   private constructor(
     private readonly clickhouse: ExperimentClickHouseRepository,
     private readonly defaultRetentionDays: () => number,
+    private readonly erasureClient: ClickHouseQueryClient | undefined,
   ) {}
 
   static create<ProjectionType extends Projection = Projection>(options: {
     clickhouse: ExperimentClickHouseRepository;
     defaultRetentionDays: () => number;
+    /** The routed client a GDPR erase deletes through (ADR-217); absent, a delete throws. */
+    erasureClient?: ClickHouseQueryClient;
   }): ClickHouseExperimentRunStateRepository<ProjectionType> {
     return new ClickHouseExperimentRunStateRepository<ProjectionType>(
       options.clickhouse,
       options.defaultRetentionDays,
+      options.erasureClient,
     );
+  }
+
+  /** Every version of the run's row goes; the id indexes hold ids and times, and stay. */
+  async deleteProjection(aggregateId: string, context: ProjectionStoreWriteContext): Promise<void> {
+    EventUtils.validateTenantId(context, "ClickHouseExperimentRunStateRepository.deleteProjection");
+    if (!this.erasureClient) {
+      throw new Error("The experiment run state repository was built without its routed client");
+    }
+    const { experimentId, runId } = parseExperimentRunKey(aggregateId);
+    await this.erasureClient.command({
+      tenantId: context.tenantId,
+      table: TABLE_NAME,
+      kind: "write",
+      sql:
+        `ALTER TABLE ${TABLE_NAME} DELETE WHERE TenantId = {tenantId:String} ` +
+        "AND RunId = {runId:String} AND ExperimentId = {experimentId:String}",
+      params: { tenantId: context.tenantId, runId, experimentId },
+      settings: { mutations_sync: 2 },
+    });
   }
 
   private mapClickHouseRecordToProjectionData(

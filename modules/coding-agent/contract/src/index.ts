@@ -13,6 +13,7 @@ export * from "./telemetry/index.ts";
 export * from "./telemetry/coding-agent-normalization.ts";
 export * from "./telemetry/gen-ai-operations.ts";
 export * from "./telemetry/session-context.ts";
+export * from "./telemetry/session-attributes.ts";
 // The pure derivations a peer imports directly, with no session store read:
 // content-key lookups, transcript building and span filtering.
 export * from "./coding-agent-log-content.ts";

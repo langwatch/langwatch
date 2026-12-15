@@ -11,7 +11,7 @@ A project's conversation topics, and what the last topic-clustering run did.
 | Classification | core (`modules/catalogue.json`)                                                           |
 | Subjects       | topic, topic-clustering                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                  |
-| Api token      | `TopicApi` = `moduleApi<TopicApi>()("topic")`, `contract/src/topic.ts:190` (6 operations) |
+| Api token      | `TopicApi` = `moduleApi<TopicApi>()("topic")`, `contract/src/topic.ts:229` (7 operations) |
 | Other token    | `TopicBrowserApi`, `process/src/transport/topic.trpc.ts:30`                               |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                |
 
@@ -39,6 +39,6 @@ Anything else topic needs belongs to another module and is reached through its `
 
 ## Who depends on topic
 
-No module names topic as a peer.
+[staff-access](../staff-access/README.md) (as a peer).
 
 <!-- readme:generated:end -->

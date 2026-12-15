@@ -65,17 +65,18 @@ const ONE_OF_EVERYTHING = {
 };
 
 /** The unit an entry's rates bill in, from the rate fields it carries. */
-const TOKEN_RATE_FIELDS: readonly (keyof NonNullable<LLMModelEntry["pricing"]>)[] = [
-  "inputCostPerToken",
-  "outputCostPerToken",
-  "audioCostPerToken",
-  "audioOutputCostPerToken",
-  "imageCostPerToken",
-  "imageOutputCostPerToken",
-  "inputCacheReadPerToken",
-  "inputCacheWritePerToken",
-  "inputCacheWrite1hPerToken",
-];
+const TOKEN_RATE_FIELDS: readonly Exclude<keyof NonNullable<LLMModelEntry["pricing"]>, "tiers">[] =
+  [
+    "inputCostPerToken",
+    "outputCostPerToken",
+    "audioCostPerToken",
+    "audioOutputCostPerToken",
+    "imageCostPerToken",
+    "imageOutputCostPerToken",
+    "inputCacheReadPerToken",
+    "inputCacheWritePerToken",
+    "inputCacheWrite1hPerToken",
+  ];
 
 function pricedUnits(entry: LLMModelEntry): Set<string> {
   const p: Partial<NonNullable<LLMModelEntry["pricing"]>> = entry.pricing ?? {};

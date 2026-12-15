@@ -12,6 +12,7 @@ import { toaster } from "@langwatch/design-system/toaster";
 import { scenarioClient } from "@langwatch/scenario-client";
 import {
   declaredScenarioParameters,
+  isJsonParameterValue,
   type RunParameterValues,
   type ScenarioParameterDefinition,
 } from "@langwatch/scenario-contract";
@@ -221,6 +222,13 @@ function parameterValuesOf({
 }): Record<string, string> {
   const values: Record<string, string> = {};
   for (const definition of parameterDefinitions) {
+    // An object or list default is not text the dialog can send back; left empty, the run
+    // takes the scenario's own default on the server.
+    const { defaultValue } = definition;
+    if (defaultValue !== undefined && isJsonParameterValue(defaultValue)) {
+      values[definition.name] = parameterOverrides[definition.name] ?? "";
+      continue;
+    }
     values[definition.name] =
       parameterOverrides[definition.name] ??
       displayTypedValue({

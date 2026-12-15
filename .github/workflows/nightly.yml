@@ -380,7 +380,7 @@ jobs:
           PACKAGE_SUITES_REPORT_DIR: flaky-results/seed-${{ steps.seed.outputs.seed }}
         run: |
           mkdir -p "$PACKAGE_SUITES_REPORT_DIR"
-          node --experimental-strip-types .github/scripts/run-package-suites.ts || echo "some suites failed with seed ${{ steps.seed.outputs.seed }}"
+          go run ./cmd/packagesuites || echo "some suites failed with seed ${{ steps.seed.outputs.seed }}"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()

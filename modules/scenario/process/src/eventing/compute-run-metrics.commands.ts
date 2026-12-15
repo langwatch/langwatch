@@ -13,6 +13,8 @@ import {
 } from "@langwatch/scenario-contract";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 
+import { hasRunTraceMetrics } from "../rules/run-trace-metrics.rules.ts";
+
 const logger = createLogger("langwatch:simulation-processing:compute-run-metrics");
 
 const MAX_RETRIES = 3;
@@ -160,11 +162,7 @@ class ComputeRunMetricsAdapter implements CommandHandler<
       // read; spans still arriving settle later and `createTraceSpanMetricsSyncHandler` computes
       // then. No zero-metrics event: it would take this run's idempotency key and the log would
       // drop real metrics a later settle found. Role latency alone is enough to emit.
-      if (
-        Object.keys(roleCosts).length === 0 &&
-        Object.keys(roleLatencies).length === 0 &&
-        traceSummary.totalCost === null
-      ) {
+      if (!hasRunTraceMetrics({ roleCosts, roleLatencies, totalCost: traceSummary.totalCost })) {
         logger.info(
           { tenantId, scenarioRunId, traceId, retryCount: data.retryCount },
           "Trace has no role-attributed spans and no cost, so this run has no cost or latency from it",

@@ -40,6 +40,39 @@ Feature: Sign-up refuses disposable email addresses
     Then the sign-up is refused as a disposable address
     But "sam@notexample.com" and "sam@example.com.acme.io" are admitted
 
+  # The vendored list is the union of two community lists: the curated
+  # disposable-email-domains/disposable-email-domains and the larger
+  # disposable/disposable-email-domains, which carries services the first has not listed
+  # yet. Real providers the curated list dropped as false positives stay out of the union.
+  @unit
+  Scenario: A throwaway inbox service only the larger community list carries is refused
+    Given the installation refuses disposable email addresses
+    When "sam@thepiratebay.cloud", "sam@temp-mail.cc" or "sam@temp-mail.io" signs up
+    Then the sign-up is refused as a disposable address
+    But "sam@nottemp-mail.cc" is admitted
+
+  @unit
+  Scenario: A real mail provider the curated list dropped stays admitted
+    Given the installation refuses disposable email addresses
+    When "sam@sify.com" or "sam@hola.org" signs up
+    Then the sign-up is admitted
+
+  # The larger list also carries real companies. When the vendored copy is refreshed, an
+  # entry only the larger list carries is left out when its mail is received at a provider
+  # people pay (Google, Microsoft, Zoho and the like), unless its name says it is throwaway.
+  # The refresh records the domains it left open.
+  @unit
+  Scenario: A real domain with paid mail that only the larger list carries is admitted
+    Given the installation refuses disposable email addresses
+    When an address on a domain the last refresh left open signs up, in any case
+    Then the sign-up is admitted
+
+  @unit
+  Scenario: A throwaway service whose mail a paid provider receives stays refused
+    Given the installation refuses disposable email addresses
+    When "sam@mytemp-mail.com", "sam@tempgbox.net" or "sam@minutemail.co" signs up
+    Then the sign-up is refused as a disposable address
+
   @unit
   Scenario: An invited address on a disposable domain is admitted
     Given the installation refuses disposable email addresses

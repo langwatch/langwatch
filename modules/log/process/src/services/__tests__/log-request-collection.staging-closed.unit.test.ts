@@ -6,6 +6,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
+import { LogErasedTraceService } from "../log-erased-trace.service.ts";
 import { LogRequestCollectionService } from "../log-request-collection.service.ts";
 import { preparedLog } from "./log-request-collection.fixture.ts";
 
@@ -21,6 +23,7 @@ function collect({ refusal }: { refusal: Error }) {
   captured.logger = logger;
   const service = LogRequestCollectionService.create({
     traces: createApiFixture<TraceApi>({}),
+    erasedTraces: LogErasedTraceService.create({ traces: new ErasedTraces().api }),
     logs: createApiFixture<LogApi>({
       prepareCanonicalLogRecords: async () => ({
         accepted: [preparedLog({ correlationSource: "none" })],

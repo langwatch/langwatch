@@ -21,7 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ModelProviderKeysService } from "../../services/model-provider-keys.service.ts";
 import { modelDefaultsRestCredential } from "../model-defaults.rest.ts";
-import { modelProviderRest } from "../model-provider.rest.ts";
+import { modelProviderKeyCaller, modelProviderRest } from "../model-provider.rest.ts";
 import { mountableModelProviderApp } from "./model-provider.harness.ts";
 
 const PROJECT_ID = "project-1";
@@ -58,6 +58,7 @@ function storedProviders() {
         customEmbeddingsModels: [],
         models: null,
         embeddingsModels: null,
+        updatedAt: new Date("2026-12-04T17:18:09.123Z"),
       },
     ]),
   );
@@ -113,11 +114,21 @@ function mount(modelProviders: Partial<ModelProviderApi>, credential: KeyCredent
         scope: { tier: "project", id: PROJECT_ID },
       }),
     },
+    doors: {
+      api_key: {
+        authenticate: () => {
+          throw new Error("the project routes never ask the key door");
+        },
+      },
+    },
   }).mount(modelProviderRest.router(), {
     app: () => app,
     credential: "project",
     onError: canonicalErrorResponse,
-    middlewareContext: [bindMiddlewareContext(modelDefaultsRestCredential, () => credential)],
+    middlewareContext: [
+      bindMiddlewareContext(modelDefaultsRestCredential, () => credential),
+      bindMiddlewareContext(modelProviderKeyCaller, () => ({ apiKeyId: null, userId: null })),
+    ],
   });
 
   const send = (method: string, path: string, body?: unknown) =>
@@ -201,6 +212,28 @@ describe("the model-providers read route", () => {
         customModels: null,
         customEmbeddingsModels: null,
       });
+    });
+
+    /** @scenario Provider lists say when each stored row was last saved */
+    it("says when each stored row was last saved, and leaves it off a registry default", async () => {
+      const { get } = mount({
+        getForProject: async () => ({
+          openai: summary({
+            id: "mp_openai",
+            provider: "openai",
+            updatedAt: new Date("2026-12-04T17:18:09.123Z"),
+          }),
+          anthropic: summary({ id: "system_anthropic", provider: "anthropic", isSystem: true }),
+        }),
+      });
+
+      const body = (await (await get("/api/model-providers")).json()) as Record<
+        string,
+        Record<string, unknown>
+      >;
+
+      expect(body.openai?.updatedAt).toBe("2026-12-04T17:18:09.123Z");
+      expect(body.anthropic).not.toHaveProperty("updatedAt");
     });
 
     /** @scenario "GET /api/model-providers returns no credential value for any provider" */

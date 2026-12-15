@@ -109,7 +109,9 @@
     revokes, in every organization the person belongs to, the virtual keys they created
     (`createdById`) or that are attributed to them (`principalUserId`), through
     `GatewayApi.revokeVirtualKeysOfUser` and the same `VK_REVOKED` path; another member's key
-    stays. A trigger records no creator and a workflow runner serves a whole project, so neither
+    stays. A product-managed key (Langy, CONNECT) answers to no person (ADR-210), so it stays too,
+    even when the person's chat minted it (amended 2026-12-04). A trigger records no creator and a
+    workflow runner serves a whole project, so neither
     is attributable to one person: in a shared organization both stay as they are, and the
     organization is still listed under `needsHuman`. Unsuspend gives back no virtual key.
 12. **Several people per decision.** A decision names 1 to 25 different people and one reason.
@@ -298,3 +300,10 @@ virtual keys whose lineage person they are, in every organisation they belong to
 organisation that descend from another member stay as they are. No index serves the key's
 lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
 is rare and operator-run, so that cost is accepted until it shows.
+
+## Amendment: a time-boxed lease (ADR-219)
+
+The one-approval-one-suspension rule of decision 6 holds for `account:suspend`. A second scope,
+`ops:lease`, lets one approval suspend many accounts over 1 to 8 hours, through the same route,
+door permission and `suspend`, only for accounts its guards allow and within hourly caps; it never
+unsuspends. ADR-219 decides it.

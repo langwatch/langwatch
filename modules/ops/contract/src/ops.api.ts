@@ -3,6 +3,10 @@ import type {
   OperatorFeatureFlagCatalogue,
 } from "@langwatch/feature-flag-contract";
 import { moduleApi } from "@langwatch/module";
+import type {
+  PlusAddressDomainDecision,
+  PlusAddressDomainsChanged,
+} from "@langwatch/organization-contract";
 import type { SearchProjectsResult } from "@langwatch/project-contract";
 import type { z } from "zod";
 
@@ -129,6 +133,7 @@ import type { TenantQueueCount, TenantQueueCountInput } from "./features/queue/o
 import type {
   BugReport,
   BugReportListing,
+  BugReportScreeningSummary,
   ListBugReportsInput,
   SubmitBugReport,
 } from "./ops-bug-report.ts";
@@ -138,6 +143,11 @@ import type {
   OpsSearchFeatureFlagTargetsInput,
 } from "./ops-feature-flag.ts";
 import type { OpsPlatformOperator } from "./ops-operators.ts";
+import type {
+  OpsPlusAddressDomainCaller,
+  OpsPlusAddressDomainCeremony,
+  OpsPlusAddressDomainSignedDecision,
+} from "./ops-plus-address-domains.ts";
 import type {
   ListInsightSchedulesInput,
   ListPausedSchedulesInput,
@@ -626,6 +636,14 @@ export interface OpsApi {
     callerAddress: string | null;
     linkedProjectId: string | null;
   }): Promise<OpsDoorAnswer>;
+  /**
+   * The intake screening facts of the reports filed in [since, until), epoch milliseconds: counts
+   * by verdict and reason, callers as hashes and title shapes. Never any reporter text or contact.
+   */
+  summarizeBugReportScreening(input: {
+    since: number;
+    until: number;
+  }): Promise<BugReportScreeningSummary>;
   findDashboardData(): DashboardData | null;
   badgeCounts(): OpsApiGetBadgeCountsOutput;
   streamDashboard(input: StreamDashboardInput): AsyncIterable<DashboardData>;
@@ -652,6 +670,21 @@ export interface OpsApi {
   }): Promise<OpsPlatformOperator>;
   /** Revokes one holder; authz refuses the last holder. */
   revokePlatformOperator(input: { grantId: string; operator: OpsOperator | null }): Promise<void>;
+  /**
+   * The passkey challenge over one allowlist change, its issued moment and a one-use nonce.
+   * @throws {PlusAddressDomainInvalidError} and the other name refusals, before any challenge
+   */
+  plusAddressDomainOptions(
+    input: OpsPlusAddressDomainCaller & PlusAddressDomainDecision,
+  ): Promise<OpsPlusAddressDomainCeremony>;
+  /**
+   * Verifies the signature over exactly the change, then hands it to organization with its nonce.
+   * @throws {PlusAddressDomainDecisionExpiredError} past five minutes from the issued moment
+   * @throws {PasskeyAssertionRefusedError} when the signature is over anything else
+   */
+  decidePlusAddressDomains(
+    input: OpsPlusAddressDomainCaller & OpsPlusAddressDomainSignedDecision,
+  ): Promise<PlusAddressDomainsChanged>;
   featureFlagCatalogue(): Promise<OperatorFeatureFlagCatalogue>;
   /** Targets a rule may name, by name, slug, id or email; at most ten. */
   searchFeatureFlagTargets(

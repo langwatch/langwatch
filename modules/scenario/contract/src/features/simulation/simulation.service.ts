@@ -147,6 +147,8 @@ export abstract class SimulationService {
   abstract findScenarioRunData(
     input: SimulationScenarioRunInput,
   ): Promise<SimulationRunData | null>;
+  /** Whether the run names a trace that was archived or deleted, so its recording stays shut. */
+  abstract hasRemovedTrace(input: SimulationScenarioRunInput): Promise<boolean>;
   abstract getBatchHistoryForScenarioSet(
     input: SimulationBatchHistoryInput,
   ): Promise<SimulationBatchHistory>;

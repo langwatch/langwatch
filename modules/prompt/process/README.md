@@ -363,7 +363,7 @@ Answers at `/api/prompt-playground/2026-08-20/prompt.execute`.
 
 ```typescript
 type Body = z.infer<typeof executeRequestSchema>; // ../contract/src/prompt.playground-execute.ts:43
-// Response: inline, src/transport/prompt-execute.rest.ts:24
+// Response: inline, src/transport/prompt-execute.rest.ts:25
 type Response = unknown;
 ```
 

@@ -4,12 +4,15 @@
  * The footer "Add a widget" stays only below a board's widgets.
  */
 
+import {
+  type BoardTemplate,
+  type CatalogueFilters,
+  NO_CATALOGUE_FILTERS,
+} from "@langwatch/analytics-catalogue";
 import { Box, Button, Heading, Text, VStack } from "@langwatch/design-system/primitives";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { type CatalogueFilters, NO_CATALOGUE_FILTERS } from "../../model/catalogue-filter.ts";
-import type { BoardTemplate } from "../../templates/index.ts";
 import { TemplateCard } from "./template-card.tsx";
 import { TemplateGallery } from "./template-gallery.tsx";
 

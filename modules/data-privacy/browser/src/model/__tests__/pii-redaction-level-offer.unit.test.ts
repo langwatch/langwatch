@@ -5,10 +5,7 @@
  */
 
 import type { DataPrivacyRule } from "@langwatch/data-privacy-contract";
-import {
-  PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS,
-} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -514,16 +511,15 @@ describe("given the fallback note", () => {
   });
 
   /** @scenario The settings page names the model's own length limit */
-  it("names the split limit and how a split span is billed when splitting is on", () => {
+  it("names no limit, and how a split span is billed, when splitting is on", () => {
     const note = strictFallbackNote({ split: true });
-    expect(note).toContain(
-      `over ${PII_REDACTION_MODEL_MAX_SPLIT_CHARACTERS.toLocaleString("en-US")} characters in total`,
-    );
+    expect(note).toContain("If the model cannot answer a span, that span is redacted by");
+    expect(note).not.toContain("characters in total");
     expect(note).toContain("billed once on its own characters");
     expect(note).toContain("the overlap between parts is free");
   });
 
-  /** @scenario With long-span splitting on, the small print names the split limit and how a split span is billed */
+  /** @scenario With long-span splitting on, the small print names no length limit and says how a split span is billed */
   it("names no billing for a split span where Strict is included", () => {
     const note = strictFallbackNote({ split: true, free: true });
     expect(note).toContain(

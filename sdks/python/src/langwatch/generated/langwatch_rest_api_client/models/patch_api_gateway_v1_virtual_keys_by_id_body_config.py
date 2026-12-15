@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..models.patch_api_gateway_v1_virtual_keys_by_id_body_config_trace_content import (
+    PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent,
+)
 from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
@@ -44,6 +47,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         rate_limits (PatchApiGatewayV1VirtualKeysByIdBodyConfigRateLimits | Unset):
         realtime (PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime | Unset):
         metadata (PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata | Unset):
+        trace_content (PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent | Unset):
     """
 
     models_allowed: list[str] | None | Unset = UNSET
@@ -54,6 +58,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
     rate_limits: PatchApiGatewayV1VirtualKeysByIdBodyConfigRateLimits | Unset = UNSET
     realtime: PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime | Unset = UNSET
     metadata: PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata | Unset = UNSET
+    trace_content: PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -102,6 +107,10 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         if not isinstance(self.metadata, Unset):
             metadata = self.metadata.to_dict()
 
+        trace_content: str | Unset = UNSET
+        if not isinstance(self.trace_content, Unset):
+            trace_content = self.trace_content.value
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -121,6 +130,8 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
             field_dict["realtime"] = realtime
         if metadata is not UNSET:
             field_dict["metadata"] = metadata
+        if trace_content is not UNSET:
+            field_dict["traceContent"] = trace_content
 
         return field_dict
 
@@ -229,6 +240,13 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         else:
             metadata = PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata.from_dict(_metadata)
 
+        _trace_content = d.pop("traceContent", UNSET)
+        trace_content: PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent | Unset
+        if isinstance(_trace_content, Unset):
+            trace_content = UNSET
+        else:
+            trace_content = PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent(_trace_content)
+
         patch_api_gateway_v1_virtual_keys_by_id_body_config = cls(
             models_allowed=models_allowed,
             providers_allowed=providers_allowed,
@@ -238,6 +256,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
             rate_limits=rate_limits,
             realtime=realtime,
             metadata=metadata,
+            trace_content=trace_content,
         )
 
         patch_api_gateway_v1_virtual_keys_by_id_body_config.additional_properties = d

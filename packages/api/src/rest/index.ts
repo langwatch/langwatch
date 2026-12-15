@@ -34,6 +34,7 @@ export {
 export {
   browserSessionContext,
   callerAddressContext,
+  callerCountryContext,
   defineRestRouter,
   permissionOf,
   projectRequestContext,
@@ -50,6 +51,7 @@ export {
   type RestPermissionTarget,
   type RestRouteAnswers,
   type RestSendsToUrl,
+  type RestSignedTenant,
   type RestTransportDeclaration,
   type RestTransportRoute,
 } from "./declaration.ts";
@@ -177,6 +179,7 @@ export {
   browserCallerOfRequest,
   browserSessionOfRequest,
   callerAddressOfRequest,
+  callerCountryOfRequest,
   credentialPrincipalOf,
   credentialPrincipalOfToken,
   keyCredentialOfRequest,

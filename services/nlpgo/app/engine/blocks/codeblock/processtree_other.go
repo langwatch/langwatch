@@ -22,12 +22,15 @@ func enableProcessHardening() {}
 const hideRefusal syscall.Errno = 0
 
 // detectExposure finds nothing off Linux: there is no /proc to read through.
-func detectExposure(string) string { return "" }
+func detectExposure(string, bool) string { return "" }
 
 func runStartMarker(int) uint64 { return 0 }
 
 // runTeardownFor is the process group alone: the runner has no seccomp here.
-func runTeardownFor(string) runTeardown { return teardownGroup }
+func runTeardownFor(string, bool) runTeardown { return teardownGroup }
+
+// platformRefusals is empty off Linux: there is no prctl to refuse.
+func platformRefusals() []zap.Field { return nil }
 
 func terminateRunTree(scope runScope, _ *zap.Logger) {
 	if scope.pgid > 0 {

@@ -8,8 +8,23 @@ import type {
   ExperimentRunWithItems,
 } from "@langwatch/experiment-contract";
 
+import type { ExperimentRunCell } from "../rules/experiment-run-erasure.rules.ts";
+
 /** The Experiment feature's historical-run read store. */
 export abstract class ExperimentRunRepository {
+  /** The cells whose target result names one of these traces. */
+  abstract findCellsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<ExperimentRunCell[]>;
+  /** Deletes the verdicts on these cells, and the comparisons of their rows (ADR-217 §12). */
+  abstract eraseVerdicts(input: {
+    tenantId: string;
+    cells: readonly ExperimentRunCell[];
+  }): Promise<void>;
+  /** Deletes the target results of these traces; their runs keep every other item (ADR-217). */
+  abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+
   abstract findAll(input: ExperimentRunListInput): Promise<Record<string, ExperimentRun[]>>;
   abstract findAggregates(
     input: ExperimentRunListInput,

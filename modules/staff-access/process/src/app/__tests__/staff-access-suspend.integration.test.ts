@@ -514,7 +514,7 @@ function scenarios(backend: Backend): void {
     /** @scenario "One refused person does not stop the rest of an approved batch" */
     it("suspends Sam and answers Priya refused as an operator", async () => {
       const w = world();
-      w.state.operators.push("user_priya");
+      await w.grantOperator("user_priya");
       const { session } = await liveSuspend({
         w,
         agent: await w.enrol(),

@@ -5,16 +5,20 @@
  * @see specs/auth/sign-up-banned-domains.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { HandledError } from "@langwatch/handled-error";
-import { normaliseBannedDomain } from "@langwatch/organization-contract";
+import { normaliseBannedDomain, signUpRefusalFor } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
+import type { UserApi } from "@langwatch/user-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BannedEmailDomainRepository } from "../../repositories/banned-email-domain.repository.ts";
 import { MemoryBannedEmailDomainRepository } from "../../repositories/memory/memory.banned-email-domain.repository.ts";
+import { MemoryPlusAddressDomainRepository } from "../../repositories/memory/memory.plus-address-domain.repository.ts";
 import { PrismaBannedEmailDomainRepository } from "../../repositories/prisma/prisma.banned-email-domain.repository.ts";
 import { SignUpPolicyRepository } from "../../repositories/sign-up-policy.repository.ts";
+import { PlusAddressPolicyService } from "../plus-address-policy.service.ts";
 import { SignUpPolicyService, type SignUpPolicySettings } from "../sign-up-policy.service.ts";
 import { unreachableDatabase } from "./support/unreachable-database.ts";
 
@@ -72,6 +76,18 @@ describe("SignUpPolicyService", () => {
       settings,
       repository,
       bannedDomains: bannedSource,
+      plusAddresses: PlusAddressPolicyService.create({
+        allowlist: MemoryPlusAddressDomainRepository.create(),
+        accounts: createApiFixture<UserApi>({ findInboxHolders: async () => [] }, "UserApi"),
+        isSaas: true,
+        restrictEmailAliases: false,
+        licensing: createApiFixture<LicensingApi>(
+          { getPlatformSsoLicence: async () => "licensed" },
+          "LicensingApi",
+        ),
+        allowedDomains: settings.allowedDomains,
+        adminEmails: settings.adminEmails,
+      }),
       authorization: createApiFixture<AuthzApi>({
         can: async ({ principal, permission, scope }) => {
           reads++;
@@ -419,17 +435,21 @@ describe("SignUpPolicyService", () => {
     });
 
     /** @scenario "A new address on a banned domain is refused as a disposable address" */
-    it("refuses a new address on it", async () => {
+    /** @scenario "A banned domain is called banned on the card, and the person sees the usual refusal" */
+    it("refuses a new address on it as banned, which the person sees as the disposable refusal", async () => {
       await expect(
         policy().checkSignUp({ email: "sam@spam-one.example", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
+      expect(signUpRefusalFor({ reason: "banned_domain" }).code).toBe(
+        signUpRefusalFor({ reason: "disposable_email" }).code,
+      );
     });
 
     /** @scenario "A subdomain of a banned domain is refused and a look-alike is admitted" */
     it("refuses any case or subdomain of it, and no look-alike", async () => {
       await expect(
         policy().checkSignUp({ email: "Sam@MX.Spam-One.example", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
       await expect(
         policy().checkSignUp({ email: "sam@notspam-one.example", hasAnyAccount: accounts > 0 }),
       ).resolves.toEqual({ allowed: true, via: "open" });
@@ -444,7 +464,7 @@ describe("SignUpPolicyService", () => {
 
       await expect(
         policy().checkSignUp({ email: "sam@spam-two.example", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
     });
 
     /** @scenario "A Unicode address is matched against its domain's ASCII form" */
@@ -453,12 +473,12 @@ describe("SignUpPolicyService", () => {
 
       await expect(
         policy().checkSignUp({ email: "sam@mail.Bücher.example", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
       for (const email of ["sam@ｓpam-one.example", "sam@spam-one。example"]) {
         await expect(
           policy().checkSignUp({ email, hasAnyAccount: accounts > 0 }),
           email,
-        ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+        ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
       }
     });
 
@@ -468,7 +488,7 @@ describe("SignUpPolicyService", () => {
 
       await expect(
         policy().checkSignUp({ email: "sam@spam-one.example", hasAnyAccount: accounts > 0 }),
-      ).resolves.toEqual({ allowed: false, reason: "disposable_email" });
+      ).resolves.toEqual({ allowed: false, reason: "banned_domain" });
     });
 
     /** @scenario "An invited address on a banned domain is admitted" */

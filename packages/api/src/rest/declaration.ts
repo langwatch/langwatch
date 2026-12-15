@@ -30,6 +30,7 @@ import {
   type EntitlementGate,
   type EntitlementOptions,
   type RouteAccess,
+  type SendsToUrlMark,
 } from "../access/access.ts";
 import {
   assertInputPermission,
@@ -192,10 +193,17 @@ export const browserSessionContext = defineMiddlewareContext(
  */
 export const callerAddressContext = defineMiddlewareContext("callerAddress", z.string().nullable());
 
+/**
+ * The caller's two-character country, as a trusted Cloudflare edge named it, or null. Provided
+ * with `callerCountryOfRequest`; it carries the same trust as `callerAddressContext`.
+ */
+export const callerCountryContext = defineMiddlewareContext("callerCountry", z.string().nullable());
+
 /** When a route points a delivery at a URL the caller names, read from its parsed input. */
-export type RestSendsToUrl = Readonly<{
-  when: (input: Readonly<Record<string, unknown>>) => boolean;
-}>;
+export type RestSendsToUrl = SendsToUrlMark;
+
+/** The tenant a deployment-secret caller's verified body names, or null when it names none. */
+export type RestSignedTenant = (signedBody: string) => AuthzDeclaredScopeId | null;
 
 /** What a superseded family or route answers with, and what replaces it. */
 export type RestDeprecation = Readonly<{
@@ -656,6 +664,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly entitlement?: EntitlementGate;
   /** Present exactly when the route mints a credential. */
   readonly mintsCredential?: true;
+  /** Present exactly when the route reaches the per-project workflow runner (ADR-223). */
+  readonly runsCode?: true;
   /** Present exactly when the route is refused on an aggregate though its permission is exempt. */
   readonly refusedOnAggregate?: true;
   /** Present exactly when the route starts a run that spends the organization's money. */
@@ -666,6 +676,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly servesContent?: true;
   /** Present exactly when the route can point a delivery at a URL the caller names. */
   readonly sendsToUrl?: RestSendsToUrl;
+  /** Present exactly when a deployment-secret route reads its tenant from the signed body. */
+  readonly signedTenant?: RestSignedTenant;
   /** Present exactly when operator flags open the route to a legacy project key. */
   readonly legacyKeyScopes?: readonly [string, ...string[]];
   /** Present exactly when the route's create is replayable under a caller key. */
@@ -753,11 +765,13 @@ type RouteState = Readonly<{
   cache?: RestCachePolicy;
   entitlement?: EntitlementGate;
   mintsCredential?: true;
+  runsCode?: true;
   refusedOnAggregate?: true;
   spends?: true;
   spendExempt?: string;
   servesContent?: true;
   sendsToUrl?: RestSendsToUrl;
+  signedTenant?: RestSignedTenant;
   legacyKeyScopes?: readonly [string, ...string[]];
   idempotency?: RestIdempotency;
   rawResponse?: RestRawResponse;
@@ -1196,6 +1210,23 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
   }
 
   /**
+   * The route reaches the per-project workflow runner. The door asks the sign-up review hold with
+   * the runner gate on, so a free account the screening refused or was unsure of is refused here
+   * even while screening only watches (ADR-223).
+   */
+  runsCode(): RouteBuilder<Api, S> {
+    if (this.state.runsCode) throw new Error("REST route already declared runsCode()");
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, runsCode: true },
+    });
+  }
+
+  /**
    * The route writes under its project although its permission is exempt from the aggregate
    * write guard, so the door refuses it on an aggregate (ADR-177 decision 8).
    */
@@ -1255,6 +1286,22 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       path: this.path,
       operation: this.operation,
       state: { ...this.state, servesContent: true },
+    });
+  }
+
+  /**
+   * A deployment secret names no tenant: the account gates judge the one its verified raw text
+   * body names (ADR-220 decision 11). Only on an `internal_secret` route that reads a raw body.
+   */
+  withSignedTenant(reader: RestSignedTenant): RouteBuilder<Api, S> {
+    if (this.state.signedTenant) throw new Error("REST route already declared withSignedTenant()");
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, signedTenant: reader },
     });
   }
 
@@ -1777,6 +1824,11 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       operation: this.operation,
       state: this.state,
     });
+    assertSignedTenantDoor({
+      operation: this.operation,
+      state: this.state,
+      door: this.state.credential ?? this.router.credential,
+    });
 
     this.router.assertRouteAvailable(
       this.state.methods ?? [this.method],
@@ -2226,7 +2278,9 @@ function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
   return {
     ...(state.entitlement ? { entitlement: state.entitlement } : {}),
     ...(state.mintsCredential ? { mintsCredential: state.mintsCredential } : {}),
+    ...(state.runsCode ? { runsCode: state.runsCode } : {}),
     ...(state.refusedOnAggregate ? { refusedOnAggregate: state.refusedOnAggregate } : {}),
+    ...(state.signedTenant ? { signedTenant: state.signedTenant } : {}),
     ...staffParts(state),
     ...(state.legacyKeyScopes ? { legacyKeyScopes: state.legacyKeyScopes } : {}),
     ...(state.credential ? { credential: state.credential } : {}),
@@ -2736,6 +2790,35 @@ function assertPublicRouteConstraints({
   if (state.mintsCredential) {
     throw new Error(`REST ${operation} mints a credential, so it cannot answer with no caller`);
   }
+
+  if (state.runsCode) {
+    throw new Error(
+      `REST ${operation} reaches the workflow runner, so it cannot answer with no caller`,
+    );
+  }
+}
+
+/** Only a deployment secret names no tenant, and its body is trusted as the bytes it signed. */
+function assertSignedTenantDoor({
+  operation,
+  state,
+  door,
+}: {
+  operation: string;
+  state: RouteState;
+  door: RestDoorCredential;
+}): void {
+  if (!state.signedTenant) return;
+  if (door !== "internal_secret") {
+    throw new Error(
+      `REST ${operation} reads a signed tenant, which only a deployment secret door may`,
+    );
+  }
+  if (state.rawBody?.form !== "text") {
+    throw new Error(
+      `REST ${operation} reads a signed tenant and needs a raw text body to read it from`,
+    );
+  }
 }
 
 function assertRouteReady({
@@ -2760,6 +2843,11 @@ function assertRouteReady({
   }
 
   assertPublicRouteConstraints({ operation, state });
+  if (state.runsCode && state.access?.kind === "optional") {
+    throw new Error(
+      `REST ${operation} reaches the workflow runner, so it cannot answer with no caller`,
+    );
+  }
   assertAuditDeclared({ method, operation, state });
   assertConfirmationDeclared({ method, operation, state });
   assertSpendDeclared({ operation, state });

@@ -81,7 +81,7 @@ describe("refreshClaudeUserTelemetryEnv", () => {
       refreshClaudeUserTelemetryEnv({ vars: currentClaudeVars() });
 
       const after = JSON.parse(fs.readFileSync(target.path, "utf8"));
-      expect(Object.keys(after.hooks)).toEqual(["SessionStart", "Stop"]);
+      expect(Object.keys(after.hooks)).toEqual(["SessionStart", "Stop", "SessionEnd"]);
     });
   });
 

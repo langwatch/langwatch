@@ -7,6 +7,7 @@
 import {
   CustomGraphToken,
   DashboardPointerToken,
+  DashboardsSidebarStarsToken,
   FilterSidebarToken,
   LwqlReplayChartToken,
   ProductDashboardsToken,
@@ -136,6 +137,13 @@ export const analyticsWeb = defineBrowserModule("analytics")
     load: async () => ({
       default: (await import("./features/dashboards/ui/sections/product-dashboards-section.tsx"))
         .ProductDashboardsSection,
+    }),
+  })
+  /** The organization's Dashboards sidebar's starred boards, under "All dashboards". */
+  .lends(DashboardsSidebarStarsToken, {
+    load: async () => ({
+      default: (await import("./features/dashboards/ui/sections/sidebar-stars-section.tsx"))
+        .SidebarStarsSection,
     }),
   })
   /** A kept pointer to a board and a widget, lent to the insight row that names its origin. */

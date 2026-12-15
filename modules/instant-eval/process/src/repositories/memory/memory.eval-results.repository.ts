@@ -19,7 +19,7 @@ import type {
 export class MemoryEvalResultsRepository implements EvalResultsRepository {
   private readonly records = new Map<string, EvalResultRecord>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryEvalResultsRepository {
     return new MemoryEvalResultsRepository();
@@ -35,6 +35,14 @@ export class MemoryEvalResultsRepository implements EvalResultsRepository {
       const key = sortKeyOf(record);
       const current = this.records.get(key);
       if (!current || record.UpdatedAt >= current.UpdatedAt) this.records.set(key, record);
+    }
+  }
+
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const [key, record] of this.records) {
+      if (record.TenantId === input.tenantId && input.traceIds.includes(record.TraceId)) {
+        this.records.delete(key);
+      }
     }
   }
 

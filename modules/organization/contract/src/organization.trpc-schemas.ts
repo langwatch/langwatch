@@ -253,7 +253,11 @@ export type OrganizationSeatCheckoutRedirect = z.infer<
   typeof organizationSeatCheckoutRedirectSchema
 >;
 
-const organizationApiAcceptInviteInputSchemaDefinition = z.object({ inviteCode: z.string() });
+const organizationApiAcceptInviteInputSchemaDefinition = z.object({
+  inviteCode: z.string(),
+  /** The Turnstile token, where the deployment set both keys (ADR-211 v5). */
+  captchaToken: z.string().max(2048).optional(),
+});
 export interface OrganizationApiAcceptInviteInputSchema extends Named<
   typeof organizationApiAcceptInviteInputSchemaDefinition
 > {}

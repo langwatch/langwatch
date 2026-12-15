@@ -1,3 +1,4 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { EventUtils } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
@@ -13,6 +14,9 @@ import {
   type EvaluatorProjectUsageRowQuery,
   type EvaluatorTypeUsageRow,
   type EvaluatorTypeUsageRowQuery,
+  type EvaluatorTypeVersionRowQuery,
+  type EvaluatorTypeVersionRead,
+  type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
   type MonitorPerformanceBucketQuery,
 } from "../monitor-performance.repository.ts";
@@ -32,6 +36,18 @@ const ANALYTICS_CLICKHOUSE_SETTINGS = {
   max_bytes_before_external_group_by: "500000000",
   max_execution_time: 15,
 } as const;
+
+/**
+ * A staff report over every tenant: the per-run dedup groups by the sort key, so it streams in
+ * order instead of spilling to disk. One attempt, capped under the client's 30 s request deadline.
+ */
+const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
+  max_bytes_before_external_group_by: "500000000",
+  optimize_aggregation_in_order: 1,
+  max_execution_time: 25,
+} as const;
+/** The whole staff read, dropped-connection retries included, ends inside Cloudflare's 120 s. */
+const STAFF_REPORT_ABORT_MS = 90_000;
 
 function validateTimeZone(value: string): string {
   try {
@@ -67,6 +83,7 @@ const queryForTimeZone = (timeZone: string): string => `
         argMax(OccurredAt, UpdatedAt) AS TraceOccurredAt
       FROM trace_summaries
       WHERE TenantId = {tenantId:String}
+        AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
         AND OccurredAt >= {previousStart:DateTime64(3)}
         AND OccurredAt < {end:DateTime64(3)}
       GROUP BY TenantId, TraceId
@@ -138,6 +155,7 @@ const OUTCOME_QUERY = `
         ) AS Latest
       FROM evaluation_runs
       WHERE TenantId IN ({tenantIds:Array(String)})
+        AND ${withoutRemovedTraces("TenantId IN ({tenantIds:Array(String)})")}
         AND ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
       GROUP BY TenantId, EvaluationId
@@ -162,6 +180,15 @@ function isOverLimit(error: unknown): boolean {
     OVER_LIMIT_TYPES.test(error.message)
   );
 }
+
+type ClickHouseTypeVersionRow = {
+  EvaluatorType: string;
+  Runs: string | number;
+  VersionedRuns: string | number;
+  Evaluators: string | number;
+  VersionedEvaluators: string | number;
+  MixedEvaluators: string | number;
+};
 
 type ClickHouseTypeUsageRow = {
   EvaluatorType: string;
@@ -379,7 +406,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -390,6 +419,96 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       errors: Number(row.Errors),
       skipped: Number(row.Skipped),
       errorsByCode: toLabelCounts(row.ErrorCodes),
+    }));
+  }
+
+  /** Every placement read on its own: one that cannot be read is counted, never fails the read. */
+  async findTypeVersionRows(
+    input: EvaluatorTypeVersionRowQuery,
+  ): Promise<EvaluatorTypeVersionRead> {
+    if (input.until <= input.since) return { rows: [], unreadServers: 0 };
+    const placements = [undefined, ...(this.options.privateOrganizations?.() ?? [])];
+    const results = await Promise.allSettled(
+      placements.map((organizationId) => this.findTypeVersionRowsOn({ input, organizationId })),
+    );
+    const rows: EvaluatorTypeVersionRow[] = [];
+    let unreadServers = 0;
+    results.forEach((result, index) => {
+      if (result.status === "fulfilled") {
+        rows.push(...result.value);
+        return;
+      }
+      unreadServers += 1;
+      logger.warn(
+        {
+          privatePlacement: placements[index] !== undefined,
+          errorName: result.reason instanceof Error ? result.reason.name : typeof result.reason,
+        },
+        "Evaluator version coverage could not read one ClickHouse server",
+      );
+    });
+    return { rows: mergeTypeVersionRows({ rows }), unreadServers };
+  }
+
+  private async findTypeVersionRowsOn({
+    input,
+    organizationId,
+  }: {
+    input: EvaluatorTypeVersionRowQuery;
+    organizationId: string | undefined;
+  }): Promise<EvaluatorTypeVersionRow[]> {
+    const client = await this.options.resolveClient("");
+    const result = await client.query({
+      ...(organizationId === undefined ? {} : { organizationId }),
+      // Every tenant's runs at their latest revision, per evaluator, then per evaluator type.
+      query: `
+  SELECT
+    EvaluatorType,
+    sum(EvaluatorRuns) AS Runs,
+    sum(EvaluatorVersionedRuns) AS VersionedRuns,
+    count() AS Evaluators,
+    countIf(EvaluatorVersionedRuns > 0) AS VersionedEvaluators,
+    countIf(EvaluatorVersionedRuns > 0 AND EvaluatorVersionedRuns < EvaluatorRuns) AS MixedEvaluators
+  FROM (
+    SELECT
+      TenantId,
+      tupleElement(Latest, 1) AS EvaluatorId,
+      tupleElement(Latest, 2) AS EvaluatorType,
+      count() AS EvaluatorRuns,
+      countIf(tupleElement(Latest, 3)) AS EvaluatorVersionedRuns
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(tuple(EvaluatorId, EvaluatorType, EvaluatorVersion IS NOT NULL), UpdatedAt) AS Latest
+      FROM evaluation_runs
+      WHERE ScheduledAt >= {since:DateTime64(3)}
+        AND ScheduledAt < {until:DateTime64(3)}
+      GROUP BY TenantId, EvaluationId
+    )
+    GROUP BY TenantId, EvaluatorId, EvaluatorType
+  )
+  GROUP BY EvaluatorType
+  ORDER BY Runs DESC, EvaluatorType
+`,
+      query_params: {
+        since: clickHouseMomentOf(input.since),
+        until: clickHouseMomentOf(input.until),
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
+      // A staff platform report (ADR-202): run counts per evaluator type over every tenant at once.
+      SKIP_TENANT_CHECK: true,
+    });
+    return (await result.json<ClickHouseTypeVersionRow>()).map((row): EvaluatorTypeVersionRow => ({
+      evaluatorType: row.EvaluatorType,
+      runs: Number(row.Runs),
+      versionedRuns: Number(row.VersionedRuns),
+      evaluators: Number(row.Evaluators),
+      versionedEvaluators: Number(row.VersionedEvaluators),
+      mixedEvaluators: Number(row.MixedEvaluators),
     }));
   }
 
@@ -440,13 +559,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       FROM evaluation_runs
       WHERE ScheduledAt >= {since:DateTime64(3)}
         AND ScheduledAt < {until:DateTime64(3)}
-        AND (TenantId, EvaluationId) IN (
-          SELECT TenantId, EvaluationId
-          FROM evaluation_runs
-          WHERE ScheduledAt >= {since:DateTime64(3)}
-            AND ScheduledAt < {until:DateTime64(3)}
-            AND EvaluatorType = {evaluatorType:String}
-        )
       GROUP BY TenantId, EvaluationId
       HAVING tupleElement(Latest, 5) = {evaluatorType:String}
     )
@@ -463,7 +575,9 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         limit: input.limit,
       },
       format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+      retryOnTimeout: false,
+      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
       // A staff platform report (ADR-202): one evaluator type's runs over every tenant at once.
       SKIP_TENANT_CHECK: true,
     });
@@ -524,4 +638,32 @@ function mergeTypeUsageRows({
   return [...byType.values()]
     .toSorted((a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1))
     .slice(0, limit);
+}
+
+/** Per-placement version rows summed per evaluator type: no tenant sits on two placements. */
+function mergeTypeVersionRows({
+  rows,
+}: {
+  rows: readonly EvaluatorTypeVersionRow[];
+}): EvaluatorTypeVersionRow[] {
+  const byType = new Map<string, EvaluatorTypeVersionRow>();
+  for (const row of rows) {
+    const known = byType.get(row.evaluatorType);
+    byType.set(
+      row.evaluatorType,
+      known === undefined
+        ? row
+        : {
+            evaluatorType: row.evaluatorType,
+            runs: known.runs + row.runs,
+            versionedRuns: known.versionedRuns + row.versionedRuns,
+            evaluators: known.evaluators + row.evaluators,
+            versionedEvaluators: known.versionedEvaluators + row.versionedEvaluators,
+            mixedEvaluators: known.mixedEvaluators + row.mixedEvaluators,
+          },
+    );
+  }
+  return [...byType.values()].toSorted(
+    (a, b) => b.runs - a.runs || (a.evaluatorType < b.evaluatorType ? -1 : 1),
+  );
 }

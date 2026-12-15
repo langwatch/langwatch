@@ -42,6 +42,15 @@ export type InstantEvalClickHouseMember = {
     rows: Record<string, unknown>[];
     settings?: Record<string, string | number>;
   }): Promise<unknown>;
+  /** A statement that returns no rows, such as the erasure's `ALTER TABLE ... DELETE`. */
+  command(input: {
+    tenantId: string;
+    table: string;
+    kind: "write";
+    sql: string;
+    params?: Record<string, unknown>;
+    settings?: Record<string, string | number>;
+  }): Promise<unknown>;
 };
 
 /** One tenant's view of the process member, as a repository reads it. */

@@ -9,6 +9,8 @@ import {
 } from "@langwatch/webhook-contract";
 import { z } from "zod";
 
+import type { WebhookErasedCallerService } from "../services/webhook-erased-caller.service.ts";
+
 const requestSpendDeliveryCommandDataSchema = z.object({
   ...webhookSpendDeliveryRequestSchema.shape,
   tenantId: z.string().min(1),
@@ -40,10 +42,16 @@ export class RequestSpendDeliveryCommand implements CommandHandler<
     "Queue one committed gateway spend event for webhook delivery",
   );
 
+  /** Absent where commands are only sent, never handled. */
+  constructor(
+    private readonly erasedCallers?: Pick<WebhookErasedCallerService, "requestWithoutErasedCaller">,
+  ) {}
+
   async handle(
     command: Command<RequestSpendDeliveryCommandData>,
   ): Promise<WebhookSpendDeliveryRequestedEvent[]> {
-    const data = command.data;
+    const data =
+      (await this.erasedCallers?.requestWithoutErasedCaller(command.data)) ?? command.data;
     return [
       EventUtils.createEvent<WebhookSpendDeliveryRequestedEvent>({
         aggregateType: WEBHOOK_SPEND_DELIVERY_AGGREGATE_TYPE,

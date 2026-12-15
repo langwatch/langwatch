@@ -63,6 +63,23 @@ export class MemoryStoredObjectOwnerLinkRepository implements StoredObjectOwnerL
     return links.#live(input).length > 0;
   }
 
+  async endForOwners(input: {
+    tenantId: StoredObjectProjectId;
+    ownerKind: string;
+    ownerIds: readonly string[];
+    at: Instant;
+  }): Promise<StoredObjectId[]> {
+    const objectIds = new Set<StoredObjectId>();
+    for (const [linkKey, link] of this.#links) {
+      if (link.tenantId !== input.tenantId || link.ownerKind !== input.ownerKind) continue;
+      if (!input.ownerIds.includes(link.ownerId)) continue;
+      objectIds.add(link.objectId);
+      if (link.retainUntil && Temporal.Instant.compare(link.retainUntil, input.at) <= 0) continue;
+      this.#links.set(linkKey, { ...link, retainUntil: input.at, updatedAt: input.at });
+    }
+    return [...objectIds];
+  }
+
   async deleteForTenant(input: { tenantId: StoredObjectProjectId }): Promise<void> {
     for (const [linkKey, link] of this.#links) {
       if (link.tenantId === input.tenantId) this.#links.delete(linkKey);

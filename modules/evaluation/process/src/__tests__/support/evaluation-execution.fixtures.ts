@@ -24,6 +24,7 @@ import type { EvaluationCostService } from "../../features/execution/services/ev
 import type { ExecuteEvaluationCommandDeps } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../../features/execution/services/evaluation-settings-recovery-switch.service.ts";
+import { ErasedTraces } from "./erased-traces.fixture.ts";
 
 export function buildExecuteCommand(
   overrides: Partial<ExecuteEvaluationCommandData> = {},
@@ -104,7 +105,13 @@ export class TestMonitorLookup implements Pick<MonitorApi, "getById"> {
 }
 
 /** The two trace reads an execution makes, each a spy that answers empty. */
-export class TestTraceApi implements Pick<TraceApi, "getEvaluationSpans" | "getEvaluationEvents"> {
+export class TestTraceApi implements Pick<
+  TraceApi,
+  "getEvaluationSpans" | "getEvaluationEvents" | "findErasedTraceIds"
+> {
+  readonly erased = new ErasedTraces();
+  readonly findErasedTraceIds = this.erased.findErasedTraceIds;
+
   readonly getEvaluationSpans = vi.fn(
     async (_input: {
       tenantId: string;
@@ -172,6 +179,7 @@ export class TestCostRecorder implements Pick<EvaluationCostService, "recordCost
       idempotencyKey: string;
       amount: number;
       currency: string;
+      capDay?: string;
     }): Promise<string> => {
       const existing = this.costs.get(_input.idempotencyKey);
       if (existing) return existing;
@@ -201,6 +209,7 @@ export class TestEvaluationExecutionReceipt implements Pick<
       evaluatorName: string;
       evaluatorId: string;
       traceId: string;
+      capDay?: string;
     };
   }): Promise<{ result: EvaluationExecutionResult; costId: string | null }> {
     this.calls(input);
@@ -219,6 +228,7 @@ export class TestEvaluationExecutionReceipt implements Pick<
             idempotencyKey: `${input.operationKey}:cost`,
             amount: result.cost.amount,
             currency: result.cost.currency,
+            capDay: input.cost.capDay,
           })
         : null;
     const outcome = { result, costId };
@@ -294,6 +304,7 @@ export function buildExecutionDeps(
     settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
+    confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {
       offload: async ({ inputs }) => inputs,
     },

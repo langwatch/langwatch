@@ -33,6 +33,9 @@ const CONFIG: StudioLambdaConfig = {
   codeBlockTimeoutSeconds: 600,
   stagingThresholdBytes: 5_000_000,
   stagingTtlSeconds: 600,
+  blockLocalHttpCalls: false,
+  allowedProxyHosts: [],
+  deploymentEnvironment: undefined,
 };
 
 const READY = {
@@ -125,6 +128,40 @@ describe("given a project whose studio engine needs a function", () => {
     });
   });
 
+  describe("when the deployment refuses local destinations", () => {
+    /** @scenario "A per-project studio function refuses local destinations as the shared engine does" */
+    it("creates it with the outbound address fence on", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, allowedProxyHosts: ["llm.corp.test"] },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ BLOCK_LOCAL_HTTP_CALLS: "true", ALLOWED_PROXY_HOSTS: "llm.corp.test" });
+    });
+
+    /** @scenario "A per-project studio function refuses to start without the fence" */
+    it("creates a hosted one with the ENVIRONMENT the NLP service's boot check reads", async () => {
+      const { sent, subject } = resolver({
+        reads: [new NotFound(), { Configuration: READY }],
+        config: { ...CONFIG, blockLocalHttpCalls: true, deploymentEnvironment: "production" },
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      const created = sent.find((call) => call.name === "CreateFunctionCommand");
+      if (!created) throw new Error("expected CreateFunctionCommand");
+      expect(
+        (created.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toMatchObject({ ENVIRONMENT: "production", BLOCK_LOCAL_HTTP_CALLS: "true" });
+    });
+  });
+
   describe("when the account holds one born with a different configuration", () => {
     /** @scenario "An existing function is brought up to the deployment's configuration" */
     it("reconciles its environment without clobbering what it did not set", async () => {
@@ -189,10 +226,91 @@ describe("given a project whose studio engine needs a function", () => {
       expect(variables.CACHE_BUCKET).toBe("langwatch-nlp-cache");
     });
 
+    it("drops a fence setting the deployment no longer names", async () => {
+      const fenced = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            BLOCK_LOCAL_HTTP_CALLS: "true",
+            ALLOWED_PROXY_HOSTS: "old.corp.test",
+            ENVIRONMENT: "production",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: fenced },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: fenced },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    it("drops a verify key the deployment no longer names, so old envelopes stop verifying", async () => {
+      const keyed = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY: "retired-key",
+            UNMANAGED: "keep-me",
+          },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: keyed },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: keyed },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
     it("drops the engine hop's shared secret a function carries out of band", async () => {
       const carrying = deployed({
         Environment: {
           Variables: { ...desired, [NLP_INTERNAL_SECRET_ENV]: "set-by-hand", UNMANAGED: "keep-me" },
+        },
+      });
+      const { sent, subject } = resolver({
+        reads: [
+          { Configuration: carrying },
+          { Code: { ImageUri: CONFIG.imageUri }, Configuration: carrying },
+          { Configuration: READY },
+        ],
+      });
+
+      await subject.resolve({ projectId: "project-1" });
+
+      expect(updates(sent)).toHaveLength(1);
+      expect(
+        (updates(sent)[0]!.input.Environment as { Variables: Record<string, string> }).Variables,
+      ).toEqual({ ...desired, UNMANAGED: "keep-me" });
+    });
+
+    /** @scenario "A function never carries the NLP service's test-only staged-payload origin" */
+    it("drops the NLP service's test-only staged-payload origin a function carries", async () => {
+      const carrying = deployed({
+        Environment: {
+          Variables: {
+            ...desired,
+            NLPGO_TEST_ONLY_STAGED_PAYLOAD_ORIGIN: "http://127.0.0.1:9000",
+            UNMANAGED: "keep-me",
+          },
         },
       });
       const { sent, subject } = resolver({

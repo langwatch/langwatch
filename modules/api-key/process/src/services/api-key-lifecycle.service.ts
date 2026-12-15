@@ -19,11 +19,16 @@ import {
 } from "@langwatch/api-key-contract";
 import type { AuthzGrantCaller } from "@langwatch/authz-contract";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
+import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 import type { z } from "zod";
 
 import type { ApiKeyRepository, StoredApiKey } from "../repositories/api-key.repository.ts";
-import { createRecord, type KeyLineage } from "../rules/api-key-record.rules.ts";
+import {
+  actor,
+  createRecord,
+  grantCaller,
+  type KeyLineage,
+} from "../rules/api-key-record.rules.ts";
 import { ApiKeyBindingValidationService } from "./api-key-binding-validation.service.ts";
 import type { ApiKeyGrantPolicyService } from "./api-key-grant-policy.service.ts";
 import { ApiKeyGrantReleaseService } from "./api-key-grant-release.service.ts";
@@ -42,26 +47,12 @@ function publicApiKey(row: StoredApiKey): ApiKey {
   return key;
 }
 
-type Requester = { userId?: string | null | undefined; apiKeyId?: string | null | undefined };
-
-/** Who answers for a key's grants: the requesting key, else the person, else the system act. */
-function grantCaller({ userId, apiKeyId }: Requester): AuthzGrantCaller {
-  if (apiKeyId) return { type: "apiKey", id: apiKeyId };
-
-  return userId ? { type: "user", id: userId } : { type: "system" };
-}
-
-function actor(userId: string | null | undefined): {
-  type: "user" | "system";
-  id: string | null;
-} {
-  return userId ? { type: "user", id: userId } : { type: "system", id: null };
-}
-
 /** A key written revoked and not yet granted and activated: its token lives only here. */
 export type DisabledApiKey = Readonly<{
   id: string;
   token: string;
+  /** When the row was written: dates the key's own grant id, the same on every try. */
+  createdAt: Instant;
   organizationId: string;
   bindings: ApiKeyScope[];
   permissions: string[] | undefined;
@@ -79,10 +70,12 @@ type PreparedKey = {
 function disabledKey({
   id,
   token,
+  createdAt,
   prepared,
 }: {
   id: string;
   token: string;
+  createdAt: Instant;
   prepared: PreparedKey;
 }): DisabledApiKey {
   const { parsed } = prepared;
@@ -90,6 +83,7 @@ function disabledKey({
   return {
     id,
     token,
+    createdAt,
     organizationId: parsed.organizationId,
     bindings: prepared.bindings,
     permissions: prepared.permissions,
@@ -180,7 +174,10 @@ export class ApiKeyLifecycleService {
     token: string;
     input: CreateApiKeyInput;
   }): Promise<DisabledApiKey> {
-    return disabledKey({ id, token, prepared: await this.prepare(input) });
+    const row = await this.repository.findById({ id });
+    if (!row) throw new ApiKeyNotFoundError(id);
+    const createdAt = fromDate(row.createdAt);
+    return disabledKey({ id, token, createdAt, prepared: await this.prepare(input) });
   }
 
   /**
@@ -196,12 +193,15 @@ export class ApiKeyLifecycleService {
       actor: key.actor,
       caller: key.caller,
       roleId: `apikey:${key.id}`,
+      createdAt: key.createdAt,
     });
 
     return {
       token: key.token,
       apiKey: publicApiKey(
-        await this.bindings.attachOne(await this.repository.activate({ id: key.id })),
+        await this.bindings.attachOne(
+          await this.repository.activate({ id: key.id, organizationId: key.organizationId }),
+        ),
       ),
     };
   }
@@ -266,7 +266,8 @@ export class ApiKeyLifecycleService {
       }),
     );
 
-    return disabledKey({ id: row.id, token: generated.token, prepared });
+    const createdAt = fromDate(row.createdAt);
+    return disabledKey({ id: row.id, token: generated.token, createdAt, prepared });
   }
 
   /** Every pod reads the changed key afresh: its shared answer is deleted right after the write. */
@@ -411,30 +412,24 @@ export class ApiKeyLifecycleService {
     return revoked;
   }
 
-  /** Suspension (ADR-209): revokes the person's keys and the named orgs' keys, then releases. */
+  /**
+   * Suspension (ADR-209): one fenced statement revokes the person's keys and every key of the
+   * organizations named, then each key's answer is forgotten and its grants released, as `retire`
+   * does after its row. A grant left behind is logged: the key is already refused.
+   */
   async revokeForSuspension(input: {
     userId: string;
     organizationIds: readonly string[];
   }): Promise<{ revoked: number }> {
     const revoked = await this.repository.revokeForSuspension({ ...input, cause: "suspended" });
-    await this.forgetRevoked(revoked);
-    await this.released.releaseRevoked({ keys: revoked });
-    return { revoked: revoked.length };
-  }
-
-  /** The hourly sweep of one reserved name; `releaseRecent` releases the grants afterwards. */
-  async revokeExpiredByName(
-    input: Parameters<ApiKeyRepository["revokeExpiredByName"]>[0],
-  ): Promise<number> {
-    const revoked = await this.repository.revokeExpiredByName(input);
-    await this.forgetRevoked(revoked);
-    return revoked.length;
-  }
-
-  private async forgetRevoked(revoked: readonly Pick<StoredApiKey, "lookupId">[]): Promise<void> {
     for (const key of revoked) {
       await this.answers.forget({ lookupId: key.lookupId, revoked: true });
     }
+    await this.released.releaseEach({
+      keys: revoked,
+      attach: (keys) => this.bindings.attach(keys),
+    });
+    return { revoked: revoked.length };
   }
 
   /** Best effort: retires the live keys minted under one key as an admin and counts them. */

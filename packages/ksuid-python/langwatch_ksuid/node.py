@@ -16,6 +16,17 @@ from .validation import check_instance, check_non_empty_string, check_prefix
 # Type alias for the factory function
 KsuidFactory = Callable[[str, str, int, Instance, int], "Ksuid"]
 
+_SYS_CLASS_NET = "/sys/class/net"
+
+
+def _is_usable_mac(address: str) -> bool:
+    """A MAC is exactly 6 bytes and not all zero; tunnels (sit0, ip6tnl0) are not."""
+    try:
+        mac = bytes.fromhex(address.replace(":", "").replace("-", ""))
+    except ValueError:
+        return False
+    return len(mac) == 6 and any(mac)
+
 
 class Node:
     """KSUID generation factory with automatic instance detection."""
@@ -108,15 +119,14 @@ class Node:
 
     def _create_instance(self) -> Instance:
         """Create an instance using platform-specific detection."""
-        # Try Docker container first
-        docker_instance = self._get_docker_instance()
-        if docker_instance:
-            return docker_instance
-
-        # Try MAC + PID
-        mac_pid_instance = self._get_mac_pid_instance()
-        if mac_pid_instance:
-            return mac_pid_instance
+        # Detection runs at import time, so no failure may escape it (#10460)
+        for detect in (self._get_docker_instance, self._get_mac_pid_instance):
+            try:
+                detected = detect()
+            except Exception:
+                continue
+            if detected:
+                return detected
 
         # Fallback to random
         buf = get_random_bytes(8)
@@ -157,7 +167,7 @@ class Node:
         try:
             # Get MAC address
             mac_address = self._get_mac_address()
-            if not mac_address:
+            if not mac_address or not _is_usable_mac(mac_address):
                 return None
 
             # Convert MAC address to bytes
@@ -201,7 +211,7 @@ class Node:
             for line in lines:
                 if "Physical Address" in line:
                     mac = line.split(":")[-1].strip()
-                    if mac and mac != "00-00-00-00-00-00":
+                    if _is_usable_mac(mac):
                         return mac.replace("-", ":")
 
             return None
@@ -213,15 +223,15 @@ class Node:
         """Get MAC address on Unix-like systems."""
         try:
             # Try to read from /sys/class/net
-            for interface in os.listdir("/sys/class/net"):
+            for interface in os.listdir(_SYS_CLASS_NET):
                 if interface == "lo":  # Skip loopback
                     continue
 
-                addr_file = f"/sys/class/net/{interface}/address"
+                addr_file = os.path.join(_SYS_CLASS_NET, interface, "address")
                 if os.path.exists(addr_file):
                     with open(addr_file) as f:
                         mac = f.read().strip()
-                        if mac and mac != "00:00:00:00:00:00":
+                        if _is_usable_mac(mac):
                             return mac
 
             return None

@@ -22,6 +22,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
@@ -86,14 +87,14 @@ describe("LangyModule", () => {
     expect(getEventsAfter).toHaveBeenCalledOnce();
   });
 
-  it("resolves its own handle once and mints an internal credential at construction", async () => {
+  it("resolves its own handles once and mints an internal credential at construction", async () => {
     const handles: unknown[] = [];
     const secrets = new ScopedSecrets(async (handle, build) => {
       handles.push(handle);
       return build("langy-test-secret");
     });
     const app = await createApp({ secrets });
-    expect(handles).toEqual([langySecrets.internal]);
+    expect(handles).toEqual([langySecrets.internal, langySecrets.internalPrevious]);
     const door = app.internalDoor;
     if (!door.identify) throw new Error("The Langy internal credential has no identify operation");
     expect(
@@ -110,7 +111,7 @@ describe("LangyModule", () => {
         }),
       }),
     ).toThrow(expect.objectContaining({ code: "unauthorized" }));
-    expect(handles).toHaveLength(1);
+    expect(handles).toHaveLength(2);
   });
 
   /** @scenario "A pod that shuts down retires its long-poll shares before closing the session store" */
@@ -250,6 +251,7 @@ async function createApp({
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>({ isDemoProject: () => false }),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({
         getOrganizationId: async () => "org_1",
       }),

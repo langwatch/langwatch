@@ -1,6 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorEngineSchema } from "./evaluator-engine.ts";
+
 const evaluatorIdOrSlugInputSchemaDefinition = z
   .object({
     idOrSlug: z.string().min(1),
@@ -35,6 +37,8 @@ const resolvedEvaluatorExecutionSchemaDefinition = z
     requiredFields: z.array(z.string().min(1)).optional(),
     /** The version that runs: the pinned one, else the latest; null when it has none. */
     version: z.number().int().positive().nullable().optional(),
+    /** The judge engine whose failing answers decide `passed`; null when it marks none. */
+    verdictEngine: evaluatorEngineSchema.nullable().optional(),
   })
   .strict();
 export interface ResolvedEvaluatorExecutionSchema extends Named<

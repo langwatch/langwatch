@@ -65,6 +65,8 @@ export type AnalyticsTableReadScope = {
    * not their own: the legacy builder windows the trace (ADR-177 v4.15).
    */
   readsMembers?: boolean;
+  /** A read project holds an archived or deleted trace; rollups carry no trace id (ADR-217 §4). */
+  holdsRemovedTraces?: boolean;
 };
 
 /** The single persistence capability owned by Analytics. */

@@ -31,3 +31,10 @@ Feature: The eventing member holds one process store in every role
     Given the consuming role over the routed ClickHouse member
     When eventing reads a long-lived aggregate's whole history with no time bound
     Then the member receives the read declared as a full scan, so it logs no cold-scan warning
+
+  @unit
+  Scenario: A live fold waits while a replay rebuilds its aggregate
+    Given the consuming role over this process's Redis
+    And a replay is recording the cutoff for one aggregate of a projection
+    When a live event of that aggregate reaches the projection's fold
+    Then the fold is deferred until the replay has written the aggregate

@@ -93,3 +93,11 @@ Feature: The image proxy shows a picture from an outside address
     Given an outside address the egress fence refuses
     When a signed-in browser asks the image proxy for that address
     Then it answers 500 with the body {"error":"Failed to fetch image"}
+
+  @integration
+  Scenario: the image proxy limits how often one signed-in browser asks
+    Given a signed-in browser that has asked the image proxy 300 times this minute
+    When it asks the image proxy for an outside address once more
+    Then it answers 429 "rate_limited" with a wait to retry after
+    And the outside address is not fetched for it
+    And another signed-in user is still served

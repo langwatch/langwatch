@@ -13,6 +13,7 @@ import type { EventingCommandSender } from "@langwatch/eventing";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import {
   EMPTY_GUIDED_ONBOARDING_STATE,
   type GuidedOnboardingRecord,
@@ -25,6 +26,7 @@ import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -110,6 +112,8 @@ function buildApp(
         writeGuidedOnboardingState,
         initializeOrganization,
         recordIntegrationMethod,
+        // A first organization: the founding check asks nothing further.
+        countMembershipsForUser: async () => 0,
         findAdministrators: async () => [
           { userId: "user_admin", name: "Ada", email: "ada@acme.test" },
         ],
@@ -135,6 +139,8 @@ function buildApp(
       scenarios: createApiFixture<ScenarioApi>({}),
       modelProviders: createApiFixture<ModelProviderApi>({}),
       prompts: createApiFixture<PromptApi>({}),
+      users: createApiFixture<UserApi>({}),
+      notifications: createApiFixture<NotificationService>({}),
     },
     config: void 0,
     resources: new ResourceScope(),

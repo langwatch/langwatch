@@ -47,7 +47,28 @@ export function readClaudeSessionName({
   sessionId: string;
   registryDir: string;
 }): string | null {
-  let name: string | null = null;
+  return readClaudeSessionNameEntry({ sessionId, registryDir })?.name ?? null;
+}
+
+/**
+ * The name source Claude Code gives the title it generates for a session on
+ * its own (`Kanban Code`). A name a launcher such as rush gave the session
+ * outranks it; a name the person typed (`--name`, `/rename`) does not.
+ */
+export const GENERATED_NAME_SOURCE = "auto";
+
+/**
+ * The current name of one session and where claude says it came from, or
+ * null when the registry does not know it or only holds the placeholder.
+ */
+export function readClaudeSessionNameEntry({
+  sessionId,
+  registryDir,
+}: {
+  sessionId: string;
+  registryDir: string;
+}): { name: string; nameSource: string | null } | null {
+  let entry: { name: string; nameSource: string | null } | null = null;
   let newest = -1;
   for (const record of sessionRecords({ sessionId, registryDir })) {
     if (typeof record.name !== "string") continue;
@@ -55,9 +76,12 @@ export function readClaudeSessionName({
     const updatedAt = updatedAtOf(record);
     if (updatedAt < newest) continue;
     newest = updatedAt;
-    name = record.name;
+    entry = {
+      name: record.name,
+      nameSource: typeof record.nameSource === "string" ? record.nameSource : null,
+    };
   }
-  return name;
+  return entry;
 }
 
 /**

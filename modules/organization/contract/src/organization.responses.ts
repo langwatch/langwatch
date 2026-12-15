@@ -185,6 +185,17 @@ export const organizationPendingInvitationsByEmailSchema: OrganizationPendingInv
   organizationPendingInvitationsByEmailSchemaDefinition;
 export type PendingInvitationsByEmail = z.infer<typeof organizationPendingInvitationsByEmailSchema>;
 
+/** One open invitation on an address: which organization holds it, and which invitation. */
+const organizationOpenInviteRefsSchemaDefinition = z.array(
+  z.object({ organizationId: z.string().min(1), inviteId: z.string().min(1) }),
+);
+export interface OrganizationOpenInviteRefsSchema extends Named<
+  typeof organizationOpenInviteRefsSchemaDefinition
+> {}
+export const organizationOpenInviteRefsSchema: OrganizationOpenInviteRefsSchema =
+  organizationOpenInviteRefsSchemaDefinition;
+export type OrganizationOpenInviteRefs = z.infer<typeof organizationOpenInviteRefsSchema>;
+
 /** The oldest pending invitation on each address the caller has proven (ADR-171 v6). */
 const organizationPendingInvitationsForCallerSchemaDefinition = z.array(
   z.object({

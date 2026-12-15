@@ -11,9 +11,11 @@ import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { TraceApi } from "@langwatch/trace-contract";
 import { WebhookApi } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import { webhookProcessModule } from "../../webhook.module.ts";
 
 const ORGANIZATION_ID = "organization-1";
@@ -70,6 +72,7 @@ function process(
         token: ProjectApi,
         instance: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => [] }),
       }),
+      testPeer({ token: TraceApi, instance: new ErasedTraces().api }),
     ],
   });
 }

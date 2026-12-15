@@ -22,7 +22,7 @@ import {
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
-import type { StaffAccessApprovalView } from "@langwatch/staff-access-contract";
+import { leaseLengthText, type StaffAccessApprovalView } from "@langwatch/staff-access-contract";
 import { toEpochMs } from "@langwatch/time";
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
@@ -139,6 +139,12 @@ function ApprovalBody({
   );
 }
 
+/** How long access lasts once picked up: a lease's own length (ADR-219), else one hour. */
+function accessLength(view: Pick<StaffAccessApprovalView, "leaseMinutes">): string {
+  const length = view.leaseMinutes === null ? "one hour" : leaseLengthText(view.leaseMinutes);
+  return `Access lasts ${length} from pickup.`;
+}
+
 function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessApprovalView }) {
   if (phase === "expired") {
     return (
@@ -161,8 +167,8 @@ function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessA
         data-testid="staff-access-phase-approved"
       >
         {view.spendApproved
-          ? "The agent can now pick up its key, including runs that spend the organization's money. Access lasts one hour from pickup."
-          : "The agent can now pick up its key. Access lasts one hour from pickup."}
+          ? `The agent can now pick up its key, including runs that spend the organization's money. ${accessLength(view)}`
+          : `The agent can now pick up its key. ${accessLength(view)}`}
       </Banner>
     );
   }
@@ -186,14 +192,14 @@ function PhaseBanner({ phase, view }: { phase: ApprovalPhase; view: StaffAccessA
         title="In use"
         data-testid="staff-access-phase-live"
       >
-        The agent picked up its key. Access lasts one hour from pickup.
+        The agent picked up its key. {accessLength(view)}
       </Banner>
     );
   }
   if (phase === "ended") {
     return (
       <Banner status="info" placement="inline" title="Ended" data-testid="staff-access-phase-ended">
-        The agent's hour of access is over and its key no longer works.
+        The agent's access is over and its key no longer works.
       </Banner>
     );
   }

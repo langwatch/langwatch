@@ -29,7 +29,9 @@ describe("the egress address policy", () => {
     "refuses a hostname resolving to %s even when local addresses are allowed",
     async (address) => {
       resolvesTo({ a: [address] });
-      await expect(permissive("https://innocent.example.com/")).rejects.toThrow(/metadata/i);
+      await expect(permissive("https://innocent.example.com/")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     },
   );
 
@@ -46,7 +48,9 @@ describe("the egress address policy", () => {
     /** @scenario "An allowlisted hostname is still resolved, checked and pinned" */
     it("refuses it when it resolves to a cloud metadata address", async () => {
       resolvesTo({ a: ["169.254.169.254"] });
-      await expect(allowlisting("https://intranet.example.com/x")).rejects.toThrow(/metadata/i);
+      await expect(allowlisting("https://intranet.example.com/x")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
     });
   });
 
@@ -54,7 +58,9 @@ describe("the egress address policy", () => {
     /** @scenario "A fully-qualified hostname with a trailing dot is judged as the same name" */
     it("refuses the metadata hostname written with a trailing dot", async () => {
       const resolve = vi.spyOn(dns, "resolve");
-      await expect(permissive("http://metadata.google.internal./")).rejects.toThrow(/metadata/i);
+      await expect(permissive("http://metadata.google.internal./")).rejects.toMatchObject({
+        reason: "metadata_endpoint",
+      });
       expect(resolve).not.toHaveBeenCalled();
     });
 
@@ -67,7 +73,9 @@ describe("the egress address policy", () => {
       await expect(allowlisting("https://intranet.example.com./x")).resolves.toMatchObject({
         type: "allowlisted",
       });
-      await expect(strict("https://intranet.example.com./x")).rejects.toThrow(/private/i);
+      await expect(strict("https://intranet.example.com./x")).rejects.toMatchObject({
+        reason: "private_address",
+      });
     });
   });
 

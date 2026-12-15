@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/egress"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -192,4 +193,38 @@ func TestDispatchBoundariesRejectPrivateCustomerEndpoints(t *testing.T) {
 	_, err = router.DispatchStream(t.Context(), req, cred)
 	require.Error(t, err)
 	assert.True(t, herr.IsCode(err, domain.ErrBadRequest))
+}
+
+// @scenario "A gateway provider or A2A endpoint refusal reads the same whatever the reason"
+func TestValidateCustomerEndpointRefusesEveryReasonAlikeWhenLocalCallsAreBlocked(t *testing.T) {
+	t.Parallel()
+
+	resolve := func(_ context.Context, host string) ([]net.IP, error) {
+		switch host {
+		case "imds.example.com":
+			return []net.IP{net.ParseIP("169.254.169.254")}, nil
+		case "internal.example.com":
+			return []net.IP{net.ParseIP("10.0.5.3")}, nil
+		case "empty.example.com":
+			return nil, nil
+		}
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	policy := policyWithResolver(true, nil, resolve)
+
+	messages := map[string]bool{}
+	for _, url := range []string{
+		"https://metadata.google.internal/v1",
+		"https://imds.example.com/v1",
+		"https://internal.example.com/v1",
+		"https://nowhere.example.com/v1",
+		"https://empty.example.com/v1",
+		"https://10.0.5.3/v1",
+	} {
+		err := validateCustomerEndpoint(t.Context(), url, policy)
+		require.ErrorIs(t, err, egress.ErrBlocked, url)
+		assert.False(t, isRetryableEndpointResolutionError(err), url)
+		messages[err.Error()] = true
+	}
+	assert.Len(t, messages, 1, "every refusal carries one message: %v", messages)
 }

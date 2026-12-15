@@ -6,7 +6,7 @@ The server half of [share](../README.md). Share links: creating, resolving and r
 
 ## Installation
 
-`defineProcessModule("share").withRepositories(shareRepositories).withApi(ShareModule).withTransports(shareTrpcTransport, pinnedTraceTrpcTransport, sharePictureRest).provideMiddlewareContext(…).withEventing(shareTraceSharingRevocationEventing)`, `src/share.module.ts:12`.
+`defineProcessModule("share").withRepositories(shareRepositories).withApi(ShareModule).withTransports(shareTrpcTransport, pinnedTraceTrpcTransport, sharePictureRest).provideMiddlewareContext(…).withEventing(shareTraceSharingRevocationEventing).withEventing(shareTraceRemovalHoldsEventing)`, `src/share.module.ts:13`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -263,6 +263,16 @@ type Output = unknown;
 None: this module declares no websocket, rawsocket or rawhttp door.
 
 ## Workers
+
+### Pipeline `share_trace_removal_holds` (aggregate `global`)
+
+Declared at `src/eventing/share-trace-removal-holds.pipeline.ts:36`.
+
+| Kind            | Name                             | Handles                                                              | Declared at                                             |
+| --------------- | -------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| peer subscriber | `shareHoldArchivedTracePayloads` | `lw.trace.archived` from [trace](../../trace/README.md)              | `src/eventing/share-trace-removal-holds.pipeline.ts:43` |
+| peer subscriber | `shareHoldRestoredTracePayloads` | `lw.trace.restored` from [trace](../../trace/README.md)              | `src/eventing/share-trace-removal-holds.pipeline.ts:52` |
+| peer subscriber | `shareHoldErasedTracePayloads`   | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/share-trace-removal-holds.pipeline.ts:58` |
 
 ### Pipeline `share_trace_sharing_revocation` (aggregate `global`)
 

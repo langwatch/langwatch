@@ -9,6 +9,7 @@ import type { OrganizationRepositories } from "../organization.repositories.ts";
 import { PostgresOrganizationRepositories } from "../prisma/prisma.organization.repositories.ts";
 import { RedisOrganizationInviteRateLimitRepository } from "../redis/redis.organization-invite-rate-limit.repository.ts";
 import { RedisPendingSeatRoleChangeRepository } from "../redis/redis.pending-seat-role-change.repository.ts";
+import { RedisPlusAddressDecisionClaimRepository } from "../redis/redis.plus-address-decision-claim.repository.ts";
 import { RedisSeatApprovalPaymentRepository } from "../redis/redis.seat-approval-payment.repository.ts";
 
 /**
@@ -47,6 +48,7 @@ export class LiveOrganizationRepositories {
       inviteRateLimit: RedisOrganizationInviteRateLimitRepository.create(redis),
       pendingSeatRoleChanges: RedisPendingSeatRoleChangeRepository.create(redis),
       seatApprovalPayments: RedisSeatApprovalPaymentRepository.create(redis),
+      plusAddressDecisionClaims: RedisPlusAddressDecisionClaimRepository.create(redis),
       privateClickHouseRoutes: ClickHousePrivateClickHouseRoutesRepository.create({ clickhouse }),
       privateS3Accounts: ObjectStoragePrivateS3AccountsRepository.create({ objectStorage }),
       departures: EventingOrganizationDeparturesRepository.create({ eventReadSeat }),

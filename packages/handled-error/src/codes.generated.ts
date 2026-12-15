@@ -215,8 +215,8 @@ export const goErrorCodes = {
   guardrail_upstream_unavailable: { service: "aigateway", httpStatus: 503 },
   /**
    * ErrHostedServiceUnavailable — means the gateway could not get an answer
-   * from the control plane for a hosted-service call. Nothing was judged and
-   * nothing was charged, so the caller can retry.
+   * from the control plane for a hosted-service call. A LangWatch models call
+   * that timed out may still have been charged; its message says so.
    *
    * @source services/aigateway/domain/errors.go
    */
@@ -399,6 +399,13 @@ export const goErrorCodes = {
    */
   not_found: { service: "nlpgo", httpStatus: 404 },
   /**
+   * ErrOperationUnsupported — means the named model is not answered on this
+   * route.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  operation_unsupported: { service: "aigateway", httpStatus: 400 },
+  /**
    * CodePayloadTooLarge
    *
    * Also declared by aigateway (ErrPayloadTooLarge).
@@ -408,11 +415,24 @@ export const goErrorCodes = {
    */
   payload_too_large: { service: "rpc", httpStatus: 413 },
   /**
+   * ErrPermissionDenied — means the key lacks the permission the call needs.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  permission_denied: { service: "aigateway", httpStatus: 403 },
+  /**
    * ErrPolicyViolation
    *
    * @source services/aigateway/domain/errors.go
    */
   policy_violation: { service: "aigateway", httpStatus: 403 },
+  /**
+   * ErrProjectRequired — means a LangWatch key reaches more than one project,
+   * so no single project's models key can answer for it.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  project_required: { service: "aigateway", httpStatus: 400 },
   /**
    * ErrProviderConfigInvalid — means the provider slot is configured in a way
    * that cannot serve THIS request: no key declares the requested model, a
@@ -682,7 +702,6 @@ export const nodeErrorCodes = {
   code_runner_unavailable: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
-   * @source services/nlpgo/app/engine/evaluation.go
    * @source services/nlpgo/app/engine/stream.go
    */
   context_canceled: { service: "nlpgo" },
@@ -710,6 +729,10 @@ export const nodeErrorCodes = {
    * @source services/nlpgo/app/engine/evaluation.go
    */
   engine_error: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/evaluation.go
+   */
+  evaluation_results_not_saved: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go
    */

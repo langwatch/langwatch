@@ -19,10 +19,11 @@ import {
 export function requestOcsfPushDelivery(
   webhooks: Pick<WebhookApi, "requestDelivery">,
 ): IntentExecutor<OcsfPushIntent> {
-  return async ({ organizationId, endpointId, eventId, body }) => {
+  return async ({ organizationId, projectId, endpointId, eventId, body }) => {
     const idempotencyKey = ocsfPushDeliveryKey({ eventId, endpointId });
     await webhooks.requestDelivery({
       organizationId,
+      projectId,
       destinationId: endpointId,
       message: { type: OCSF_EVENT_TYPE, idempotencyKey, body },
       source: { module: "governance", ref: idempotencyKey },
@@ -66,6 +67,7 @@ export class OutboxOcsfPushDelivery implements OcsfPushOutbox {
         intentType: OCSF_PUSH_REQUEST_INTENT,
         payload: {
           organizationId: intent.organizationId,
+          ...(intent.projectId ? { projectId: intent.projectId } : {}),
           endpointId: intent.endpointId,
           eventId: intent.eventId,
           body: z.json().parse(intent.body),

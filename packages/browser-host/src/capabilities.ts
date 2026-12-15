@@ -353,6 +353,8 @@ export type UiDeployment = {
   hasCloudOps: boolean;
   /** Where a customer's SDK reaches the gateway, without `/v1`; absent when unconfigured. */
   gatewayBaseUrl?: string;
+  /** Auth's Turnstile site key, where auth asks a human check (ADR-211); absent means no check. */
+  turnstileSiteKey?: string;
 };
 
 /** What a composition that declared no deployment is read as. */

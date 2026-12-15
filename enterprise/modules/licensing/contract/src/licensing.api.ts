@@ -49,6 +49,7 @@ import type {
   DomainClaimLicenseAuthority,
   LicenseStatus,
   PlatformLicenseAccess,
+  PlatformSsoLicence,
   RemoveLicenseResult,
   SsoGateStatus,
   StoreLicenseResult,
@@ -91,6 +92,11 @@ export interface LicensingApi {
   getSsoGateStatus(): Promise<SsoGateStatus>;
   /** Whether a signed license on this deployment permits platform single sign-on. */
   isPlatformSsoLicensed(): Promise<boolean>;
+  /**
+   * The same answer for a rule that refuses when it cannot tell (ADR-221).
+   * @throws when the licence store does not answer within the gate's timeout
+   */
+  getPlatformSsoLicence(): Promise<PlatformSsoLicence>;
   /** Whether the licence may prove a claimed single sign-on domain, and for whom. */
   getDomainClaimAuthority(): Promise<DomainClaimLicenseAuthority>;
   /** Validates a pasted key and stores it, answering the plan it grants. */

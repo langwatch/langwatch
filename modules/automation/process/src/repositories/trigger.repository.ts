@@ -61,6 +61,11 @@ export abstract class TriggerRepository {
     traceIds: string[];
     projectId: string;
   }): Promise<Set<string>>;
+  /** Deletes the project's sent-alert records of traces deleted forever (ADR-217); repeat-safe. */
+  abstract eraseSendsOfTraces(input: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number>;
   abstract updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void>;
   abstract findByIdOrThrow(input: { triggerId: string; projectId: string }): Promise<Trigger>;
   abstract findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;

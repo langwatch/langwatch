@@ -1,5 +1,6 @@
 import {
   ApiKeyAlreadyRevokedError,
+  ApiKeyNotFoundError,
   CLI_LOGIN_KEY_NAME_PREFIX,
   HIDDEN_SYSTEM_KEY_NAMES,
   RESERVED_SYSTEM_KEY_NAMES,
@@ -18,9 +19,7 @@ import type {
   ApiKeyRepository,
   ApiKeyRow,
   ApiKeyUpdateRecord,
-  ExpiredKeySweepInput,
   KeyLiveness,
-  RevokedSystemKeyPage,
   SuspensionRevokedKey,
 } from "../api-key.repository.ts";
 
@@ -50,7 +49,7 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     });
   }
   /** The waiting window is read on the database's clock, the one a suspension's stamp uses. */
-  async activate(input: { id: string }): Promise<ApiKeyRow> {
+  async activate(input: { id: string; organizationId: string }): Promise<ApiKeyRow> {
     const windowSeconds = API_KEY_PENDING_WINDOW_MS / 1000;
     const count = await this.database.$executeRaw`
       ${skipTenantCheck({
@@ -60,12 +59,18 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
       UPDATE "ApiKey"
          SET "revokedAt" = NULL, "updatedAt" = now()
        WHERE "id" = ${input.id}
+         AND "organizationId" = ${input.organizationId}
          AND "revocationCause" IS NULL
          AND ("revokedAt" IS NULL
               OR "revokedAt" > now() - make_interval(secs => ${windowSeconds}::float8))
     `;
+    const row = await this.database.apiKey.findFirst({ where: { id: input.id } });
+    // Another organization's key is no key to this caller: a refusal no retry changes.
+    if (!row || row.organizationId !== input.organizationId) {
+      throw new ApiKeyNotFoundError(input.id);
+    }
     if (count === 0) throw new ApiKeyAlreadyRevokedError(input.id);
-    return this.database.apiKey.findUniqueOrThrow({ where: { id: input.id } });
+    return row;
   }
   findByLookupId(input: { lookupId: string }): Promise<ApiKeyRow | null> {
     return this.database.apiKey.findFirst({
@@ -266,14 +271,18 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
    * reserved name, and a name a customer key could also carry needs `isSystemManaged`.
    * `"expiresAt" IS NOT NULL` is explicit: a NULL "before now" would revoke every key of the name.
    */
-  async revokeExpiredByName(input: ExpiredKeySweepInput): Promise<SuspensionRevokedKey[]> {
+  async revokeExpiredByName(input: {
+    name: string;
+    now: Instant;
+    systemManagedOnly?: boolean;
+  }): Promise<number> {
     if (!RESERVED_SYSTEM_KEY_NAMES.includes(input.name)) {
       throw new Error(`The key sweep refuses "${input.name}", which is not a reserved name`);
     }
     const markedOnly =
       input.systemManagedOnly === true || !HIDDEN_SYSTEM_KEY_NAMES.includes(input.name);
     const now = toDate(input.now);
-    return this.database.$queryRaw<SuspensionRevokedKey[]>`
+    return this.database.$executeRaw`
       ${skipTenantCheck({
         // Fleet-wide sweep of one reserved system key name, bounded to elapsed rows.
         SKIP_TENANT_CHECK: true,
@@ -287,34 +296,6 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
          AND "expiresAt" IS NOT NULL
          AND "expiresAt" <= ${now}
          AND ("isSystemManaged" = true OR ${markedOnly} = false)
-      RETURNING "id", "organizationId", "lookupId"
-    `;
-  }
-  /**
-   * A name a customer key may also carry counts only with the system mark, as in the sweep. A key
-   * `activate` could still accept (no cause, written inside the window) is left out unless expired.
-   */
-  findRevokedSystemKeysAfter(input: RevokedSystemKeyPage): Promise<SuspensionRevokedKey[]> {
-    const windowSeconds = API_KEY_PENDING_WINDOW_MS / 1000;
-    const now = toDate(input.now);
-    const revokedSince = input.revokedSince ? toDate(input.revokedSince) : null;
-    return this.database.$queryRaw<SuspensionRevokedKey[]>`
-      ${skipTenantCheck({
-        // Fleet-wide page of revoked system keys, for the hourly release and its migration step.
-        SKIP_TENANT_CHECK: true,
-      })}
-      SELECT "id", "organizationId", "lookupId"
-        FROM "ApiKey"
-       WHERE "name" = ANY(${[...input.names]}::text[])
-         AND "revokedAt" IS NOT NULL
-         AND (${revokedSince}::timestamptz IS NULL OR "revokedAt" >= ${revokedSince})
-         AND ("isSystemManaged" = true OR "name" = ANY(${[...HIDDEN_SYSTEM_KEY_NAMES]}::text[]))
-         AND (${input.afterId}::text IS NULL OR "id" > ${input.afterId})
-         AND NOT ("revocationCause" IS NULL
-                  AND "revokedAt" > ${now}::timestamptz - make_interval(secs => ${windowSeconds}::float8)
-                  AND ("expiresAt" IS NULL OR "expiresAt" > ${now}))
-       ORDER BY "id"
-       LIMIT ${input.limit}
     `;
   }
   findLiveChildren(input: {

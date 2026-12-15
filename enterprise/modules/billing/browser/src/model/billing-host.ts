@@ -92,6 +92,11 @@ export abstract class BillingHostApi {
   abstract succeeded(notice: BillingSuccessNotice): void;
 
   abstract failed(failure: BillingFailureNotice): void;
+
+  /** Auth's Turnstile site key where invitations ask a human check (ADR-211); null: no check. */
+  turnstileSiteKey(): string | null {
+    return null;
+  }
 }
 
 const BillingHostContext = createContext<BillingHostApi | undefined>(void 0);

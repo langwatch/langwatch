@@ -240,11 +240,13 @@ export const simulationProcessingEventing = defineEventingModule({
     app,
     participation,
     priorEvents,
+    eventStore,
     resources,
   }: EventingSetup<never, ScenarioModule, Pick<ResourceOwnership, "own">>) =>
     app.simulationPipeline({
       participation,
       ...(priorEvents ? { priorEvents } : {}),
+      ...(eventStore ? { eventStore } : {}),
       ...(resources ? { resources } : {}),
     }),
   connect: ({ app, commands }) => app.connectSimulationCommands(commands),

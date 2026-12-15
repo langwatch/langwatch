@@ -14,6 +14,10 @@ import {
   resourceMetadataSchema,
 } from "./gateway.resource-metadata.ts";
 import { virtualKeyConfigPatchSchema } from "./virtual-key-config.ts";
+import {
+  gatewayVirtualKeyProviderCredentialDtoSchema,
+  virtualKeyProviderCredentialInputSchema,
+} from "./virtual-key-provider-credential.ts";
 
 export const gatewayVkScopeTypeSchema = z.enum(["organization", "team", "project"]);
 
@@ -67,6 +71,7 @@ const gatewayVirtualKeyDtoSchemaDefinition = z.object({
   routing_policy_id: z.string().nullable(),
   routing_mode: gatewayRoutingModeWireSchema,
   config: z.unknown(),
+  provider_credential: gatewayVirtualKeyProviderCredentialDtoSchema.nullable(),
   revision: z.string(),
   created_at: z.string().datetime(),
   updated_at: z.string().datetime(),
@@ -301,6 +306,11 @@ const gatewayCreateVirtualKeySchemaDefinition = z.object({
   external_id: externalIdSchema.nullable().optional(),
   metadata: resourceMetadataSchema.optional(),
   purpose: z.literal("user").optional(),
+  provider_credential: virtualKeyProviderCredentialInputSchema
+    .optional()
+    .describe(
+      "The key's own provider credential. The key then routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base URL and models.",
+    ),
 });
 export interface GatewayCreateVirtualKeySchema extends Named<
   typeof gatewayCreateVirtualKeySchemaDefinition
@@ -320,6 +330,12 @@ const gatewayUpdateVirtualKeySchemaDefinition = z.object({
   config: virtualKeyConfigPatchSchema.optional(),
   external_id: externalIdSchema.nullable().optional(),
   metadata: resourceMetadataSchema.optional(),
+  provider_credential: virtualKeyProviderCredentialInputSchema
+    .nullable()
+    .optional()
+    .describe(
+      "Omit to keep the key's own provider credential; send one to replace it in place (same key, budget and spend); send null to clear it.",
+    ),
 });
 export interface GatewayUpdateVirtualKeySchema extends Named<
   typeof gatewayUpdateVirtualKeySchemaDefinition

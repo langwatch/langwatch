@@ -48,6 +48,7 @@ import {
   type LicenseTermsInput,
   type LicensingServerConfig,
   type SsoGateStatus,
+  type PlatformSsoLicence,
   licensingConfig,
   licensingSecrets,
   type PlatformLicenseAccess,
@@ -452,6 +453,10 @@ export class LicensingModule implements LicensingApiContract {
 
   isPlatformSsoLicensed(): Promise<boolean> {
     return this.#service.isPlatformSsoLicensed({ isSaas: this.#isSaas });
+  }
+
+  getPlatformSsoLicence(): Promise<PlatformSsoLicence> {
+    return this.#service.getPlatformSsoLicence({ isSaas: this.#isSaas });
   }
 
   getDomainClaimAuthority(): Promise<DomainClaimLicenseAuthority> {

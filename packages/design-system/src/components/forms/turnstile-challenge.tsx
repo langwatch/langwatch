@@ -18,7 +18,12 @@ export interface TurnstileRenderOptions {
   "expired-callback": () => void;
   "error-callback": () => void;
   theme: "auto" | "light" | "dark";
+  /** Unset is Cloudflare's own default, `always`. */
+  appearance?: TurnstileAppearance;
 }
+
+/** `interaction-only` stays hidden unless Cloudflare needs the person to interact. */
+export type TurnstileAppearance = "always" | "interaction-only";
 
 /** The slice of Cloudflare's `window.turnstile` this component drives. */
 export interface TurnstileApi {
@@ -62,13 +67,20 @@ export interface TurnstileChallengeProps {
   onToken: (token: string) => void;
   /** The token lapsed or the challenge failed: whatever token was held is no longer good. */
   onExpire: () => void;
+  /** Whether the widget always shows, or only when Cloudflare asks for an interaction. */
+  appearance?: TurnstileAppearance;
 }
 
 /**
  * One Turnstile widget. To start a fresh challenge after a token was spent, remount it with a
  * new `key`: a token is single use, and the widget never issues a second one for the same solve.
  */
-export function TurnstileChallenge({ siteKey, onToken, onExpire }: TurnstileChallengeProps) {
+export function TurnstileChallenge({
+  siteKey,
+  onToken,
+  onExpire,
+  appearance,
+}: TurnstileChallengeProps) {
   const container = useRef<HTMLDivElement>(null);
   const { colorMode } = useColorMode();
   const issued = useEffectEvent((token: string) => onToken(token));
@@ -88,6 +100,7 @@ export function TurnstileChallenge({ siteKey, onToken, onExpire }: TurnstileChal
             "expired-callback": () => lapsed(),
             "error-callback": () => lapsed(),
             theme: theme(),
+            ...(appearance ? { appearance } : {}),
           }) ?? null;
       })
       .catch(() => lapsed());
@@ -95,8 +108,10 @@ export function TurnstileChallenge({ siteKey, onToken, onExpire }: TurnstileChal
       unmounted = true;
       if (widgetId !== null) window.turnstile?.remove(widgetId);
     };
-  }, [siteKey]);
+  }, [siteKey, appearance]);
 
-  // Turnstile's normal widget is 65px tall; reserving it keeps the form from jumping.
-  return <Box ref={container} minHeight="65px" data-testid="turnstile-challenge" />;
+  // Turnstile's normal widget is 65px tall; reserving it keeps the form from jumping. A widget
+  // that mostly stays hidden reserves nothing, so it leaves no gap on the card.
+  const reserved = appearance === "interaction-only" ? undefined : "65px";
+  return <Box ref={container} minHeight={reserved} data-testid="turnstile-challenge" />;
 }

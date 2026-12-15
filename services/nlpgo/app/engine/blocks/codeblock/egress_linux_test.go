@@ -228,3 +228,34 @@ func TestCodeBlock_ProxyRefusesAConnectionWithoutARunToken(t *testing.T) {
 	res := runCode(t, codeblock.Options{EgressAllowedHosts: []string{"127.0.0.1"}}, code, nil, "reply")
 	assert.Equal(t, "ERR busy", res.Outputs["reply"])
 }
+
+// @scenario "with local calls allowed, a code block reaches the operator's own network but never metadata"
+func TestCodeBlock_AllowLocalReachesPrivateHostsButNotMetadata(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_ = c.Close()
+		}
+	}()
+	opts := codeblock.Options{EgressAllowLocal: true}
+	local := runCode(t, opts, dialsFrom, map[string]any{"target": l.Addr().String()}, "result")
+	assert.Equal(t, "connected", local.Outputs["result"])
+	metadata := runCode(t, opts, dialsFrom, map[string]any{"target": "169.254.169.254:80"}, "result")
+	assert.Equal(t, "refused: PermissionError", metadata.Outputs["result"])
+}
+
+// @scenario "with local calls allowed, a code block reaches the operator's own network but never metadata"
+func TestCodeBlock_StrictModeWinsOverAllowLocal(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer l.Close()
+	opts := codeblock.Options{EgressAllowLocal: true, EgressStrictPublicOnly: true}
+	res := runCode(t, opts, dialsFrom, map[string]any{"target": l.Addr().String()}, "result")
+	assert.Equal(t, "refused: PermissionError", res.Outputs["result"])
+}

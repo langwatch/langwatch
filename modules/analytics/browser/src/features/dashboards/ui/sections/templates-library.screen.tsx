@@ -4,13 +4,13 @@
  * that type, adapted to it. Adding one makes a new project board and drafts its report (AC140).
  */
 
+import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics-catalogue";
 import { Heading, Text, VStack } from "@langwatch/design-system/primitives";
 
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useTemplateLibraryFilters } from "../../behavior/use-template-library-filters.ts";
-import { TRUNK_PITCHES, TRUNK_QUESTIONS, type Trunk } from "../../catalogue/index.ts";
 import { boardFromTemplateId, dashboardsPath } from "../../model/boards.ts";
 import type { LibraryTemplate } from "../../model/template-library.ts";
 import { TRUNK_ICONS, TRUNK_PALETTES } from "../blocks/catalogue-filters.tsx";

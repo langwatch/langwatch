@@ -44,6 +44,8 @@ describe("AuthzModule.effectivePermissionsFor", () => {
           "opsCopy:create",
           "opsSuspend:create",
           "opsBanDomain:create",
+          "opsFeatureFlag:update",
+          "opsPlusDomain:manage",
         ],
         organizationPermissions: [
           "organization:view",
@@ -53,6 +55,8 @@ describe("AuthzModule.effectivePermissionsFor", () => {
           "opsCopy:create",
           "opsSuspend:create",
           "opsBanDomain:create",
+          "opsFeatureFlag:update",
+          "opsPlusDomain:manage",
         ],
       });
     });

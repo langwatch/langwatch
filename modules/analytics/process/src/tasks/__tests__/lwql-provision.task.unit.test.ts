@@ -12,6 +12,7 @@ import {
   LangWatchQLProductionProvisioningService,
   LWQL_POSTGRES_READER_ROLE,
 } from "../../features/provisioning/services/langwatch-ql-production-provisioning.service.ts";
+import { LangWatchQLRemovalsGrantService } from "../../features/provisioning/services/langwatch-ql-removals-grant.service.ts";
 import {
   type LwqlAppOwnedDrift,
   LangWatchQLSelfProvisioningService,
@@ -54,6 +55,7 @@ vi.mock("@langwatch/observability", async (importActual) => {
 });
 
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const removalsGrant = LangWatchQLRemovalsGrantService.create();
 
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const READER_PASSWORD = "reader-unit-secret";
@@ -155,11 +157,58 @@ function postgresThat({
   return { ran, database };
 }
 
+type RemovalsGrant = "held" | "absent" | "written";
+
+/** The reader's trace_removals grant and stored view bodies, as a fake ClickHouse answers them. */
+function removalsServer({ grant, naming }: { grant: RemovalsGrant; naming: readonly string[] }) {
+  let held = grant === "held";
+  const writesGrant = (statement: string) =>
+    grant === "written" && /^GRANT .*trace_removals/s.test(statement);
+  return {
+    observe(statement: string): void {
+      held = held || writesGrant(statement);
+    },
+    /** The rows of a removals read; undefined for any other read. */
+    answer(sql: string, params: Readonly<Record<string, unknown>> | undefined) {
+      if (sql.includes("system.grants")) return [{ granted: held ? 1 : 0 }];
+      if (!sql.includes("create_table_query")) return undefined;
+      const asked = Array.isArray(params?.views) ? params.views.map(String) : [];
+      return naming.filter((name) => asked.includes(name)).map((name) => ({ name }));
+    },
+  };
+}
+
 /** The two reads showing ClickHouse holds the app's collection values, by what tells them apart. */
 const PROBES = {
   collection: "table = {relation:String}",
   appCredentials: "{password:String}",
 } as const;
+
+const noNamedCollection = () =>
+  Object.assign(new Error("Code: 669. DB::Exception: no named collection"), {
+    code: "669",
+    type: "NAMED_COLLECTION_DOESNT_EXIST",
+  });
+
+/** A `postgresql(` probe's rows, or the refusal a missing collection or the failing probe gets. */
+function answerProbe({
+  sql,
+  missing,
+  failingProbe,
+}: {
+  sql: string;
+  missing: boolean;
+  failingProbe?: keyof typeof PROBES;
+}) {
+  if (missing) throw noNamedCollection();
+  if (failingProbe && sql.includes(PROBES[failingProbe])) {
+    throw Object.assign(new Error("Code: 614. DB::Exception: password authentication failed"), {
+      code: "614",
+      type: "POSTGRESQL_CONNECTION_FAILURE",
+    });
+  }
+  return [{ name: "TenantId", type: "String" }];
+}
 
 /**
  * A ClickHouse that records DDL, fails `failing` and the named probe, holds `present` and runs as
@@ -176,6 +225,8 @@ function clickHouseThat({
   schema = "public",
   collections,
   bound = {},
+  removalsGrant = "absent",
+  namingRemovals = [],
 }: {
   failing?: RegExp;
   failingProbe?: keyof typeof PROBES;
@@ -187,18 +238,18 @@ function clickHouseThat({
   schema?: string;
   collections?: readonly string[];
   bound?: Record<string, string>;
+  /** The reader's trace_removals grant: `written` is held once a run's GRANT names the table. */
+  removalsGrant?: RemovalsGrant;
+  /** The present views whose stored body names trace_removals. */
+  namingRemovals?: readonly string[];
 } = {}) {
   const ran: string[] = [];
   const probed: Record<string, unknown>[] = [];
+  const removals = removalsServer({ grant: removalsGrant, naming: namingRemovals });
   const missingCollection = (statement: string) => {
     const used = /(?:ENGINE = PostgreSQL|postgresql)\((\w+),/.exec(statement)?.[1];
     return collections !== undefined && used !== undefined && !collections.includes(used);
   };
-  const noNamedCollection = () =>
-    Object.assign(new Error("Code: 669. DB::Exception: no named collection"), {
-      code: "669",
-      type: "NAMED_COLLECTION_DOESNT_EXIST",
-    });
   const plan: LwqlConvergencePlan = {
     request: {
       requested: true,
@@ -224,9 +275,12 @@ function clickHouseThat({
             if (failing?.test(statement) || missingCollection(statement)) {
               throw noNamedCollection();
             }
+            removals.observe(statement);
             ran.push(statement);
           },
           rows: async (sql, params) => {
+            const answered = removals.answer(sql, params);
+            if (answered) return answered;
             if (sql.includes("system.named_collections")) {
               return (collections ?? []).map((name) => ({ name }));
             }
@@ -238,14 +292,7 @@ function clickHouseThat({
             }
             if (sql.includes("postgresql(")) {
               probed.push({ sql, ...params });
-              if (missingCollection(sql)) throw noNamedCollection();
-              if (failingProbe && sql.includes(PROBES[failingProbe])) {
-                throw Object.assign(
-                  new Error("Code: 614. DB::Exception: password authentication failed"),
-                  { code: "614", type: "POSTGRESQL_CONNECTION_FAILURE" },
-                );
-              }
-              return [{ name: "TenantId", type: "String" }];
+              return answerProbe({ sql, missing: missingCollection(sql), failingProbe });
             }
             if (columns && sql.includes("system.functions")) {
               return lwqlAppFunctionNames().map((name) => ({ name }));
@@ -1200,6 +1247,8 @@ describe("findLwqlAppOwnedDrift", () => {
           statements: {
             command: async () => undefined,
             rows: async (sql: string) => {
+              if (sql.includes("system.grants")) return [{ granted: 0 }];
+              if (sql.includes("create_table_query")) return [];
               if (sql.includes("system.functions")) {
                 return lwqlAppFunctionNames().map((name) => ({ name }));
               }
@@ -1271,5 +1320,114 @@ describe("findLwqlAppOwnedDrift", () => {
     const drift = await presentWith({ columns: catalogColumns, scopedRead: false });
 
     expect(drift.postgres).toBe("unknown");
+  });
+});
+
+describe("when the LangWatchQL reader may or may not read the trace removals (ADR-217 §4)", () => {
+  const reading = removalsGrant.removalReadingViews({
+    names: NAMES,
+    sourceDatabase: NAMES.database,
+  });
+  const READS_REMOVALS = /^CREATE OR REPLACE VIEW .*trace_removals/s;
+  /** Each view's body as the statements that ran last left it. */
+  const viewBodies = (ran: readonly string[]) =>
+    new Map(
+      ran.flatMap((statement) => {
+        const name = /^CREATE OR REPLACE VIEW [^ .]+\.([A-Za-z0-9_]+)/.exec(statement)?.[1];
+        return name === undefined ? [] : [[name, statement] as const];
+      }),
+    );
+  const deploy = (clickHouse: ReturnType<typeof clickHouseThat>) =>
+    convergeLwqlAccessModel({
+      database: postgresThat({ refuses: false }).database,
+      plan: clickHouse.plan,
+      failOnError: true,
+    });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("keeps every view body off the removals while the reader lacks the grant", async () => {
+    const clickHouse = clickHouseThat({ removalsGrant: "absent" });
+
+    await deploy(clickHouse);
+
+    const bodies = viewBodies(clickHouse.ran);
+    expect(reading).toContain("traces");
+    for (const name of reading) expect(bodies.get(name)).toBeDefined();
+    expect(clickHouse.ran.filter((statement) => READS_REMOVALS.test(statement))).toEqual([]);
+  });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("makes every trace-bearing view leave removed traces out once the reader holds the grant", async () => {
+    const clickHouse = clickHouseThat({ removalsGrant: "held" });
+
+    await deploy(clickHouse);
+
+    const bodies = viewBodies(clickHouse.ran);
+    for (const name of reading) expect(bodies.get(name)).toMatch(READS_REMOVALS);
+  });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("replaces those views after the grant when a sql-mode deploy writes the grant itself", async () => {
+    const clickHouse = clickHouseThat({ mode: "sql", removalsGrant: "written" });
+
+    await deploy(clickHouse);
+
+    const grantAt = clickHouse.ran.findIndex((statement) =>
+      /^GRANT .*trace_removals/s.test(statement),
+    );
+    expect(grantAt).toBeGreaterThan(-1);
+    const beforeGrant = clickHouse.ran.slice(0, grantAt);
+    expect(beforeGrant.some((statement) => READS_REMOVALS.test(statement))).toBe(false);
+    const bodies = viewBodies(clickHouse.ran.slice(grantAt));
+    expect([...bodies.keys()].toSorted()).toEqual(reading.toSorted());
+    for (const name of reading) expect(bodies.get(name)).toMatch(READS_REMOVALS);
+  });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("names the views a later check replaces, on whichever side of the grant they are wrong", async () => {
+    const driftWith = async ({
+      removalsGrant,
+      namingRemovals,
+    }: {
+      removalsGrant: "held" | "absent";
+      namingRemovals: readonly string[];
+    }) => {
+      const clickHouse = clickHouseThat({
+        present: selfProvisioning.appOwnedRelations({ names: NAMES }),
+        columns: LWQL_VIEW_CATALOG.flatMap((view) => view.columns.map((c) => c.name)),
+        removalsGrant,
+        namingRemovals,
+      });
+      const drift = await findLwqlAppOwnedDrift({
+        database: postgresThat({ refuses: false }).database,
+        plan: clickHouse.plan,
+      });
+      return drift.clickHouse.filter((name) => reading.includes(name)).toSorted();
+    };
+    const [first] = reading;
+    if (first === undefined) throw new Error("no view reads the removals");
+
+    expect(await driftWith({ removalsGrant: "held", namingRemovals: [] })).toEqual(
+      reading.toSorted(),
+    );
+    expect(await driftWith({ removalsGrant: "held", namingRemovals: reading })).toEqual([]);
+    expect(await driftWith({ removalsGrant: "absent", namingRemovals: [] })).toEqual([]);
+    expect(await driftWith({ removalsGrant: "absent", namingRemovals: [first] })).toEqual([first]);
+  });
+
+  /** @scenario "LangWatch SQL stays readable until its reader may read the removals" */
+  it("replaces only the views a check named, reading the removals once the grant shows", async () => {
+    const clickHouse = clickHouseThat({ removalsGrant: "held" });
+
+    await convergeLwqlAccessModel({
+      database: postgresThat({ refuses: false }).database,
+      plan: clickHouse.plan,
+      failOnError: true,
+      only: { clickHouse: reading, postgres: [], isKeyMapMissing: false },
+    });
+
+    const bodies = viewBodies(clickHouse.ran);
+    expect([...bodies.keys()].toSorted()).toEqual(reading.toSorted());
+    for (const name of reading) expect(bodies.get(name)).toMatch(READS_REMOVALS);
   });
 });

@@ -56,6 +56,7 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
   .handle(({ app, input, actor }) => app.estimateExplorerRun({ request: input, userId: actor.id }))
 
   .procedure("start")
+  .spends()
   .withPermission("analytics:manage")
   .handle(({ app, input, actor }) => app.startExplorerRun({ request: input, userId: actor.id }))
 
@@ -90,6 +91,7 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("classifySearch")
+  .spends()
   .withPermission("analytics:view")
   .handle(({ app, input, actor }) => app.classifySearch({ ...input, actor }))
   .build();

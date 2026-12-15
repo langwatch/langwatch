@@ -29,7 +29,8 @@
     "@langwatch/design-system": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "lucide-react": "catalog:",
-    "react": "catalog:"
+    "react": "catalog:",
+    "react-hook-form": "catalog:"
   },
   "devDependencies": {
     "@emotion/react": "catalog:",

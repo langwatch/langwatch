@@ -123,6 +123,7 @@ function createRealModelProviderApp(
     providerFallbacks?: Partial<ModelProviderServerConfig["providerFallbacks"]>;
     environment?: Record<string, string>;
     nlpServiceUrl?: string;
+    allowAmbientBedrockCredentials?: boolean;
   } = {},
 ): Promise<ModelProviderModule> {
   return ModelProviderModule.create({
@@ -158,6 +159,7 @@ function createRealModelProviderApp(
         elevenlabs: undefined,
       },
       providerFallbacks: { ...NO_PROVIDER_FALLBACKS, ...deployment.providerFallbacks },
+      allowAmbientBedrockCredentials: deployment.allowAmbientBedrockCredentials ?? false,
       codexOAuthIssuer: undefined,
     },
     resources: new ResourceScope(),
@@ -222,6 +224,8 @@ describe("ModelProviderModule.create", () => {
       const app = await createRealModelProviderApp(undefined, undefined, {
         providerFallbacks: { AWS_REGION_NAME: "eu-west-1" },
         environment: { AWS_SECRET_ACCESS_KEY: "deployment-secret" },
+        // A row missing its secret is saved only on an install that opted in.
+        allowAmbientBedrockCredentials: true,
       });
       await app.upsertUnattributed({
         projectId: "project-1",

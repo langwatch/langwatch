@@ -6,6 +6,7 @@ import {
   DENIED_SSO_GATE_TTL_MS,
   type PlatformLicenseAccess,
   type PlatformLicenseInspection,
+  type PlatformSsoLicence,
 } from "@langwatch/enterprise-licensing-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -88,7 +89,17 @@ export class PlatformSsoGateService {
    * after `DENIED_SSO_GATE_TTL_MS` or a store here, and a failed scan is not kept.
    */
   async isPlatformSsoLicensed({ isSaas }: { isSaas: boolean }): Promise<boolean> {
-    if (isSaas) return true;
+    try {
+      return (await this.getPlatformSsoLicence({ isSaas })) === "licensed";
+    } catch (error) {
+      logScanFailure({ logger: this.options.logger, error });
+      return false;
+    }
+  }
+
+  /** The same read for a rule that must refuse when the licence cannot be read (ADR-221). */
+  async getPlatformSsoLicence({ isSaas }: { isSaas: boolean }): Promise<PlatformSsoLicence> {
+    if (isSaas) return "licensed";
     const deniedAt = this.deniedAt;
     if (deniedAt !== undefined && this.nowMs() - deniedAt >= DENIED_SSO_GATE_TTL_MS) {
       this.invalidate();
@@ -110,12 +121,7 @@ export class PlatformSsoGateService {
       );
       this.gate = pending;
     }
-    try {
-      return await this.withinTimeout(this.gate);
-    } catch (error) {
-      logScanFailure({ logger: this.options.logger, error });
-      return false;
-    }
+    return (await this.withinTimeout(this.gate)) ? "licensed" : "unlicensed";
   }
 
   /** A stuck store denies this request in time; the scan in flight stays the memo. */

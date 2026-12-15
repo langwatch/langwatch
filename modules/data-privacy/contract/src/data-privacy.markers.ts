@@ -25,3 +25,9 @@ export const PRIVACY_DROPPED_MARKER_ATTR = "langwatch.privacy.dropped";
  */
 export const PRIVACY_DROPPED_ATTRIBUTES_MARKER_ATTR = "langwatch.privacy.dropped_attributes";
 export const DROPPED_ATTRIBUTES_MARKER_MAX_KEYS = 20;
+
+/**
+ * What trace processing writes in place of a span's text past the PII model's limit when a Strict
+ * pass runs: the first characters are redacted, the rest is never stored.
+ */
+export const PII_TRUNCATION_MARKER = "[TRUNCATED]";

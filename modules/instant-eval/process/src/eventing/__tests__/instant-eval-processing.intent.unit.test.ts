@@ -10,8 +10,11 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   InstantEvalGatewayBudgetExceededError,
   InstantEvalQueryInvalidError,
+  InstantEvalRunNotFoundError,
+  InstantEvalRunNotVisibleError,
 } from "@langwatch/instant-eval-contract";
-import { describe, expect, it, vi } from "vitest";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   createInstantEvalBillLatePageHandler,
@@ -25,6 +28,7 @@ import {
   type InstantEvalRunExecutor,
   type InstantEvalSpend,
 } from "../instant-eval-processing.intent.ts";
+import { deliverFinishAfterOneBlink } from "./instant-eval-process.fixtures.ts";
 
 /** A handled refusal the outbox will not retry, shaped like the hosted judge being unreachable. */
 class UnreachableRefusal extends HandledError {
@@ -504,6 +508,314 @@ describe("given a routed page that reported after its run finished", () => {
       expect(commands.latePages).toEqual([
         expect.objectContaining({ page: 3, costUsd: 0.000005, priceUsd: 0.0000065 }),
       ]);
+    });
+  });
+});
+
+/**
+ * A run row the replica has not caught up on: plan and judgePage miss it a
+ * set number of times, then answer as ScriptedExecutor does. Any other step
+ * fails by name.
+ */
+function laggingExecutor({ misses }: { misses: number }): InstantEvalRunExecutor {
+  const scripted = new ScriptedExecutor();
+  let remaining = misses;
+  const missWhileLagging = (): void => {
+    if (remaining <= 0) return;
+    remaining -= 1;
+    throw new InstantEvalRunNotVisibleError({ runId: RUN_ID });
+  };
+
+  return createApiFixture<InstantEvalRunExecutor>(
+    {
+      plan: async () => {
+        missWhileLagging();
+
+        return scripted.plan();
+      },
+      judgePage: async (input) => {
+        missWhileLagging();
+
+        return scripted.judgePage(input);
+      },
+    },
+    "executor",
+  );
+}
+
+/** More misses than any attempt count, so the step never finds the row. */
+const ALWAYS_MISSES = Number.POSITIVE_INFINITY;
+
+function laggingDeps(misses: number): {
+  deps: InstantEvalDispatchDeps;
+  commands: RecordingCommands;
+} {
+  const commands = new RecordingCommands();
+
+  return {
+    deps: { executor: laggingExecutor({ misses }), commands: () => commands, clock: () => NOW },
+    commands,
+  };
+}
+
+describe("given a step whose run row is not visible yet", () => {
+  const plan = (dispatch: InstantEvalDispatchDeps, attempt: number) =>
+    createInstantEvalPlanHandler(dispatch)(PLAN_PAYLOAD, intentContext(attempt));
+  const page = (dispatch: InstantEvalDispatchDeps, attempt: number) =>
+    createInstantEvalJudgePageHandler(dispatch)(PAGE_PAYLOAD, intentContext(attempt));
+
+  describe("when the plan misses on the first attempt", () => {
+    let dispatch: InstantEvalDispatchDeps;
+    let commands: RecordingCommands;
+    let outcome: Promise<unknown>;
+
+    beforeEach(() => {
+      ({ deps: dispatch, commands } = laggingDeps(1));
+      outcome = plan(dispatch, 1).catch((error: unknown) => error);
+    });
+
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("rethrows so the outbox delivers it again", async () => {
+      expect(await outcome).toBeInstanceOf(InstantEvalRunNotVisibleError);
+    });
+
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("records no finish for the run", async () => {
+      await outcome;
+
+      expect(commands.finishes).toEqual([]);
+    });
+  });
+
+  describe("when the judge-page step misses on the first attempt", () => {
+    let dispatch: InstantEvalDispatchDeps;
+    let commands: RecordingCommands;
+    let outcome: Promise<unknown>;
+
+    beforeEach(() => {
+      ({ deps: dispatch, commands } = laggingDeps(1));
+      outcome = page(dispatch, 1).catch((error: unknown) => error);
+    });
+
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("rethrows so the outbox delivers it again", async () => {
+      expect(await outcome).toBeInstanceOf(InstantEvalRunNotVisibleError);
+    });
+
+    /** @scenario "A step whose run row is not visible yet is retried rather than failed" */
+    it("records no page failure", async () => {
+      await outcome;
+
+      expect(commands.pageFailures).toEqual([]);
+    });
+  });
+
+  describe("when the plan finds the row on the second attempt", () => {
+    let commands: RecordingCommands;
+
+    beforeEach(async () => {
+      let dispatch: InstantEvalDispatchDeps;
+      ({ deps: dispatch, commands } = laggingDeps(1));
+      await plan(dispatch, 1).catch(() => undefined);
+      await plan(dispatch, 2);
+    });
+
+    /** @scenario "A plan whose run row appears on a retry plans the run" */
+    it("records the plan once", () => {
+      expect(commands.planned).toHaveLength(1);
+    });
+
+    /** @scenario "A plan whose run row appears on a retry plans the run" */
+    it("does not fail the run", () => {
+      expect(commands.finishes).toEqual([]);
+    });
+  });
+
+  describe("when the judge-page step finds the row on the second attempt", () => {
+    let commands: RecordingCommands;
+
+    beforeEach(async () => {
+      let dispatch: InstantEvalDispatchDeps;
+      ({ deps: dispatch, commands } = laggingDeps(1));
+      await page(dispatch, 1).catch(() => undefined);
+      await page(dispatch, 2);
+    });
+
+    /** @scenario "A judged page whose run row appears on a retry is judged" */
+    it("records the page as judged", () => {
+      expect(commands.pages).toHaveLength(1);
+    });
+
+    /** @scenario "A judged page whose run row appears on a retry is judged" */
+    it("records no page failure", () => {
+      expect(commands.pageFailures).toEqual([]);
+    });
+  });
+
+  describe("when the plan still misses on the last attempt", () => {
+    let commands: RecordingCommands;
+    let outcome: Promise<unknown>;
+
+    beforeEach(() => {
+      let dispatch: InstantEvalDispatchDeps;
+      ({ deps: dispatch, commands } = laggingDeps(ALWAYS_MISSES));
+      outcome = plan(dispatch, 3).then(
+        () => "resolved",
+        () => "rejected",
+      );
+    });
+
+    /** @scenario "A plan whose run row never appears fails the run on the last attempt" */
+    it("fails the run with instant_eval_not_found", async () => {
+      await outcome;
+
+      expect(commands.finishes[0]).toMatchObject({
+        outcome: "failed",
+        errorCode: "instant_eval_not_found",
+      });
+    });
+
+    /** @scenario "A plan whose run row never appears fails the run on the last attempt" */
+    it("resolves so the outbox does not redeliver", async () => {
+      expect(await outcome).toBe("resolved");
+    });
+  });
+
+  describe("when the judge-page step still misses on the last attempt", () => {
+    let commands: RecordingCommands;
+    let outcome: Promise<unknown>;
+
+    beforeEach(() => {
+      let dispatch: InstantEvalDispatchDeps;
+      ({ deps: dispatch, commands } = laggingDeps(ALWAYS_MISSES));
+      outcome = page(dispatch, 3).then(
+        () => "resolved",
+        () => "rejected",
+      );
+    });
+
+    /** @scenario "A judged page whose run row never appears fails the page on the last attempt" */
+    it("records the page's failure with instant_eval_not_found", async () => {
+      await outcome;
+
+      expect(commands.pageFailures[0]).toMatchObject({ errorCode: "instant_eval_not_found" });
+    });
+
+    /** @scenario "A judged page whose run row never appears fails the page on the last attempt" */
+    it("resolves so the outbox does not redeliver", async () => {
+      expect(await outcome).toBe("resolved");
+    });
+  });
+});
+
+describe("given a plan refused by a customer-fault run-not-found error", () => {
+  describe("when it fails on the first attempt", () => {
+    /** @scenario "A customer-fault refusal is still not retried" */
+    it("fails the run on that attempt instead of rethrowing", async () => {
+      const { deps: dispatch, commands } = deps({
+        raises: new InstantEvalRunNotFoundError({ runId: RUN_ID }),
+      });
+
+      await createInstantEvalPlanHandler(dispatch)(PLAN_PAYLOAD, intentContext(1));
+
+      expect(commands.finishes[0]).toMatchObject({
+        outcome: "failed",
+        errorCode: "instant_eval_not_found",
+      });
+    });
+  });
+});
+
+describe("given a finish whose outcome cannot be recorded", () => {
+  describe("when attempts remain", () => {
+    /** @scenario "A finish whose outcome cannot be recorded is retried while attempts remain" */
+    it("rethrows so the outbox delivers the finish again", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).rejects.toThrow("bus is away");
+    });
+  });
+
+  describe("when it was the final attempt", () => {
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("resolves so the outbox does not redeliver", async () => {
+      const commands = new RecordingCommands(new Error("bus is away"));
+      const { deps: dispatch } = deps({ commands });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(3)),
+      ).resolves.toBeUndefined();
+      expect(commands.finishes).toEqual([]);
+    });
+
+    /** @scenario "A finish whose outcome cannot be recorded stops retrying on the last attempt" */
+    it("logs once that the outcome was not recorded and the run may stay running", async () => {
+      const logger = { error: vi.fn() };
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new Error("bus is away")),
+      });
+
+      await createInstantEvalFinishHandler({ ...dispatch, logger })(
+        FINISH_PAYLOAD,
+        intentContext(3),
+      );
+
+      expect(logger.error).toHaveBeenCalledTimes(1);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: RUN_ID, error: "bus is away" }),
+        expect.stringMatching(/not recorded.*may stay RUNNING/),
+      );
+    });
+  });
+
+  describe("when the outbox will not retry the refusal", () => {
+    /** @scenario "A finish whose outcome is refused in a way the outbox will not retry is not rethrown" */
+    it("resolves on the first attempt instead of rethrowing", async () => {
+      const { deps: dispatch } = deps({
+        commands: new RecordingCommands(new UnreachableRefusal()),
+      });
+
+      await expect(
+        createInstantEvalFinishHandler(dispatch)(FINISH_PAYLOAD, intentContext(1)),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("when the finish is delivered again", () => {
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("asks the executor for the same finish input both times", async () => {
+      // The executor derives the request id from runId, so equal input is the same spend row.
+      const { finishInputs } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(finishInputs).toHaveLength(2);
+      expect(finishInputs[1]).toEqual(finishInputs[0]);
+    });
+
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("writes the outcome twice across the deliveries", async () => {
+      const { recordCalls } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(recordCalls).toBe(2);
+    });
+
+    /** @scenario "A retried finish asks for the same spend row and records the outcome once" */
+    it("records the outcome once", async () => {
+      const { recorded } = await deliverFinishAfterOneBlink({
+        payload: FINISH_PAYLOAD,
+        intentContext,
+      });
+
+      expect(recorded).toHaveLength(1);
     });
   });
 });

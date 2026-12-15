@@ -572,6 +572,9 @@ export class FakeOrganizationInviteRepository implements OrganizationInviteRepos
   findPendingInvitesForAddress = unsupported<
     OrganizationInviteRepository["findPendingInvitesForAddress"]
   >("findPendingInvitesForAddress");
+  findOpenInvitesForAddress = unsupported<
+    OrganizationInviteRepository["findOpenInvitesForAddress"]
+  >("findOpenInvitesForAddress");
   findOldestPendingInviteForAddress = unsupported<
     OrganizationInviteRepository["findOldestPendingInviteForAddress"]
   >("findOldestPendingInviteForAddress");

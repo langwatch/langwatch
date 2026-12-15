@@ -5,35 +5,32 @@
  * @see modules/dashboard/specs/dashboards-finder.feature
  */
 
-import { CHART_GRID_DEFAULT_COL_SPAN } from "../../../model/chart-grid.ts";
 import {
   AGENT_KINDS,
   type AgentKind,
+  BOARD_TEMPLATES,
+  type BoardTemplate,
+  type BoardTemplateWidget,
   CATALOGUE_TEMPLATES,
   CATALOGUE_WIDGETS,
+  type CatalogueFilters,
+  type CatalogueItem,
+  catalogueSearchText,
+  type CatalogueSection,
+  catalogueSections,
+  type CatalogueTemplate,
   focusTemplateId,
   GALLERY_VARIANTS,
-  type CatalogueTemplate,
   implementedWidget,
   type QuestionType,
   stackWidgets,
   TEMPLATE_VARIANTS,
-  TRUNKS,
   type Trunk,
-} from "../catalogue/index.ts";
-import {
-  BOARD_TEMPLATES,
-  type BoardTemplate,
-  type BoardTemplateWidget,
-} from "../templates/index.ts";
+  TRUNKS,
+} from "@langwatch/analytics-catalogue";
+
+import { CHART_GRID_DEFAULT_COL_SPAN } from "../../../model/chart-grid.ts";
 import { BOARD_WIDGET_DEFAULT_ROW_SPAN } from "./board-grid.ts";
-import {
-  type CatalogueFilters,
-  type CatalogueItem,
-  type CatalogueSection,
-  catalogueSearchText,
-  catalogueSections,
-} from "./catalogue-filter.ts";
 
 /**
  * Templates with a board image captured from preview sample data, served at `templatePreviewSrc`.

@@ -38,13 +38,13 @@ Feature: A human check on sign-up
     And no link is mailed
 
   @unit
-  Scenario: An address that already has an account and passes the challenge is answered as before
+  Scenario: An address that already has an account and passes the challenge gets a new address's answer
     Given a deployment with both Turnstile keys set
     When an address with a confirmed account asks for a link with a token that passes the challenge
-    Then it is told the address is registered
+    Then it is answered as sent, as a new address is
+    And it is mailed a sign-in notice instead of a link, after the sign-up policy admitted it
     When an address whose account awaits confirmation asks with a token that passes the challenge
-    Then its link is mailed again
-    And the sign-up policy is asked of neither
+    Then its link is mailed again, without asking the sign-up policy
 
   # The verifier: better-auth's own Turnstile check, never a hand-rolled siteverify.
 
@@ -62,8 +62,9 @@ Feature: A human check on sign-up
   Scenario: A challenge Cloudflare cannot answer fails the sign-up closed
     Given a siteverify endpoint that is down, or that cannot be reached at all
     When a token is verified
-    Then it is refused with "auth_sign_up_challenge_unavailable" (503) rather than passing
+    Then the verifier answers that Cloudflare is unavailable, rather than passing
     And one error line is logged with a stable message an alert can key on
+    And sign-up refuses the request with "auth_sign_up_challenge_unavailable" (503)
 
   @unit
   Scenario: A sign-up Cloudflare cannot check is answered 503 with its own code
@@ -153,10 +154,13 @@ Feature: A human check on sign-up
   Scenario: Signing in to an existing account shows no challenge
     Given the page carries a Turnstile site key
     When somebody types their address on the sign-in screen
-    Then no challenge is shown
+    Then no challenge is shown: the address step asks none
+    And the password form's own check stays invisible unless Cloudflare asks for an interaction (turnstile-password-sign-in.feature)
 
   @unit
   Scenario: Other ways in, and adding a passkey while signed in, ask for no challenge
     Given a deployment with passkeys, two-step verification and federated sign-in on
     Then Better Auth mounts no captcha check on any of its routes
-    So Google, single sign-on, invitations, CLI device sign-in and a signed-in passkey add are untouched
+    So single sign-on, CLI device sign-in and a signed-in passkey add are untouched
+    And social, OAuth and password sign-in are checked at the auth door instead (turnstile-provider-sign-in.feature, turnstile-password-sign-in.feature)
+    And invitations are checked by organization instead (turnstile-invites.feature)

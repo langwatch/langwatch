@@ -81,6 +81,10 @@ export class SimulationService extends SimulationServiceContract {
     return this.repository.findScenarioRunData(input);
   }
 
+  hasRemovedTrace(input: SimulationScenarioRunInput): Promise<boolean> {
+    return this.repository.hasRemovedTrace(input);
+  }
+
   getBatchHistoryForScenarioSet(
     input: SimulationBatchHistoryInput,
   ): Promise<SimulationBatchHistory> {

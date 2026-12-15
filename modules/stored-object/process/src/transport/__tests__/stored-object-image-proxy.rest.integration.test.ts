@@ -10,6 +10,7 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
+import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { nowInstant } from "@langwatch/time";
@@ -24,11 +25,16 @@ import {
   ExternalImageTooLargeError,
 } from "../../channels/external-image.channel.ts";
 import { MemoryExternalImageChannel } from "../../channels/memory/memory.external-image.channel.ts";
+import { MemoryStoredObjectRateLimitRepository } from "../../repositories/memory/memory.stored-object-rate-limit.repository.ts";
 import { storedObjectImageProxyRest } from "../stored-object-image-proxy.rest.ts";
 
 const PNG = new Uint8Array([137, 80, 78, 71]);
-const SIGNED_IN = "session=signed-in";
+const SIGNED_IN = "session=user_1";
 const CAT = "https://pics.test/cat.png";
+
+/** `session=user_<n>` signs in as `user_<n>`; anything else is no session. */
+const sessionUserOf = (cookie: string | null): { userId: string } | null =>
+  cookie?.startsWith("session=user_") ? { userId: cookie.slice("session=".length) } : null;
 
 const answered = (over: Partial<ExternalImageResponse>): ExternalImageResponse => ({
   ok: true,
@@ -39,7 +45,24 @@ const answered = (over: Partial<ExternalImageResponse>): ExternalImageResponse =
   ...over,
 });
 
-function proxy() {
+/** Auth's refusal as the door passes it on; this package does not import auth's contract. */
+class EmailConfirmationRequired extends HandledError {
+  constructor() {
+    super("email_confirmation_required", "confirm your email address first", { httpStatus: 403 });
+  }
+}
+
+/** A signed-in caller whose address the door finds unconfirmed (ADR-220). */
+const unconfirmedAuthorization = (): Readonly<{ forRequest(): Authorize }> => ({
+  forRequest: () => ({
+    ...restTestAuthorization().forRequest(),
+    assertEmailConfirmed: async () => {
+      throw new EmailConfirmationRequired();
+    },
+  }),
+});
+
+function proxy({ authorization = restTestAuthorization() } = {}) {
   const images = MemoryExternalImageChannel.create({
     "https://pics.test/cat.png": answered({}),
     "https://pics.test/evil.svg": answered({ contentType: "image/svg+xml" }),
@@ -56,8 +79,7 @@ function proxy() {
   const app = createStoredObjectTestApp({ images, parts: { signer } });
   const door = BrowserSessionIdentity.create({
     sessions: SessionReader.create({
-      verify: async (request: Request) =>
-        request.headers.get("cookie") === SIGNED_IN ? { userId: "user_1" } : null,
+      verify: async (request: Request) => sessionUserOf(request.headers.get("cookie")),
     }),
     authz: createApiFixture<Authorize>({
       getDecision: async () => ({ permitted: false, organizationRole: null }),
@@ -66,9 +88,10 @@ function proxy() {
     publicBaseUrl: void 0,
   });
   const runtime = createRestRuntime({
-    authorization: restTestAuthorization(),
+    authorization,
     identity: door,
     doors: { browser: door },
+    rateLimiter: MemoryStoredObjectRateLimitRepository.create(),
   });
   const hono = runtime.mount(storedObjectImageProxyRest.router(), {
     app: () => app,
@@ -103,6 +126,19 @@ describe("GET /api/image-proxy", () => {
 
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({ code: "unauthorized" });
+      expect(ask.images.requested).toEqual([]);
+    });
+  });
+
+  describe("given a signed-in person whose address is unconfirmed", () => {
+    /** @scenario "Organization create, project create and the image proxy refuse an unconfirmed person at their real declarations" */
+    it("answers 403 email_confirmation_required and fetches nothing", async () => {
+      const ask = proxy({ authorization: unconfirmedAuthorization() });
+
+      const response = await ask(at("https://pics.test/cat.png"));
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: "email_confirmation_required" });
       expect(ask.images.requested).toEqual([]);
     });
   });
@@ -177,6 +213,27 @@ describe("GET /api/image-proxy", () => {
 
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: "Failed to fetch image" });
+  });
+});
+
+describe("GET /api/image-proxy, counted per signed-in user", () => {
+  describe("given a signed-in browser that has asked 300 times this minute", () => {
+    /** @scenario "the image proxy limits how often one signed-in browser asks" */
+    it("answers 429 rate_limited with Retry-After, fetches nothing, and still serves another user", async () => {
+      const ask = proxy();
+      for (let index = 0; index < 300; index += 1) {
+        expect((await ask(at(CAT))).status).toBe(200);
+      }
+      const fetchedBefore = ask.images.requested.length;
+
+      const refused = await ask(at(CAT));
+
+      expect(refused.status).toBe(429);
+      expect(await refused.json()).toMatchObject({ code: "rate_limited" });
+      expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(0);
+      expect(ask.images.requested).toHaveLength(fetchedBefore);
+      expect((await ask(at(CAT), "session=user_2")).status).toBe(200);
+    });
   });
 });
 

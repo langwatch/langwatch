@@ -18,6 +18,7 @@ export type { PlatformOperatorChangeEmailProps } from "./templates/platform-oper
 export type { UpgradeAlertEmailProps } from "./templates/upgrade-alert-email.tsx";
 export type { MonitorAutoPausedEmailProps } from "./templates/monitor-auto-paused-email.tsx";
 export type { StaffAccessNoticeEmailProps } from "./templates/staff-access-notice-email.tsx";
+export type { TraceErasureCompletedEmailProps } from "./templates/trace-erasure-completed-email.tsx";
 export type {
   DigestWeekEvaluator,
   DigestWeekFoldedRow,
@@ -66,7 +67,12 @@ export {
 } from "./templates/seat-request-emails.tsx";
 export { sendLicenseEmail } from "./templates/license-email.tsx";
 export { sendResetPasswordEmail } from "./templates/reset-password-email.tsx";
+export {
+  sendCliSignInNoticeEmail,
+  type CliSignInNoticeEmailProps,
+} from "./templates/cli-sign-in-notice-email.tsx";
 export { sendSignUpVerificationEmail } from "./templates/sign-up-verification-email.tsx";
+export { sendSignUpAccountExistsEmail } from "./templates/sign-up-account-exists-email.tsx";
 export { sendAddressConfirmationEmail } from "./templates/address-confirmation-email.tsx";
 export { sendOrganizationMfaRequirementEmail } from "./templates/organization-mfa-requirement-email.tsx";
 export {

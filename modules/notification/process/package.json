@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/__tests__/testing.d.ts",
+      "default": "./src/__tests__/testing.ts"
     }
   },
   "scripts": {
@@ -35,6 +39,7 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/user-contract": "workspace:*",
+    "@opentelemetry/api": "catalog:",
     "@sendgrid/mail": "catalog:",
     "nodemailer": "catalog:",
     "undici": "catalog:",
@@ -45,6 +50,8 @@
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
+    "@opentelemetry/context-async-hooks": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@types/web-push": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

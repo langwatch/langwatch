@@ -90,16 +90,17 @@ const CLICKHOUSE_CONFIG_DIRECTORY = "/etc/clickhouse-server";
 /** How long a reload may take to show in the system tables before the suite gives up. */
 const RELOAD_TIMEOUT_MS = 30_000;
 
-/** The render task's own output for `source`: the one file it writes, as written to disk. */
+/** The render task's own users.d output for `source`, as written to disk. */
 async function renderedUsersFile(
   source: Record<string, string | undefined>,
 ): Promise<{ target: string; contents: string }> {
   const outDir = await mkdtemp(join(tmpdir(), "lwql-private-reader-render-"));
   try {
     const { files } = await writeLwqlAccessConfig({ outDir, source });
-    const [file] = files;
-    if (files.length !== 1 || !file) {
-      throw new Error(`the private render wrote ${files.length} files, not users.d alone`);
+    const usersFiles = files.filter((rendered) => rendered.relativePath.startsWith("users.d/"));
+    const [file] = usersFiles;
+    if (usersFiles.length !== 1 || !file) {
+      throw new Error(`the private render wrote ${usersFiles.length} users.d files, not one`);
     }
     return {
       target: `${CLICKHOUSE_CONFIG_DIRECTORY}/${file.relativePath}`,
@@ -307,6 +308,7 @@ describe("given one organisation's private reader on a ClickHouse holding two or
         settingsProfile: definition.profile.name,
         password: READER_PASSWORD,
       },
+      keyMapMode: "postgres",
     });
     const repository = plan.openRepository();
     try {

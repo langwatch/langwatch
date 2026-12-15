@@ -20,6 +20,34 @@ describe("functionFitsScopes", () => {
     expect(functionFitsScopes({ name: "org.api_keys", scopes: ["copy:target"] })).toBe(false);
     expect(functionFitsScopes({ name: "org.api_keys", scopes: ["org:metadata"] })).toBe(true);
   });
+
+  /** @scenario "A lease request names only the functions a lease reaches" */
+  it("lets a lease reach the sign-up reads and nothing else", () => {
+    for (const name of ["signups.recent", "signup.banned_domains", "users.find"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["ops:lease"] }), name).toBe(true);
+    }
+    expect(functionFitsScopes({ name: "signups.recent", scopes: ["ops:read"] })).toBe(true);
+    for (const name of ["org.snapshot", "billing.subscriptions", "orgs.find"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["ops:lease"] }), name).toBe(false);
+    }
+  });
+
+  /** @scenario "A write function is reached only by an org:support approval" */
+  it("lets only org:support reach a write function", () => {
+    for (const name of ["digest.send_test", "privacy.set_pii_model_scope"] as const) {
+      expect(functionFitsScopes({ name, scopes: ["org:support"] }), name).toBe(true);
+      for (const scopes of [
+        ["org:metadata"],
+        ["org:content"],
+        ["ops:read"],
+        ["ops:lease"],
+      ] as const) {
+        expect(functionFitsScopes({ name, scopes: [...scopes] }), `${name} ${scopes[0]}`).toBe(
+          false,
+        );
+      }
+    }
+  });
 });
 
 describe("rangeOf", () => {

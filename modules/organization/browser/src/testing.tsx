@@ -75,6 +75,7 @@ export class FakeOrganizationHost extends OrganizationHostApi {
       isPlanLoading?: boolean;
       isLiteMember?: boolean;
       hasEmailProvider?: boolean;
+      turnstileSiteKey?: string;
       flags?: ReadonlySet<string>;
       overviewCards?: readonly AuthenticationOverviewCard[];
       directorySummary?: DirectorySummaryBand;
@@ -132,6 +133,10 @@ export class FakeOrganizationHost extends OrganizationHostApi {
 
   hasEmailProvider(): boolean {
     return this.options.hasEmailProvider ?? true;
+  }
+
+  turnstileSiteKey(): string | null {
+    return this.options.turnstileSiteKey ?? null;
   }
 
   isFeatureEnabled({ name }: ReleaseFlagToken): boolean {

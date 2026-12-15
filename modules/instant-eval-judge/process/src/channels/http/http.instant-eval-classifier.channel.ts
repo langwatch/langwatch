@@ -201,7 +201,7 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
         this.recordSend("neutral", gate.probe);
         throw error;
       }
-      this.recordSend(sendHealthOf(outcome), gate.probe);
+      this.recordSend(breakerHealthOf({ outcome, request }), gate.probe);
 
       const settled = settle({ outcome, state, isLastAttempt: attempt === MAX_ATTEMPTS });
       if (settled.kind === "settled") return { ...settled.judgement, limiterWaitMs };
@@ -367,6 +367,18 @@ function readAnswer({
       isTextTruncated: isTruncated,
     },
   };
+}
+
+/** What a send tells the breaker: a caller outside it never reports the classifier down. */
+function breakerHealthOf({
+  outcome,
+  request,
+}: {
+  outcome: Attempt;
+  request: InstantEvalClassifyRequest;
+}): ClassifierSendHealth {
+  const health = sendHealthOf(outcome);
+  return request.countsTowardBreaker === false && health === "down" ? "neutral" : health;
 }
 
 /**

@@ -1,6 +1,10 @@
 /** The server half of `invite.*`: an administrator's, except accepting one. */
 
-import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
+import {
+  callerAddressContext,
+  defineTrpcRouter,
+  type TrpcRouterDeclaration,
+} from "@langwatch/api/trpc";
 import { inviteTrpc, OrganizationApi } from "@langwatch/organization-contract";
 
 import {
@@ -19,11 +23,19 @@ export const inviteTrpcTransport: TrpcRouterDeclaration<OrganizationApi, typeof 
      */
     .procedure("createInvites")
     .withEntitlement("enterprise", customRoleGate)
-    .withMiddlewareContext(organizationSessionPersonContext)
+    .withMiddlewareContext(organizationSessionPersonContext, callerAddressContext)
     .withPermission("organization:manage")
-    .handle(({ app, input, actor }, person) =>
-      app.createInvitations({ ...input, validation: "lenient" }, callerOf(actor, person)),
-    )
+    .handle(({ app, input, actor }, person, callerAddress) => {
+      const { captchaToken, ...invitations } = input;
+      return app.createInvitations(
+        {
+          ...invitations,
+          validation: "lenient",
+          humanCheck: { token: captchaToken, callerAddress },
+        },
+        callerOf(actor, person),
+      );
+    })
 
     /**
      * Asked before a seat is bought for these invitations, so an address that already
@@ -70,10 +82,16 @@ export const inviteTrpcTransport: TrpcRouterDeclaration<OrganizationApi, typeof 
 
     /** The invitee's own act: they hold the code and are not a member yet. */
     .procedure("acceptInvite")
-    .withMiddlewareContext(organizationSessionPersonContext)
+    .withMiddlewareContext(organizationSessionPersonContext, callerAddressContext)
     .noPermission(BEFORE_MEMBERSHIP)
-    .handle(({ app, input, actor }, person) =>
-      app.acceptInvitation({ inviteCode: input.inviteCode }, callerOf(actor, person)),
+    .handle(({ app, input, actor }, person, callerAddress) =>
+      app.acceptInvitation(
+        {
+          inviteCode: input.inviteCode,
+          humanCheck: { token: input.captchaToken, callerAddress },
+        },
+        callerOf(actor, person),
+      ),
     )
 
     /**

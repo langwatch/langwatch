@@ -1,9 +1,11 @@
 /**
  * @vitest-environment jsdom
  * The post-login offer on a dashboard: a pending request decides nothing until
- * the dashboard's own organization has resolved. Spec: specs/identity/join-requests.feature
+ * the dashboard's own organization has resolved. Spec: specs/identity/join-requests.feature,
+ * modules/auth/specs/turnstile-invites.feature
  */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { installFakeTurnstile } from "@langwatch/design-system/testing";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, calls } = vi.hoisted(() => ({
@@ -78,7 +80,7 @@ vi.mock("../../../../../behavior/organization-feedback.ts", () => ({
   useShowErrorToast: () => () => {},
 }));
 
-import { renderWithOrganizationHost } from "../../../../../testing.tsx";
+import { FakeOrganizationHost, renderWithOrganizationHost } from "../../../../../testing.tsx";
 import { JoinYourTeamTakeover } from "../join-your-team-takeover.tsx";
 
 const acme = { organizationId: "org_acme", name: "Acme", colleagues: 3 };
@@ -203,13 +205,34 @@ describe("given the welcome screen and an invitation already waiting (ADR-171 v6
   });
 
   /** @scenario Accepting the invitation from the welcome screen lands the invited seat */
-  it("accepts through the invitation's own code", () => {
+  it("accepts through the invitation's own code", async () => {
     state.invitations = { ...state.invitations, data: [invitation] };
 
     renderWithOrganizationHost(<JoinYourTeamTakeover currentOrganizationId={null} />);
     fireEvent.click(screen.getByRole("button", { name: /Accept the invitation to Acme/ }));
 
-    expect(calls.accept).toEqual([{ inviteCode: "code_1" }]);
+    await waitFor(() => expect(calls.accept).toEqual([{ inviteCode: "code_1" }]));
+  });
+
+  /** @scenario "The join offer's accept button sends a challenge token" */
+  it("sends the invisible challenge's token with the acceptance, where auth runs the check", async () => {
+    const turnstile = installFakeTurnstile();
+    try {
+      state.invitations = { ...state.invitations, data: [invitation] };
+
+      renderWithOrganizationHost(
+        <JoinYourTeamTakeover currentOrganizationId={null} />,
+        new FakeOrganizationHost({ turnstileSiteKey: "1x00000000000000000000AA" }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Accept the invitation to Acme/ }));
+
+      await waitFor(() =>
+        expect(calls.accept).toEqual([{ inviteCode: "code_1", captchaToken: "dummy-token-1" }]),
+      );
+      expect(turnstile.widgets[0]).toMatchObject({ appearance: "interaction-only" });
+    } finally {
+      turnstile.uninstall();
+    }
   });
 
   /** @scenario The invitation can be set aside without accepting it */

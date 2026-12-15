@@ -105,6 +105,48 @@ export class MemoryGatewaySpendEventsRepository extends GatewaySpendEventsReposi
     };
   }
 
+  async findRequestIdsOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<string[]> {
+    return [...this.#rows.values()]
+      .filter(
+        (row) =>
+          row.tenantId === input.tenantId &&
+          row.state.traceId !== "" &&
+          input.traceIds.includes(row.state.traceId),
+      )
+      .map((row) => row.gatewayRequestId);
+  }
+
+  async findRequestIdsHoldingCallerData(input: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<string[]> {
+    return [...new Set(input.gatewayRequestIds)].filter((gatewayRequestId) => {
+      const state = this.#rows.get(JSON.stringify([input.tenantId, gatewayRequestId]))?.state;
+      return (
+        state !== undefined &&
+        (state.endUserId !== "" || state.metadataJson !== "" || state.labels.length > 0)
+      );
+    });
+  }
+
+  async clearCallerData(input: {
+    tenantId: string;
+    gatewayRequestIds: readonly string[];
+  }): Promise<void> {
+    for (const gatewayRequestId of input.gatewayRequestIds) {
+      const key = JSON.stringify([input.tenantId, gatewayRequestId]);
+      const row = this.#rows.get(key);
+      if (!row) continue;
+      this.#rows.set(key, {
+        ...row,
+        state: { ...row.state, endUserId: "", metadataJson: "", labels: [] },
+      });
+    }
+  }
+
   async readSpendEventsPage(input: {
     tenantId: string;
     fromMs: number;

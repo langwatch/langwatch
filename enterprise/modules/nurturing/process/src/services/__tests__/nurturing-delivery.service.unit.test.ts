@@ -522,6 +522,28 @@ describe("NurturingDeliveryService", () => {
       });
     });
 
+    it("aliases the website visitor's PostHog id to the user when the site sent one", async () => {
+      const { posthog, delivery } = deliveryOverBothSinks();
+      const visitor = "019a7c2e-1b2c-7d3e-8f40-123456789abc";
+
+      await delivery.deliver({
+        key: "signed_up:event-20",
+        signal: { ...signedUp, signUpData: { ...signedUp.signUpData, websiteDistinctId: visitor } },
+      });
+      await settle();
+
+      expect(posthog.aliased).toEqual([{ userId: "user-1", alias: visitor }]);
+    });
+
+    it("sends no alias when the sign-up carries no website id", async () => {
+      const { posthog, delivery } = deliveryOverBothSinks();
+
+      await delivery.deliver({ key: "signed_up:event-20", signal: signedUp });
+      await settle();
+
+      expect(posthog.aliased).toEqual([]);
+    });
+
     it("tracks only organization_created; PostHog's signed_up comes from registration", async () => {
       const { posthog, delivery } = deliveryOverBothSinks();
 
@@ -539,6 +561,7 @@ describe("NurturingDeliveryService", () => {
         }
         groupIdentify(): void {}
         identify(): void {}
+        alias(): void {}
       }
       const cio = customerIo();
       const delivery = NurturingDeliveryService.create({
@@ -701,6 +724,7 @@ describe("NurturingDeliveryService", () => {
         }
         groupIdentify(): void {}
         identify(): void {}
+        alias(): void {}
       }
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),

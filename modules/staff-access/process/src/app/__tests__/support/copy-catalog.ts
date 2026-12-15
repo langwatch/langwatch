@@ -7,7 +7,12 @@ import { randomUUID } from "node:crypto";
 
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MonitorQueryInvalidError,
+  type MonitorApi,
+  type MonitorStoredQuerySetting,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
@@ -90,10 +95,12 @@ export function copyCatalog() {
     projectId,
     name,
     type = "evaluator",
+    config = { evaluatorType: "langevals/exact_match", settings: {} },
   }: {
     projectId: string;
     name: string;
     type?: Evaluator["type"];
+    config?: Evaluator["config"];
   }) {
     const evaluator: Evaluator = {
       id: fresh("evaluator"),
@@ -101,7 +108,7 @@ export function copyCatalog() {
       name,
       slug: name.toLowerCase().replace(/\s+/g, "-"),
       type,
-      config: { evaluatorType: "langevals/exact_match", settings: {} },
+      config,
       workflowId: type === "workflow" ? fresh("workflow") : null,
       copiedFromEvaluatorId: null,
       archivedAt: null,
@@ -117,18 +124,24 @@ export function copyCatalog() {
     name,
     evaluatorId,
     experimentId = null,
+    checkType = "langevals/exact_match",
+    level = "trace",
+    query = {},
   }: {
     projectId: string;
     name: string;
     evaluatorId: string | null;
     experimentId?: string | null;
+    checkType?: string;
+    level?: MonitorWithEvaluator["level"];
+    query?: Partial<Pick<MonitorWithEvaluator, "query" | "endRule" | "schedule" | "dailyCapUsd">>;
   }) {
     const monitor = {
       id: fresh("monitor"),
       projectId,
       experimentId,
       evaluatorId,
-      checkType: "langevals/exact_match",
+      checkType,
       name,
       slug: name.toLowerCase().replace(/\s+/g, "-"),
       executionMode: "ON_MESSAGE",
@@ -137,11 +150,12 @@ export function copyCatalog() {
       parameters: {},
       mappings: null,
       sample: 1,
-      level: "trace",
+      level,
       threadIdleTimeout: null,
+      ...query,
       createdAt: AT,
       updatedAt: AT,
-      evaluator: null,
+      evaluator: data.evaluators.find((evaluator) => evaluator.id === evaluatorId) ?? null,
     } as MonitorWithEvaluator;
     data.monitors.push(monitor);
     return monitor;
@@ -270,9 +284,25 @@ export function copyCatalog() {
     beforeProjectCreate: async () => {},
   };
 
+  /**
+   * How the monitor module answers: whether the target holds query fields (refused as without
+   * release_online_evaluations_foundations otherwise), and stored settings it cannot read.
+   */
+  const monitorRules = {
+    queryFields: true,
+    unreadable: new Map<string, MonitorStoredQuerySetting[]>(),
+  };
+
   const evaluators = createApiFixture<EvaluatorApi>({
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),
+    getById: async ({ id, projectId }) => {
+      const found = data.evaluators.find(
+        (evaluator) => evaluator.id === id && evaluator.projectId === projectId,
+      );
+      if (!found) throw new Error("no such evaluator");
+      return found;
+    },
     create: async (input) => {
       await hooks.beforeEvaluatorCreate();
       const evaluator: Evaluator = {
@@ -296,11 +326,32 @@ export function copyCatalog() {
   const monitors = createApiFixture<MonitorApi>({
     list: async ({ projectId }) =>
       data.monitors.filter((monitor) => monitor.projectId === projectId),
+    findUnreadableQuerySettings: async ({ id }) => monitorRules.unreadable.get(id) ?? [],
     create: async (input) => {
+      const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
+        (field) => field !== undefined,
+      );
+      if (sendsQuery && !monitorRules.queryFields) {
+        throw new MonitorQueryInvalidError([
+          {
+            field: "query",
+            code: "query_fields_unavailable",
+            message: "Online evaluation queries are not available on this project yet.",
+          },
+        ]);
+      }
       const made = addMonitor({
         projectId: input.projectId,
         name: input.name,
         evaluatorId: input.evaluatorId ?? null,
+        checkType: input.checkType,
+        level: input.level === "conversation" ? "thread" : input.level,
+        query: {
+          query: input.query,
+          endRule: input.endRule,
+          schedule: input.schedule,
+          dailyCapUsd: input.dailyCapUsd,
+        },
       });
       const monitor = { ...made, enabled: input.enabled ?? true };
       data.monitors[data.monitors.indexOf(made)] = monitor;
@@ -372,6 +423,7 @@ export function copyCatalog() {
   return {
     data,
     hooks,
+    monitorRules,
     projects,
     organizations,
     evaluators,

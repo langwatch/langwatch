@@ -1088,6 +1088,7 @@ function HeaderActions({
         pinned={pinned}
         onTogglePinned={onTogglePinned}
         readOnly={readOnly}
+        onRemoved={onClose}
       />
       <Box width="1px" height="16px" bg="border.muted" marginX={0.5} flexShrink={0} />
       <Tooltip

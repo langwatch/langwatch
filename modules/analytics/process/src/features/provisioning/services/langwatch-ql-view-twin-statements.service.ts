@@ -5,15 +5,12 @@
  * @see specs/lwql/dedup-trace-ids.feature
  */
 
-import { LWQL_FLOOR_PARAMETER } from "../../../rules/lwql-dedup-floor.rules.ts";
+import { hasFlooredTwin, LWQL_FLOOR_PARAMETER } from "../../../rules/lwql-dedup-floor.rules.ts";
 import {
   hasTraceIdsTwin,
   LWQL_TRACE_IDS_PARAMETER,
 } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
-import {
-  FLOORED_DEDUP_STRATEGIES,
-  type LangWatchQLDedupStrategy,
-} from "../../../rules/lwql-view-dedup-shape.rules.ts";
+import { type LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import { type LangWatchQLNames } from "../../../services/langwatch-ql-access-model.service.ts";
 import { type LangWatchQLViewDefinition } from "../../../services/langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLViewDedupService } from "./langwatch-ql-view-dedup.service.ts";
@@ -28,6 +25,7 @@ interface TwinInput {
   sourceDatabase: string;
   view: LangWatchQLViewDefinition;
   dedup: LangWatchQLDedupStrategy;
+  traceRemovalsGranted?: boolean;
 }
 
 export class LangWatchQLViewTwinStatementsService {
@@ -40,12 +38,18 @@ export class LangWatchQLViewTwinStatementsService {
   /**
    * `CREATE OR REPLACE VIEW` for a view's floored twin: a parameterised view the executor reads
    * in place of the view when the statement bounds the floor column below. None for a view
-   * whose dedup declares no floor column.
+   * whose dedup and join read no floor.
    */
-  flooredViewStatements({ names, sourceDatabase, view, dedup }: TwinInput): string[] {
+  flooredViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+  }: TwinInput): string[] {
     const { floorColumn } = view.dedup;
     const columns = view.columns.filter((column) => column.name === floorColumn);
-    if (!FLOORED_DEDUP_STRATEGIES.has(viewDedup.strategyFor({ view, dedup }))) return [];
+    if (!hasFlooredTwin({ view, strategy: viewDedup.strategyFor({ view, dedup }) })) return [];
     // The twin reads its bound from a parameter typed like the floor column.
     return columns.map((column) =>
       viewStatements.viewStatement({
@@ -54,6 +58,7 @@ export class LangWatchQLViewTwinStatementsService {
         view,
         dedup,
         floor: `{${LWQL_FLOOR_PARAMETER}:${column.type}}`,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
       }),
     );
   }
@@ -63,9 +68,24 @@ export class LangWatchQLViewTwinStatementsService {
    * place of the view, cut by the traces it holds before `LIMIT 1 BY`. None for a view that is
    * not `latest-in-order` by trace.
    */
-  traceIdsViewStatements({ names, sourceDatabase, view, dedup }: TwinInput): string[] {
+  traceIdsViewStatements({
+    names,
+    sourceDatabase,
+    view,
+    dedup,
+    traceRemovalsGranted,
+  }: TwinInput): string[] {
     if (!hasTraceIdsTwin(view)) return [];
     const traceIds = `{${LWQL_TRACE_IDS_PARAMETER}:Array(String)}`;
-    return [viewStatements.viewStatement({ names, sourceDatabase, view, dedup, traceIds })];
+    return [
+      viewStatements.viewStatement({
+        names,
+        sourceDatabase,
+        view,
+        dedup,
+        traceIds,
+        ...(traceRemovalsGranted === undefined ? {} : { traceRemovalsGranted }),
+      }),
+    ];
   }
 }

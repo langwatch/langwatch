@@ -11,7 +11,6 @@ import {
   type EventingSetup,
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
-import { nowInstant } from "@langwatch/time";
 
 import type { ApiKeyModule } from "../app/api-key.app.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
@@ -44,9 +43,11 @@ import {
 export const apiKeyEventing = defineEventingModule({
   pipeline: "agent_sandbox_maintenance",
   build: ({ repositories, app, processStore }: EventingSetup<ApiKeyRepositories, ApiKeyModule>) => {
-    const reap = AgentSandboxKeyReapService.create({ sweep: app });
-    const workflowRunReap = WorkflowRunKeyReapService.create({ sweep: app });
-    const langySessionReap = LangySessionKeyReapService.create({ sweep: app });
+    const reap = AgentSandboxKeyReapService.create({ repository: repositories.apiKeys });
+    const workflowRunReap = WorkflowRunKeyReapService.create({ repository: repositories.apiKeys });
+    const langySessionReap = LangySessionKeyReapService.create({
+      repository: repositories.apiKeys,
+    });
     const loginKeyReap = CliLoginKeyReapService.create({
       repository: repositories.apiKeys,
       revoke: ({ id, organizationId, userId }) =>
@@ -60,12 +61,8 @@ export const apiKeyEventing = defineEventingModule({
     });
     return buildAgentSandboxMaintenancePipeline({
       sandboxKeyReap: {
-        reap: async () => {
-          const count =
-            (await reap.reap()) + (await workflowRunReap.reap()) + (await langySessionReap.reap());
-          await app.releaseRecentlyRevokedGrants({ now: nowInstant() });
-          return count;
-        },
+        reap: async () =>
+          (await reap.reap()) + (await workflowRunReap.reap()) + (await langySessionReap.reap()),
         deleteDispatchedBefore: (params) => processStore.deleteDispatchedBefore(params),
       },
       cliLoginKeyReap: {
@@ -105,9 +102,9 @@ function buildAgentSandboxMaintenancePipeline({
         .schedule({ everyMs: AGENT_SANDBOX_KEY_REAP_INTERVAL_MS })
         .onWake(agentSandboxKeyReapWake)
         .intent("reap", agentSandboxKeyReapSchema, runAgentSandboxKeyReap(sandboxKeyReap))
-        // Three bounded UPDATEs, then one authz release per revoked key that still holds
-        // grants. A release that fails throws, and the retry finds the key again.
-        .outbox({ leaseDurationMs: 5 * 60 * 1000, maxAttempts: 3 }),
+        // One bounded UPDATE over the (name, revokedAt, expiresAt) index, so
+        // the default-ish lease is ample.
+        .outbox({ leaseDurationMs: 60 * 1000, maxAttempts: 3 }),
     )
     .withProcessManager(CLI_LOGIN_KEY_REAP_PROCESS_NAME, (pm) =>
       pm

@@ -4,10 +4,12 @@
  * HMAC gate; each capability is OPTIONAL, refusing (503) rather than silent.
  */
 import { anyAuthenticated } from "@langwatch/api/access";
+import { jsonTextField } from "@langwatch/api/json-text-field";
 import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
   type RestDeclaredResult,
+  type RestSignedTenant,
 } from "@langwatch/api/rest";
 import {
   gatewayInternalHeadersSchema,
@@ -27,10 +29,12 @@ import {
   gatewayInternalPatchSessionAnswers,
   gatewayInternalReportUsageAnswers,
   gatewayInternalBootstrapAnswers,
+  gatewayInternalModelsAnswers,
+  gatewayInternalModelsParamsSchema,
 } from "@langwatch/gateway-contract";
 import { moduleApi } from "@langwatch/module";
 import { resolveRequestBound } from "@langwatch/plans";
-import type { z } from "zod";
+import { z } from "zod";
 
 const BODY_LIMIT_JSON_BYTES = resolveRequestBound("bodyLimitJsonBytes", "ENTERPRISE");
 
@@ -43,7 +47,21 @@ const PRODUCES_JSON = "application/json";
 const GATEWAY_INTERNAL_GATE =
   "the Go data plane signs every call with the deployment's own gateway secret, and GatewayInternalIdentity verifies it under this family's paths before any route runs";
 
+/** The project the gateway resolved the caller's key to and signed into a models call. */
+const signedModelsCallOfText = jsonTextField(z.object({ project_id: z.string().min(1) }));
+
+/** The account gates judge that project's organization, never the gateway (#10598). */
+const signedModelsCallTenant: RestSignedTenant = (raw) => {
+  const envelope = signedModelsCallOfText.safeParse(raw);
+  return envelope.success ? { tier: "project", id: envelope.data.project_id } : null;
+};
+
 export type GatewayInternalRawRequest = Readonly<{ raw: string }>;
+/** A secret-bearing ask: the sealing key ids the gateway offers ride beside it. */
+export type GatewayInternalCodexRefreshRequest = Readonly<{
+  raw: string;
+  sealingKeys: string | undefined;
+}>;
 /** The data plane abandoning its call aborts the check (specs/ai-gateway/guardrails.feature). */
 export type GatewayInternalGuardrailRequest = Readonly<{
   raw: string;
@@ -54,10 +72,14 @@ export type GatewayInternalResolveKeyRequest = Readonly<{ raw: string; node: str
 export type GatewayInternalConfigRequest = Readonly<{
   vkId: string;
   ifNoneMatch: string | undefined;
+  sealingKeys: string | undefined;
 }>;
 export type GatewayInternalChangesRequest = Readonly<{
   query: z.output<typeof gatewayInternalChangesQuerySchema>;
 }>;
+/** One LangWatch models call: the operation from the path, the signed envelope as sent. */
+export type GatewayInternalModelsRequest = Readonly<{ operation: string; raw: string }>;
+
 export type GatewayInternalBucketRequest = Readonly<{
   query: z.output<typeof gatewayInternalBucketQuerySchema>;
 }>;
@@ -68,7 +90,7 @@ export interface GatewayInternalDoorApi {
     input: GatewayInternalResolveKeyRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalResolveKeyAnswers>>;
   answerInternalCodexRefresh(
-    input: GatewayInternalRawRequest,
+    input: GatewayInternalCodexRefreshRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalCodexRefreshAnswers>>;
   answerInternalConfig(
     input: GatewayInternalConfigRequest,
@@ -94,6 +116,9 @@ export interface GatewayInternalDoorApi {
   answerInternalReportRealtimeUsage(
     input: GatewayInternalSessionRequest,
   ): Promise<RestDeclaredResult<typeof gatewayInternalReportUsageAnswers>>;
+  answerInternalModelsCall(
+    input: GatewayInternalModelsRequest,
+  ): Promise<RestDeclaredResult<typeof gatewayInternalModelsAnswers>>;
 }
 
 export const GatewayInternalDoorApi = moduleApi<GatewayInternalDoorApi>()("gateway");
@@ -128,7 +153,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   // §4.1 — resolve a raw virtual key to a signed JWT and its current revision.
   .post("/api/internal/gateway/resolve-key", "gatewayInternalResolveKey")
   .keepsRecords()
-  .withoutAudit("read sent as a POST")
+  .withoutAudit("read sent as a POST, once per key the gateway has not cached; logged per call")
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
@@ -141,13 +166,19 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
 
   .post("/api/internal/gateway/codex/refresh", "gatewayInternalCodexRefresh")
   .keepsRecords()
-  .withoutAudit("internal gateway token refresh, not a change")
+  .withAudit("gatewayInternal.codexRefresh")
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
   .responds(gatewayInternalCodexRefreshAnswers)
   .withDocs({ hide: true })
-  .handle(({ app, raw }) => app.answerInternalCodexRefresh({ raw }))
+  .withHeaders(gatewayInternalHeadersSchema)
+  .handle(({ app, raw }, headers) =>
+    app.answerInternalCodexRefresh({
+      raw,
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
+  )
 
   .get("/api/internal/gateway/config/:vk_id", "gatewayInternalConfig")
   .withParams(gatewayInternalConfigParamsSchema)
@@ -156,7 +187,11 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .withHeaders(gatewayInternalHeadersSchema)
   .handle(({ app, input }, headers) =>
-    app.answerInternalConfig({ vkId: input.vk_id, ifNoneMatch: headers["if-none-match"] }),
+    app.answerInternalConfig({
+      vkId: input.vk_id,
+      ifNoneMatch: headers["if-none-match"],
+      sealingKeys: headers["x-langwatch-gateway-sealing-keys"],
+    }),
   )
 
   .get("/api/internal/gateway/changes", "gatewayInternalChanges")
@@ -168,7 +203,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
 
   .post("/api/internal/gateway/guardrail/check", "gatewayInternalGuardrailCheck")
   .keepsRecords()
-  .withoutAudit("read sent as a POST")
+  .withoutAudit("read sent as a POST, once per model request; logged per call")
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
@@ -185,7 +220,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
 
   .post("/api/internal/gateway/spend-commands", "gatewayInternalSpendCommands")
   .keepsRecords()
-  .withoutAudit("ingestion")
+  .withAudit("gatewayInternal.spendCommands")
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
@@ -196,7 +231,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   // ── realtime voice sessions (ADR-097) ─────────────────────────────────
   .post("/api/internal/gateway/realtime-sessions", "gatewayInternalReserveRealtimeSession")
   .keepsRecords()
-  .withoutAudit("ingestion")
+  .withAudit("gatewayInternal.reserveRealtimeSession")
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
   .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
@@ -209,7 +244,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
     "gatewayInternalPatchRealtimeSession",
   )
   .keepsRecords()
-  .withoutAudit("ingestion")
+  .withAudit("gatewayInternal.patchRealtimeSession")
   .withParams(gatewayInternalSessionParamsSchema)
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
@@ -225,7 +260,7 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
     "gatewayInternalReportRealtimeSessionUsage",
   )
   .keepsRecords()
-  .withoutAudit("ingestion")
+  .withAudit("gatewayInternal.reportRealtimeUsage")
   .withParams(gatewayInternalSessionParamsSchema)
   .withRawBody("text", { mediaType: PRODUCES_JSON })
   .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
@@ -234,6 +269,22 @@ export const gatewayInternalRest = defineRestRouter(GatewayInternalDoorApi)
   .withDocs({ hide: true })
   .handle(({ app, input, raw }) =>
     app.answerInternalReportRealtimeUsage({ sessionId: input.session_id, raw }),
+  )
+
+  // A LangWatch models call (System One, PII): the caller the gateway resolved, signed.
+  .post("/api/internal/gateway/models/:operation", "gatewayInternalModelsCall")
+  .keepsRecords()
+  .withoutAudit("run, not a change")
+  .spends()
+  .withParams(gatewayInternalModelsParamsSchema)
+  .withRawBody("text", { mediaType: PRODUCES_JSON })
+  .withBodyLimit({ maxBytes: BODY_LIMIT_JSON_BYTES })
+  .withAccess(anyAuthenticated({ reason: GATEWAY_INTERNAL_GATE }))
+  .withSignedTenant(signedModelsCallTenant)
+  .responds(gatewayInternalModelsAnswers)
+  .withDocs({ hide: true })
+  .handle(({ app, input, raw }) =>
+    app.answerInternalModelsCall({ operation: input.operation, raw }),
   )
 
   // §9 — startup bootstrap: a paginated stream of non-revoked virtual-key JWTs

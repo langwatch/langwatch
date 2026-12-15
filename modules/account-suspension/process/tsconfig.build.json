@@ -63,6 +63,9 @@
       "path": "../../automation/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/authorization/tsconfig.build.json"
+    },
+    {
       "path": "../../auth/contract/tsconfig.build.json"
     },
     {

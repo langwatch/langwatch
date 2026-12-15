@@ -1,7 +1,7 @@
 /** Spec: specs/upgrade/projection-replay-step.feature. */
 import type * as Observability from "@langwatch/observability";
 import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Event } from "../../domain/types.ts";
 import type { FoldProjectionDefinition } from "../../projections/foldProjection.types.ts";
@@ -14,7 +14,12 @@ import {
   unionReplayTenants,
 } from "../projectionLaneReplay.ts";
 import { IDLE_REPLAY_CLAIMS_INDEX } from "../replayClaimsIndex.ts";
-import { CUTOFF_KEY_PREFIX, REPLAY_CURSOR_SKEW_MARGIN_MS } from "../replayConstants.ts";
+import {
+  CUTOFF_KEY_PREFIX,
+  REPLAY_CURSOR_SKEW_MARGIN_MS,
+  REPLAY_LEASE_RENEW_MS,
+  REPLAY_LEASE_TTL_SECONDS,
+} from "../replayConstants.ts";
 import {
   AGGREGATE_PAGE,
   MAX_UNFINISHED_PAGED_ATTEMPTS,
@@ -335,7 +340,10 @@ function setUpTwoTenants({
   return { redis, readModel, stamped, log, replayer, tenantsDone, onTenantComplete };
 }
 
-function setUp({ mapAppendFailure }: { mapAppendFailure?: () => Error } = {}) {
+function setUp({
+  mapAppendFailure,
+  retention,
+}: { mapAppendFailure?: () => Error; retention?: RetentionPolicyResolver } = {}) {
   const store = memoryRedisStore();
   const hdel = async (key: unknown, ...fields: unknown[]) => {
     const hash = store.hashes.get(String(key));
@@ -359,7 +367,7 @@ function setUp({ mapAppendFailure }: { mapAppendFailure?: () => Error } = {}) {
   );
   const projections: ReplayProjections = {
     projections: [
-      foldLane({ name: LANE, pauseKey: PAUSE_KEY, readModel, writes }),
+      foldLane({ name: LANE, pauseKey: PAUSE_KEY, readModel, writes, retention }),
       foldLane({
         name: "otherLane",
         pauseKey: "global/projection/otherLane",
@@ -488,6 +496,110 @@ describe("projectionLaneReplayer", () => {
         totalEvents: 3,
       });
       expect(Date.parse(result.replayedThrough)).toBeGreaterThan(BASE_MS);
+    });
+  });
+
+  describe("given a replay of the lane runs", () => {
+    const LEASE_PREFIX = `projection-replay:live:${LANE}:`;
+    const leaseIn = (store: ReturnType<typeof memoryRedisStore>) =>
+      [...store.strings.keys()].find((key) => key.startsWith(LEASE_PREFIX));
+
+    /** Runs `during` once, while the replay streams its batch, between its marks and its writes. */
+    function whileStreaming({ log, during }: { log: SeededLog; during: () => Promise<void> }) {
+      const stream = log.streamEventsForAggregates.bind(log);
+      log.streamEventsForAggregates = async (input) => {
+        await during();
+        return stream(input);
+      };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A killed replay stops holding live folds back once its lease lapses" */
+    it("holds a short-lived lease of its own while it runs and drops it at the end", async () => {
+      const { store, log, replayer } = setUp();
+      let heldTtlMs: number | undefined;
+      whileStreaming({
+        log,
+        during: async () => void (heldTtlMs = store.expiries.get(leaseIn(store) ?? "")),
+      });
+
+      await replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false });
+
+      expect(heldTtlMs).toBe(REPLAY_LEASE_TTL_SECONDS * 1000);
+      expect(leaseIn(store)).toBeUndefined();
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("stops before writing once its lease lapsed, and clears the batch's markers", async () => {
+      const { store, log, readModel, replayer } = setUp();
+      whileStreaming({ log, during: async () => void store.strings.delete(leaseIn(store)!) });
+
+      await expect(
+        replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false }),
+      ).rejects.toThrow("lease lapsed");
+
+      expect(readModel.size).toBe(0);
+      expect(store.hashes.get(`${CUTOFF_KEY_PREFIX}${LANE}`)?.size ?? 0).toBe(0);
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("stops before the store call when the lease lapses while the write resolves retention", async () => {
+      let lapse = () => {};
+      const { store, readModel, replayer } = setUp({
+        retention: { resolve: async () => (lapse(), { days: 30 }) },
+      });
+      lapse = () => void store.strings.delete(leaseIn(store)!);
+
+      await expect(
+        replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false }),
+      ).rejects.toThrow("lease lapsed");
+      expect(readModel.size).toBe(0);
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("still refuses to write when a lease that lapsed is set again before the write", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { store, log, readModel, replayer } = setUp();
+      whileStreaming({
+        log,
+        during: async () => {
+          const lease = leaseIn(store)!;
+          store.strings.delete(lease);
+          await vi.advanceTimersByTimeAsync(REPLAY_LEASE_RENEW_MS);
+          store.strings.set(lease, "1");
+        },
+      });
+
+      await expect(
+        replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false }),
+      ).rejects.toThrow("lease lapsed");
+      expect(readModel.size).toBe(0);
+    });
+
+    /** @scenario "A replay whose lease lapsed never starts another write" */
+    it("renews its lease in the background while a long read runs, then writes", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const { store, log, readModel, replayer } = setUp();
+      const ttls: number[] = [];
+      whileStreaming({
+        log,
+        during: async () => {
+          const lease = leaseIn(store)!;
+          for (let tick = 0; tick < 3; tick++) {
+            store.expiries.delete(lease);
+            await vi.advanceTimersByTimeAsync(REPLAY_LEASE_RENEW_MS);
+            ttls.push(store.expiries.get(lease) ?? 0);
+          }
+        },
+      });
+
+      await replayer.replayLane({ lane: LANE, since: FROM_START, dryRun: false });
+
+      expect(ttls).toEqual([1, 2, 3].map(() => REPLAY_LEASE_TTL_SECONDS * 1000));
+      expect(Object.fromEntries(readModel)).toEqual({ "directory-a": 2, "directory-b": 1 });
     });
   });
 

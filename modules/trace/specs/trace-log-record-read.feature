@@ -48,6 +48,24 @@ Feature: Trace reads trace-correlated log records from log's tables
     When a caller reads the logs of both traces at once
     Then each trace answers only the records inside its own window
 
+  @integration
+  Scenario: The logs of an archived or deleted trace are not read from either table
+    Given a kept, an archived, a restored and a deleted trace with records in both log tables
+    When a caller reads their logs, one trace at a time and as a batch
+    Then only the kept and the restored trace's records are answered
+
+  @integration
+  Scenario: A log correlated to a kept trace but sent under an archived one is not read
+    Given a log record correlated to a kept trace whose own trace id names an archived one
+    When a caller reads the kept trace's logs
+    Then that record is left out
+
+  @unit
+  Scenario: The log anti-join tests both columns that name a log's trace
+    Given the predicate every read of log_records writes
+    When it is rendered for one project
+    Then it leaves out a log whose correlated or own trace id is removed
+
   @unit
   Scenario: A batch of coding-agent traces joins each trace to its own logs
     Given two coding-agent traces holding different log rows

@@ -3,8 +3,10 @@
  * Spec: specs/langy/langy-navigation-persistence.feature, specs/langy/langy-mount-scope.feature
  *       specs/langy/langy-worker-prewarm.feature
  */
+import { COMPANION_DIALOG_MIN_ROOM_PX, Dialog } from "@langwatch/design-system/dialog";
 import { useDrawerEndInset } from "@langwatch/design-system/drawer";
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
@@ -240,6 +242,7 @@ beforeEach(() => {
   gate.isDemoProject = false;
   drawerState.current = null;
   drawerState.inPlace = false;
+  window.innerWidth = 1_024;
   // The store is a module singleton — start every test closed and uncounted.
   useLangyStore.setState({
     isOpen: false,
@@ -298,10 +301,20 @@ describe("ProjectLangyLayout", () => {
 
   describe("given Langy is open in one project", () => {
     /** @scenario "Switching projects resets Langy" */
-    it("remounts the Langy tree when the ambient project changes", async () => {
+    it("remounts the Langy tree and opens afresh when the ambient project changes", async () => {
       const router = renderAt("/demo/traces");
       await openLangy();
       expect(drawer()?.getAttribute("data-open")).toBe("true");
+      // A chat in "demo" with an answer still on its way; sending settles the opening rule.
+      act(() => {
+        useLangyStore.getState().selectConversation("demo-chat");
+        useLangyStore.getState().beginSend();
+      });
+      expect(useLangyStore.getState()).toMatchObject({
+        activeConversationId: "demo-chat",
+        turnPhase: "active",
+        awaitingOpeningChoice: false,
+      });
       const mountsBefore = sidecarMounts.count;
 
       // The reset boundary is the AMBIENT project (what the host resolves),
@@ -315,6 +328,12 @@ describe("ProjectLangyLayout", () => {
       // remounted — the trigger for the panel's per-project reset, which
       // clears the conversation so nothing from "demo" carries into "acme".
       expect(sidecarMounts.count).toBeGreaterThan(mountsBefore);
+      const state = useLangyStore.getState();
+      // Opens as any arrival does: the opening rule may choose again.
+      expect(state.awaitingOpeningChoice).toBe(true);
+      expect(state.activeConversationId).toBeNull();
+      expect(state.historyLoadConversationId).toBeNull();
+      expect(state.turnPhase).toBe("idle");
     });
 
     /** @scenario "Langy travels into settings and back" */
@@ -511,6 +530,130 @@ describe("ProjectLangyLayout", () => {
         useLangyStore.getState().closePanel();
       });
       expect(screen.getByTestId("drawer-end-inset").textContent).toBe("0");
+    });
+
+    /** @scenario "A companion dialog beside a widened dock clears the live width" */
+    it("yields the widened dock to a companion dialog without the app shell", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 480 });
+      });
+      // A drawer would drop the panel to its default width, so without a dialog it stays 392 + 20.
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("412");
+
+      const companion = renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("500");
+
+      companion.unmount();
+      expect(screen.getByTestId("drawer-end-inset").textContent).toBe("412");
+    });
+
+    /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+    it("caps the yield at the widest dock so a companion dialog keeps its room", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      // Far past the edge: the dock clamps to the widest it allows, the viewport less 24px.
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 5_000 });
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(window.innerWidth - 24);
+
+      renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
+      expect(window.innerWidth - inset).toBeGreaterThanOrEqual(COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(inset).toBe(window.innerWidth - COMPANION_DIALOG_MIN_ROOM_PX);
+      // The panel lifts above the dialog, so the dock narrows to start where the room ends.
+      expect(useLangyStore.getState().dockWidthPx).toBeLessThanOrEqual(inset);
+    });
+
+    /** @scenario "A companion dialog beside the widest dock keeps its minimum room" */
+    it("narrows a widened dock beside a companion dialog and restores it on close", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      window.innerWidth = 1_280;
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      act(() => {
+        useLangyStore.getState().setPanelWidth({ placement: "sidebar", width: 1_053 });
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(1_053);
+
+      const companion = renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const dockWidthPx = useLangyStore.getState().dockWidthPx;
+      const inset = Number(screen.getByTestId("drawer-end-inset").textContent);
+      expect(dockWidthPx).toBe(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(inset).toBe(1_280 - COMPANION_DIALOG_MIN_ROOM_PX);
+      expect(getComputedStyle(dockWrapper() as HTMLElement).paddingRight).toBe(`${dockWidthPx}px`);
+
+      companion.unmount();
+      expect(useLangyStore.getState().dockWidthPx).toBe(1_053);
+      expect(useLangyStore.getState().panelWidths).toEqual({ sidebar: 1_053 });
+    });
+
+    /** @scenario "A companion dialog on a window under 800px sits beside the dock at its minimum" */
+    it("sets a companion dialog beside the dock held at its minimum on a narrow window", async () => {
+      function InsetProbe() {
+        return <output data-testid="drawer-end-inset">{useDrawerEndInset()}</output>;
+      }
+      window.innerWidth = 800;
+      render(<InsetProbe />);
+      renderAt("/demo/traces");
+      act(() => {
+        useLangyStore.setState({ panelMode: "sidebar" });
+      });
+      await openLangy();
+      expect(useLangyStore.getState().dockWidthPx).toBe(392);
+
+      renderWithDesignSystem(
+        <Dialog open companion onClose={() => undefined} title="Traffic">
+          chart
+        </Dialog>,
+      );
+      const inset = () => Number(screen.getByTestId("drawer-end-inset").textContent);
+      // At 800px the 320px dock and the dialog's 480px room fit exactly, side by side.
+      expect(useLangyStore.getState().dockWidthPx).toBe(320);
+      expect(inset()).toBe(320);
+
+      // Narrower, the dock holds at its minimum and the dialog takes what is left beside it.
+      act(() => {
+        window.innerWidth = 700;
+        window.dispatchEvent(new Event("resize"));
+      });
+      expect(useLangyStore.getState().dockWidthPx).toBe(320);
+      expect(inset()).toBe(320);
+      expect(getComputedStyle(dockWrapper() as HTMLElement).paddingRight).toBe("320px");
     });
 
     /** @scenario "Dragging the free edge resizes the panel" */

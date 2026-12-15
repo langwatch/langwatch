@@ -234,6 +234,7 @@ describe("given a service key with all permissions", () => {
           "governance": "write",
           "langy": "write",
           "members": "read",
+          "models": "write",
           "organization": "write",
           "playground": "write",
           "project": "write",

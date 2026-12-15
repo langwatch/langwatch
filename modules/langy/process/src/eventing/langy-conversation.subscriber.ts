@@ -18,6 +18,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { langyDispatchIntentOf } from "../rules/langy-worker-runtime.rules.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 
 const livenessLogger = createLogger("langwatch:langy:agent-turn-liveness-subscriber");
@@ -112,6 +113,8 @@ interface LangyConversationFreshnessRecord {
   cursor: ProjectionCursor;
   ownerUserId: string;
   isShared: boolean;
+  /** `team` or `private`: a team update reaches the team, asked live by each watch (ADR-232). */
+  visibility: string;
 }
 interface LangyConversationFreshnessReader {
   /** Throws `langy_conversation_not_found` until the conversation is folded. */
@@ -294,7 +297,7 @@ async function redriveTurn({
     .appendStatus({ conversationId, turnId, status: "Reconnecting to the agent…" })
     .catch(() => undefined);
   await deps.worker.dispatch({
-    intent: dispatchIntentOf({
+    intent: langyDispatchIntentOf({
       resumable: Boolean(handoff.resumeToken),
       hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
     }),
@@ -344,6 +347,7 @@ export function createLangyConversationUpdateBroadcastSubscriber(
             cursor: record.cursor,
             ownerUserId: record.ownerUserId,
             isShared: record.isShared,
+            visibility: record.visibility,
           }),
           "langy_conversation_updated",
         );
@@ -391,17 +395,6 @@ export function createLangyTurnAdmissionLifecycleSubscriber(deps: {
       });
     },
   };
-}
-
-function dispatchIntentOf({
-  resumable,
-  hasApiKey,
-}: {
-  resumable: boolean;
-  hasApiKey: boolean;
-}): "create" | "revive" | "continue" {
-  if (resumable) return "revive";
-  return hasApiKey ? "create" : "continue";
 }
 
 /** The folded conversation once it has reached `event`; until then the delivery retries. */

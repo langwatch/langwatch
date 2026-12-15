@@ -1,17 +1,20 @@
-import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { ProcessManagerApplier } from "@langwatch/eventing";
 import { z } from "zod";
 
 import type { GatewaySpendDebitService } from "../features/spend/services/gateway-spend-debit.service.ts";
 import {
+  attributionOfOutcome,
+  type DebitAttribution,
+  debitOfOutcome,
+  hasAttribution,
+  isDebitedOutcome,
+  type SpendOutcome,
+} from "../rules/gateway-debit.rules.ts";
+import {
   type WriteGatewayDebitsPayload,
   writeGatewayDebitsSchema,
 } from "./gateway-debit.intent.ts";
-import type {
-  AdmitSpendCommandData,
-  ConfirmSpendCommandData,
-  FailSpendCommandData,
-} from "./gateway-spend-commands.process.ts";
+import type { AdmitSpendCommandData } from "./gateway-spend-commands.process.ts";
 import {
   gatewaySpendAdmittedEventSchema,
   gatewaySpendConfirmedEventSchema,
@@ -32,16 +35,6 @@ export const gatewayDebitsStateSchema = z.object({
   pendingOutcome: writeGatewayDebitsSchema.nullable(),
 });
 type GatewayDebitsState = z.infer<typeof gatewayDebitsStateSchema>;
-
-/** Who a debit is charged to, from the outcome itself or the admission remembered. */
-type DebitAttribution = Pick<
-  AdmitSpendCommandData,
-  "organization_id" | "team_id" | "virtual_key_id" | "principal_user_id" | "end_user_id"
->;
-
-type SpendOutcome =
-  | { status: "confirmed"; data: ConfirmSpendCommandData }
-  | { status: "failed"; data: FailSpendCommandData };
 
 type OutcomeContext<Intent> = {
   projectId: string;
@@ -97,12 +90,6 @@ export class GatewayDebitProcess {
         });
   }
 
-  /** Rejections admit and fail at zero; an unpriced model still burned real quantities. */
-  private movedNothing(outcome: SpendOutcome): boolean {
-    if (outcome.data.cost_nano_usd !== 0) return false;
-    return Object.values(outcome.data.usage).every((quantity) => quantity === 0);
-  }
-
   private attributionFromState(state: GatewayDebitsState): DebitAttribution {
     return {
       organization_id: state.organizationId,
@@ -110,40 +97,6 @@ export class GatewayDebitProcess {
       virtual_key_id: state.virtualKeyId,
       principal_user_id: state.principalUserId,
       end_user_id: state.endUserId,
-    };
-  }
-
-  /** An older gateway build sends outcomes without attribution; the organization tells. */
-  private attributionFromOutcome(data: SpendOutcome["data"]): DebitAttribution | null {
-    if (!data.organization_id) return null;
-    return {
-      organization_id: data.organization_id,
-      team_id: data.team_id,
-      virtual_key_id: data.virtual_key_id,
-      principal_user_id: data.principal_user_id,
-      end_user_id: data.end_user_id,
-    };
-  }
-
-  private payload(
-    attribution: DebitAttribution,
-    projectId: string,
-    outcome: SpendOutcome,
-  ): WriteGatewayDebitsPayload {
-    const { data } = outcome;
-    return {
-      gateway_request_id: data.gateway_request_id,
-      project_id: projectId,
-      ...attribution,
-      model: data.model,
-      model_provider_id: data.model_provider_id,
-      usage: data.usage,
-      cost_nano_usd: data.cost_nano_usd,
-      rate_version: data.rate_version,
-      status: outcome.status,
-      error_type: outcome.status === "failed" ? outcome.data.error.type : "",
-      duration_ms: data.duration_ms,
-      occurred_at: data.occurred_at,
     };
   }
 
@@ -184,20 +137,26 @@ export class GatewayDebitProcess {
     context: OutcomeContext<Intent>,
     outcome: SpendOutcome,
   ): { state: GatewayDebitsState; intents?: Intent[] } {
-    if (this.movedNothing(outcome)) return { state };
-    // A spent AI budget must never turn redaction off (ADR-201 decision 8).
-    if (outcome.data.request_type === PII_REDACTION_REQUEST_TYPE) return { state };
+    if (!isDebitedOutcome(outcome)) return { state };
+    const { projectId } = context;
     const key = `debits:${outcome.status}`;
-    const stated = this.attributionFromOutcome(outcome.data);
-    if (stated) {
+    if (hasAttribution(outcome)) {
       return {
         state,
         intents: [
-          context.intent("writeDebits", key, this.payload(stated, context.projectId, outcome)),
+          context.intent(
+            "writeDebits",
+            key,
+            debitOfOutcome({ attribution: attributionOfOutcome(outcome), projectId, outcome }),
+          ),
         ],
       };
     }
-    const payload = this.payload(this.attributionFromState(state), context.projectId, outcome);
+    const payload = debitOfOutcome({
+      attribution: this.attributionFromState(state),
+      projectId,
+      outcome,
+    });
     return state.admitted
       ? { state, intents: [context.intent("writeDebits", key, payload)] }
       : { state: { ...state, pendingOutcome: payload } };

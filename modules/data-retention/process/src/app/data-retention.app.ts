@@ -36,6 +36,10 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
 import {
+  buildDataRetentionFactsPipeline,
+  type DataRetentionFactsPipeline,
+} from "../eventing/data-retention-facts.pipeline.ts";
+import {
   buildDataRetentionSeatPolicyPipeline,
   type DataRetentionSeatPolicyPipeline,
 } from "../eventing/data-retention-seat-policy.pipeline.ts";
@@ -61,6 +65,7 @@ import {
   type RetentionActor,
 } from "../services/data-retention-policy.service.ts";
 import { DataRetentionSnapshotService } from "../services/data-retention-snapshot.service.ts";
+import { DataRetentionTraceErasureService } from "../services/data-retention-trace-erasure.service.ts";
 import { DataRetentionService } from "../services/data-retention.service.ts";
 import { OrganizationStorageEstimateService } from "../services/organization-storage-estimate.service.ts";
 import { RetentionDriftCheckService } from "../services/retention-drift-check.service.ts";
@@ -164,6 +169,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   readonly #applyStatus: RetentionApplyStatusRepository;
   readonly #driftCheck: RetentionDriftCheckService;
   readonly #driftRequests: RetentionDriftRequestService;
+  readonly #traceErasure: DataRetentionTraceErasureService;
 
   private constructor(services: {
     retention: DataRetentionService;
@@ -180,6 +186,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     applyStatus: RetentionApplyStatusRepository;
     driftCheck: RetentionDriftCheckService;
     driftRequests: RetentionDriftRequestService;
+    traceErasure: DataRetentionTraceErasureService;
   }) {
     this.#retention = services.retention;
     this.#storedRetention = services.storedRetention;
@@ -195,6 +202,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     this.#applyStatus = services.applyStatus;
     this.#driftCheck = services.driftCheck;
     this.#driftRequests = services.driftRequests;
+    this.#traceErasure = services.traceErasure;
   }
 
   static create({ repositories, dependencies, config }: DataRetentionSetup): DataRetentionModule {
@@ -274,6 +282,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
         directory: repositories.directory,
       }),
       driftRequests: RetentionDriftRequestService.create({ policies: repositories.policies }),
+      traceErasure: DataRetentionTraceErasureService.create({ pins: repositories.pins }),
     });
   }
 
@@ -360,9 +369,22 @@ export class DataRetentionModule implements DataRetentionApiContract {
       : this.#storageRequests.requestAll();
   }
 
+  /** The `data_retention_facts` pipeline, with this owner's part of a GDPR erasure (ADR-217). */
+  factsPipeline(): DataRetentionFactsPipeline {
+    return buildDataRetentionFactsPipeline({
+      eraseMarkedTraces: (delivery) => this.#traceErasure.eraseMarkedTraces(delivery),
+    });
+  }
+
   /** Binds `data_retention_facts`' senders once the pipeline registers in this process. */
   connectFacts(senders: DataRetentionFactSenders): void {
     this.#storedRetention.connectFacts(senders);
+    if (senders.recordTraceRowsErased && senders.recordTraceRowsEraseFailed) {
+      this.#traceErasure.connect({
+        erased: senders.recordTraceRowsErased,
+        failed: senders.recordTraceRowsEraseFailed,
+      });
+    }
   }
 
   getResolvedForProject(input: { projectId: string }): Promise<ResolvedRetention> {

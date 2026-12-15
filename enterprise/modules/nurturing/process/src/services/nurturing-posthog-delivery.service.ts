@@ -7,12 +7,16 @@ import {
   fireGuidedOnboardingPostHog,
   fireOnboardingVariantAssignedPostHog,
 } from "../rules/nurturing-guided-onboarding-service.rules.ts";
+import { fireOnlineEvaluationCappedPostHog } from "../rules/nurturing-online-evaluation-capped.rules.ts";
 import {
   activationTrackInput,
   evaluationsCompletedEvent,
 } from "../rules/nurturing-posthog-activation.rules.ts";
 import { fireScenarioRunCapPostHog } from "../rules/nurturing-scenario-run-cap.rules.ts";
-import { fireOrganizationCreated } from "../rules/nurturing-signup-identification-service.rules.ts";
+import {
+  fireOrganizationCreated,
+  websiteVisitAlias,
+} from "../rules/nurturing-signup-identification-service.rules.ts";
 import { fireSubscriptionStarted } from "../rules/nurturing-subscription-sync-service.rules.ts";
 import { isoOf } from "../rules/nurturing-time.rules.ts";
 
@@ -71,6 +75,7 @@ export class NurturingPostHogDeliveryService {
           properties: { created_at: isoOf(signal.occurredAt) },
         });
       case "signed_up":
+        websiteVisitAlias(signal).forEach((alias) => posthog.alias(alias));
         return posthog.track(fireOrganizationCreated(signal));
       case "team_member_invited":
         return track({
@@ -85,6 +90,8 @@ export class NurturingPostHogDeliveryService {
       case "scenario_runs_threshold_reached":
       case "scenario_run_grace_ended":
         return fireScenarioRunCapPostHog(signal).forEach((event) => posthog.track(event));
+      case "online_evaluation_capped":
+        return fireOnlineEvaluationCappedPostHog(signal).forEach((event) => posthog.track(event));
       default:
         return;
     }

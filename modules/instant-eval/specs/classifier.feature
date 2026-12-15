@@ -213,6 +213,13 @@ Feature: The Instant Evals classifier interface — one judged question, priced 
     Then each held-back turn spends one of its attempts again
 
   @unit
+  Scenario: Sends that do not count toward the breaker never stop sends
+    Given a classifier answering 500 to every send
+    When a caller with its own short deadline, such as the sign-up screening, has seen more than sixteen sends in a row fail
+    Then every later text from any caller is still sent
+    And while the breaker is open for other reasons, that caller's texts are held back like any other
+
+  @unit
   Scenario: Rate limits and permanent refusals never stop sends
     Given a classifier answering 429, 529 or 401 to every send
     When more than sixteen sends in a row have been refused

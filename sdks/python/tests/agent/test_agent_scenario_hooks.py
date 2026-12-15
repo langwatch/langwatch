@@ -314,6 +314,29 @@ def test_setup_receives_the_run_and_its_parameters():
     }
 
 
+# @scenario "A connected agent reads object values from params"
+def test_setup_reads_object_and_list_values_from_params():
+    agent = shop_assistant()
+    seen: dict[str, Any] = {}
+    customers = [{"name": "Anna"}]
+    project: dict[str, Any] = {}
+
+    @agent.scenario.setup
+    def setup(
+        run,
+        customers: list[dict[str, Any]],
+        project: dict[str, Any] | None = None,
+        loyalty_tier: str = "none",
+    ):
+        seen.update(customers=customers, project=project, loyalty_tier=loyalty_tier)
+
+    params = {"customers": customers, "project": project, "loyalty_tier": "gold"}
+    answer(agent, call_frame(kind="setup", params=params))
+
+    assert seen == {"customers": customers, "project": project, "loyalty_tier": "gold"}
+
+
+
 # @scenario "Setup's return value is sent back as the state"
 def test_setup_return_is_sent_as_the_state():
     agent = shop_assistant()

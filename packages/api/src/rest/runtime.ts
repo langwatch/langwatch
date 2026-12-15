@@ -28,6 +28,7 @@ import {
   type HandlerCredential,
 } from "../access-policy.ts";
 import {
+  assertAccountGates,
   assertRouteScopePermission,
   assertSecondFactor,
   chosenPermission,
@@ -56,7 +57,12 @@ import {
   SurfaceUnverifiedError,
   UnsupportedMediaTypeError,
 } from "../errors.ts";
-import type { RestAuditSink, RestCaller, RestIdentity } from "../hosting/api-door.ts";
+import type {
+  RestAuditSink,
+  RestCaller,
+  RestIdentity,
+  RestResolvedInternalCredential,
+} from "../hosting/api-door.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
 import { ClientAddress } from "../policy/client-address.ts";
@@ -1641,6 +1647,14 @@ function handlerMiddleware<Api>({
       const authorize = ports.authorization.forRequest(context.req.raw);
 
       await assertRouteSecondFactor({ caller, actor: decision.actor, scope: resolved, authorize });
+      // ADR-220 then ADR-223, one call; a `sendsToUrl` mark whose input was never read gates.
+      await assertAccountGates({
+        actor: caller.actor,
+        scopes: [resolved, caller.scope, signedTenantOf({ route, caller, context })],
+        marks: route,
+        input,
+        authorize,
+      });
 
       if (!planFirst(route)) {
         await checkEntitlement({ route, ports, scope: resolved, input, family });
@@ -1838,6 +1852,7 @@ async function servedAnswer<Api>({
       route,
       ports,
       actor,
+      internal: caller.internal,
       credential,
       scope: resolved,
       context,
@@ -1921,6 +1936,25 @@ async function refuseAggregateWrite({
 }
 
 /**
+ * The tenant a deployment secret's verified body names, for a route that reads one; null for every
+ * other caller, which is judged by itself. The door verified these bytes (ADR-220 decision 11).
+ */
+function signedTenantOf({
+  route,
+  caller,
+  context,
+}: {
+  route: RestTransportRoute<unknown>;
+  caller: RestCaller;
+  context: Context;
+}): AuthzDeclaredScopeId | null {
+  if (!route.signedTenant || caller.internal === undefined || caller.actor !== null) return null;
+  const raw: unknown = context.get(ROUTE_RAW_BODY);
+
+  return typeof raw === "string" ? route.signedTenant(raw) : null;
+}
+
+/**
  * The trail a route declared. Written from the actor, path parameters, and answer id;
  * refusals write the same row with the handled error's code. Routes with no declared
  * action run untouched; this function is the only place that decides whether a row is written.
@@ -1929,6 +1963,7 @@ async function auditing<TResult>({
   route,
   ports,
   actor,
+  internal,
   credential,
   scope,
   context,
@@ -1937,6 +1972,7 @@ async function auditing<TResult>({
   route: RestTransportRoute<unknown>;
   ports: RestRuntimeMembers;
   actor: Actor | null;
+  internal: RestResolvedInternalCredential | undefined;
   credential: RestDoorCredential;
   scope: AuthzDeclaredScopeId | null;
   context: Context;
@@ -1948,7 +1984,10 @@ async function auditing<TResult>({
 
   const sink = requireAudit(ports);
   const params = auditParams({ route, context });
-  const caller = auditCaller({ actor, credential, request: context.req.raw });
+  const caller = {
+    ...auditCaller({ actor, credential, request: context.req.raw }),
+    ...(internal ? { internal } : {}),
+  };
 
   try {
     const result = await run();

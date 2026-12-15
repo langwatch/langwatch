@@ -1,6 +1,8 @@
+import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { z } from "zod";
 
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
@@ -22,6 +24,16 @@ const pageRowsSchema = z.array(
     TopicId: z.string().nullable(),
     SubTopicId: z.string().nullable(),
     OccurredAtMs: z.string(),
+  }),
+);
+
+const labelWeekRowsSchema = z.array(
+  z.object({
+    week: z.string(),
+    resolved: z.string(),
+    dangling: z.string(),
+    empty: z.string(),
+    unlabelled: z.string(),
   }),
 );
 
@@ -79,6 +91,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
             argMax(TopicId IS NOT NULL AND TopicId != '', UpdatedAt) AS latestAssigned
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({twelveMonthsAgo:UInt64})
           GROUP BY TenantId, TraceId
         )
@@ -142,6 +155,7 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
           SELECT TraceId
           FROM trace_summaries
           WHERE TenantId = {tenantId:String}
+            AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
             AND OccurredAt >= fromUnixTimestamp64Milli({fetchWindowStartMs:UInt64})
             AND OccurredAt < ${windowEnd}
           GROUP BY TenantId, TraceId
@@ -192,6 +206,72 @@ export class ClickHouseTraceClusteringSampleRepository extends TraceClusteringSa
       topicId: row.TopicId,
       subtopicId: row.SubTopicId,
       occurredAtMs: parseInt(row.OccurredAtMs, 10),
+    }));
+  }
+
+  async countLabelsByWeek(input: {
+    tenantId: string;
+    windowStartMs: number;
+    windowEndMs: number;
+    topicIds: readonly string[];
+    subtopicIds: readonly string[];
+  }): Promise<TraceClusteringLabelWeekRow[]> {
+    const client = await this.resolveClient(input.tenantId);
+    // argMax collapse over a tuple: a whole-range aggregate spills, and a NULL label stays NULL.
+    const result = await client.query({
+      query: `
+        SELECT
+          toString(week) AS week,
+          toString(countIf(NOT isDangling AND NOT isMarked AND isLabelled)) AS resolved,
+          toString(countIf(isDangling)) AS dangling,
+          toString(countIf(NOT isDangling AND isMarked)) AS empty,
+          toString(countIf(NOT isLabelled)) AS unlabelled
+        FROM (
+          SELECT
+            toStartOfWeek(tupleElement(__latest, 1), 1, 'UTC') AS week,
+            tupleElement(__latest, 2) AS topicId,
+            tupleElement(__latest, 3) AS subtopicId,
+            topicId IS NOT NULL OR subtopicId IS NOT NULL AS isLabelled,
+            ifNull(topicId, '-') = '' OR ifNull(subtopicId, '-') = '' AS isMarked,
+            (ifNull(topicId, '') != '' AND topicId NOT IN {topicIds:Array(String)})
+              OR (ifNull(subtopicId, '') != '' AND subtopicId NOT IN {subtopicIds:Array(String)})
+              AS isDangling
+          FROM (
+            SELECT argMax(__latest_row, __version) AS __latest
+            FROM (
+              SELECT
+                TenantId,
+                TraceId,
+                UpdatedAt AS __version,
+                tuple(OccurredAt, TopicId, SubTopicId) AS __latest_row
+              FROM trace_summaries
+              WHERE TenantId = {tenantId:String}
+                AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+                AND OccurredAt >= fromUnixTimestamp64Milli({windowStartMs:UInt64})
+                AND OccurredAt < fromUnixTimestamp64Milli({windowEndMs:UInt64})
+            )
+            GROUP BY TenantId, TraceId
+          )
+        )
+        GROUP BY week
+        ORDER BY week
+      `,
+      query_params: {
+        tenantId: input.tenantId,
+        windowStartMs: input.windowStartMs,
+        windowEndMs: input.windowEndMs,
+        topicIds: input.topicIds.length > 0 ? [...input.topicIds] : ["__none__"],
+        subtopicIds: input.subtopicIds.length > 0 ? [...input.subtopicIds] : ["__none__"],
+      },
+      format: "JSONEachRow",
+    });
+
+    return labelWeekRowsSchema.parse(await result.json()).map((row) => ({
+      weekStartMs: Date.parse(`${row.week}T00:00:00Z`),
+      resolved: parseInt(row.resolved, 10),
+      dangling: parseInt(row.dangling, 10),
+      empty: parseInt(row.empty, 10),
+      unlabelled: parseInt(row.unlabelled, 10),
     }));
   }
 }

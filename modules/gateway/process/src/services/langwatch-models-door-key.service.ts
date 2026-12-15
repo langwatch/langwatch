@@ -1,0 +1,88 @@
+/**
+ * A LangWatch API key (`sk-lw-`) resolved to its project's managed model key, which may call only
+ * the LangWatch models. Spec: specs/ai-gateway/langwatch-models-api-key-door.feature.
+ */
+import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayVirtualKeyRecord } from "@langwatch/gateway-contract";
+
+import { langwatchModelsKeyIdFor } from "../rules/gateway-config-wire.rules.ts";
+
+/** The project's managed model key: an upsert on the project's own id, so never a second. */
+export type LangwatchModelsManagedKeys = Readonly<{
+  /** `id` is the project's own, `lwm_<projectId>`. */
+  ensureForProjectInternal(input: {
+    id: string;
+    organizationId: string;
+    projectId: string;
+  }): Promise<GatewayVirtualKeyRecord>;
+}>;
+
+const LANGWATCH_MODELS_RELEASE_FLAG = "release_langwatch_models_api";
+
+/** The managed model key a presented key runs under, or the wire code it is refused with. */
+type LangwatchModelsKeyResolution =
+  | Readonly<{ ok: true; key: GatewayVirtualKeyRecord }>
+  | Readonly<{ ok: false; code: "permission_denied" | "invalid_api_key" | "project_required" }>;
+
+type LangwatchModelsKeyCollaborators = Readonly<{
+  apiKeys: Pick<ApiKeyApi, "findResolvedToken" | "findVerifiedToken">;
+  authz: Pick<AuthzApi, "hasApiKeyPermission">;
+  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
+  managedKeys: LangwatchModelsManagedKeys;
+}>;
+
+export class LangwatchModelsKeyService {
+  static create(collaborators: LangwatchModelsKeyCollaborators): LangwatchModelsKeyService {
+    return new LangwatchModelsKeyService(collaborators);
+  }
+
+  private constructor(readonly collaborators: LangwatchModelsKeyCollaborators) {}
+
+  /**
+   * Flag off or an unknown key reads as an invalid key, so nothing about the key leaks; a legacy
+   * project key, one without models:call or one reaching no single project is refused by name;
+   * otherwise the project's own key.
+   */
+  async resolve({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
+    const { apiKeys, authz, managedKeys } = this.collaborators;
+    const credential = await apiKeys.findResolvedToken({ token });
+    if (!credential) return this.unresolved({ token });
+    const { project } = credential;
+    if (!(await this.isReleased(project.organizationId))) {
+      return { ok: false, code: "invalid_api_key" };
+    }
+    if (credential.type !== "apiKey") return { ok: false, code: "permission_denied" };
+    const allowed = await authz.hasApiKeyPermission({
+      apiKeyId: credential.apiKeyId,
+      userId: credential.userId,
+      organizationId: credential.organizationId,
+      scope: { type: "project", id: project.id, teamId: project.teamId },
+      permission: "models:call",
+    });
+    if (!allowed) return { ok: false, code: "permission_denied" };
+    const key = await managedKeys.ensureForProjectInternal({
+      id: langwatchModelsKeyIdFor(project.id),
+      organizationId: project.organizationId,
+      projectId: project.id,
+    });
+    return { ok: true, key };
+  }
+
+  /** A key that verifies but resolves to no single project (team, organization or several). */
+  private async unresolved({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
+    const verified = await this.collaborators.apiKeys.findVerifiedToken({ token });
+    if (!verified || !(await this.isReleased(verified.organizationId))) {
+      return { ok: false, code: "invalid_api_key" };
+    }
+    return { ok: false, code: "project_required" };
+  }
+
+  private isReleased(organizationId: string): Promise<boolean> {
+    return this.collaborators.featureFlags.isEnabled(LANGWATCH_MODELS_RELEASE_FLAG, {
+      kind: "organization",
+      organizationId,
+    });
+  }
+}

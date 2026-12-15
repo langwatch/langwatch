@@ -106,19 +106,13 @@ class MemoryApiKeys extends ApiKeyRepository {
     this.rows.push(row);
     return Promise.resolve(row);
   }
-  activate({ id }: { id: string }): Promise<ApiKeyRow> {
+  activate({ id }: { id: string; organizationId: string }): Promise<ApiKeyRow> {
     return this.update({ id, revokedAt: null });
   }
   revokeForSuspension(): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
     return Promise.resolve([]);
   }
-  revokeExpiredByName({
-    name,
-    now,
-  }: {
-    name: string;
-    now: Instant;
-  }): Promise<{ id: string; organizationId: string; lookupId: string }[]> {
+  revokeExpiredByName({ name, now }: { name: string; now: Instant }): Promise<number> {
     const matched = this.rows.filter(
       (row) =>
         row.name === name &&
@@ -127,14 +121,7 @@ class MemoryApiKeys extends ApiKeyRepository {
         row.expiresAt.getTime() <= now.epochMilliseconds,
     );
     for (const row of matched) row.revokedAt = toDate(now);
-    return Promise.resolve(
-      matched.map(({ id, organizationId, lookupId }) => ({ id, organizationId, lookupId })),
-    );
-  }
-  findRevokedSystemKeysAfter(): Promise<
-    { id: string; organizationId: string; lookupId: string }[]
-  > {
-    return Promise.resolve([]);
+    return Promise.resolve(matched.length);
   }
   findByLookupId({ lookupId }: { lookupId: string }): Promise<ApiKeyRow | null> {
     return Promise.resolve(this.rows.find((row) => row.lookupId === lookupId) ?? null);
@@ -420,6 +407,10 @@ function dependencies(overrides: Partial<ApiKeyDependencies> = {}): ApiKeyDepend
       revokeBindingsWhere: vi.fn().mockResolvedValue(0),
       defineRole: vi.fn().mockResolvedValue(undefined),
       deleteRole: vi.fn().mockResolvedValue(undefined),
+      resolveGrantId: vi.fn<AuthzApi["resolveGrantId"]>(
+        async ({ principal, scope, resourceToken }) =>
+          `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
+      ),
     }),
     organizations: createApiFixture<OrganizationApi>({
       getTeam: vi.fn().mockResolvedValue({ id: "team-1", name: "Team" }),

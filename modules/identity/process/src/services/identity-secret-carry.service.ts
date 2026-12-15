@@ -48,8 +48,16 @@ export interface IdentitySecretCarryRepository {
     secrets: IdentityAccountSecrets;
     updatedAtMs: number;
   }): Promise<void>;
+  /** Every credential row this user holds, whether or not its account row exists. */
+  findCredentialRows(args: { userId: string }): Promise<CredentialRow[]>;
   /** Drop this user's credential rows mirroring these accounts; answers how many went. */
   deleteCredentials(args: { userId: string; accountIds: readonly string[] }): Promise<number>;
+}
+
+/** A credential row: the pinned account id it mirrors and when it was written. */
+export interface CredentialRow {
+  accountId: string;
+  createdAtMs: number;
 }
 
 interface IdentitySecretCarryOutcome {
@@ -91,6 +99,11 @@ export class IdentitySecretCarryService {
       logger.info({ userId, dropped }, "dropped credential rows whose account row is gone");
     }
     return dropped;
+  }
+
+  /** Every credential row: a young one with no `Account` row may await its identifier. */
+  findCredentialRows({ userId }: { userId: string }): Promise<CredentialRow[]> {
+    return this.reads.findCredentialRows({ userId });
   }
 
   async carryForUser({ userId }: { userId: string }): Promise<IdentitySecretCarryOutcome> {

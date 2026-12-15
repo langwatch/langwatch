@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -36,7 +37,9 @@ function buildService(
 ) {
   const resolveForEvaluator =
     overrides.resolveForEvaluator ??
-    vi.fn<EvaluatorModelEnvService["resolveForEvaluator"]>().mockResolvedValue({});
+    vi
+      .fn<EvaluatorModelEnvService["resolveForEvaluator"]>()
+      .mockResolvedValue({ env: {}, headers: {} });
   const evaluate =
     overrides.evaluate ??
     vi
@@ -81,6 +84,7 @@ function buildService(
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
     installEnvironment: {},
+    privacy: createApiFixture<DataPrivacyApi>(),
   };
 
   return { service: EvaluationExecutionService.create(deps), resolveForEvaluator, evaluate };

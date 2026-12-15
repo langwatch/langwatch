@@ -60,6 +60,14 @@ export const modelProviderConfig = Config.define((c) => ({
     VERTEXAI_LOCATION: c.env("VERTEXAI_LOCATION", blankIsUnset),
     AWS_REGION_NAME: c.env("AWS_REGION_NAME", blankIsUnset),
   },
+  /**
+   * Accept a Bedrock provider with no access key pair, which signs as this deployment's own AWS
+   * identity. Only for an install serving one organization; the AI gateway reads the same name.
+   */
+  allowAmbientBedrockCredentials: c.env(
+    "BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS",
+    z.stringbool().default(false),
+  ),
   /** Where Codex device sign-in and refresh are reached; unset or blank is OpenAI. */
   codexOAuthIssuer: c.env("CODEX_OAUTH_ISSUER", optionalVendorBase),
 }));

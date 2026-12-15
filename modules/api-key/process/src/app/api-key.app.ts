@@ -12,6 +12,7 @@ import {
   type ApiKeyTeam,
   type ApiKeyUser,
   type CreateApiKeyInput,
+  type CreateHeldApiKeyInput,
   type CreateIngestionKeyInput,
   type MintAgentSandboxKeyInput,
   type MintRunKeyInput,
@@ -92,13 +93,13 @@ import {
   type DocsPlaygroundRevocationPipeline,
 } from "../eventing/docs-playground-revocation.pipeline.ts";
 import type { ApiKeyRepositories } from "../repositories/api-key.repositories.ts";
-import type { ExpiredKeySweepInput } from "../repositories/api-key.repository.ts";
 import { AgentSandboxKeyService } from "../services/agent-sandbox-key.service.ts";
 import { ApiKeyLineageService } from "../services/api-key-lineage.service.ts";
 import { ApiKeyTokenService } from "../services/api-key-token.service.ts";
 import { ApiKeyService } from "../services/api-key.service.ts";
 import { BraidSignatureVerificationService } from "../services/braid-signature-verification.service.ts";
 import { DocsSessionKeyService } from "../services/docs-session-key.service.ts";
+import { HeldKeyMintService } from "../services/held-key-mint.service.ts";
 import { IngestionKeyMintService } from "../services/ingestion-key-mint.service.ts";
 import { LegacyApiKeyGrantService } from "../services/legacy-api-key-grant.service.ts";
 import { OrganizationProvisioningService } from "../services/organization-provisioning.service.ts";
@@ -109,6 +110,7 @@ import {
   type VisibleProjectsQuery,
 } from "../services/project-provisioning.service.ts";
 import { RunKeyMintService } from "../services/run-key-mint.service.ts";
+import { SharedKeyMintService } from "../services/shared-key-mint.service.ts";
 import { SigningKeyService } from "../services/signing-key.service.ts";
 import { StaffAccessKeyService } from "../services/staff-access-key.service.ts";
 import type { ApiKeyOrganizationsDoorApi } from "../transport/api-key-organizations.rest.ts";
@@ -241,10 +243,19 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       }),
       tokens: ApiKeyTokenService.create(pepper, previousPepper),
     });
-    const runKeys = RunKeyMintService.create({
+    const sharedKeys = SharedKeyMintService.create({
       apiKeys: service,
+      keys: setup.repositories.apiKeys,
+    });
+    const runKeys = RunKeyMintService.create({
+      sharedKeys,
       authz: authorization,
       held: setup.repositories.runKeys,
+    });
+    const heldKeys = HeldKeyMintService.create({
+      sharedKeys,
+      keys: setup.repositories.apiKeys,
+      held: setup.repositories.heldKeys,
     });
     const sandboxKeys = AgentSandboxKeyService.create({
       apiKeys: service,
@@ -302,6 +313,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
       braidSignatures,
       authorization,
       runKeys,
+      heldKeys,
       sandboxKeys,
       docsSessionKeys,
       staffAccessKeys,
@@ -317,6 +329,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     braidSignatures: BraidSignatureVerificationService;
     authorization: AuthzApi;
     runKeys: RunKeyMintService;
+    heldKeys: HeldKeyMintService;
     sandboxKeys: AgentSandboxKeyService;
     docsSessionKeys: DocsSessionKeyService;
     staffAccessKeys: StaffAccessKeyService;
@@ -329,6 +342,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
     this.#braidSignatures = deps.braidSignatures;
     this.#authorization = deps.authorization;
     this.#runKeys = deps.runKeys;
+    this.#heldKeys = deps.heldKeys;
     this.#sandboxKeys = deps.sandboxKeys;
     this.#docsSessionKeys = deps.docsSessionKeys;
     this.#staffAccessKeys = deps.staffAccessKeys;
@@ -342,6 +356,7 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   readonly #braidSignatures: BraidSignatureVerificationService;
   readonly #authorization: AuthzApi;
   readonly #runKeys: RunKeyMintService;
+  readonly #heldKeys: HeldKeyMintService;
   readonly #sandboxKeys: AgentSandboxKeyService;
   readonly #docsSessionKeys: DocsSessionKeyService;
   readonly #staffAccessKeys: StaffAccessKeyService;
@@ -356,6 +371,14 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
    */
   async create(input: CreateApiKeyInput): Promise<{ token: string; apiKey: ApiKey }> {
     return this.#service.create(input);
+  }
+  async createHeld(
+    input: CreateHeldApiKeyInput,
+  ): Promise<{ token: string; apiKeyId: string; created: boolean }> {
+    return this.#heldKeys.createHeld(input);
+  }
+  async releaseHeld(input: { organizationId: string; holdKey: string }): Promise<void> {
+    return this.#heldKeys.release(input);
   }
   async update(input: UpdateApiKeyInput): Promise<ApiKey> {
     return this.#service.update(input);
@@ -409,14 +432,6 @@ export class ApiKeyModule implements ApiKeyApi, ApiKeyProjectsDoorApi, ApiKeyOrg
   }
   revokeLegacyProjectKeys(input: RevokeLegacyProjectKeysInput): Promise<SuspensionKeysRevoked> {
     return this.#service.revokeLegacyProjectKeys(revokeLegacyProjectKeysInputSchema.parse(input));
-  }
-  /** The module's own hourly sweep, not a contract operation: revokes one name's elapsed keys. */
-  revokeExpiredByName(input: ExpiredKeySweepInput): Promise<number> {
-    return this.#service.revokeExpiredByName(input);
-  }
-  /** The same sweep's last step: what recently revoked system keys still hold is released. */
-  releaseRecentlyRevokedGrants(input: { now: Instant }): Promise<void> {
-    return this.#service.releaseRecentlyRevokedGrants(input);
   }
   /** Revokes an organisation's docs session keys once it turns the playground session off. */
   docsPlaygroundRevocationPipeline(): DocsPlaygroundRevocationPipeline {

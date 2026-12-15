@@ -981,3 +981,63 @@ func TestExecute_ACredentialedCrossOriginRedirectIsRefusedBeforeAnyLookup(t *tes
 	require.ErrorIs(t, err, httpblock.ErrCrossOriginRedirect)
 	assert.Zero(t, calls, "the redirect target is never looked up")
 }
+
+// @scenario "A workflow HTTP call to a name that does not resolve is refused like a private address"
+func TestSSRF_AnUnresolvableNameIsRefusedLikeAPrivateOneWhenLocalCallsAreBlocked(t *testing.T) {
+	logger, logs := observedLogs()
+	opts := httpblock.SSRFOptions{
+		Logger: logger,
+		Resolver: func(host string) ([]net.IP, error) {
+			if host == "internal.example.com" {
+				return []net.IP{net.ParseIP("10.0.5.3")}, nil
+			}
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		},
+	}
+
+	private := httpblock.CheckURL("http://internal.example.com/x", opts)
+	unresolvable := httpblock.CheckURL("http://nowhere.example.com/x", opts)
+	require.ErrorIs(t, private, httpblock.ErrSSRFBlocked)
+	require.ErrorIs(t, unresolvable, httpblock.ErrSSRFBlocked)
+	assert.Equal(t, private.Error(), unresolvable.Error())
+
+	_, dialErr := httpblock.SafeDialer(opts)(context.Background(), "tcp", "nowhere.example.com:80")
+	require.ErrorIs(t, dialErr, httpblock.ErrSSRFBlocked)
+	assert.Equal(t, "ssrf_blocked", dialErr.Error(), "the resolver's message never reaches the author")
+
+	reasons := map[string]bool{}
+	for _, entry := range logs.FilterMessage("ssrf_refused").All() {
+		reasons[entry.ContextMap()["reason"].(string)] = true
+	}
+	assert.True(t, reasons["unresolvable_host"], "the reason stays in the log")
+}
+
+// @scenario "A workflow HTTP call to a name that does not resolve is refused like a private address"
+func TestSSRF_AnUnresolvableNameKeepsTheResolverErrorWhenLocalCallsAreAllowed(t *testing.T) {
+	opts := httpblock.SSRFOptions{
+		AllowLocal: true,
+		Resolver: func(host string) ([]net.IP, error) {
+			return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+		},
+	}
+
+	require.NoError(t, httpblock.CheckURL("http://nowhere.example.com/x", opts))
+	_, err := httpblock.SafeDialer(opts)(context.Background(), "tcp", "nowhere.example.com:80")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, httpblock.ErrSSRFBlocked)
+	assert.Contains(t, err.Error(), "no such host")
+}
+
+// @scenario "A workflow HTTP call to a name that does not resolve is refused like a private address"
+func TestSSRF_ATransientLookupFailureIsNotCalledARefusal(t *testing.T) {
+	opts := httpblock.SSRFOptions{
+		Resolver: func(host string) ([]net.IP, error) {
+			return nil, &net.DNSError{Err: "server misbehaving", Name: host, IsTemporary: true}
+		},
+	}
+
+	require.NoError(t, httpblock.CheckURL("http://flaky.example.com/x", opts), "left to fail at the connection")
+	_, err := httpblock.SafeDialer(opts)(context.Background(), "tcp", "flaky.example.com:80")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, httpblock.ErrSSRFBlocked)
+}

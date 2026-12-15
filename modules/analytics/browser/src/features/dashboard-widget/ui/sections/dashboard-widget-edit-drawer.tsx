@@ -7,10 +7,10 @@
 import type { DashboardWidgetQuery } from "@langwatch/analytics-contract/dashboard-widget-definition";
 import { Card } from "@langwatch/design-system/card";
 import { ContentTabs } from "@langwatch/design-system/content-tabs";
-import { Drawer, setDrawerEndInset } from "@langwatch/design-system/drawer";
+import { Drawer } from "@langwatch/design-system/drawer";
 import { Box, Button } from "@langwatch/design-system/primitives";
 import { Plus } from "lucide-react";
-import { type ReactNode, useLayoutEffect, useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import type { QueryLastRun } from "../../behavior/use-dashboard-widget-executor.ts";
 import { DashboardWidgetCodeEditor } from "./dashboard-widget-code-editor.tsx";
@@ -58,25 +58,8 @@ interface DashboardWidgetEditDrawerProps<Tab extends string> {
   extraTabs?: readonly WidgetEditExtraTab<Tab>[];
   /** Shown between the preview and the tabs, such as an assistant's suggestions. */
   assist?: ReactNode;
-  /** The side it opens from; "start" leaves a panel docked on the right in view. */
-  placement?: "start" | "end";
-  /** Room kept free at the far edge, so a panel docked there sits beside the drawer. */
-  reserveEndPx?: number;
-}
-
-/** Holds room free at the right edge while open, so a panel docked there stays in view. */
-export function useReservedEndInset({
-  open,
-  reserveEndPx,
-}: {
-  open: boolean;
-  reserveEndPx?: number;
-}) {
-  useLayoutEffect(() => {
-    if (!open || reserveEndPx === void 0) return;
-    setDrawerEndInset(reserveEndPx);
-    return () => setDrawerEndInset(0);
-  }, [open, reserveEndPx]);
+  /** How the drawer moves when Langy rides beside it: "wait" for a floating card to hop out. */
+  companionMotion?: "follow" | "wait";
 }
 
 /** Why Save is off, or undefined when the draft can be saved. */
@@ -114,16 +97,14 @@ export function DashboardWidgetEditDrawer<Tab extends string = WidgetEditTab>({
   onTabChange,
   extraTabs = [],
   assist,
-  placement = "end",
-  reserveEndPx,
+  companionMotion,
 }: DashboardWidgetEditDrawerProps<Tab>) {
-  useReservedEndInset({ open, reserveEndPx });
   return (
     <Drawer
       open={open}
       onClose={onClose}
       size="xl"
-      placement={placement}
+      {...(companionMotion ? { companionMotion } : {})}
       title={name === "" ? "Widget" : name}
       titleContent={
         <EditableWidgetName name={name} id={id} onRename={onNameChange} fontSize="md" />

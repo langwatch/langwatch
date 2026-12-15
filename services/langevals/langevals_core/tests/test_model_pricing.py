@@ -111,6 +111,45 @@ class TestRegisterLangwatchModelPricing:
         assert completion == pricing["outputCostPerToken"] * 1000
 
 
+    def test_maps_long_context_tiers_to_litellm_threshold_keys(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "anthropic/claude-haiku-5-5": model(
+                    "anthropic/claude-haiku-5-5",
+                    1e-7,
+                    5e-7,
+                    tiers=[
+                        {
+                            "promptTokensAbove": 100000,
+                            "inputCostPerToken": 5e-7,
+                            "outputCostPerToken": 2.5e-6,
+                            "inputCacheReadPerToken": 5e-8,
+                        }
+                    ],
+                )
+            }
+        )
+
+        entry = cost_map["anthropic/claude-haiku-5-5"]
+        assert entry["input_cost_per_token_above_100000_tokens"] == 5e-7
+        assert entry["output_cost_per_token_above_100000_tokens"] == 2.5e-6
+        assert entry["cache_read_input_token_cost_above_100000_tokens"] == 5e-8
+
+    def test_the_app_catalog_prices_a_long_haiku_prompt_at_its_tier(self, monkeypatch):
+        monkeypatch.delenv(PRICING_DIR_ENV, raising=False)
+        assert register_langwatch_model_pricing() > 100
+
+        short, _ = cost_per_token(
+            model="anthropic/claude-haiku-5-5", prompt_tokens=100000, completion_tokens=0
+        )
+        long, _ = cost_per_token(
+            model="anthropic/claude-haiku-5-5", prompt_tokens=150000, completion_tokens=0
+        )
+
+        assert short == 100000 * 1e-7
+        assert long == 150000 * 5e-7
+
+
 class TestOfflineDefaults:
     def run(self, env):
         code = (

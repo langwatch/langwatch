@@ -8,6 +8,7 @@ import {
   fireOrganizationCreated,
   firstNameTraitOf,
   fireSignup,
+  websiteVisitAlias,
 } from "../nurturing-signup-identification-service.rules.ts";
 
 const SIGNUP = {
@@ -236,6 +237,31 @@ describe("firstNameTraitOf", () => {
       ])("decides %j yields %j", (name, expected) => {
         expect(firstNameTraitOf(name)).toEqual(expected);
       });
+    });
+  });
+});
+
+describe("websiteVisitAlias", () => {
+  const VISITOR = "019a7c2e-1b2c-7d3e-8f40-123456789abc";
+
+  describe("given a sign-up that carries the website visitor's PostHog id", () => {
+    /** @scenario A sign-up from langwatch.ai joins the visitor's website journey in PostHog */
+    it("aliases the visitor id to the user id", () => {
+      expect(
+        websiteVisitAlias({ userId: "user-1", signUpData: { websiteDistinctId: VISITOR } }),
+      ).toEqual([{ userId: "user-1", alias: VISITOR }]);
+    });
+  });
+
+  describe("given a sign-up with no usable website id", () => {
+    /** @scenario A sign-up without a website PostHog id sends no alias */
+    it.each([
+      ["no sign-up data", null],
+      ["no website id", { utmSource: "linkedin" }],
+      ["the cookieless placeholder", { websiteDistinctId: "$posthog_cookieless" }],
+      ["the user id itself", { websiteDistinctId: "user-1" }],
+    ])("sends none for %s", (_case, signUpData) => {
+      expect(websiteVisitAlias({ userId: "user-1", signUpData })).toEqual([]);
     });
   });
 });

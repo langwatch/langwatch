@@ -3,13 +3,16 @@ import { isIP } from "node:net";
 
 import { createLogger } from "@langwatch/observability";
 
-import { classify as classifyEgressAddress } from "./address.ts";
+import { classify as classifyEgressAddress, isPrivateEndpointAddress } from "./address.ts";
 import {
   BLOCKED_CLOUD_DOMAINS,
   BLOCKED_METADATA_HOSTS,
   ON_PREMISE_SUFFIXES,
 } from "./blocked-hosts.ts";
-import { EgressDestinationRefusedError } from "./destination-refusal.ts";
+import {
+  EgressDestinationRefusedError,
+  EgressResolutionUnavailableError,
+} from "./destination-refusal.ts";
 
 /**
  * Which addresses a process may open a connection to, and what it must connect to once it has
@@ -44,7 +47,8 @@ export interface SsrfPolicy {
 export type SsrfValidationResult =
   | SsrfResolvedResult
   | SsrfAllowlistedResult
-  | SsrfUnresolvedResult;
+  | SsrfUnresolvedResult
+  | SsrfBoundResult;
 
 interface SsrfResultBase {
   originalUrl: string;
@@ -69,8 +73,33 @@ export interface SsrfUnresolvedResult extends SsrfResultBase {
   reason: "dns-failed" | "no-records";
 }
 
+/**
+ * A destination whose hostname the caller bound to fixed private addresses (ADR-203). It is never
+ * resolved: the connection dials one of `addresses`, and the hostname stays for SNI and `Host`.
+ */
+export interface SsrfBoundResult extends SsrfResultBase {
+  type: "bound";
+  addresses: string[];
+}
+
+/** A hostname bound to the private endpoint addresses it is dialled at, on one port. */
+export interface PrivateEndpointBinding {
+  hostname: string;
+  addresses: readonly string[];
+  port: number;
+}
+
+/** What one call adds to the policy. Absent or empty, the call is judged exactly as before. */
+export interface SsrfValidationOptions {
+  /** The calling organization's bindings; only model calls pass them (ADR-203). */
+  privateEndpoints?: readonly PrivateEndpointBinding[];
+}
+
 /** The validator a caller holds: one URL in, an admitted destination or a throw. */
-export type SsrfUrlValidator = (url: string) => Promise<SsrfValidationResult>;
+export type SsrfUrlValidator = (
+  url: string,
+  options?: SsrfValidationOptions,
+) => Promise<SsrfValidationResult>;
 
 interface ValidationContext {
   url: string;
@@ -201,10 +230,7 @@ function validateNotMetadataEndpoint(ctx: ValidationContext): void {
       { url: ctx.logUrl, hostname: ctx.hostname, reason: "metadata_endpoint" },
       "SSRF attempt blocked: cloud metadata endpoint",
     );
-    throw new EgressDestinationRefusedError(
-      "metadata_endpoint",
-      "Access to cloud metadata endpoints is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("metadata_endpoint");
   }
 }
 
@@ -224,23 +250,18 @@ function validateAddressesNotMetadata(ctx: ValidationContext, addresses: string[
       },
       "SSRF attempt blocked: hostname resolves to a cloud metadata endpoint",
     );
-    throw new EgressDestinationRefusedError(
-      "metadata_endpoint",
-      "This hostname resolves to a cloud metadata endpoint, which is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("metadata_endpoint");
   }
 }
 
 function validateNotBlockedCloudDomain(ctx: ValidationContext): void {
   if (isBlockedCloudDomain(ctx.hostname)) {
+    const reason = isOnPremiseDomain(ctx.hostname) ? "on_premise_domain" : "cloud_internal_domain";
     logger.error(
-      { url: ctx.logUrl, hostname: ctx.hostname, reason: "cloud_internal_domain" },
+      { url: ctx.logUrl, hostname: ctx.hostname, reason },
       "SSRF attempt blocked: cloud provider internal domain",
     );
-    throw new EgressDestinationRefusedError(
-      isOnPremiseDomain(ctx.hostname) ? "on_premise_domain" : "cloud_internal_domain",
-      "Access to cloud provider internal domains is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError(reason);
   }
 }
 
@@ -251,10 +272,7 @@ function validateNotPrivateIpLiteral(ctx: ValidationContext, blockLocal: boolean
       { url: ctx.logUrl, hostname: ctx.hostname, ipVersion, reason: "private_ip_literal" },
       "SSRF attempt blocked: private or localhost IP address",
     );
-    throw new EgressDestinationRefusedError(
-      "private_address",
-      "Access to private or localhost IP addresses is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("private_address");
   }
 }
 
@@ -278,21 +296,36 @@ function validateResolvedAddresses(
       },
       "SSRF attempt blocked: hostname resolves to private IP",
     );
-    throw new EgressDestinationRefusedError(
-      "private_address",
-      "This hostname resolves to a private or localhost IP address, which is not allowed for security reasons",
-    );
+    throw new EgressDestinationRefusedError("private_address");
   }
 }
 
-async function resolveHostname(hostname: string): Promise<string[]> {
-  const promises = [
-    dns.resolve(hostname, "A").catch(() => [] as string[]),
-    dns.resolve(hostname, "AAAA").catch(() => [] as string[]),
-  ];
+/** The resolver's answers that say the name has no address, as opposed to failing to answer. */
+const NAME_NOT_FOUND_CODES = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
 
-  const [ipv4Addresses = [], ipv6Addresses = []] = await Promise.all(promises);
-  return [...ipv4Addresses, ...ipv6Addresses];
+function isNameNotFound(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && NAME_NOT_FOUND_CODES.has(code);
+}
+
+/**
+ * Every address either family answered with, each judged by the caller. It throws only when no
+ * address came back and the resolver failed to answer: the request is pinned to a judged address.
+ */
+async function resolveHostname(hostname: string): Promise<string[]> {
+  const answers = await Promise.allSettled([
+    dns.resolve(hostname, "A"),
+    dns.resolve(hostname, "AAAA"),
+  ]);
+  const addresses = answers.flatMap((answer) =>
+    answer.status === "fulfilled" ? answer.value : [],
+  );
+  const outage = answers.find(
+    (answer) => answer.status === "rejected" && !isNameNotFound(answer.reason),
+  );
+  if (addresses.length === 0 && outage?.status === "rejected") throw outage.reason;
+
+  return addresses;
 }
 
 function buildResultBase(ctx: ValidationContext): SsrfResultBase {
@@ -348,18 +381,11 @@ function handleDnsFailure(
     );
     return buildUnresolvedResult(ctx, "dns-failed");
   }
-  logger.error(
-    {
-      url,
-      hostname,
-      error: dnsError instanceof Error ? dnsError.message : String(dnsError),
-    },
-    "DNS resolution failed during SSRF check - blocking request",
+  logger.warn(
+    { url, hostname, error: dnsError instanceof Error ? dnsError.message : String(dnsError) },
+    "The resolver failed to answer during the SSRF check; failing retryably",
   );
-  throw new EgressDestinationRefusedError(
-    "unresolvable_host",
-    `Unable to resolve hostname "${hostname}". Please verify the URL is correct and the server is reachable.`,
-  );
+  throw new EgressResolutionUnavailableError(hostname);
 }
 
 function isAllowlisted(ctx: ValidationContext, policy: SsrfPolicy): boolean {
@@ -377,9 +403,68 @@ async function resolveAllowlisted(ctx: ValidationContext): Promise<SsrfAllowlist
   logger.info({ url: ctx.logUrl, hostname: ctx.hostname }, "Allowing request to allowlisted host");
   if (isIP(ctx.hostname) !== 0) return buildAllowlistedResult(ctx, ctx.hostname);
 
-  const addresses = await resolveHostname(ctx.hostname);
+  // A resolver outage leaves the address to the connect-time check, as before.
+  const addresses = await resolveHostname(ctx.hostname).catch(() => [] as string[]);
   validateAddressesNotMetadata(ctx, addresses);
   return buildAllowlistedResult(ctx, addresses[0]);
+}
+
+/** The binding naming this exact host. An IP literal is never bound, whatever a binding says. */
+function findBinding(
+  ctx: ValidationContext,
+  bindings: readonly PrivateEndpointBinding[] | undefined,
+): PrivateEndpointBinding | undefined {
+  if (!bindings || bindings.length === 0 || isIP(ctx.hostname) !== 0) return undefined;
+  return bindings.find(
+    (binding) => withoutTrailingDot(binding.hostname.trim().toLowerCase()) === ctx.hostname,
+  );
+}
+
+/**
+ * A bound host is reached over https on its endpoint's one port, at a registered address. A
+ * refusal names the host and port only: the addresses are staff's, never the caller's to read.
+ */
+function resolveBound(ctx: ValidationContext, binding: PrivateEndpointBinding): SsrfBoundResult {
+  if (ctx.parsedUrl.protocol !== "https:") {
+    throw new EgressDestinationRefusedError(
+      "invalid_url",
+      `"${ctx.hostname}" is bound to a private endpoint and must be reached over https`,
+    );
+  }
+  if (ctx.port !== binding.port) {
+    throw new EgressDestinationRefusedError(
+      "invalid_url",
+      `"${ctx.hostname}" is bound to a private endpoint that accepts port ${binding.port} only, not ${ctx.port}`,
+    );
+  }
+  // One address outside the private endpoint ranges makes the whole binding corrupt, as in Go.
+  const addresses = [...binding.addresses];
+  if (addresses.length === 0 || !addresses.every(isPrivateEndpointAddress)) {
+    logger.error(
+      { url: ctx.logUrl, hostname: ctx.hostname, reason: "private_endpoint_unusable" },
+      "Private endpoint binding refused: no usable registered address",
+    );
+    throw new Error(`"${ctx.hostname}" is bound to a private endpoint with no usable address`);
+  }
+  logger.debug({ url: ctx.logUrl, hostname: ctx.hostname }, "Host bound to a private endpoint");
+  return { ...buildResultBase(ctx), type: "bound", addresses };
+}
+
+/** A name with no records: admitted unresolved where local addresses are allowed, else refused. */
+function handleNoRecords(ctx: ValidationContext, policy: SsrfPolicy): SsrfUnresolvedResult {
+  const { logUrl: url, hostname } = ctx;
+  if (!policy.blockLocal) {
+    logger.debug(
+      { url, hostname },
+      "No DNS records found; not blocking because the policy allows local addresses",
+    );
+    return buildUnresolvedResult(ctx, "no-records");
+  }
+  logger.error(
+    { url, hostname, reason: "unresolvable_host" },
+    "No DNS records found - blocking request",
+  );
+  throw new EgressDestinationRefusedError("unresolvable_host");
 }
 
 /** The URL, refused unless it parses and speaks http or https. */
@@ -402,7 +487,10 @@ function parseHttpUrl(url: string): URL {
 
 /** Builds a validator for one address policy. */
 export function createSsrfUrlValidator(policy: SsrfPolicy): SsrfUrlValidator {
-  return async function validateUrlForSsrf(url: string): Promise<SsrfValidationResult> {
+  return async function validateUrlForSsrf(
+    url: string,
+    options?: SsrfValidationOptions,
+  ): Promise<SsrfValidationResult> {
     const parsedUrl = parseHttpUrl(url);
 
     const hostname = bareHostname(parsedUrl);
@@ -416,6 +504,9 @@ export function createSsrfUrlValidator(policy: SsrfPolicy): SsrfUrlValidator {
     // Always refused, before anything an operator can relax is consulted. The one exception is
     // an on-premise host the operator named exactly.
     validateNotMetadataEndpoint(ctx);
+    // A bound name is never resolved, so no suffix rule about what a name resolves to applies.
+    const binding = findBinding(ctx, options?.privateEndpoints);
+    if (binding) return resolveBound(ctx, binding);
     const allowlisted = isAllowlisted(ctx, policy);
     if (isCloudDomainJudged({ hostname, allowlisted, policy })) validateNotBlockedCloudDomain(ctx);
 
@@ -434,20 +525,7 @@ export function createSsrfUrlValidator(policy: SsrfPolicy): SsrfUrlValidator {
       return handleDnsFailure(ctx, policy, dnsError);
     }
 
-    if (allAddresses.length === 0) {
-      if (!policy.blockLocal) {
-        logger.debug(
-          { url: logUrl, hostname },
-          "No DNS records found; not blocking because the policy allows local addresses",
-        );
-        return buildUnresolvedResult(ctx, "no-records");
-      }
-      logger.error({ url: logUrl, hostname }, "No DNS records found - blocking request");
-      throw new EgressDestinationRefusedError(
-        "unresolvable_host",
-        `Unable to resolve hostname "${hostname}". Please verify the URL is correct.`,
-      );
-    }
+    if (allAddresses.length === 0) return handleNoRecords(ctx, policy);
 
     validateResolvedAddresses(ctx, allAddresses, policy.blockLocal);
 

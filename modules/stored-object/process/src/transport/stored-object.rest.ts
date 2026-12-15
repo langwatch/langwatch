@@ -113,6 +113,8 @@ export const storedObjectRest = defineRestRouter(StoredObjectApi)
   .withParams(z.object({ storedObjectId: storedObjectsGetInputSchema.shape.id }))
   .withQuery(storedObjectsGetInputSchema.pick({ projectId: true, audience: true }))
   .withPermission("project:view")
+  // The capability downloads the stored bytes.
+  .servesContent()
   .withOutput(storedObjectsGetOutputSchema)
   .withDocs({ tags: ["Stored Objects"], summary: "Resolve a fresh stored-object capability" })
   .handle(async ({ app, input, scope }) =>

@@ -17,7 +17,7 @@ export class MemoryExperimentRunFoldRepository extends ExperimentRunFoldReposito
   private readonly progress = new Map<string, ExperimentRunProgressState>();
   private readonly starts = new Map<string, ExperimentRunStartRecord>();
 
-  private constructor() {
+  protected constructor() {
     super();
   }
 
@@ -46,6 +46,16 @@ export class MemoryExperimentRunFoldRepository extends ExperimentRunFoldReposito
 
   writeProgress({ state }: { state: ExperimentRunProgressState }): Promise<void> {
     this.progress.set(state.runId, state);
+    return Promise.resolve();
+  }
+
+  deletePlan({ runKey }: { runKey: string }): Promise<void> {
+    this.plans.delete(runKey);
+    return Promise.resolve();
+  }
+
+  deleteProgress({ runId }: { runId: string }): Promise<void> {
+    this.progress.delete(runId);
     return Promise.resolve();
   }
 

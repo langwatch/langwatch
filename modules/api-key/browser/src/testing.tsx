@@ -185,6 +185,9 @@ export class FakeApiKeyHost extends ApiKeyHostApi {
         management: false,
         client: null,
         multiOrganization: false,
+        createdAt: nowInstant().epochMilliseconds,
+        requesterAddress: "203.0.113.7",
+        requesterCountry: "NL",
       },
     );
   }

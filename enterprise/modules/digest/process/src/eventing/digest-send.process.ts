@@ -62,8 +62,8 @@ type MemberSendIntents = { sendDigest: IntentSpec<typeof sendDigestIntentSchema>
 
 /**
  * Pure: asks for last week on every wake from Monday 08:00 UTC, and nothing before it. The plan
- * is the gate (armed, not yet planned), so arming mid-week still sends last week, arming early
- * on Monday waits for 08:00, and a planned week is never planned again.
+ * is the gate (not yet planned; each organization's release flag read as it is walked), so a
+ * planned week is never planned again and an organization released after it waits a week.
  */
 export const digestPlanWake: WakeHandler<DigestPlanState, PlanIntents> = (_state, context) => {
   const plannable = plannableWeek(context.at);
