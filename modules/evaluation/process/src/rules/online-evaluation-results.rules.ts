@@ -225,9 +225,11 @@ export function totalsOf({
 }
 
 /** The share of judge input tokens the prompt cache served; null when no run recorded any. */
-export function promptCacheShareOf(counts: BucketCounts): number | null {
-  if (counts.judgeInputTokens <= 0) return null;
-  return Math.min(1, counts.judgeCacheReadTokens / counts.judgeInputTokens);
+export function promptCacheShareFieldOf(counts: BucketCounts): { promptCacheShare: number | null } {
+  if (counts.judgeInputTokens <= 0) return { promptCacheShare: null };
+  return {
+    promptCacheShare: Math.min(1, counts.judgeCacheReadTokens / counts.judgeInputTokens),
+  };
 }
 
 /** A pass or fail answer leads, then a score, then the labels; null before any result. */

@@ -60,9 +60,9 @@ const inputsRowsSchema = z.array(inputsRowSchema);
 const logger = createLogger("langwatch:evaluation:clickhouse.evaluation-run-read");
 
 /**
- * The columns goose 00122 (attempts), 00131 (IdLayout), 00137 (EvaluatorVersion), 00141
- * (result columns) and 00144 (judge tokens) add, each with the default it reads as until the tenant's target has it
- * (`ClickHouseColumns.select`, NO-HOLDS, ARCHITECTURE.md section 7). NULL IdLayout: "v1-legacy".
+ * Columns goose 00122, 00131, 00137, 00141 and 00144 add, each with the default it reads as
+ * until the tenant's target has it (`ClickHouseColumns.select`, ARCHITECTURE.md section 7).
+ * NULL IdLayout: "v1-legacy".
  */
 const LATE_COLUMNS = {
   Attempts: "toUInt16(0)",

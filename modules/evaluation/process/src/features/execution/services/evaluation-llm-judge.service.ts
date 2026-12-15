@@ -178,7 +178,7 @@ export class EvaluationLlmJudgeService {
       return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
     }
 
-    const augmented = await this.deps.evaluators.augmentResult({
+    const augmented = this.deps.evaluators.augmentResult({
       evaluatorType,
       mappedData: data,
       settings,

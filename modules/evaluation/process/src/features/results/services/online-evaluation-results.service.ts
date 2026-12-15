@@ -30,7 +30,7 @@ import {
   scoreHistogramOf,
   SUMMARY_LABELS_SHOWN,
   summaryWindow,
-  promptCacheShareOf,
+  promptCacheShareFieldOf,
   sumCounts,
   totalsOf,
   withoutCostResults,
@@ -121,7 +121,7 @@ export class OnlineEvaluationResultsService {
           }),
           runsPerDay: totals.runs / over,
           costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
-          promptCacheShare: promptCacheShareOf(counts),
+          ...promptCacheShareFieldOf(counts),
           cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
         };
       }),

@@ -38,6 +38,7 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    Nothing that changes per trace comes before the stable part. A prompt placeholder naming a
    stable variable is filled with a pointer to its section, so the value is sent once. Two traces
    with the same stable values send a byte-identical prefix.
+
 2. **Which variables are stable.** A rules function reads the monitor's match plan. A selected
    variable is stable when its expression reads only system-category attributes, such as
    `Attributes['gen_ai.system_instructions']` or a key ending in `system_prompt`. It is not stable
@@ -52,6 +53,7 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
 
    The marker is sent whenever the rule asks for one, with no token counting. Under the provider
    minimum, Anthropic ignores it at no cost.
+
 4. **The contract.** `judgeStructured` takes `promptCache: { key, ttl? }` and a `cacheBreakpoint`
    mark on a text part. The key is `<projectId>:<monitorId>` (a test run uses
    `<projectId>:draft`). Without `ttl` no marker is sent.
