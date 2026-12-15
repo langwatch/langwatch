@@ -122,7 +122,10 @@ function harness({
   return { eventing, append, recorded, logger, spend };
 }
 
-/** The gateway_spend row a confirm leaves behind: the spine's confirmed event folded onto a new request. */
+/**
+ * The gateway_spend row a confirm leaves behind: the spine's confirmed event folded onto a
+ * new request.
+ */
 async function ledgerRowOf(input: GatewayPricedSpend): Promise<GatewaySpendState> {
   const data = pricedSpendCommandData(input) as Parameters<
     ConfirmSpendCommand["handle"]
