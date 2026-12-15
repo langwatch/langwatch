@@ -27,6 +27,7 @@ export function gatewayPricedSpendOfJudge({
     model: fact.model,
     rateVersion: fact.rateVersion,
     inputTokens: fact.inputTokens,
+    ...(fact.outputTokens ? { outputTokens: fact.outputTokens } : {}),
     costNanoUsd: fact.priceNanoUsd,
     metadata: JSON.stringify({
       instant_eval: {
