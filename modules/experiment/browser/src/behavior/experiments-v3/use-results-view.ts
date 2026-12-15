@@ -249,7 +249,8 @@ const useRerunFailed = ({
   const confirmRerun = () => {
     const pending = pendingRerun;
     setPendingRerun(undefined);
-    if (!pending) return;
+    // A second confirm in the same task would read the board the first one already cleared.
+    if (!pending || isStarted.current) return;
     const { plan } = pending;
     const now = planOf(plan.scope);
     if (now.rowCount === plan.rowCount && JSON.stringify(now.runs) === JSON.stringify(plan.runs)) {

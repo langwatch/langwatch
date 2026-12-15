@@ -100,4 +100,24 @@ describe("rerunning failed rows from the results view", () => {
 
     expect(execute).toHaveBeenCalledTimes(1);
   });
+
+  /** @scenario "Confirming twice starts one rerun" */
+  it("leaves no question open when the started run has already cleared the results", () => {
+    const { result } = mount(40);
+    act(() => result.current.rerunFailed({}));
+    const { confirmRerun } = result.current;
+    // A started run clears the cells it reruns, so the failures read differently right away.
+    execute.mockImplementationOnce(async () => {
+      seed(30);
+      return { completed: true, rowIndices: [] };
+    });
+
+    act(() => {
+      confirmRerun();
+      confirmRerun();
+    });
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(result.current.pendingRerun).toBeUndefined();
+  });
 });
