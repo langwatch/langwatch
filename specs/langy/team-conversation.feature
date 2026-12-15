@@ -417,6 +417,22 @@ Feature: Team and private Langy conversations
       When its owner answers the card in the panel
       Then their answer is recorded
 
+    # Command permissions on a connected folder are approved only by that folder's owner.
+    @unit
+    Scenario: A team member cannot approve a command permission on the folder's owner's folder
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy asked to run a command on the starter's connected folder in that turn
+      When that team member approves the command in the panel
+      Then they are answered as for a missing conversation
+      And no answer is recorded
+
+    @unit
+    Scenario: The folder's owner approves a command permission on a teammate's turn
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy asked to run a command on the starter's connected folder in that turn
+      When the starter approves the command in the panel
+      Then their answer is recorded
+
   Rule: A team member holds every permission the team key holds, asked live
 
     @unit

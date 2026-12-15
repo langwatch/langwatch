@@ -148,6 +148,8 @@ Each decision carries one label, or none:
      they sent that card's turn, the starter included: the starter's click on a teammate's card
      counts nothing. The card asks the person whose request it is. It waits for the product
      owner's sign-off (2026-12-15).
+   - Command permissions on a connected folder are approved only by that folder's owner; question
+     and confirmation cards are answered by the turn's sender.
 
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team

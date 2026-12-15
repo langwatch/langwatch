@@ -183,7 +183,7 @@ export class LangyPanelLocalService {
     input: LangyPanelCall<typeof langyAnswerLocalPermissionInputSchema>,
   ): Promise<{ answered: true }> {
     await this.members.access.assertPanelAccess(input);
-    await this.assertAnswerableWait(input);
+    await this.assertAnswerableWait(input, "owner");
     await this.members.runtime.waits.answer({
       waitId: input.waitId,
       userId: input.caller.userId,
@@ -196,7 +196,7 @@ export class LangyPanelLocalService {
     input: LangyPanelCall<typeof langyAnswerQuestionInputSchema>,
   ): Promise<{ answered: true }> {
     await this.members.access.assertPanelAccess(input);
-    await this.assertAnswerableWait(input);
+    await this.assertAnswerableWait(input, "sender");
     await this.members.runtime.waits.answer({
       waitId: input.waitId,
       userId: input.caller.userId,
@@ -342,18 +342,17 @@ export class LangyPanelLocalService {
   }
 
   /**
-   * The wait names its own conversation and project, so an id from another chat refuses. A private
-   * conversation's cards are its owner's to answer; a team one's, whoever sent the card's turn.
+   * A wait from another chat refuses. Command permissions on a connected folder are approved only
+   * by that folder's owner; a question card, by its turn's sender in a team conversation.
    */
-  private async assertAnswerableWait(input: {
-    caller: LangyPanelCaller;
-    projectId: string;
-    conversationId: string;
-    waitId: string;
-  }): Promise<void> {
+  private async assertAnswerableWait(
+    input: { caller: LangyPanelCaller; projectId: string; conversationId: string; waitId: string },
+    rule: "owner" | "sender",
+  ): Promise<void> {
     const conversation = await this.getVisible(input);
-    const isTeam = conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
-    if (!isTeam && !conversation.isOwn) {
+    const bySender =
+      rule === "sender" && conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM;
+    if (!bySender && !conversation.isOwn) {
       throw new LangyConversationNotFoundError(input.conversationId);
     }
     const wait = await this.members.runtime.waits.getWait(input.waitId).catch((error: unknown) => {
@@ -369,7 +368,7 @@ export class LangyPanelLocalService {
     ) {
       throw new LangyWaitExpiredError({ waitId: input.waitId });
     }
-    if (!isTeam) return;
+    if (!bySender) return;
     // The starter too: in a team conversation, only a turn's sender answers its cards.
     const sender = await this.members.turnAccess?.findTurnSender({
       projectId: input.projectId,

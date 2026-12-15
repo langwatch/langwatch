@@ -285,6 +285,53 @@ describe("answering a card in place in a team conversation", () => {
   });
 });
 
+describe("approving a command permission on a connected folder in a team conversation", () => {
+  const team: LangyConversationDetail = { ...sharedByAnother, visibility: "team" };
+
+  /** The panel approving `card` once, as `userId`. */
+  function approveAs(instance: LangyPanelLocalService, userId: string) {
+    return instance.answerLocalPermission({
+      caller: { userId, name: userId, email: null },
+      projectId,
+      conversationId,
+      waitId: card.waitId,
+      decision: "allow_once",
+    });
+  }
+
+  describe("given the card is on a turn a teammate sent", () => {
+    describe("when that teammate approves it", () => {
+      /** @scenario "A team member cannot approve a command permission on the folder's owner's folder" */
+      it("answers not found and records no answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: false },
+          turnSender: caller.userId,
+        });
+
+        await expect(approveAs(instance, caller.userId)).rejects.toMatchObject({
+          code: "langy_conversation_not_found",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the folder's owner approves it", () => {
+      /** @scenario "The folder's owner approves a command permission on a teammate's turn" */
+      it("records their answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: true },
+          turnSender: caller.userId,
+        });
+
+        await expect(approveAs(instance, "owner")).resolves.toEqual({ answered: true });
+        expect(touched).toHaveBeenCalledWith(
+          expect.objectContaining({ waitId: card.waitId, userId: "owner" }),
+        );
+      });
+    });
+  });
+});
+
 describe("answering a card in place in my own private conversation", () => {
   /** @scenario "The owner of a private conversation answers its card in place" */
   it("records my answer without asking who sent the turn", async () => {
