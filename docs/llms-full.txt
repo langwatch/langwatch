@@ -39161,22 +39161,22 @@ jobs:
   ### Python
 
 ```python
-from langwatch.evaluation import (
-    EvaluationNotFoundError,
-    EvaluationTimeoutError,
-    EvaluationRunFailedError,
+from langwatch.experiment import (
+    ExperimentNotFoundError,
+    ExperimentTimeoutError,
+    ExperimentRunFailedError,
 )
 
 try:
     result = langwatch.experiment.run("my-experiment", timeout=300)
     result.print_summary()
-except EvaluationNotFoundError:
+except ExperimentNotFoundError:
     print("Experiment not found - check the slug")
     exit(1)
-except EvaluationTimeoutError as e:
+except ExperimentTimeoutError as e:
     print(f"Timeout: only {e.progress}/{e.total} completed")
     exit(1)
-except EvaluationRunFailedError as e:
+except ExperimentRunFailedError as e:
     print(f"Run failed: {e.error_message}")
     exit(1)
 ```
@@ -39184,10 +39184,11 @@ except EvaluationRunFailedError as e:
   ### TypeScript
 
 ```typescript
+// The error classes load from "langwatch" from version 3.2.0
 import {
   ExperimentNotFoundError,
-  EvaluationTimeoutError,
-  EvaluationRunFailedError,
+  ExperimentTimeoutError,
+  ExperimentRunFailedError,
 } from "langwatch";
 
 try {
@@ -39196,9 +39197,9 @@ try {
 } catch (error) {
   if (error instanceof ExperimentNotFoundError) {
     console.error("Experiment not found - check the slug");
-  } else if (error instanceof EvaluationTimeoutError) {
+  } else if (error instanceof ExperimentTimeoutError) {
     console.error(`Timeout: only ${error.progress}/${error.total} completed`);
-  } else if (error instanceof EvaluationRunFailedError) {
+  } else if (error instanceof ExperimentRunFailedError) {
     console.error(`Run failed: ${error.errorMessage}`);
   }
   process.exit(1);
@@ -65554,11 +65555,14 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
 <ParamField
   path="withActiveSpan"
-  type="(name: string, fn: (span: LangWatchSpan) => Promise<T> | T) => Promise<T>"
+  type="(name: string, options?: LangWatchSpanOptions, fn: (span: LangWatchSpan, ...args: A) => T, ...args: A) => T"
 >
-  Starts a new `LangWatchSpan`, runs the provided async function, and automatically handles error
+  Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
-  manually using try/catch/finally blocks.
+  manually using try/catch/finally blocks. From version 3.2.0, arguments given after `fn` are passed
+  to it and recorded as the span input, and its return value is recorded as the span output, as
+  `dataCapture` allows; `options.dataCapture` overrides the global setting for one span. See
+  [Capturing Inputs & Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`
@@ -66061,14 +66065,14 @@ A console-based logger with configurable log levels and prefixes.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.ConsoleLogger({
+const consoleLogger = new logger.ConsoleLogger({
   level: "info",
   prefix: "MyApp",
 });
 
-logger.info("Application started");
-logger.warn("Deprecated feature used");
-logger.error("An error occurred");
+consoleLogger.info("Application started");
+consoleLogger.warn("Deprecated feature used");
+consoleLogger.error("An error occurred");
 ```
 
 <ParamField path="options" type="ConsoleLoggerOptions" default="{ level: 'warn' }">
@@ -66082,7 +66086,7 @@ A no-operation logger that discards all log messages.
 ```typescript
 import { logger } from "langwatch";
 
-const logger = new logger.NoOpLogger();
+const noOpLogger = new logger.NoOpLogger();
 // All log calls are ignored
 ```
 
@@ -66491,13 +66495,8 @@ setupObservability({
     "service.version": "1.0.0",
     "deployment.environment.name": "production",
   },
-  dataCapture: (context) => {
-    // Don't capture sensitive data in production
-    if (context.environment === "production" && context.operationName.includes("password")) {
-      return "none";
-    }
-    return "all";
-  },
+  // Capture less in production; a span that handles secrets passes { dataCapture: "none" }
+  dataCapture: process.env.NODE_ENV === "production" ? "output" : "all",
   debug: {
     consoleTracing: true,
     logLevel: "debug",
@@ -66993,12 +66992,20 @@ This tutorial covers how to:
 
 ## Automatic Input and Output Capture
 
-By default, when you use `tracer.withActiveSpan()` or `tracer.startActiveSpan()`, the SDK attempts to automatically capture:
+From `langwatch` 3.2.0, `tracer.withActiveSpan()` records two things on the span by itself:
 
-- **Inputs**: The arguments passed to the function within the span context.
-- **Outputs**: The value returned by the function within the span context.
+- **Input**: the arguments you pass after the callback. `withActiveSpan` hands them to the callback after the span. One argument is recorded as it is; several are recorded as a list. With no arguments, no input is recorded.
+- **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded, and nothing is recorded when the callback throws: the span gets the error instead.
 
-This behavior can be controlled using the data capture configuration in your observability setup.
+Input or output you set yourself with `span.setInput()` or `span.setOutput()` always wins. A value that can't be turned into JSON, such as an object that refers to itself, never breaks your code: it is recorded in a readable form instead. `tracer.startActiveSpan()` does not record anything by itself, because you end that span yourself.
+
+<Note>
+  On `langwatch` 2.x and 3.0 to 3.1, nothing is captured automatically. Call `span.setInput()` and
+  `span.setOutput()` inside the callback, as shown in [Explicitly Setting Inputs and
+  Outputs](#explicitly-setting-inputs-and-outputs).
+</Note>
+
+The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it.
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
@@ -67011,27 +67018,24 @@ setupObservability({
 
 const tracer = getLangWatchTracer("input-output-example");
 
-// Automatic capture example
-await tracer.withActiveSpan("GreetUser", async (span) => {
-  // Function arguments and return value will be automatically captured
-  const name = "Alice";
-  const greeting = "Hello";
-
-  span.setAttributes({ operation: "greeting" });
-  return `${greeting}, ${name}!`;
-});
+// Input: {"type":"json","value":{"name":"Alice"}}
+// Output: {"type":"text","value":"Hello, Alice!"}
+await tracer.withActiveSpan(
+  "GreetUser",
+  async (span, user: { name: string }) => {
+    span.setAttributes({ operation: "greeting" });
+    return `Hello, ${user.name}!`;
+  },
+  { name: "Alice" },
+);
 
 // Disable automatic capture for sensitive operations
-await tracer.withActiveSpan(
-  "SensitiveOperation",
-  async (span) => {
-    // Inputs and outputs for this span will not be automatically captured
-    // You might explicitly set a sanitized version if needed
-    console.log("Processing sensitive data...");
-    return { status: "processed" };
-  },
-  { dataCapture: "none" },
-);
+await tracer.withActiveSpan("SensitiveOperation", { dataCapture: "none" }, async (span) => {
+  // Inputs and outputs for this span will not be automatically captured
+  // You might explicitly set a sanitized version if needed
+  console.log("Processing sensitive data...");
+  return { status: "processed" };
+});
 ```
 
 <Note>
@@ -67137,7 +67141,7 @@ setupObservability();
 const tracer = getLangWatchTracer("pipeline-example");
 
 await tracer.withActiveSpan("DataTransformationPipeline", async (span) => {
-  // Initial input is automatically captured if dataCapture is enabled
+  // No arguments follow the callback, so no input is captured automatically
 
   await tracer.withActiveSpan("Step1_CleanData", async (step1Span) => {
     // Suppose initial_data is complex, we want to record a summary as input
@@ -67289,6 +67293,24 @@ setupObservability({
   // dataCapture: "input", // Capture only inputs
   // dataCapture: "output", // Capture only outputs
 });
+```
+
+### Per-Span Configuration
+
+Pass `dataCapture` in the span options to override the global setting for one span. It takes the same four values:
+
+```typescript
+import { getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("per-span-example");
+
+// Record only what the span returns, never the arguments
+await tracer.withActiveSpan(
+  "CheckPin",
+  { dataCapture: "output" },
+  async (span, pin: string) => ({ valid: pin.length === 4 }),
+  "1234",
+);
 ```
 
 ## Use Cases and Best Practices
@@ -67565,7 +67587,7 @@ async function generateAnswerFromContext(contexts: string[], userQuery: string):
 }
 
 async function performRAG(userQuery: string): Promise<string> {
-  return await tracer.withActiveSpan("My Custom RAG Process", async (span) => {
+  return await tracer.withActiveSpan("My Custom RAG Process", async (span, query: string) => {
     span.setType("rag");
 
     // 1. Retrieve contexts
@@ -67595,12 +67617,12 @@ async function performRAG(userQuery: string): Promise<string> {
     // })));
 
     // 2. Generate answer using the contexts
-    const finalAnswer = await generateAnswerFromContext(contexts: retrievedDocs, userQuery: userQuery);
+    const finalAnswer = await generateAnswerFromContext(retrievedDocs, query);
 
-    // The RAG span automatically captures its input (userQuery) and output (finalAnswer)
-    // if dataCapture is not set to "none".
+    // From langwatch 3.2.0, the RAG span captures its input (query, passed after the
+    // callback) and output (finalAnswer) automatically, unless dataCapture is "none".
     return finalAnswer;
-  });
+  }, userQuery);
 }
 
 async function handleUserQuestion(question: string): Promise<string> {
@@ -67608,7 +67630,7 @@ async function handleUserQuestion(question: string): Promise<string> {
     span.setInput("text", question);
     span.setAttributes({ "user_id": "example_user_123" });
 
-    const answer = await performRAG(userQuery: question);
+    const answer = await performRAG(question);
 
     span.setOutput("text", answer);
     return answer;
@@ -67972,7 +67994,7 @@ By default we exclude HTTP request spans.
 <CodeGroup>
 ```typescript With setupObservability
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -67983,7 +68005,7 @@ setupObservability({
 ```
 
 ```typescript Creating an exporter
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 // Default: excludes HTTP request spans
 const exporter = new LangWatchTraceExporter();
@@ -68088,7 +68110,7 @@ new LangWatchTraceExporter({
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -68103,7 +68125,7 @@ setupObservability({
 ```typescript Via BatchSpanProcessor
 import { setupObservability } from "langwatch/observability/node";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
-import { LangWatchTraceExporter } from "langwatch";
+import { LangWatchTraceExporter } from "langwatch/observability";
 
 setupObservability({
   // We are specifying a custom trace exporter, so we need to disable default
@@ -68125,7 +68147,7 @@ setupObservability({
 ## Types
 
 ```typescript
-import type { TraceFilter, Criteria, Match } from "langwatch";
+import type { TraceFilter, Criteria, Match } from "langwatch/observability";
 ```
 
 <Tip>
@@ -68164,7 +68186,8 @@ The `withActiveSpan` method is the recommended approach for manual instrumentati
 ### Basic Usage
 
 ```typescript
-import { getLangWatchTracer, SpanStatusCode } from "langwatch";
+import { SpanStatusCode } from "@opentelemetry/api";
+import { getLangWatchTracer } from "langwatch";
 
 const tracer = getLangWatchTracer("my-service");
 
@@ -68476,7 +68499,7 @@ const handle = setupObservability({
 
 ### Span Filtering
 
-Implement span filtering to control which spans are processed:
+Implement span filtering to control which spans are exported. Each rule matches the span name (`span_name`) or the name of the tracer that made it (`instrumentation_scope_name`); `matchOperation` is `exact_match`, `includes`, `starts_with` or `ends_with`. A span that matches any rule is dropped:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
@@ -68488,9 +68511,8 @@ const processor = new FilterableBatchSpanProcessor(
     projectId: "your-project-id", // Required for service API keys
   }),
   [
-    { attribute: "http.url", value: "/health" },
-    { attribute: "span.type", value: "health" },
-    { attribute: "custom.ignore", value: "true" },
+    { fieldName: "span_name", matchValue: "/health", matchOperation: "includes" },
+    { fieldName: "instrumentation_scope_name", matchValue: "health-checks", matchOperation: "exact_match" },
   ],
 );
 

@@ -17,12 +17,20 @@ This tutorial covers how to:
 
 ## Automatic Input and Output Capture
 
-By default, when you use `tracer.withActiveSpan()` or `tracer.startActiveSpan()`, the SDK attempts to automatically capture:
+From `langwatch` 3.2.0, `tracer.withActiveSpan()` records two things on the span by itself:
 
-- **Inputs**: The arguments passed to the function within the span context.
-- **Outputs**: The value returned by the function within the span context.
+- **Input**: the arguments you pass after the callback. `withActiveSpan` hands them to the callback after the span. One argument is recorded as it is; several are recorded as a list. With no arguments, no input is recorded.
+- **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded, and nothing is recorded when the callback throws: the span gets the error instead.
 
-This behavior can be controlled using the data capture configuration in your observability setup.
+Input or output you set yourself with `span.setInput()` or `span.setOutput()` always wins. A value that can't be turned into JSON, such as an object that refers to itself, never breaks your code: it is recorded in a readable form instead. `tracer.startActiveSpan()` does not record anything by itself, because you end that span yourself.
+
+<Note>
+  On `langwatch` 2.x and 3.0 to 3.1, nothing is captured automatically. Call `span.setInput()` and
+  `span.setOutput()` inside the callback, as shown in [Explicitly Setting Inputs and
+  Outputs](#explicitly-setting-inputs-and-outputs).
+</Note>
+
+The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it.
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
@@ -35,27 +43,24 @@ setupObservability({
 
 const tracer = getLangWatchTracer("input-output-example");
 
-// Automatic capture example
-await tracer.withActiveSpan("GreetUser", async (span) => {
-  // Function arguments and return value will be automatically captured
-  const name = "Alice";
-  const greeting = "Hello";
-
-  span.setAttributes({ operation: "greeting" });
-  return `${greeting}, ${name}!`;
-});
+// Input: {"type":"json","value":{"name":"Alice"}}
+// Output: {"type":"text","value":"Hello, Alice!"}
+await tracer.withActiveSpan(
+  "GreetUser",
+  async (span, user: { name: string }) => {
+    span.setAttributes({ operation: "greeting" });
+    return `Hello, ${user.name}!`;
+  },
+  { name: "Alice" },
+);
 
 // Disable automatic capture for sensitive operations
-await tracer.withActiveSpan(
-  "SensitiveOperation",
-  async (span) => {
-    // Inputs and outputs for this span will not be automatically captured
-    // You might explicitly set a sanitized version if needed
-    console.log("Processing sensitive data...");
-    return { status: "processed" };
-  },
-  { dataCapture: "none" },
-);
+await tracer.withActiveSpan("SensitiveOperation", { dataCapture: "none" }, async (span) => {
+  // Inputs and outputs for this span will not be automatically captured
+  // You might explicitly set a sanitized version if needed
+  console.log("Processing sensitive data...");
+  return { status: "processed" };
+});
 ```
 
 <Note>
@@ -161,7 +166,7 @@ setupObservability();
 const tracer = getLangWatchTracer("pipeline-example");
 
 await tracer.withActiveSpan("DataTransformationPipeline", async (span) => {
-  // Initial input is automatically captured if dataCapture is enabled
+  // No arguments follow the callback, so no input is captured automatically
 
   await tracer.withActiveSpan("Step1_CleanData", async (step1Span) => {
     // Suppose initial_data is complex, we want to record a summary as input
@@ -313,6 +318,24 @@ setupObservability({
   // dataCapture: "input", // Capture only inputs
   // dataCapture: "output", // Capture only outputs
 });
+```
+
+### Per-Span Configuration
+
+Pass `dataCapture` in the span options to override the global setting for one span. It takes the same four values:
+
+```typescript
+import { getLangWatchTracer } from "langwatch";
+
+const tracer = getLangWatchTracer("per-span-example");
+
+// Record only what the span returns, never the arguments
+await tracer.withActiveSpan(
+  "CheckPin",
+  { dataCapture: "output" },
+  async (span, pin: string) => ({ valid: pin.length === 4 }),
+  "1234",
+);
 ```
 
 ## Use Cases and Best Practices

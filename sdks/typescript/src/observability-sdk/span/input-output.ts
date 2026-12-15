@@ -238,6 +238,34 @@ export function processSpanInputOutput(typeOrValue: unknown, value?: unknown): S
   }
 }
 
+const NON_SERIALISABLE = JSON.stringify({ type: "text", value: "[Non-Serializable]" });
+
+/**
+ * Processes a value into the JSON string stored on `langwatch.input`/`langwatch.output`.
+ * Never throws: cycles become "[Circular]", BigInts become strings, and anything else
+ * JSON cannot hold (a throwing toJSON or getter) becomes a "[Non-Serializable]" text value.
+ */
+export function serialiseSpanInputOutput(typeOrValue: unknown, value?: unknown): string {
+  try {
+    return JSON.stringify(processSpanInputOutput(typeOrValue, value), withoutCyclesOrBigInts());
+  } catch {
+    return NON_SERIALISABLE;
+  }
+}
+
+/** A JSON.stringify replacer that tracks the ancestors of the value being written. */
+function withoutCyclesOrBigInts() {
+  const ancestors: unknown[] = [];
+  return function (this: unknown, _key: string, value: unknown): unknown {
+    if (typeof value === "bigint") return value.toString();
+    if (typeof value !== "object" || value === null) return value;
+    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+    if (ancestors.includes(value)) return "[Circular]";
+    ancestors.push(value);
+    return value;
+  };
+}
+
 /**
  * Type-safe method signature for span input/output processing
  */

@@ -15,7 +15,7 @@ import { emitEvaluationEvent, type AddEvaluationParams } from "../evaluation";
 import type { SemConvAttributeKey, SemConvAttributes } from "../semconv";
 import * as intSemconv from "../semconv/attributes";
 import * as otelSemconv from "../semconv/otel";
-import { processSpanInputOutput } from "./input-output";
+import { serialiseSpanInputOutput } from "./input-output";
 import {
   type SimpleChatMessage,
   type LangWatchSpan,
@@ -24,14 +24,24 @@ import {
   type SpanType,
 } from "./types";
 
+/** Spans whose output was set through the LangWatch API; automatic capture never overwrites it. */
+const spansWithExplicitOutput = new WeakSet<Span>();
+
+/** Whether the output of this span was set through a LangWatch span, e.g. `setOutput()`. */
+export function hasExplicitOutput(span: Span): boolean {
+  return spansWithExplicitOutput.has(span);
+}
+
 class LangWatchSpanInternal implements LangWatchSpan {
   constructor(private span: Span) {}
   setAttributes(attributes: SemConvAttributes): this {
+    if (intSemconv.ATTR_LANGWATCH_OUTPUT in attributes) spansWithExplicitOutput.add(this.span);
     this.span.setAttributes(attributes);
     return this;
   }
 
   setAttribute(key: SemConvAttributeKey, value: AttributeValue): this {
+    if (key === intSemconv.ATTR_LANGWATCH_OUTPUT) spansWithExplicitOutput.add(this.span);
     this.span.setAttribute(key, value);
     return this;
   }
@@ -141,8 +151,10 @@ class LangWatchSpanInternal implements LangWatchSpan {
   setInput(type: "json", input: unknown): this;
   setInput(input: unknown): this;
   setInput(typeOrInput: unknown, input?: unknown): this {
-    const spanInput = processSpanInputOutput(typeOrInput, input);
-    return this.setAttribute(intSemconv.ATTR_LANGWATCH_INPUT, JSON.stringify(spanInput));
+    return this.setAttribute(
+      intSemconv.ATTR_LANGWATCH_INPUT,
+      serialiseSpanInputOutput(typeOrInput, input),
+    );
   }
 
   setOutput(type: "text", output: string): this;
@@ -152,8 +164,10 @@ class LangWatchSpanInternal implements LangWatchSpan {
   setOutput(type: "json", output: unknown): this;
   setOutput(output: unknown): this;
   setOutput(typeOrOutput: unknown, output?: unknown): this {
-    const spanOutput = processSpanInputOutput(typeOrOutput, output);
-    return this.setAttribute(intSemconv.ATTR_LANGWATCH_OUTPUT, JSON.stringify(spanOutput));
+    return this.setAttribute(
+      intSemconv.ATTR_LANGWATCH_OUTPUT,
+      serialiseSpanInputOutput(typeOrOutput, output),
+    );
   }
 }
 

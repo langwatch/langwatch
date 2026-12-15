@@ -1,0 +1,54 @@
+import { type Attributes, type Span } from "@opentelemetry/api";
+
+import { getDataCaptureMode } from "../config";
+import { type DataCaptureMode } from "../features/data-capture/types";
+import { validateDataCaptureMode } from "../features/data-capture/utils";
+import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../semconv/attributes";
+import { hasExplicitOutput, serialiseSpanInputOutput } from "../span";
+
+/** What `withActiveSpan` records on its own for one span. */
+export interface AutoCapture {
+  input: boolean;
+  output: boolean;
+}
+
+const CAPTURE_BY_MODE: Record<DataCaptureMode, AutoCapture> = {
+  none: { input: false, output: false },
+  input: { input: true, output: false },
+  output: { input: false, output: true },
+  all: { input: true, output: true },
+};
+
+/**
+ * The span's own `dataCapture` wins over the global one from `setupObservability`.
+ * An input or output already given in the span's start attributes is never replaced.
+ */
+export function resolveAutoCapture({
+  override,
+  startAttributes,
+}: {
+  override: DataCaptureMode | undefined;
+  startAttributes: Attributes | undefined;
+}): AutoCapture {
+  const mode = override && validateDataCaptureMode(override) ? override : getDataCaptureMode();
+  const capture = CAPTURE_BY_MODE[mode];
+  return {
+    input: capture.input && startAttributes?.[ATTR_LANGWATCH_INPUT] === undefined,
+    output: capture.output && startAttributes?.[ATTR_LANGWATCH_OUTPUT] === undefined,
+  };
+}
+
+/** One argument is the input as it is; several become a list. No arguments, no input. */
+export function recordAutoInput({ span, args }: { span: Span; args: readonly unknown[] }): void {
+  if (args.length === 0) return;
+  span.setAttribute(
+    ATTR_LANGWATCH_INPUT,
+    serialiseSpanInputOutput(args.length === 1 ? args[0] : [...args]),
+  );
+}
+
+/** Records the callback's result, unless it is empty or the callback set the output itself. */
+export function recordAutoOutput({ span, result }: { span: Span; result: unknown }): void {
+  if (result === undefined || result === null || hasExplicitOutput(span)) return;
+  span.setAttribute(ATTR_LANGWATCH_OUTPUT, serialiseSpanInputOutput(result));
+}

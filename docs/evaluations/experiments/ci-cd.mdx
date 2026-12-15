@@ -503,32 +503,33 @@ jobs:
 <Tabs>
   <Tab title="Python">
 ```python
-from langwatch.evaluation import (
-    EvaluationNotFoundError,
-    EvaluationTimeoutError,
-    EvaluationRunFailedError,
+from langwatch.experiment import (
+    ExperimentNotFoundError,
+    ExperimentTimeoutError,
+    ExperimentRunFailedError,
 )
 
 try:
     result = langwatch.experiment.run("my-experiment", timeout=300)
     result.print_summary()
-except EvaluationNotFoundError:
+except ExperimentNotFoundError:
     print("Experiment not found - check the slug")
     exit(1)
-except EvaluationTimeoutError as e:
+except ExperimentTimeoutError as e:
     print(f"Timeout: only {e.progress}/{e.total} completed")
     exit(1)
-except EvaluationRunFailedError as e:
+except ExperimentRunFailedError as e:
     print(f"Run failed: {e.error_message}")
     exit(1)
 ```
   </Tab>
   <Tab title="TypeScript">
 ```typescript
+// The error classes load from "langwatch" from version 3.2.0
 import {
   ExperimentNotFoundError,
-  EvaluationTimeoutError,
-  EvaluationRunFailedError,
+  ExperimentTimeoutError,
+  ExperimentRunFailedError,
 } from "langwatch";
 
 try {
@@ -537,9 +538,9 @@ try {
 } catch (error) {
   if (error instanceof ExperimentNotFoundError) {
     console.error("Experiment not found - check the slug");
-  } else if (error instanceof EvaluationTimeoutError) {
+  } else if (error instanceof ExperimentTimeoutError) {
     console.error(`Timeout: only ${error.progress}/${error.total} completed`);
-  } else if (error instanceof EvaluationRunFailedError) {
+  } else if (error instanceof ExperimentRunFailedError) {
     console.error(`Run failed: ${error.errorMessage}`);
   }
   process.exit(1);

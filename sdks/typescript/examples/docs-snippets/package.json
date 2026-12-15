@@ -1,0 +1,21 @@
+{
+  "name": "docs-snippets-example",
+  "version": "1.0.0",
+  "description": "Runs the TypeScript docs snippets against the local SDK build, with no network and no API key",
+  "license": "MIT",
+  "author": "LangWatch",
+  "type": "module",
+  "scripts": {
+    "start": "node src/run-all.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "~1.10.0",
+    "@opentelemetry/sdk-trace": "^3.1.1",
+    "langwatch": "file:../../"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.2"
+  }
+}

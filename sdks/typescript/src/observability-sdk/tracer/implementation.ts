@@ -10,7 +10,13 @@ import {
 } from "@opentelemetry/api";
 
 import { emitEvaluationEvent, type AddEvaluationParams } from "../evaluation";
-import { createLangWatchSpan, type LangWatchSpan } from "../span";
+import { createLangWatchSpan, type LangWatchSpan, type LangWatchSpanOptions } from "../span";
+import {
+  recordAutoInput,
+  recordAutoOutput,
+  resolveAutoCapture,
+  type AutoCapture,
+} from "./auto-capture";
 import { type LangWatchTracer } from "./types";
 
 /**
@@ -120,66 +126,62 @@ export function getLangWatchTracerFromProvider(
 
 type SpanCallback = (span: LangWatchSpan, ...args: unknown[]) => unknown;
 
-type SpanArgs =
-  | [name: string, fn: SpanCallback]
-  | [name: string, options: SpanOptions | undefined, fn: SpanCallback]
-  | [name: string, options: SpanOptions | undefined, context: Context, fn: SpanCallback];
-
-function hasContextArg(
-  args: readonly unknown[],
-): args is [string, SpanOptions | undefined, Context, SpanCallback] {
-  return typeof args[3] === "function";
-}
-
-function hasOptionsArg(
-  args: readonly unknown[],
-): args is [string, SpanOptions | undefined, SpanCallback] {
-  return typeof args[2] === "function";
-}
-
-function hasCallbackArg(args: readonly unknown[]): args is [string, SpanCallback] {
-  return typeof args[1] === "function";
+interface SpanCall {
+  name: string;
+  options?: LangWatchSpanOptions;
+  context?: Context;
+  fn: SpanCallback;
+  /** Arguments given after the callback, passed on to it. */
+  args: unknown[];
 }
 
 /**
- * Normalizes the variable-arg overloads of a span method: (name, fn),
- * (name, options, fn), or (name, options, context, fn). Throws if no
+ * Normalizes the overloads of a span method, read left to right: (name, fn, ...args),
+ * (name, options, fn, ...args) or (name, options, context, fn, ...args). Throws if no
  * callback is found.
  */
-function normalizeSpanArgs(args: SpanArgs): {
-  name: string;
-  options?: SpanOptions;
-  context?: Context;
-  fn: SpanCallback;
-} {
-  if (hasContextArg(args)) {
-    const [name, options, context, fn] = args;
-    return { name, options, context, fn };
-  }
-  if (hasOptionsArg(args)) {
-    const [name, options, fn] = args;
-    return { name, options, fn };
-  }
-  if (hasCallbackArg(args)) {
-    const [name, fn] = args;
-    return { name, fn };
+function normalizeSpanArgs(call: readonly unknown[]): SpanCall {
+  const [name, second, third, fourth] = call;
+  if (typeof name === "string") {
+    if (isSpanCallback(second)) return { name, fn: second, args: call.slice(2) };
+    if (isSpanCallback(third)) {
+      return { name, options: asSpanOptions(second), fn: third, args: call.slice(3) };
+    }
+    if (isSpanCallback(fourth)) {
+      return {
+        name,
+        options: asSpanOptions(second),
+        context: third as Context,
+        fn: fourth,
+        args: call.slice(4),
+      };
+    }
   }
 
   throw new Error("Expected a span callback as the last argument");
 }
 
+function isSpanCallback(value: unknown): value is SpanCallback {
+  return typeof value === "function";
+}
+
+function asSpanOptions(value: unknown): LangWatchSpanOptions | undefined {
+  return typeof value === "object" && value !== null ? (value as LangWatchSpanOptions) : undefined;
+}
+
 /**
  * Injects `langwatch.origin = "application"` into span options unless the
  * caller already set one -- so experiments (`"evaluation"`) aren't overridden.
+ * Drops `dataCapture`, which is LangWatch's and not an OpenTelemetry span option.
  */
-function withDefaultOrigin(options?: SpanOptions): SpanOptions {
-  const existing = options?.attributes?.["langwatch.origin"];
-  if (existing) return options ?? {};
+function withDefaultOrigin(options?: LangWatchSpanOptions): SpanOptions {
+  const { dataCapture: _dataCapture, ...spanOptions } = options ?? {};
+  if (spanOptions.attributes?.["langwatch.origin"]) return spanOptions;
 
   return {
-    ...options,
+    ...spanOptions,
     attributes: {
-      ...options?.attributes,
+      ...spanOptions.attributes,
       "langwatch.origin": "application",
     },
   };
@@ -187,50 +189,71 @@ function withDefaultOrigin(options?: SpanOptions): SpanOptions {
 
 /** `startActiveSpan` with the callback handed a LangWatch span. */
 function startActiveSpanOf(target: LangWatchTracer) {
-  return (...args: SpanArgs) => {
-    const spanArgs = normalizeSpanArgs(args);
-    const options = withDefaultOrigin(spanArgs.options);
+  return (...call: unknown[]) => {
+    const spanCall = normalizeSpanArgs(call);
+    const options = withDefaultOrigin(spanCall.options);
 
     const wrappedFn = (span: Span, ...cbArgs: unknown[]) =>
-      spanArgs.fn(createLangWatchSpan(span), ...cbArgs);
+      spanCall.fn(createLangWatchSpan(span), ...cbArgs);
 
-    if (spanArgs.context !== void 0)
-      return target.startActiveSpan(spanArgs.name, options, spanArgs.context, wrappedFn);
+    if (spanCall.context !== void 0)
+      return target.startActiveSpan(spanCall.name, options, spanCall.context, wrappedFn);
 
-    return target.startActiveSpan(spanArgs.name, options, wrappedFn);
+    return target.startActiveSpan(spanCall.name, options, wrappedFn);
   };
 }
 
 /** `withActiveSpan` through the target's own `startActiveSpan`, to avoid double-wrapping. */
 function withActiveSpanOf(target: LangWatchTracer) {
-  return (...args: SpanArgs) => {
-    const spanArgs = normalizeSpanArgs(args);
-    const optionsWithOrigin = withDefaultOrigin(spanArgs.options);
+  return (...call: unknown[]) => {
+    const spanCall = normalizeSpanArgs(call);
+    const optionsWithOrigin = withDefaultOrigin(spanCall.options);
+    const capture = resolveAutoCapture({
+      override: spanCall.options?.dataCapture,
+      startAttributes: spanCall.options?.attributes,
+    });
 
-    const cb = (span: Span) => runInLangWatchSpan(span, spanArgs.fn);
+    const cb = (span: Span) =>
+      runInLangWatchSpan({ span, fn: spanCall.fn, args: spanCall.args, capture });
 
     // Call target.startActiveSpan to avoid double-wrapping
-    if (spanArgs.context !== void 0)
-      return target.startActiveSpan(spanArgs.name, optionsWithOrigin, spanArgs.context, cb);
+    if (spanCall.context !== void 0)
+      return target.startActiveSpan(spanCall.name, optionsWithOrigin, spanCall.context, cb);
 
-    return target.startActiveSpan(spanArgs.name, optionsWithOrigin, cb);
+    return target.startActiveSpan(spanCall.name, optionsWithOrigin, cb);
   };
 }
 
-/** Runs `fn` in a LangWatch span, setting its status and ending it, sync or async. */
-function runInLangWatchSpan(span: Span, fn: SpanCallback) {
+/**
+ * Runs `fn` in a LangWatch span, sync or async: records its arguments and result as
+ * the span's input and output as `capture` allows, sets the status and ends the span.
+ */
+function runInLangWatchSpan({
+  span,
+  fn,
+  args,
+  capture,
+}: {
+  span: Span;
+  fn: SpanCallback;
+  args: unknown[];
+  capture: AutoCapture;
+}) {
   const wrappedSpan = createLangWatchSpan(span);
+  const succeed = (result: unknown) => {
+    if (capture.output) recordAutoOutput({ span, result });
+    wrappedSpan.setStatus({ code: SpanStatusCode.OK });
+  };
 
   try {
-    const result = fn(wrappedSpan);
+    if (capture.input) recordAutoInput({ span, args });
+    const result = fn(wrappedSpan, ...args);
 
     // If result is a promise, handle it async
     if (isThenable(result)) {
       return result
         .then((result) => {
-          wrappedSpan.setStatus({
-            code: SpanStatusCode.OK,
-          });
+          succeed(result);
           return result;
         })
         .catch((err: unknown) => {
@@ -243,9 +266,7 @@ function runInLangWatchSpan(span: Span, fn: SpanCallback) {
     }
 
     // Sync result - end span and return
-    wrappedSpan.setStatus({
-      code: SpanStatusCode.OK,
-    });
+    succeed(result);
     wrappedSpan.end();
     return result;
   } catch (err) {
