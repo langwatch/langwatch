@@ -263,6 +263,14 @@ func TestPaymentCheckoutCardFailureKinds(t *testing.T) {
 				declineCode != c.decline || lastErr["message"] != c.message {
 				t.Fatalf("last_payment_error %v", lastErr)
 			}
+			// A card error names the intent's own charge; an authentication failure names none.
+			wantCharge := any(nil)
+			if c.errType == "card_error" {
+				wantCharge = failed["latest_charge"]
+			}
+			if lastErr["charge"] != wantCharge || lastErr["charge"] == "ch_" {
+				t.Fatalf("last_payment_error.charge %v, want %v", lastErr["charge"], wantCharge)
+			}
 			_, again := g.stripe(http.MethodGet, "/v1/checkout/sessions/"+sess["id"].(string), "")
 			if again["status"] != "open" || again["payment_intent"] != failed["id"] {
 				t.Fatalf("session %v", again)
@@ -428,6 +436,14 @@ func TestPaymentCheckoutValidates(t *testing.T) {
 	}
 	if status, out := g.stripe(http.MethodPost, "/v1/checkout/sessions", "mode=setup&success_url=http%3A%2F%2Fa"); status != http.StatusBadRequest {
 		t.Fatalf("setup mode: %d %v", status, out)
+	}
+	g.control(http.MethodPost, "/_sim/api/prices", `{"id":"price_free","product":"prod_free","product_name":"Free","currency":"usd","unit_amount":0}`)
+	form, _ = url.ParseQuery(payForm("", url.Values{"line_items[0][price]": {"price_free"}}))
+	form.Del("line_items[0][price_data][currency]")
+	form.Del("line_items[0][price_data][unit_amount]")
+	form.Del("line_items[0][price_data][product_data][name]")
+	if status, out := g.stripe(http.MethodPost, "/v1/checkout/sessions", form.Encode()); status != http.StatusBadRequest {
+		t.Fatalf("a zero-amount price: %d %v", status, out)
 	}
 }
 

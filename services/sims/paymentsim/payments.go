@@ -46,9 +46,10 @@ const (
 )
 
 // attemptFailure is the last_payment_error a card fault leaves on the intent, and the
-// error the hosted page and the control call answer with; nil for any other kind.
-func attemptFailure(kind, charge string) (*PaymentError, *apiError) {
-	e := &PaymentError{Charge: charge, Type: "card_error", Code: "card_declined"}
+// error the hosted page and the control call answer with; nil for any other kind. A card
+// error names its charge once the intent has one (completePayment).
+func attemptFailure(kind string) (*PaymentError, *apiError) {
+	e := &PaymentError{Type: "card_error", Code: "card_declined"}
 	switch kind {
 	case faultDecline:
 		e.DeclineCode, e.Message = "generic_decline", "Your card was declined."
@@ -190,8 +191,9 @@ func (s *Server) existingPriceLine(at, id string, quantity int64) (paymentLine, 
 	if pr == nil {
 		return paymentLine{}, noSuch("price", id)
 	}
-	if pr.Recurring != nil || pr.UnitAmount == nil {
-		return paymentLine{}, invalid(at+"[price]", "paymentsim fakes payment checkout for one-time prices with a unit amount only.")
+	// Stripe refuses a payment checkout with nothing to charge; a zero total would leave no intent.
+	if pr.Recurring != nil || pr.UnitAmount == nil || *pr.UnitAmount < 1 {
+		return paymentLine{}, invalid(at+"[price]", "paymentsim fakes payment checkout for one-time prices with a positive unit amount only.")
 	}
 	line := paymentLine{price: pr, currency: pr.Currency, unit: *pr.UnitAmount, quantity: quantity}
 	if prod := s.st.products[pr.productID]; prod != nil {
@@ -248,8 +250,11 @@ func lineLabel(l sessionLine) string {
 // otherwise it is paid. The intent is the one an earlier attempt made, as Stripe reuses it.
 func (s *Server) completePayment(sess *Session, kind string) *apiError {
 	pay := s.sessionPayment(sess)
-	if lastErr, refused := attemptFailure(kind, chargeIDOf(pay.ID)); refused != nil {
+	if lastErr, refused := attemptFailure(kind); refused != nil {
 		s.track(sess, pay)
+		if lastErr.Type == "card_error" {
+			lastErr.Charge = pay.LatestCharge
+		}
 		pay.Status, pay.AmountReceived, pay.LastPaymentError = intentNeedsMethod, 0, lastErr
 		s.emit("payment_intent.payment_failed", pay, nil)
 		return refused
