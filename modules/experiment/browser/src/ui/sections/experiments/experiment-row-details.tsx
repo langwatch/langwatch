@@ -24,7 +24,7 @@ import { ExperimentRunsTable } from "../../blocks/experiments/experiment-runs-ta
 import { ExperimentTargetsTable } from "../../blocks/experiments/experiment-targets-table.tsx";
 import { ExperimentTestedOn } from "../../blocks/experiments/experiment-tested-on.tsx";
 
-export const LIST_COLUMN_COUNT = 8;
+export const LIST_COLUMN_COUNT = 9;
 
 /** The list's own box (a size container, see the page) less its two 1px borders. */
 const PANEL_WIDTH = "calc(100cqw - 2px)";

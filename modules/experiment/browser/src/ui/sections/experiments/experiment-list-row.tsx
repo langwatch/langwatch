@@ -42,6 +42,7 @@ import { ExperimentNameCell } from "../../blocks/experiments/experiment-name-cel
 import { ExperimentResultCell } from "../../blocks/experiments/experiment-result-cell.tsx";
 import { ExperimentRunStatus } from "../../blocks/experiments/experiment-run-status.tsx";
 import { ExperimentRunsCell } from "../../blocks/experiments/experiment-runs-cell.tsx";
+import { ExperimentSelectCheckbox } from "../../blocks/experiments/experiment-select-checkbox.tsx";
 import { PrimaryMetricControl } from "../../blocks/experiments/primary-metric-control.tsx";
 import { PrimaryMetricLabel } from "../../blocks/experiments/primary-metric-label.tsx";
 import { LangyContextTarget } from "../langy/langy-context-target.tsx";
@@ -109,6 +110,7 @@ export function ExperimentListRowSection({
   permissions,
   open,
   runSlots,
+  selection,
   onToggle,
   onReplicate,
   onDelete,
@@ -119,6 +121,7 @@ export function ExperimentListRowSection({
   permissions: ExperimentPermissions;
   open: boolean;
   runSlots: RunSlotQueue;
+  selection: { checked: boolean; full: boolean; onChange: () => void };
   onToggle: () => void;
   onReplicate: () => void;
   onDelete: () => void;
@@ -184,6 +187,9 @@ export function ExperimentListRowSection({
           data-testid={`experiment-row-${experiment.id}`}
           onClick={onToggle}
         >
+          <Table.Cell width="40px" {...CELL}>
+            <ExperimentSelectCheckbox name={displayName} {...selection} />
+          </Table.Cell>
           <Table.Cell width="48px" {...CELL}>
             <IconButton
               ref={toggleRef}

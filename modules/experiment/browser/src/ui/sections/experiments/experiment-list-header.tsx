@@ -6,6 +6,7 @@ export function ExperimentListHeader() {
   return (
     <Table.Header>
       <Table.Row>
+        <Table.ColumnHeader width="40px" aria-label="Select for comparison" />
         <Table.ColumnHeader width="48px" aria-label="Open or close the row" />
         <Table.ColumnHeader width="25%">Experiment</Table.ColumnHeader>
         <Table.ColumnHeader width="29%">Result, latest run</Table.ColumnHeader>
