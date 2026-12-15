@@ -346,6 +346,28 @@ describe("given a judge call the classifier answers", () => {
     });
   });
 
+  describe("when the answer reports output tokens", () => {
+    /** @scenario "A System One call's spend row stores the output tokens its answer reports" */
+    it("records them on the priced fact, at the price of its input tokens alone", async () => {
+      const { service, recorded, seed } = harness({
+        classify: async () => ({ ...answered(500), outputTokens: 3 }),
+      });
+      await seed();
+
+      const answer = await service.judge(call);
+
+      const inputOnly = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "minted-1",
+        inputTokens: 500,
+        occurredAt: NOW,
+      });
+      expect(answer).toMatchObject({ outcome: "judged", priceUsd: inputOnly.priceUsd });
+      expect(recorded).toEqual([{ ...inputOnly.fact, outputTokens: 3 }]);
+    });
+  });
+
   describe("when the classifier skipped it", () => {
     /** @scenario "A judge call that used no tokens records nothing" */
     it("records no spend", async () => {
@@ -692,7 +714,8 @@ describe("given a judge call that carries a route", () => {
 
     const answer = await service.judge(call);
 
-    // 500 tokens at the published $0.042 per million, at the 1.3 markup; output is never priced.
+    // 500 tokens at the published $0.042 per million, at the 1.3 markup; output is never priced,
+    // but the fact carries it so the ledger row stores it (#10463).
     expect(answer).toMatchObject({ outcome: "judged", priceUsd: 0.0000273 });
     expect(recorded).toEqual([
       {
@@ -704,6 +727,7 @@ describe("given a judge call that carries a route", () => {
         model: "langwatch-instant-preview",
         rateVersion: "instant_eval@0.042x1.3",
         inputTokens: 500,
+        outputTokens: 200,
         priceNanoUsd: 27_300,
         costNanoUsd: 21_000,
       },
