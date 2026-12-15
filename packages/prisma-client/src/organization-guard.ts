@@ -349,6 +349,8 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
       typeof clauseField(clause, "stripeCheckoutSessionId") === "string" ||
       typeof clauseField(clause, "stripePaymentIntentId") === "string",
   },
+  // Billing's failed credits payment emails (ADR-250): each claim is written with its organization.
+  CreditPaymentFailureNotice: {},
   AiToolEntry: {},
   GatewayBudget: {},
   GatewayConnectUpstream: {},

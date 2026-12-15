@@ -76,6 +76,7 @@ import type { BillingSubscriptionNotifier } from "../channels/billing-subscripti
 import type { BillingWebhookHost } from "../channels/billing-webhook-host.channel.ts";
 import type { BillingChannels } from "../channels/billing.channels.ts";
 import type { ConnectedStatementMailChannel } from "../channels/connected-statement-mail.channel.ts";
+import type { CreditPaymentFailedEmailChannel } from "../channels/credit-payment-failed-email.channel.ts";
 import type { CreditsRanOutEmailChannel } from "../channels/credits-ran-out-email.channel.ts";
 import type { PaymentRecoveryEmailChannel } from "../channels/payment-recovery-email.channel.ts";
 import { SlackBillingSubscriptionNotifierChannel } from "../channels/slack/slack.billing-subscription-notifier.channel.ts";
@@ -119,6 +120,7 @@ import { NotificationService as BillingUsageNoticeService } from "../services/bi
 import { BlockedSeatChangeService } from "../services/blocked-seat-change.service.ts";
 import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
+import { CreditPaymentFailedNoticeService } from "../services/credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
 import { CreditReleaseService } from "../services/credit-release.service.ts";
 import { CreditsRanOutNoticeService } from "../services/credits-ran-out-notice.service.ts";
@@ -215,6 +217,12 @@ type StripeWebhookComposition = Readonly<{
   host: BillingWebhookHost;
   /** Posts a prepaid credits payment event to ops; absent, ops are not told. */
   creditsAlerts?: Pick<BillingUsageNoticeService, "sendSlackCreditsPayment">;
+  /** Emails the buyer when a credits bank payment fails after checkout; absent, nobody is. */
+  creditsFailed?: Readonly<{
+    emails: CreditPaymentFailedEmailChannel;
+    publicBaseUrl: string;
+    billingMembers?: Pick<AuthzApi, "listBillingMembers">;
+  }>;
   /** Main's licence purchase: signs, records, mails and announces; absent without the key. */
   licensePurchase?: LicensePurchaseHandler;
   /** Delivers a renewed licence subscription's next term, as a purchase is; absent without the key. */
@@ -376,6 +384,11 @@ export class BillingModule
       webhook: {
         host: SlackBillingWebhookHostChannel.create({ notices }),
         creditsAlerts: notices,
+        creditsFailed: {
+          emails: channels.creditPaymentFailedEmail,
+          publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
+          billingMembers: setup.dependencies.authorization,
+        },
         licenses: setup.dependencies.licensing,
         licensePurchase,
         licenseRenewal: licensePurchase,
@@ -548,6 +561,7 @@ export class BillingModule
       | "paymentRecovery"
       | "overPlan"
       | "creditPurchases"
+      | "creditPaymentFailureNotices"
     >;
     config: Pick<
       BillingServerConfig,
@@ -1093,7 +1107,12 @@ export class BillingModule
     nodeEnvironment: string | undefined;
     repositories: Pick<
       BillingRepositories,
-      "webhookSubscriptions" | "webhookOrganizations" | "licenseRenewalClaims" | "creditPurchases"
+      | "webhookSubscriptions"
+      | "webhookOrganizations"
+      | "licenseRenewalClaims"
+      | "creditPurchases"
+      | "creditPaymentFailureNotices"
+      | "organizations"
     >;
     licensePaymentLinkId: string | undefined;
     connectedBilling: ConnectedBillingService;
@@ -1134,6 +1153,15 @@ export class BillingModule
         payments: stripe.channels.payments,
         ...(announcer ? { announcer } : {}),
         ...(webhook.creditsAlerts ? { alerts: webhook.creditsAlerts } : {}),
+        ...(webhook.creditsFailed
+          ? {
+              failedPayments: CreditPaymentFailedNoticeService.create({
+                notices: repositories.creditPaymentFailureNotices,
+                organizations: repositories.organizations,
+                ...webhook.creditsFailed,
+              }),
+            }
+          : {}),
       }),
       ...(webhook.stripeConsistencyDelayMs === undefined
         ? {}

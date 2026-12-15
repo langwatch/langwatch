@@ -24,6 +24,7 @@ import {
 } from "../rules/credit-dispute.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
 import type { CreditsPaymentAlert, NotificationService } from "./billing-usage-notice.service.ts";
+import type { CreditPaymentFailedNoticeService } from "./credit-payment-failed-notice.service.ts";
 
 const logger = createLogger("langwatch:billing:creditPurchaseWebhook");
 
@@ -41,6 +42,8 @@ type CreditPurchaseWebhookOptions = Readonly<{
   payments: Pick<StripePaymentsChannel, "getPaymentStanding">;
   /** Tells ops in Slack; absent where none is composed. A failed post never fails the webhook. */
   alerts?: Pick<NotificationService, "sendSlackCreditsPayment">;
+  /** Emails the buyer when a bank payment fails after checkout; absent, nobody is emailed. */
+  failedPayments?: Pick<CreditPaymentFailedNoticeService, "noticeFailed">;
   /** Records the paid purchase's fact for nurturing; absent where none is composed. */
   announcer?: Pick<BillingLifecycleAnnouncerService, "creditsPurchased">;
   /** Our clock: a purchase starts when we record it, never at Stripe's event time. */
@@ -243,18 +246,32 @@ export class CreditPurchaseWebhookService {
     return HANDLED;
   }
 
-  /** A delayed payment that failed at the bank: no credit; ops hear of it from the intent. */
-  private checkoutFailed({
+  /**
+   * A delayed payment that failed at the bank after checkout: no credit, ops hear of it from the
+   * intent, and the buyer and billing managers get one email (ADR-250 decision 14).
+   */
+  private async checkoutFailed({
     eventId,
     session,
   }: {
     eventId: string;
     session: Stripe.Checkout.Session;
-  }): CreditWebhookRouting {
+  }): Promise<CreditWebhookRouting> {
     if (session.mode !== "payment" || session.metadata?.purpose !== CREDIT_CHECKOUT_PURPOSE) {
       return { outcome: "not_credits" };
     }
     logger.warn({ eventId, sessionId: session.id }, "Credits delayed payment failed; no credit");
+    const reading = creditCheckoutOf(session.metadata);
+    if (reading.kind === "other") {
+      logger.error({ eventId, sessionId: session.id }, "Credits checkout metadata is unreadable");
+      return HANDLED;
+    }
+    await this.options.failedPayments?.noticeFailed({
+      stripeCheckoutSessionId: session.id,
+      checkout: reading.checkout,
+      amountTotalMinor: session.amount_total ?? null,
+      currency: session.currency ?? null,
+    });
     return HANDLED;
   }
 

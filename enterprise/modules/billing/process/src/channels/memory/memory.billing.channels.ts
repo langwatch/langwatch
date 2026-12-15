@@ -19,6 +19,7 @@ import {
 } from "../payment-recovery-email.channel.ts";
 import { UsageLimitEmailChannel } from "../usage-limit-email.channel.ts";
 import { MemoryConnectedInvoicingChannel } from "./memory.connected-invoicing.channel.ts";
+import { MemoryCreditPaymentFailedEmailChannel } from "./memory.credit-payment-failed-email.channel.ts";
 import { MemoryCreditsRanOutEmailChannel } from "./memory.credits-ran-out-email.channel.ts";
 import { MemoryReleaseFlagsChannel } from "./memory.release-flags.channel.ts";
 import { MemoryStripeCustomersChannel } from "./memory.stripe-customers.channel.ts";
@@ -55,6 +56,7 @@ export class MemoryBillingChannels {
       stripe,
       alerts: MemoryBillingAlertChannel.create(),
       billingFixedEmail: MemoryBillingFixedEmailChannel.create(),
+      creditPaymentFailedEmail: MemoryCreditPaymentFailedEmailChannel.create(),
       creditsRanOutEmail: MemoryCreditsRanOutEmailChannel.create(),
       hubspotForms: MemoryHubspotFormChannel.create(),
       licenseEmail: MemoryLicenseEmailChannel.create(),

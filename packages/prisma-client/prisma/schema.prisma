@@ -8326,6 +8326,19 @@ model CreditPurchase {
   @@index([stripePaymentIntentId])
 }
 
+/// One "your credits payment did not go through" email per failed credits checkout (ADR-250
+/// decision 14): claimed before sending, so a redelivered webhook sends nothing.
+model CreditPaymentFailureNotice {
+  id                      String   @id @default(nanoid())
+  organizationId          String
+  stripeCheckoutSessionId String   @unique
+  /// When the email was claimed, just before it was sent.
+  claimedAt               DateTime
+  createdAt               DateTime @default(now())
+
+  @@index([organizationId])
+}
+
 /// The identity this install presents to LangWatch (ADR-139, section 2).
 ///
 /// Exactly one row, minted on first use and never rewritten. It survives

@@ -11,6 +11,7 @@ import type { BillingWebhookOrganizationRepository } from "./billing-webhook-org
 import type { BillingWebhookSubscriptionRepository } from "./billing-webhook-subscription.repository.ts";
 import type { BlockedSeatChangeRepository } from "./blocked-seat-change.repository.ts";
 import type { ConnectedBillingRepository } from "./connected-billing.repository.ts";
+import type { CreditPaymentFailureNoticeRepository } from "./credit-payment-failure-notice.repository.ts";
 import type { CreditPurchaseRepository } from "./credit-purchase.repository.ts";
 import type { DuplicateSubscriptionsReportRepository } from "./duplicate-subscriptions-report.repository.ts";
 import type { LicenseRenewalClaimRepository } from "./license-renewal-claim.repository.ts";
@@ -32,6 +33,8 @@ export interface BillingRepositories {
   readonly contractBudgets: BillingContractBudgetRepository;
   /** Prepaid credits purchases, one per paid checkout (ADR-250). */
   readonly creditPurchases: CreditPurchaseRepository;
+  /** One failed credits payment email per checkout session (ADR-250 decision 14). */
+  readonly creditPaymentFailureNotices: CreditPaymentFailureNoticeRepository;
   readonly duplicateSubscriptionsReports: DuplicateSubscriptionsReportRepository;
   /** Gateway's spend ledger, through gateway's share (round 37 D5). */
   readonly gatewaySpend: BillingGatewaySpendRepository;

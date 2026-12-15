@@ -154,6 +154,28 @@ Feature: Prepaid credits are bought once and spent first
       And ops are told in Slack with Stripe's reason
 
     @unit
+    Scenario: A delayed payment that fails after checkout emails the buyer and billing managers once
+      Given Ana bought credits with a delayed bank payment, for an organisation with an admin and a Billing member
+      When the bank payment fails days later and Stripe delivers checkout.session.async_payment_failed, twice
+      Then Ana, the admin and the Billing member each get one email, each address once
+      And it names the amount, says the payment did not go through and no credits were added
+      And it links to the page with Add credits
+      And no purchase is recorded
+
+    @unit
+    Scenario: A card declined at checkout sends no email
+      Given a credits checkout whose card is declined while the buyer is still on the checkout page
+      When Stripe delivers payment_intent.payment_failed
+      Then no email is sent, as the checkout page already shows Stripe's reason
+      And ops are still told in Slack
+
+    @unit
+    Scenario: The failed credits payment email names the amount and links to Add credits
+      When the failed credits payment email is rendered
+      Then it says the payment of the amount for the organisation's prepaid credits did not go through
+      And it says no credits were added and asks to try again, with a link to Add credits
+
+    @unit
     Scenario: An unknown Stripe event changes nothing
       Given a recorded purchase
       When Stripe delivers an event type billing does not handle

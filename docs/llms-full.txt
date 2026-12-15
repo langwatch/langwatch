@@ -74736,7 +74736,7 @@ Open **Settings → Plan & billing** and press **Add credits** in the Credits bo
 
 Credits appear once the payment is confirmed. A card payment is confirmed within seconds. A bank payment can take a few days; until then the Credits box says the payment is not confirmed yet.
 
-If a payment is declined or fails, no credits are added and you are not charged. If you cancel at checkout, you are not charged and the Credits box says the checkout was cancelled.
+If a payment is declined or fails, no credits are added and you are not charged. If a bank payment fails after checkout, the person who bought and the people who manage billing get one email saying so, with a link to try again. If you cancel at checkout, you are not charged and the Credits box says the checkout was cancelled.
 
 ## How credits are spent
 

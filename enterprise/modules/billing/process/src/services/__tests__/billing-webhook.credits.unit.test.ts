@@ -21,6 +21,7 @@ import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "../billing-lifecycle-announcer.service.ts";
 import { EEWebhookService } from "../billing-stripe-webhook.service.ts";
 import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
+import type { CreditPaymentFailedNoticeService } from "../credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../credit-purchase-webhook.service.ts";
 
 const ORGANIZATION = "org_acme";
@@ -28,6 +29,7 @@ const STRIPE_PAID_AT = Temporal.Instant.from("2026-12-14T10:00:00Z");
 const RECORDED_AT = Temporal.Instant.from("2026-12-14T10:05:00Z");
 
 type Announced = Parameters<BillingLifecycleAnnouncerService["creditsPurchased"]>[0];
+type FailedNotice = Parameters<CreditPaymentFailedNoticeService["noticeFailed"]>[0];
 
 const creditsMetadata = creditCheckoutMetadataOf({
   organizationId: ORGANIZATION,
@@ -92,6 +94,7 @@ function chargeEvent(
 describe("given the Stripe callback with credits composed", () => {
   let store: MemoryBillingStore;
   let announced: Announced[];
+  let failedNotices: FailedNotice[];
   let clock: Instant;
   let payments: MemoryStripePaymentsChannel;
   let host: {
@@ -127,6 +130,11 @@ describe("given the Stripe callback with credits composed", () => {
       purchases: MemoryCreditPurchaseRepository.create(store),
       payments,
       alerts: host,
+      failedPayments: {
+        noticeFailed: async (input) => {
+          failedNotices.push(input);
+        },
+      },
       announcer: {
         creditsPurchased: async (input) => {
           announced.push(input);
@@ -138,6 +146,7 @@ describe("given the Stripe callback with credits composed", () => {
   beforeEach(() => {
     store = MemoryBillingStore.create();
     announced = [];
+    failedNotices = [];
     clock = RECORDED_AT;
     payments = MemoryStripePaymentsChannel.create();
     const creditsAlerts: CreditsPaymentAlert[] = [];
@@ -550,6 +559,7 @@ describe("given the Stripe callback with credits composed", () => {
 
       expect(result).toEqual({ status: "ok" });
       expect(store.creditPurchases).toEqual([]);
+      expect(failedNotices).toEqual([]);
       expect(host.creditsAlerts).toEqual([
         {
           event: "payment_failed",
@@ -575,6 +585,35 @@ describe("given the Stripe callback with credits composed", () => {
 
       await expect(webhook().handleEvent(failed)).resolves.toEqual({ status: "ok" });
       expect(store.creditPurchases).toEqual([]);
+    });
+
+    /** @scenario "A delayed payment that fails after checkout emails the buyer and billing managers once" */
+    it("asks for the buyer's email on each delivery of a delayed payment that failed", async () => {
+      const failed = checkoutEvent({ session: { payment_status: "unpaid" } });
+      failed.type = "checkout.session.async_payment_failed" as never;
+
+      await webhook().handleEvent(failed);
+
+      expect(store.creditPurchases).toEqual([]);
+      expect(failedNotices).toEqual([
+        {
+          stripeCheckoutSessionId: "cs_credits_1",
+          checkout: expect.objectContaining({
+            organizationId: ORGANIZATION,
+            purchasedByUserId: "user_ana",
+          }),
+          amountTotalMinor: 1029,
+          currency: "eur",
+        },
+      ]);
+    });
+
+    /** @scenario "A card declined at checkout sends no email" */
+    it("emails nobody for a card declined at checkout, and still tells ops", async () => {
+      await webhook().handleEvent(failedIntent(creditsMetadata));
+
+      expect(failedNotices).toEqual([]);
+      expect(host.creditsAlerts.map((alert) => alert.event)).toEqual(["payment_failed"]);
     });
   });
 
