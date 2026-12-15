@@ -130,8 +130,9 @@ function pinFeedbackOn(messageId: string | undefined): void {
 }
 
 /**
- * What one send does: nothing, queue the person's words behind the running turn, summon the
- * rating card (`/feedback` is a client command), or start a turn.
+ * What one send does: nothing, queue the person's words behind the running turn (or, in a new
+ * chat, behind the team answer), summon the rating card (`/feedback` is a client command), or
+ * start a turn.
  */
 function sendRouteOf({
   text,
@@ -139,18 +140,22 @@ function sendRouteOf({
   given,
   projectId,
   isBusy,
+  holdsFirstMessage,
 }: Pick<LangySendOptions, "askedFrom"> & {
   text: string;
   given: LangySendOptions["images"];
   projectId: string | undefined;
   isBusy: boolean;
+  holdsFirstMessage: boolean;
 }): "ignore" | "queue" | "feedback" | "send" {
   if (!text.trim() || !projectId) return "ignore";
   if (!given && composerImagesHoldSend({ askedFrom })) return "ignore";
   const ownWords = askedFrom === "composer" && !given;
   const command = text.trim().toLowerCase() === "/feedback";
-  const turnRunning = isBusy || (ownWords && useLangyStore.getState().turnPhase !== "idle");
-  if (!turnRunning) return command ? "feedback" : "send";
+  const { turnPhase } = useLangyStore.getState();
+  const turnRunning = isBusy || (ownWords && turnPhase !== "idle");
+  const waitsForTeam = holdsFirstMessage && !command;
+  if (!turnRunning && !waitsForTeam) return command ? "feedback" : "send";
   return ownWords && !command ? "queue" : "ignore";
 }
 
@@ -161,6 +166,7 @@ function sendRouteOf({
 export function useLangyPanelSend({
   projectId,
   isBusy,
+  holdsFirstMessage,
   latestAssistantMessageId,
   lastSentTextRef,
   resetRecovery,
@@ -169,6 +175,8 @@ export function useLangyPanelSend({
 }: {
   projectId: string | undefined;
   isBusy: boolean;
+  /** `LangyTeamPanel.holdsFirstMessage`: the person's words for a new chat wait in the queue. */
+  holdsFirstMessage: boolean;
   latestAssistantMessageId: string | undefined;
   lastSentTextRef: RefObject<string | null>;
   resetRecovery: () => void;
@@ -182,7 +190,7 @@ export function useLangyPanelSend({
     text: string,
     { keepOnFailure = true, askedFrom, images: given, keepDraft }: LangySendOptions = {},
   ) => {
-    const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy });
+    const route = sendRouteOf({ text, askedFrom, given, projectId, isBusy, holdsFirstMessage });
     if (route === "ignore") return;
     if (route === "queue") return queueWhileBusy({ text });
     if (!keepDraft) setDraft("");

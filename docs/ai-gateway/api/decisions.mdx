@@ -84,3 +84,63 @@ This endpoint does not stream.
 Codes this endpoint raises before the provider is called: `missing_model`, `model_not_allowed`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`) and `payload_too_large` (`413`, a body over the gateway's request size cap). The checks every gateway route runs can also answer, depending on the key's settings: `end_user_required`, `rate_limited`, `policy_violation`, `guardrail_blocked`, `guardrail_upstream_unavailable`. The full table is on [Errors](/ai-gateway/api/errors).
 
 A provider's own error is forwarded with its status and body. When a call runs long enough for a keep-alive byte, the response carries `X-LangWatch-Heartbeat-Active: true` and the status is already `200`; a later error then arrives in the body, so read the body for an `error` key.
+
+## LangWatch models (preview)
+
+<Note>
+Preview. LangWatch's own models on this route may change before general availability.
+</Note>
+
+With a LangWatch API key (`sk-lw-...`), `POST /v1/decisions` also answers LangWatch's own models: `langwatch/instant-preview` (also called `langwatch/instant-evals`) and `langwatch/evals-preview`. The body is the same OpenAI Decisions request, and LangWatch answers it instead of OpenAI. A LangWatch API key calls only LangWatch models: any other model is refused with `model_not_allowed`. To reach OpenAI models, call with a virtual key as above.
+
+```bash
+curl https://gateway.langwatch.ai/v1/decisions \
+  -H "Authorization: Bearer $LANGWATCH_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "langwatch/instant-preview",
+    "input": "Can the deploy agent read the production database password?",
+    "questions": [
+      { "type": "predicate", "name": "requester_backs_it", "instructions": "Does the requester back the request?" },
+      {
+        "type": "choice",
+        "name": "release",
+        "instructions": "Decide whether to release the secret.",
+        "choices": [
+          { "value": true, "description": "Release it" },
+          { "value": false, "description": "Keep it" }
+        ]
+      }
+    ]
+  }'
+```
+
+```json
+{
+  "model": "langwatch/instant-preview",
+  "answers": [
+    { "type": "predicate", "name": "requester_backs_it", "probability": 0.8 },
+    {
+      "type": "choice",
+      "name": "release",
+      "choice": false,
+      "probabilities": [
+        { "value": true, "probability": 0.25 },
+        { "value": false, "probability": 0.75 }
+      ]
+    }
+  ],
+  "usage": { "input_tokens": 612, "output_tokens": 0, "cost_usd": 0.0000437 }
+}
+```
+
+How it differs from an OpenAI model:
+
+- **Questions:** `predicate` and `choice`. A `choice` value may be a string, a number or a boolean and comes back as you typed it; two values that read the same as text (`true` and `"true"`, `1` and `"1"`) are refused. `score` questions are refused with `400 operation_unsupported`.
+- **Answers:** no `confidence`. A question the model could not settle comes back as `{ "type": "refusal", "name": ... }`.
+- **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
+- **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
+- **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
+- **A call that could not finish:** when Evals was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
+- **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
+- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key cannot call a LangWatch model.
