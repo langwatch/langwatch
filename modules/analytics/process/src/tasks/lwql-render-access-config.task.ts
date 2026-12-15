@@ -173,7 +173,10 @@ export function lwqlPrivateAccessModelDefinitionFromSource({
   });
 }
 
-/** The private target writes users.d alone: the server's `lwql_postgres` comes from infra. */
+/**
+ * The private target writes users.d and its unpoliced view list; the server's `lwql_postgres`
+ * comes from infra.
+ */
 function renderedFilesOf(source: Record<string, string | undefined>): {
   definition: LwqlAccessModelDefinition;
   files: RenderedConfigFile[];
@@ -199,7 +202,10 @@ function renderedFilesOf(source: Record<string, string | undefined>): {
     const definition = lwqlPrivateAccessModelDefinitionFromSource({ organizationId, source });
     return {
       definition,
-      files: [accessModelDefinition.renderUsersFile(definition)],
+      files: [
+        accessModelDefinition.renderUsersFile(definition),
+        accessModelDefinition.renderUnfilteredViewsFile(),
+      ],
       privateReader: { user: definition.user.name, database: privateDatabaseOf(source) },
     };
   }
