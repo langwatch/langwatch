@@ -4,7 +4,7 @@ import { getDataCaptureMode } from "../config";
 import { type DataCaptureMode } from "../features/data-capture/types";
 import { validateDataCaptureMode } from "../features/data-capture/utils";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../semconv/attributes";
-import { hasExplicitOutput, serialiseSpanInputOutput } from "../span";
+import { serialiseSpanInputOutput } from "../span";
 
 /** What `withActiveSpan` records on its own for one span. */
 export interface AutoCapture {
@@ -40,15 +40,24 @@ export function resolveAutoCapture({
 
 /** One argument is the input as it is; several become a list. No arguments, no input. */
 export function recordAutoInput({ span, args }: { span: Span; args: readonly unknown[] }): void {
-  if (args.length === 0) return;
+  if (args.length === 0 || !span.isRecording()) return;
   span.setAttribute(
     ATTR_LANGWATCH_INPUT,
     serialiseSpanInputOutput(args.length === 1 ? args[0] : [...args]),
   );
 }
 
-/** Records the callback's result, unless it is empty or the callback set the output itself. */
+/** Records the callback's result, unless it is empty or the span already has an output. */
 export function recordAutoOutput({ span, result }: { span: Span; result: unknown }): void {
-  if (result === undefined || result === null || hasExplicitOutput(span)) return;
+  if (result === undefined || result === null || !span.isRecording()) return;
+  if (recordedAttributes(span)?.[ATTR_LANGWATCH_OUTPUT] !== undefined) return;
   span.setAttribute(ATTR_LANGWATCH_OUTPUT, serialiseSpanInputOutput(result));
+}
+
+/** The attributes an SDK span has recorded so far; other span implementations expose none. */
+function recordedAttributes(span: Span): Attributes | undefined {
+  const attributes: unknown = "attributes" in span ? span.attributes : undefined;
+  return typeof attributes === "object" && attributes !== null
+    ? (attributes as Attributes)
+    : undefined;
 }

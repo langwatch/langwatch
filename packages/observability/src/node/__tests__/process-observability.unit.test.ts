@@ -24,6 +24,7 @@ import type { TelemetrySecret, TelemetrySettings } from "../telemetry-settings.t
 
 /** What the SDK was actually handed, for the one call this test made. */
 function sdkOptions(): {
+  dataCapture?: unknown;
   spanProcessors?: readonly unknown[];
   advanced?: Record<string, unknown>;
   sampler?: unknown;
@@ -214,6 +215,28 @@ describe("given a process that profiles itself", () => {
       expect(startProfiling).toHaveBeenCalledWith(
         expect.objectContaining({ appName: "langwatch-app", environment: "production" }),
       );
+    });
+  });
+});
+
+describe("given any process", () => {
+  describe("when it composes its observability", () => {
+    it("records no span input or output automatically, so return values stay out of traces", () => {
+      createProcessObservability({
+        serviceName: "langwatch-api",
+        setup: { langwatch: "disabled" },
+      });
+
+      expect(sdkOptions().dataCapture).toBe("none");
+    });
+
+    it("keeps a dataCapture the process configuration sets", () => {
+      createProcessObservability({
+        serviceName: "langwatch-api",
+        setup: { langwatch: "disabled", dataCapture: "output" },
+      });
+
+      expect(sdkOptions().dataCapture).toBe("output");
     });
   });
 });

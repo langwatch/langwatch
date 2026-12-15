@@ -1,4 +1,11 @@
+import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
+
+import { NoOpLogger } from "../../../logger";
+import {
+  initializeObservabilitySdkConfig,
+  resetObservabilitySdkConfig,
+} from "../../../observability-sdk/config";
 
 import { getLangWatchTracerFromProvider, type LangWatchTracer } from "../../../observability-sdk";
 import {
@@ -697,6 +704,30 @@ describe("createTracingProxy", () => {
       const result = proxy.method("test");
       expect(result).toBe("test");
       expect(mockTracer.getSpanCount()).toBe(1);
+    });
+  });
+
+  describe("when automatic data capture is on", () => {
+    afterEach(() => {
+      resetObservabilitySdkConfig();
+    });
+
+    it("records no method result as span output", async () => {
+      initializeObservabilitySdkConfig({ logger: new NoOpLogger(), dataCapture: "all" });
+      const exporter = new InMemorySpanExporter();
+      const processor = new SimpleSpanProcessor({ exporter });
+      const tracer = getLangWatchTracerFromProvider(
+        new TracerProvider({ spanProcessors: [processor] }),
+        "proxy-capture",
+      );
+
+      const result = createTracingProxy(new TestClass(), tracer).publicMethod();
+      await processor.forceFlush();
+
+      expect(result).toBe("public-result");
+      const [span] = exporter.getFinishedSpans();
+      expect(span?.name).toBe("TestClass.publicMethod");
+      expect(span?.attributes["langwatch.output"]).toBeUndefined();
     });
   });
 });

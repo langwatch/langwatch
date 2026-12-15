@@ -1,17 +1,20 @@
-import { context, SpanStatusCode } from "@opentelemetry/api";
+import { context, SpanStatusCode, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
+  AlwaysOffSampler,
   InMemorySpanExporter,
   SimpleSpanProcessor,
   TracerProvider,
   type ReadableSpan,
 } from "@opentelemetry/sdk-trace";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 
 import { NoOpLogger } from "../../../logger";
 import { initializeObservabilitySdkConfig, resetObservabilitySdkConfig } from "../../config";
 import type { DataCaptureMode } from "../../features/data-capture/types";
 import { ATTR_LANGWATCH_INPUT, ATTR_LANGWATCH_OUTPUT } from "../../semconv/attributes";
 import { getLangWatchTracerFromProvider } from "../implementation";
+import type { LangWatchSpan } from "../../span";
 import type { LangWatchTracer } from "../types";
 
 describe("withActiveSpan() automatic input and output capture", () => {
@@ -171,6 +174,20 @@ describe("withActiveSpan() automatic input and output capture", () => {
       expect(outputOf(span)).toEqual({ type: "json", value: { intent: "book_flight" } });
     });
 
+    it("keeps an output written straight to the OpenTelemetry span", async () => {
+      context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+      onTestFinished(() => {
+        context.disable();
+      });
+
+      await tracer.withActiveSpan("RawOtel", async () => {
+        trace.getActiveSpan()?.setAttribute(ATTR_LANGWATCH_OUTPUT, "set by hand");
+        return "returned";
+      });
+
+      expect((await finishedSpan("RawOtel")).attributes[ATTR_LANGWATCH_OUTPUT]).toBe("set by hand");
+    });
+
     it("keeps an explicit output set before an async return", async () => {
       await tracer.withActiveSpan("ExplicitAsync", async (span) => {
         span.setOutput("text", "summary");
@@ -231,6 +248,16 @@ describe("withActiveSpan() automatic input and output capture", () => {
     });
 
     /** @scenario A value that cannot be serialised never breaks the caller */
+    it("marks a cycle inside an array as circular", async () => {
+      const node: Record<string, unknown> = { id: "node" };
+      node.self = node;
+
+      tracer.withActiveSpan("CircularList", () => [node, 2]);
+
+      const output = (await finishedSpan("CircularList")).attributes[ATTR_LANGWATCH_OUTPUT];
+      expect(output).toContain("[Circular]");
+    });
+
     it("never throws for a BigInt argument or a toJSON that throws", async () => {
       const hostile = {
         toJSON() {
@@ -249,6 +276,41 @@ describe("withActiveSpan() automatic input and output capture", () => {
       expect(result).toBe("done");
       expect(span.status.code).toBe(SpanStatusCode.OK);
       expect(typeof span.attributes[ATTR_LANGWATCH_INPUT]).toBe("string");
+    });
+  });
+
+  describe("when the span is not recording", () => {
+    it("never serialises the arguments or the result", () => {
+      const unsampled = getLangWatchTracerFromProvider(
+        new TracerProvider({ sampler: new AlwaysOffSampler(), spanProcessors: [processor] }),
+        "unsampled",
+      );
+      let serialised = 0;
+      const watched = {
+        toJSON: () => {
+          serialised++;
+          return {};
+        },
+      };
+
+      const result = unsampled.withActiveSpan("Unsampled", (_span, arg: typeof watched) => arg, watched);
+
+      expect(result).toBe(watched);
+      expect(serialised).toBe(0);
+    });
+  });
+
+  describe("when an existing caller types the call the 3.1 way", () => {
+    it("keeps explicit generics, generic wrappers and defaulted parameters compiling", async () => {
+      const explicit: Promise<number> = tracer.withActiveSpan<(span: LangWatchSpan) => Promise<number>>(
+        "Explicit",
+        async () => 1,
+      );
+      const wrap = <F extends (span: LangWatchSpan) => unknown>(fn: F): ReturnType<F> =>
+        tracer.withActiveSpan("Wrapped", fn);
+      const defaulted: number = tracer.withActiveSpan("Defaulted", (_span, k = 3) => k);
+
+      expect([await explicit, wrap(() => "w"), defaulted]).toEqual([1, "w", 3]);
     });
   });
 

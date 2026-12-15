@@ -65559,10 +65559,12 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 >
   Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
-  manually using try/catch/finally blocks. From version 3.2.0, arguments given after `fn` are passed
-  to it and recorded as the span input, and its return value is recorded as the span output, as
-  `dataCapture` allows; `options.dataCapture` overrides the global setting for one span. See
-  [Capturing Inputs & Outputs](/integration/typescript/tutorials/capturing-input-output).
+  manually using try/catch/finally blocks.
+
+  From version 3.2.0, arguments given after `fn` are passed to it and recorded as the span input,
+  and its return value is recorded as the span output, as `dataCapture` allows.
+  `options.dataCapture` overrides the global setting for one span. See [Capturing Inputs &
+  Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`
@@ -66995,17 +66997,17 @@ This tutorial covers how to:
 From `langwatch` 3.2.0, `tracer.withActiveSpan()` records two things on the span by itself:
 
 - **Input**: the arguments you pass after the callback. `withActiveSpan` hands them to the callback after the span. One argument is recorded as it is; several are recorded as a list. With no arguments, no input is recorded.
-- **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded, and nothing is recorded when the callback throws: the span gets the error instead.
+- **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded. When the callback throws, the span records the error and no output.
 
 Input or output you set yourself with `span.setInput()` or `span.setOutput()` always wins. A value that can't be turned into JSON, such as an object that refers to itself, never breaks your code: it is recorded in a readable form instead. `tracer.startActiveSpan()` does not record anything by itself, because you end that span yourself.
 
 <Note>
-  On `langwatch` 2.x and 3.0 to 3.1, nothing is captured automatically. Call `span.setInput()` and
+  On `langwatch` 2.x and 3.0 to 3.1, `withActiveSpan` records no input or output by itself. Call `span.setInput()` and
   `span.setOutput()` inside the callback, as shown in [Explicitly Setting Inputs and
   Outputs](#explicitly-setting-inputs-and-outputs).
 </Note>
 
-The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it.
+The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it. When you upgrade from an earlier version, existing `withActiveSpan` callbacks start recording what they return. If a return value holds data you don't want in traces, set `dataCapture: "input"` or `"none"` for the app or for that span.
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";

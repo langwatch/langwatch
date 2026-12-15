@@ -244,10 +244,12 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 >
   Starts a new `LangWatchSpan`, runs the provided function, and automatically handles error
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
-  manually using try/catch/finally blocks. From version 3.2.0, arguments given after `fn` are passed
-  to it and recorded as the span input, and its return value is recorded as the span output, as
-  `dataCapture` allows; `options.dataCapture` overrides the global setting for one span. See
-  [Capturing Inputs & Outputs](/integration/typescript/tutorials/capturing-input-output).
+  manually using try/catch/finally blocks.
+
+  From version 3.2.0, arguments given after `fn` are passed to it and recorded as the span input,
+  and its return value is recorded as the span output, as `dataCapture` allows.
+  `options.dataCapture` overrides the global setting for one span. See [Capturing Inputs &
+  Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
 ### `createLangWatchSpan()`

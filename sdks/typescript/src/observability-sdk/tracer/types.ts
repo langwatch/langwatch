@@ -59,7 +59,40 @@ export interface LangWatchTracer extends Tracer {
    * output set with `setInput()`/`setOutput()` always wins.
    * @param name - The name of the span
    * @param fn - Function to execute with the managed span (can be sync or async)
-   * @param args - Arguments passed to `fn` after the span
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<F extends (span: LangWatchSpan) => unknown>(name: string, fn: F): ReturnType<F>;
+
+  /**
+   * @param name - The name of the span
+   * @param options - Span configuration options, including a per-span `dataCapture`
+   * @param fn - Function to execute with the managed span (can be sync or async)
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<F extends (span: LangWatchSpan) => unknown>(
+    name: string,
+    options: LangWatchSpanOptions,
+    fn: F,
+  ): ReturnType<F>;
+
+  /**
+   * @param name - The name of the span
+   * @param options - Span configuration options, including a per-span `dataCapture`
+   * @param context - Context to use for extracting parent span information
+   * @param fn - Function to execute with the managed span (can be sync or async)
+   * @returns The return value of the provided function
+   */
+  withActiveSpan<F extends (span: LangWatchSpan) => unknown>(
+    name: string,
+    options: LangWatchSpanOptions,
+    context: Context,
+    fn: F,
+  ): ReturnType<F>;
+
+  /**
+   * @param name - The name of the span
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Arguments passed to `fn` after the span, recorded as the span input
    * @returns The return value of the provided function
    */
   withActiveSpan<A extends unknown[], R>(
@@ -71,8 +104,8 @@ export interface LangWatchTracer extends Tracer {
   /**
    * @param name - The name of the span
    * @param options - Span configuration options, including a per-span `dataCapture`
-   * @param fn - Function to execute with the managed span (can be sync or async)
-   * @param args - Arguments passed to `fn` after the span
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Arguments passed to `fn` after the span, recorded as the span input
    * @returns The return value of the provided function
    */
   withActiveSpan<A extends unknown[], R>(
@@ -86,8 +119,8 @@ export interface LangWatchTracer extends Tracer {
    * @param name - The name of the span
    * @param options - Span configuration options, including a per-span `dataCapture`
    * @param context - Context to use for extracting parent span information
-   * @param fn - Function to execute with the managed span (can be sync or async)
-   * @param args - Arguments passed to `fn` after the span
+   * @param fn - Function to execute with the managed span and `args`
+   * @param args - Arguments passed to `fn` after the span, recorded as the span input
    * @returns The return value of the provided function
    */
   withActiveSpan<A extends unknown[], R>(

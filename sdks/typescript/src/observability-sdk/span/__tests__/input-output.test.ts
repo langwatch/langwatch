@@ -429,14 +429,14 @@ describe("processSpanInputOutput", () => {
       expect(result.value).toBe(JSON.stringify(obj)); // Objects are JSON stringified for text type
     });
 
-    it("handles circular references gracefully", () => {
+    it("keeps the readable part of a circular object and marks the cycle", () => {
       const circular: any = { name: "test" };
       circular.self = circular;
 
       const result = processSpanInputOutput("text", circular);
 
       expect(result.type).toBe("text");
-      expect(result.value).toBe('{"type":"raw","value":"[Non-Serializable]"}');
+      expect(result.value).toBe('{"name":"test","self":"[Circular]"}');
     });
   });
 });
