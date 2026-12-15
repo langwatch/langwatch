@@ -366,13 +366,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       When a run records $0.50 and a judged query records $0.25 through the Instant Evals judge
       Then the judge's spend for it is $0.75
 
+    # Runs no longer read the ledger for the free budget; they read the judge's spend total
+    # (instant-eval-billing.feature, "The spend is the judge's spend total for the organization").
     @integration
-    Scenario: Judge spend in the ledger counts against a run
+    Scenario: Judge spend reaches the ledger once per call
       Given a free organization whose judge calls were priced at $1.00 in total
-      And the gateway wrote their spend rows from the judge's priced events
-      When an Instant Evals run starts
+      And the gateway wrote their spend rows from the judge's priced events, one of them twice
+      When the ledger is read
       Then the ledger rows carry the Instant Evals request type under the judged project
-      And the run is refused with the free budget exhausted error
+      And its Instant Evals total is $1.00, each call counted once
 
     @unit
     Scenario Outline: Runs and judged queries record spend under the organization Instant Evals resolves
