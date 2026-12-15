@@ -57,6 +57,8 @@ const CROWD_ROWS_PER_SESSION = 100;
 const CROWD_ROWS = CROWD_SESSIONS * CROWD_ROWS_PER_SESSION;
 /** Its prompts and both model calls every turn, a declaration every tenth. */
 const SPARSE_SESSION_ROWS = SPARSE.turns * 3 + SPARSE.turns / SPARSE.declareEvery;
+/** The table's index_granularity: a merge may put neighbours' rows in a session's edge granules. */
+const GRANULE_ROWS = 8_192;
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
 
@@ -238,11 +240,11 @@ describe("given tenants whose one long session declares attributes on its prompt
 
     expect(run.exceptionCode).toBe(0);
     expect(run.rows).toHaveLength(7);
-    // The session's rows once for the events and once for the declarations, and less than one
-    // other session holds besides: no other session's declarations are read.
+    // The session's rows for the events and again for the declarations, at most two edge granules
+    // each: reading the other sessions' declarations would add their 60,000 rows.
     expect(
       run.rowsRead,
-      `read ${run.rowsRead} rows; the session holds ${SPARSE_SESSION_ROWS}, another ${CROWD_ROWS_PER_SESSION}`,
-    ).toBeLessThan(2 * SPARSE_SESSION_ROWS + CROWD_ROWS_PER_SESSION);
+      `read ${run.rowsRead} rows; the session holds ${SPARSE_SESSION_ROWS}, the others ${CROWD_ROWS}`,
+    ).toBeLessThan(2 * (SPARSE_SESSION_ROWS + 2 * GRANULE_ROWS));
   }, 300_000);
 });
