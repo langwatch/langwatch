@@ -11,7 +11,7 @@ import { CONFIRM_CARD_TTL_SECONDS } from "../rules/langy-delete-confirmation.rul
 /** Synchronous actor authorization record for Langy's live turn stream. */
 export const LANGY_TURN_ACCESS_TTL_SECONDS = 300;
 
-/** Outlives a delete card's click window, plus five minutes to raise it: nothing refreshes it. */
+/** Outlives a delete card's click window, plus five minutes to raise it; restarted per card. */
 export const LANGY_TURN_SENDER_TTL_SECONDS = CONFIRM_CARD_TTL_SECONDS + 5 * 60;
 
 export const langyTurnAccessSchema = z
@@ -38,6 +38,9 @@ export abstract class LangyTurnAccessRepository {
 
   /** Who sent the turn, kept as long as its cards can be clicked; null once unknown. */
   abstract findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null>;
+
+  /** Restarts the sender record's lifetime from now, so a card raised late is still answerable. */
+  abstract refreshTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<void>;
 }
 
 import { langyWorkerCredentialsSchema } from "@langwatch/langy-contract";

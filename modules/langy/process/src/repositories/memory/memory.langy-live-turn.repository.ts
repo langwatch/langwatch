@@ -37,6 +37,9 @@ export class LangyTurnAccessMemoryRepository extends LangyTurnAccessRepository {
     const stored = this.store.turnAccess.get(this.store.turnKey(turn));
     return stored?.projectId === turn.projectId ? stored.userId : null;
   }
+
+  /** The memory store keeps every record, so there is no lifetime to restart. */
+  async refreshTurnSender(): Promise<void> {}
 }
 
 /** The parked handoff a worker picks a turn up from. */

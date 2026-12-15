@@ -372,6 +372,8 @@ export class LangyModule implements LangyApiContract {
       events: commands,
       buffer,
       onAnswered: (wait) => confirmationAnswers.recordAnswer(wait),
+      // A card raised late in a turn keeps its sender's record as long as the card.
+      onRaised: (turn) => setup.repositories.turnAccess.refreshTurnSender(turn),
       users: setup.dependencies.users,
     });
     const built = LangyModule.#composeInfrastructure({

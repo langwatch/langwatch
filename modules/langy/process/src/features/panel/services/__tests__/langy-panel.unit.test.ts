@@ -231,6 +231,7 @@ describe("LangyPanelLocalService", () => {
       }),
       projects: createApiFixture<ProjectApi>(),
       baseHost: undefined,
+      turnAccess: createApiFixture<LangyPanelLocalMembers["turnAccess"]>(),
     });
 
     await expect(

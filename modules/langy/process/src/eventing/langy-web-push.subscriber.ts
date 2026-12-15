@@ -1,7 +1,7 @@
 /**
  * Langy's notifications leave from the server through Web Push: a long turn, a waiting card,
- * the `notify` tool; to the owner, or in a team conversation to the turn's actor, when they
- * turned notifications on.
+ * the `notify` tool; to the owner, or in a team conversation to the turn's actor (a command
+ * permission still to the folder's owner), when they turned notifications on.
  * @see specs/langy/langy-notifications.feature
  */
 import {
@@ -72,7 +72,7 @@ export interface LangyWebPushSubscriberDeps {
 /** What an event is, before the turn length and the person's answer decide. */
 type Candidate =
   | { kind: "turn_finished"; turnId: string }
-  | { kind: "decision_needed"; turnId: string }
+  | { kind: "decision_needed"; turnId: string; permission: boolean }
   | { kind: "tool"; turnId: string; title: string; body: string }
   | { kind: "not_a_candidate" };
 
@@ -102,7 +102,11 @@ function langyWebPushCandidate(event: LangyConversationProcessingEvent): Candida
         ? { kind: "turn_finished", turnId: event.data.turnId }
         : NOT_A_CANDIDATE;
     case LANGY_CONVERSATION_EVENT_TYPES.USER_WAIT_STARTED:
-      return { kind: "decision_needed", turnId: event.data.turnId };
+      return {
+        kind: "decision_needed",
+        turnId: event.data.turnId,
+        permission: event.data.kind === "permission",
+      };
     case LANGY_CONVERSATION_EVENT_TYPES.TOOL_CALL_SUCCEEDED:
       return notifyToolCandidate(event.data);
     default:
@@ -163,10 +167,13 @@ async function requestPush(
   if (content.kind === "skip") return;
 
   // A team turn calls back whoever asked; a lapsed handoff sends nothing rather than the starter.
-  const recipient =
-    conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM
-      ? await deps.turnActor({ projectId, conversationId, turnId: candidate.turnId })
-      : conversation.ownerUserId;
+  // Command permissions on a connected folder are approved only by that folder's owner.
+  const toSender =
+    conversation.visibility === LANGY_CONVERSATION_VISIBILITY.TEAM &&
+    !(candidate.kind === "decision_needed" && candidate.permission);
+  const recipient = toSender
+    ? await deps.turnActor({ projectId, conversationId, turnId: candidate.turnId })
+    : conversation.ownerUserId;
   if (!recipient) return;
 
   const preference = await deps.users.getNotificationPreference({

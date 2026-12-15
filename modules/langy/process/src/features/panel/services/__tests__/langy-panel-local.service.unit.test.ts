@@ -1,13 +1,20 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { LangyConversationDetail } from "@langwatch/langy-contract";
+import { memorySessionState } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import { lapsingTurnAccess } from "../../../../__tests__/support/langy-lapsing-turn-access.ts";
+import { MemoryLangyLocalWorkspaceChannel } from "../../../../channels/memory/memory.langy-local-workspace.channel.ts";
 import type { ConnectedWorkspace } from "../../../../repositories/langy-local-presence.repository.ts";
+import { MemoryLangyRepositories } from "../../../../repositories/memory/memory.langy.repositories.ts";
+import { LangyLocalPresenceRedisRepository } from "../../../../repositories/redis/redis.langy-local-presence.repository.ts";
+import { LangyLocalUserWaitRedisRepository } from "../../../../repositories/redis/redis.langy-local-user-wait.repository.ts";
 import type { StoredUserWait } from "../../../../rules/langy-local-user-wait-record.rules.ts";
+import { LangyLocalControlRuntimeService } from "../../../local-control/services/langy-local-control-runtime.service.ts";
 import { LocalSkipPolicyService } from "../../../local-control/services/langy-local-skip-policy.service.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
 import {
@@ -66,10 +73,16 @@ const card: StoredUserWait = {
 function service({
   conversation = sharedByAnother,
   turnSender = null,
+  waits,
+  turnAccess,
 }: {
   conversation?: LangyConversationDetail;
   /** Who sent `turn_1`, as the turn's sender record holds it. */
   turnSender?: string | null;
+  /** The real cards, in place of one fixed `card`. */
+  waits?: LangyPanelLocalMembers["runtime"]["waits"];
+  /** The real sender record, in place of `turnSender`. */
+  turnAccess?: LangyPanelLocalMembers["turnAccess"];
 } = {}) {
   const touched = vi.fn();
   const requested = vi.fn(async () => {});
@@ -102,10 +115,12 @@ function service({
       revokeConversationBindings: touched,
       create: created,
     }),
-    waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({
-      answer: touched,
-      getWait: async () => card,
-    }),
+    waits:
+      waits ??
+      createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({
+        answer: touched,
+        getWait: async () => card,
+      }),
     workspace,
     skipPolicy: LocalSkipPolicyService.create({ presence, workspace }),
   });
@@ -141,7 +156,7 @@ function service({
       }),
     }),
     baseHost: "https://app.test",
-    turnAccess: { findTurnSender: async () => turnSender },
+    turnAccess: turnAccess ?? { findTurnSender: async () => turnSender },
   });
   return { instance, touched, requested, created };
 }
@@ -327,6 +342,63 @@ describe("approving a command permission on a connected folder in a team convers
         expect(touched).toHaveBeenCalledWith(
           expect.objectContaining({ waitId: card.waitId, userId: "owner" }),
         );
+      });
+    });
+  });
+});
+
+describe("answering a card raised late in a long team turn", () => {
+  describe("given a teammate's turn raised a question card twenty-two minutes in", () => {
+    describe("when that teammate answers it in place at thirty minutes", () => {
+      /** @scenario "A team member's answer to a card raised late in a long turn is recorded" */
+      it("records their answer", async () => {
+        let at = 1_760_000_000_000;
+        const turn = { projectId, conversationId, turnId: "turn_1" };
+        const turnAccess = lapsingTurnAccess({ now: () => at });
+        await turnAccess.grant({ ...turn, userId: caller.userId });
+        const repositories = MemoryLangyRepositories.create();
+        const { waits } = LangyLocalControlRuntimeService.create({
+          calls: repositories.localCalls,
+          userWaits: LangyLocalUserWaitRedisRepository.create({
+            store: memorySessionState({ now: () => at }),
+          }),
+          controlRequests: repositories.localControlRequests,
+          presence: LangyLocalPresenceRedisRepository.create({ store: memorySessionState() }),
+          workspace: MemoryLangyLocalWorkspaceChannel.create(),
+          projects: { getOrganizationId: async () => "org_1", getSlug: async () => "acme" },
+          mintSessionKey: async () => ({ token: "sk-lw-test", apiKeyId: "key_1" }),
+          events: { startUserWait: async () => undefined, endUserWait: async () => undefined },
+          buffer: repositories.tokenBuffer.open(),
+          now: () => at,
+          // As the app wires it: raising a card restarts its turn's sender record.
+          onRaised: (turn) => turnAccess.refreshTurnSender(turn),
+        });
+        const { instance } = service({
+          conversation: { ...sharedByAnother, visibility: "team" },
+          waits,
+          turnAccess,
+        });
+
+        at += 22 * 60_000;
+        const raised = await waits.startQuestion({
+          ...turn,
+          questions: [{ question: "Delete it?", options: [{ label: "Yes, delete" }] }],
+        });
+        at += 8 * 60_000;
+
+        await expect(
+          instance.answerLocalQuestion({
+            caller,
+            projectId,
+            conversationId,
+            waitId: raised.waitId,
+            answers: [{ question: "Delete it?", selected: ["Yes, delete"] }],
+          }),
+        ).resolves.toEqual({ answered: true });
+        expect(await waits.getWait(raised.waitId)).toMatchObject({
+          state: "answered",
+          answeredBy: caller.userId,
+        });
       });
     });
   });

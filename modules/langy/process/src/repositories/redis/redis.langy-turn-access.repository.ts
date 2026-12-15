@@ -8,7 +8,7 @@ import {
   langyTurnAccessSchema,
 } from "../langy-live-turn.repository.ts";
 
-type LangyAccessRedis = Pick<Redis, "get" | "set">;
+type LangyAccessRedis = Pick<Redis, "get" | "set" | "expire">;
 
 /** Redis-backed turn access, keyed by conversation so a turn's slot hashes together. */
 export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
@@ -35,6 +35,10 @@ export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
 
   async findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null> {
     return this.redis.get(senderKey(turn));
+  }
+
+  async refreshTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<void> {
+    await this.redis.expire(senderKey(turn), LANGY_TURN_SENDER_TTL_SECONDS);
   }
 
   async isTurnActor(access: LangyTurnAccess): Promise<boolean> {

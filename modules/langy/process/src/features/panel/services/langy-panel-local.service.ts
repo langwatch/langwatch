@@ -57,8 +57,8 @@ export type LangyPanelLocalMembers = Readonly<{
   >;
   projects: Pick<ProjectApi, "findIdentity">;
   baseHost: string | undefined;
-  /** Who sent a turn; absent, no card in a team conversation can be answered in place. */
-  turnAccess?: Pick<LangyTurnAccessRepository, "findTurnSender">;
+  /** Who sent a turn, so a team conversation's card is answered by its turn's sender. */
+  turnAccess: Pick<LangyTurnAccessRepository, "findTurnSender">;
 }>;
 
 /**
@@ -370,7 +370,7 @@ export class LangyPanelLocalService {
     }
     if (!bySender) return;
     // The starter too: in a team conversation, only a turn's sender answers its cards.
-    const sender = await this.members.turnAccess?.findTurnSender({
+    const sender = await this.members.turnAccess.findTurnSender({
       projectId: input.projectId,
       conversationId: input.conversationId,
       turnId: wait.turnId,

@@ -67,7 +67,9 @@ function harness({
   return { subscriber, requests, getNotificationPreference };
 }
 
-function waitStarted(): LangyConversationProcessingEvent {
+function waitStarted(
+  kind: "permission" | "question" = "permission",
+): LangyConversationProcessingEvent {
   return LangyUserWaitStartedEventSchema.parse({
     id: "evt_wait",
     aggregateId: CONVERSATION_ID,
@@ -81,7 +83,7 @@ function waitStarted(): LangyConversationProcessingEvent {
       conversationId: CONVERSATION_ID,
       turnId: "turn-1",
       waitId: "wait-1",
-      kind: "permission",
+      kind,
       expiresAt: T0 + 600_000,
     },
   });
@@ -222,14 +224,25 @@ describe("given a team conversation whose turn a teammate of its starter sent", 
     });
   });
 
-  describe("when a card of that turn starts waiting", () => {
+  describe("when a question card of that turn starts waiting", () => {
     /** @scenario "A teammate's turn notifies the teammate who sent it, not the starter" */
     it("pushes to the teammate who sent it", async () => {
       const { subscriber, requests } = teamTurn();
 
-      await subscriber.handle(waitStarted(), context);
+      await subscriber.handle(waitStarted("question"), context);
 
       expect(requests.map(({ userId }) => userId)).toEqual([TEAMMATE]);
+    });
+  });
+
+  describe("when a command permission of that turn starts waiting", () => {
+    /** @scenario "A command permission of a teammate's turn notifies the folder's owner" */
+    it("pushes to the folder's owner, not the teammate", async () => {
+      const { subscriber, requests } = teamTurn();
+
+      await subscriber.handle(waitStarted("permission"), context);
+
+      expect(requests.map(({ userId }) => userId)).toEqual([USER_ID]);
     });
   });
 

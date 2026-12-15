@@ -364,9 +364,17 @@ Feature: Team and private Langy conversations
     @unit @pending-signoff
     Scenario: A teammate's turn notifies the teammate who sent it, not the starter
       Given a team member who did not start a team conversation sent a message in it
-      When Langy finishes a long answer to it, or a card of that turn waits on them
+      When Langy finishes a long answer to it, or a question card of that turn waits on them
       Then the push goes to the team member who sent the message
       And the starter of the conversation gets none for it
+
+    # Assumed in ADR-232, decision 9 (push to the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A command permission of a teammate's turn notifies the folder's owner
+      Given a team member who did not start a team conversation sent a message in it
+      When Langy asks to run a command on the starter's connected folder in that turn
+      Then the push goes to the starter, who owns the folder
+      And the team member who sent the message gets none for it
 
     # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
     @unit @pending-signoff
@@ -409,6 +417,14 @@ Feature: Team and private Langy conversations
       Given a team member who did not start a team conversation sent a message in it
       And Langy showed a card in that turn
       When that team member answers the card in the panel
+      Then their answer is recorded
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member's answer to a card raised late in a long turn is recorded
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn twenty-two minutes after they sent it
+      When that team member answers the card in the panel eight minutes later
       Then their answer is recorded
 
     @unit

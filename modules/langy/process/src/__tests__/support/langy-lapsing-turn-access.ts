@@ -21,6 +21,13 @@ export function lapsingTurnAccess({ now }: { now: () => number }): LangyTurnAcce
         const record = held.get(String(args[0]));
         return record && now() < record.lapsesAt ? record.value : null;
       },
+      expire: async (...args: unknown[]) => {
+        const [key, seconds] = args;
+        const record = held.get(String(key));
+        if (!record || now() >= record.lapsesAt) return 0;
+        held.set(String(key), { ...record, lapsesAt: now() + Number(seconds) * 1000 });
+        return 1;
+      },
     },
   });
   return LangyTurnAccessRedisRepository.create({ redis });

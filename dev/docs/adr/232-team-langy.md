@@ -142,12 +142,14 @@ Each decision carries one label, or none:
      must not hang Stop. It waits for the product owner's sign-off (2026-12-15).
    - **Assumed:** in a team conversation, a turn's web push goes to the member who sent that turn,
      not the conversation's starter; a private conversation's push still goes to its owner. If who
-     sent the turn is no longer known, the push goes to nobody rather than to the starter. It waits
-     for the product owner's sign-off (2026-12-15).
+     sent the turn is no longer known, the push goes to nobody rather than to the starter. A
+     command permission's push goes to the folder's owner, who alone approves it. It waits for the
+     product owner's sign-off (2026-12-15).
    - **Assumed:** in a team conversation, a member's click on a confirmation card counts only when
      they sent that card's turn, the starter included: the starter's click on a teammate's card
-     counts nothing. The card asks the person whose request it is. It waits for the product
-     owner's sign-off (2026-12-15).
+     counts nothing. The card asks the person whose request it is. Who sent a turn is kept in a
+     sender record, refreshed whenever a card or wait is raised, so it lasts as long as the card.
+     It waits for the product owner's sign-off (2026-12-15).
    - Command permissions on a connected folder are approved only by that folder's owner; question
      and confirmation cards are answered by the turn's sender.
 
