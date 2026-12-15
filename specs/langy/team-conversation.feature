@@ -305,6 +305,15 @@ Feature: Team and private Langy conversations
       And their next Stop press sends the team conversation's Stop again
 
     @integration
+    Scenario: A failed Stop for the left first send is not sent again once that turn has ended
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they pressed Stop on the page's chat
+      And the Stop for that team conversation's turn failed once the id arrived
+      When that turn has ended and they open the team conversation
+      And they press Stop on another conversation's running answer
+      Then only that conversation's turn is stopped, and the team conversation's Stop is not sent again
+
+    @integration
     Scenario: A message queued behind the first send stays with it when a page writes a draft
       Given a team member's first message in a new team conversation is still waiting for its id
       And they have queued a message behind it
@@ -337,11 +346,29 @@ Feature: Team and private Langy conversations
       And nothing is sent by itself
 
     @integration
+    Scenario: A failed first send a page left keeps its words and its failure off the page's chat
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And a page has written a draft for them and they have sent it
+      When that first message fails to send
+      Then the page's chat shows no failure card for it
+      And its words are not put in the page's chat's composer
+      And they wait, held, in the page's new chat for Send now
+
+    @integration
     Scenario: A page's context never joins a chat whose first message is still sending
       Given a team member's first message in a new team conversation is still waiting for its id
       When a page adds only its context, or writes a draft while they are typing their own words
       Then none of the page is added to that chat
       And what they then send goes on in the team conversation with nothing from the page
+
+    # Late ids reopening the team chat here is as on main: langwatch/tasks#1438.
+    @integration
+    Scenario: After a blank New chat during the first send, a page's context-only ask attaches nothing
+      Given a team member's first message in a new team conversation is still waiting for its id
+      And they have started a new private chat from New chat
+      When a page adds only its context
+      Then none of the page is added to the new chat
+      And what they then send carries nothing from the page
 
     @integration
     Scenario: A message in a conversation already open never waits for team access

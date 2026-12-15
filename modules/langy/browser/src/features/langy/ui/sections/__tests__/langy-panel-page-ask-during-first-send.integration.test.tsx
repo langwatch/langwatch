@@ -37,15 +37,17 @@ const chatSend = vi.hoisted(() => ({ sendMessage: vi.fn() }));
 /** useChat's stop: aborts the stream open in this tab. */
 const chatStop = vi.hoisted(() => vi.fn());
 
-/** useChat's status and messages as a tiny store, so the panel sees what a send puts up. */
+/** useChat's status, messages and error as a tiny store, so the panel sees what a send puts up. */
 const engine = vi.hoisted(() => {
   let status = "ready";
   let messages: UIMessage[] = [];
+  let error: Error | undefined;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
   return {
     read: () => status,
     readMessages: () => messages,
+    readError: () => error,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {
@@ -60,6 +62,10 @@ const engine = vi.hoisted(() => {
       messages = typeof next === "function" ? next(messages) : next;
       notify();
     },
+    setError: (next: Error | undefined) => {
+      error = next;
+      notify();
+    },
   };
 });
 
@@ -70,14 +76,15 @@ vi.mock("@ai-sdk/react", async () => {
       transportRef.current = options.transport;
       const status = useSyncExternalStore(engine.subscribe, engine.read);
       const messages = useSyncExternalStore(engine.subscribe, engine.readMessages);
+      const error = useSyncExternalStore(engine.subscribe, engine.readError);
       return {
         messages,
         sendMessage: chatSend.sendMessage,
         stop: chatStop,
         status,
         setMessages: engine.setMessages,
-        error: undefined,
-        clearError: vi.fn(),
+        error,
+        clearError: () => engine.setError(undefined),
         regenerate: vi.fn(),
         resumeStream: vi.fn(),
       };
@@ -346,7 +353,10 @@ const requestsCarrying = (text: string) =>
   server.log.filter(({ input }) => JSON.stringify(input.messages ?? []).includes(text));
 
 let messageSeq = 0;
-/** The engine forwards a send to the panel's real transport, with useChat's status around it. */
+/**
+ * The engine forwards a send to the panel's real transport, with useChat's status around it. A
+ * failed send ends in useChat's error, never a throw, as useChat does.
+ */
 function sendThroughTransport() {
   chatSend.sendMessage.mockImplementation(async (message: { parts: unknown[] }) => {
     const sent: UIMessage = {
@@ -355,6 +365,7 @@ function sendThroughTransport() {
       parts: message.parts as UIMessage["parts"],
     };
     engine.setMessages((current) => [...current, sent]);
+    engine.setError(undefined);
     engine.set("submitted");
     try {
       await transportRef.current!.sendMessages({
@@ -366,8 +377,8 @@ function sendThroughTransport() {
       });
       engine.set("streaming");
     } catch (error) {
-      engine.set("ready");
-      throw error;
+      engine.setError(error as Error);
+      engine.set("error");
     }
   });
 }
@@ -409,6 +420,13 @@ function expectPageContentOnlyInPrivate() {
   const pageRequests = ledger().filter((row) => row.carriesPage);
   expect(pageRequests.length).toBeGreaterThan(0);
   expect(pageRequests.filter((row) => row.landsIn !== "private")).toEqual([]);
+}
+
+/** The team chat's own requests carry none of the page's words or context. */
+function expectTeamChatGetsNothingFromPage() {
+  const teamRequests = ledger().filter((row) => row.conversationId === TEAM_CHAT);
+  expect(teamRequests.length).toBeGreaterThan(0);
+  expect(teamRequests.filter((row) => row.carriesPage)).toEqual([]);
 }
 
 /** Opened before Recent chats lists it, so only what this tab sent it as can mark it. */
@@ -453,10 +471,16 @@ async function openRunningOtherChat({ user }: { user: ReturnType<typeof userEven
   await waitFor(() => expect(useLangyStore.getState().turnPhase).toBe("active"));
 }
 
-/** One stop, for the team turn, and no second one once everything pending has run. */
+/** Nothing is left that could send a Stop: no press waiting for a turn id, no kept Stop. */
+function expectNoStopLeftToSend() {
+  const { stopPending, leftTurnToStop } = useLangyStore.getState();
+  expect({ stopPending, leftTurnToStop }).toEqual({ stopPending: false, leftTurnToStop: null });
+}
+
+/** One stop, for the team turn, and no second one once nothing is left that could send one. */
 async function expectOnlyTheTeamTurnStopped() {
   await waitFor(() => expect(server.stops).toHaveLength(1));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  await waitFor(expectNoStopLeftToSend);
   expect(server.stops).toEqual([
     expect.objectContaining({ conversationId: TEAM_CHAT, turnId: "turn-conv-1" }),
   ]);
@@ -551,6 +575,7 @@ beforeEach(() => {
   sendThroughTransport();
   engine.set("ready");
   engine.setMessages([]);
+  engine.setError(undefined);
   window.localStorage.clear();
   useLangyMessageQueue.setState({ messages: [], held: {} });
   // A person arriving in the project with nothing chosen yet, as on a first open.
@@ -586,6 +611,7 @@ describe("given a team member's first message in a new team chat is still sendin
 
       await waitFor(() => expect(server.log).toHaveLength(2));
       expectPageContentOnlyInPrivate();
+      expectTeamChatGetsNothingFromPage();
       await expectTeamChatWearsTeamMarker();
     });
   });
@@ -630,6 +656,7 @@ describe("given a team member's first message in a new team chat is still sendin
       await waitFor(() => expect(server.log).toHaveLength(3));
       expect(ledger()[2]).toMatchObject({ path: "continueConversation", conversationId: "conv-2" });
       expectPageContentOnlyInPrivate();
+      expect(teamMarker()).toBeNull();
       await expectTeamChatWearsTeamMarker();
     });
   });
@@ -693,8 +720,7 @@ describe("given a team member's first message in a new team chat is still sendin
       const user = userEvent.setup();
       const release = await sendOwnFirstMessageAndHold({ user });
 
-      // As Stop does while the send has no turn id to name yet.
-      act(() => useLangyStore.getState().requestStop({ dispatched: false }));
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
       seedPageDraft(createLangyAsk());
       await landHeldIds(release);
 
@@ -766,6 +792,34 @@ describe("given a team member's first message in a new team chat is still sendin
     });
   });
 
+  describe("when they press Stop on the page's chat, then open another chat and send there", () => {
+    it("stays on that chat and stops the team chat's turn once its id arrives", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await stopOnPageChat({ user });
+
+      listRunningOtherChat();
+      // Its answer finished long ago, so nothing runs there and the composer is free.
+      delete server.inFlight[OTHER_CHAT];
+      await user.click(screen.getByRole("button", { name: "Recent chats" }));
+      await user.click(
+        await screen.findByRole("button", { name: new RegExp(`^${OTHER_CHAT_TITLE}`) }),
+      );
+      await waitFor(() => expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT));
+      await typeAndSend({ user, text: "and how many refunds were triaged?" });
+      await act(async () => release());
+
+      // Noted or opened, the team chat is this tab's unconfirmed one once its ids land.
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBe(true),
+      );
+      expect(useLangyStore.getState().activeConversationId).toBe(OTHER_CHAT);
+      await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(1));
+      await waitFor(expectNoStopLeftToSend);
+      expect(stopsOf("turn-conv-1")).toHaveLength(1);
+    });
+  });
+
   describe("when they press Stop on the page's chat and then start a new chat", () => {
     /** @scenario A Stop pressed on the page's chat survives starting a new chat */
     it("stops the team chat's turn once its id arrives; the new chat stays open", async () => {
@@ -801,7 +855,8 @@ describe("given a team member's first message in a new team chat is still sendin
 
       await act(async () => release());
       await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(1));
-      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      // The failure is handed back: the team Stop is kept for the next press.
+      await waitFor(() => expect(useLangyStore.getState().leftTurnToStop?.failed).toBe(true));
       expect(useLangyStore.getState().turnPhase).toBe("stopping");
 
       // The open chat's own Stop fails too, so Stop is offered again: that press retries both.
@@ -809,6 +864,32 @@ describe("given a team member's first message in a new team chat is still sendin
       await act(async () => failOpenChatStop());
       await user.click(await screen.findByRole("button", { name: "Stop" }));
       await waitFor(() => expect(stopsOf("turn-conv-1")).toHaveLength(2));
+    });
+  });
+
+  describe("when the left Stop fails and the team chat's turn then ends", () => {
+    /** @scenario A failed Stop for the left first send is not sent again once that turn has ended */
+    it("stops only the open chat's turn on the next Stop press", async () => {
+      const user = userEvent.setup();
+      server.stopAnswer["turn-conv-1"] = () => Promise.reject(new Error("stop failed"));
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await stopOnPageChat({ user });
+      await act(async () => release());
+      await waitFor(() => expect(useLangyStore.getState().leftTurnToStop?.failed).toBe(true));
+
+      // The team turn ran on and ended: opened, its record has nothing in flight.
+      server.history[TEAM_CHAT] = OWN;
+      act(() => useLangyStore.getState().selectConversation(TEAM_CHAT));
+      // A successful read of its record confirms it.
+      await waitFor(() =>
+        expect(useLangyStore.getState().unconfirmedConversations[TEAM_CHAT]).toBeUndefined(),
+      );
+      await openRunningOtherChat({ user });
+      await user.click(await screen.findByRole("button", { name: "Stop" }));
+
+      // A retry goes out in the same press, before the open chat's own Stop.
+      await waitFor(() => expect(stopsOf("turn-other")).toHaveLength(1));
+      expect(stopsOf("turn-conv-1")).toHaveLength(1);
     });
   });
 
@@ -902,11 +983,33 @@ describe("given a team member's first message in a new team chat is still sendin
 
       seedPageDraft(createLangyAsk());
       await act(async () => fail());
-      await waitFor(() => expect(engine.read()).toBe("ready"));
+      await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
 
       await waitFor(() => expect(queued()).toContainEqual([null, QUEUED]));
       expect(queueHeldFor(null)).toBe(true);
       expect(server.log).toHaveLength(1);
+    });
+  });
+
+  describe("when a page writes a draft, they send it, and the first send fails", () => {
+    /** @scenario A failed first send a page left keeps its words and its failure off the page's chat */
+    it("shows no failure on the page's chat and holds the team words for Send now", async () => {
+      const user = userEvent.setup();
+      await openNewTeamChat();
+      const fail = failNextCreate();
+      await typeAndSend({ user, text: OWN });
+      await waitFor(() => expect(server.log).toHaveLength(1));
+      seedPageDraft(createLangyAsk());
+      await typeAndSend({ user, text: "" });
+      await waitFor(() => expect(useLangyStore.getState().draft).toBe(""));
+
+      await act(async () => fail());
+      await waitFor(() => expect(useLangyStore.getState().awaitingFirstSend).toBeNull());
+
+      expect(useLangyStore.getState().draft).toBe("");
+      expect(queued()).toContainEqual([null, OWN]);
+      expect(queueHeldFor(null)).toBe(true);
+      expect(screen.queryByRole("alert")).toBeNull();
     });
   });
 
@@ -930,6 +1033,24 @@ describe("given a team member's first message in a new team chat is still sendin
         path: "continueConversation",
         conversationId: TEAM_CHAT,
       });
+      expect(requestsCarrying(TYPED)).toHaveLength(1);
+      expect(ledger().filter((row) => row.carriesPage)).toEqual([]);
+    });
+  });
+
+  describe("when they start a blank new chat and a page then adds only its context", () => {
+    /** @scenario After a blank New chat during the first send, a page's context-only ask attaches nothing */
+    it("adds none of the page to the new chat, so what they send carries none of it", async () => {
+      const user = userEvent.setup();
+      const release = await sendOwnFirstMessageAndHold({ user });
+      await user.click(screen.getByRole("button", { name: "New chat" }));
+      await user.click(await screen.findByRole("menuitem", { name: /Private conversation/ }));
+
+      act(() => createLangyAsk().ask({ context: [COSTS_CONTEXT] }));
+      await landHeldIds(release);
+      await typeAndSend({ user, text: TYPED });
+
+      await waitFor(() => expect(requestsCarrying(TYPED)).toHaveLength(1));
       expect(ledger().filter((row) => row.carriesPage)).toEqual([]);
     });
   });
