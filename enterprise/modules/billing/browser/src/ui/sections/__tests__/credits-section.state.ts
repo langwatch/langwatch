@@ -1,9 +1,9 @@
-import type { CreditPurchaseView, CreditsSummary } from "@langwatch/enterprise-billing-contract";
 /**
  * The credits binding the credits screens' tests mock, and the summaries they hand it. Imported by
  * each test's vi.mock factory, so it imports no component.
  */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { CreditPurchaseView, CreditsSummary } from "@langwatch/enterprise-billing-contract";
 
 export const state = {
   summary: undefined as CreditsSummary | undefined,

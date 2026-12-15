@@ -128,6 +128,9 @@ function strictCreditsRanOut({
 /** The key checkout answers on when credits were bought from the Turn on Strict dialog. */
 const CREDITS_QUERY_KEY = "credits";
 
+/** The key checkout also names the paid session on; only Plan & billing reads it. */
+const CREDITS_SESSION_KEY = "session_id";
+
 /** A pick shown before its save lands, for the organization it was made for. */
 type Pick = {
   organizationId: string;
@@ -282,7 +285,10 @@ function useStrictAfterPayment({
 }) {
   const paid = host.route().query[CREDITS_QUERY_KEY] === "paid";
   const run = useEffectEvent(() => {
-    host.setQuery({ ...host.route().query, [CREDITS_QUERY_KEY]: undefined }, { replace: true });
+    host.setQuery(
+      { ...host.route().query, [CREDITS_QUERY_KEY]: undefined, [CREDITS_SESSION_KEY]: undefined },
+      { replace: true },
+    );
     askAgain();
   });
   useEffect(() => {

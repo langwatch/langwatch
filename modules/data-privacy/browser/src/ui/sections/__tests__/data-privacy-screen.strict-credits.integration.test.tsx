@@ -157,6 +157,17 @@ describe("given a Cloud organisation with prepaid credits released", () => {
       );
     });
 
+    it("forgets the checkout session from the address too", async () => {
+      const { host } = page({
+        strictCredits: { kind: "credits", balanceUsd: 25, usageBilled: false },
+        query: { credits: "paid", session_id: "cs_test_1" },
+      });
+
+      await screen.findByRole("dialog", { name: "Turn on Strict?" });
+      expect(host.route().query.credits).toBeUndefined();
+      expect(host.route().query.session_id).toBeUndefined();
+    });
+
     /** @scenario A paid address alone never turns Strict on */
     it("accepts and saves nothing when the admin closes the dialog", async () => {
       page({
