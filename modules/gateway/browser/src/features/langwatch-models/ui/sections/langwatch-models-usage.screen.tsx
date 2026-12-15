@@ -12,6 +12,7 @@ import { nowEpochMs } from "@langwatch/time";
 import { BarChart3 } from "lucide-react";
 
 import { useGatewayRouter } from "../../../../behavior/gateway-router.ts";
+import { useGatewayHost } from "../../../../model/gateway-host.ts";
 import { GatewayErrorPanel } from "../../../../ui/elements/gateway-error-panel.tsx";
 import { ListSkeleton } from "../../../../ui/elements/list-skeleton.tsx";
 import AiGatewayLayout from "../../../../ui/sections/gateway-layout.tsx";
@@ -30,6 +31,7 @@ const FOOTNOTE =
 /** Usage of LangWatch's own models: spend and calls over a range of whole UTC days. */
 export default function LangWatchModelsUsageScreen() {
   const router = useGatewayRouter();
+  const host = useGatewayHost();
   const range = usageRangeOf({ value: router.query.range });
   const window = usageWindowOf({ range, nowMs: nowEpochMs() });
   const query = useLangWatchModelsUsage({ window });
@@ -38,7 +40,8 @@ export default function LangWatchModelsUsageScreen() {
   const usage = query.isError ? void 0 : query.data;
 
   const setRange = (next: string) => {
-    router.push(`?range=${usageRangeOf({ value: next })}`);
+    // Every other parameter stays: a pending `?org=` is how the shell knows to switch.
+    host.setQuery({ ...host.route().query, range: usageRangeOf({ value: next }) });
   };
 
   return (

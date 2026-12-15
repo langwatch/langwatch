@@ -290,4 +290,32 @@ describe("given the range of the page", () => {
     });
     expect(rendered.host.recording.navigations).toEqual([]);
   });
+
+  /** @scenario "Changing the range keeps the organization still to be applied" */
+  it("keeps ?org and other parameters when the range changes while the switch is pending", async () => {
+    const user = userEvent.setup();
+    const rendered = renderModelsScreen({
+      screen: (
+        <SwitchingOrganization>
+          <LangWatchModelsUsageScreen />
+        </SwitchingOrganization>
+      ),
+      answer: answering(READ),
+      host: fakeGatewayHost({
+        permissions: ["gatewayUsage:view"],
+        query: { org: "new-co", tab: "models" },
+      }),
+    });
+
+    await user.click(screen.getByRole("button", { name: "Last 7 days" }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(rendered.host.recording.queries.at(-1)?.next).toEqual({
+      org: "new-co",
+      tab: "models",
+      range: "7d",
+    });
+    expect(screen.queryByText(/USD/)).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
+  });
 });
