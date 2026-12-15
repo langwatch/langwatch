@@ -16785,6 +16785,24 @@ func (e GetApiExperimentsRunsByRunIdResults200JSONResponseBodyEvaluationsStatus)
 	}
 }
 
+// Defines values for GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict.
+const (
+	Down GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "down"
+	Up   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict = "up"
+)
+
+// Valid indicates whether the value is a known member of the GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict enum.
+func (e GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict) Valid() bool {
+	switch e {
+	case Down:
+		return true
+	case Up:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiExperimentsBySlugRun200JSONResponseBodyStatus.
 const (
 	PostApiExperimentsBySlugRun200JSONResponseBodyStatusRunning PostApiExperimentsBySlugRun200JSONResponseBodyStatus = "running"
@@ -57484,6 +57502,9 @@ type GetApiExperimentsRunsByRunIdResults200JSONResponseBody_Targets struct {
 	union json.RawMessage
 }
 
+// GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict defines parameters for GetApiExperimentsBySlugRunsByRunIdFeedback.
+type GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict string
+
 // PostApiExperimentsBySlugRunJSONBody defines parameters for PostApiExperimentsBySlugRun.
 type PostApiExperimentsBySlugRunJSONBody struct {
 	Concurrency    *int                                                                            `json:"concurrency,omitempty"`
@@ -59269,6 +59290,9 @@ type ListInstantEvalRuns200JSONResponseBody_Runs_Total struct {
 
 // CreateInstantEvalRunJSONBody defines parameters for CreateInstantEvalRun.
 type CreateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -59396,6 +59420,9 @@ type CreateInstantEvalRun202JSONResponseBody_Total struct {
 
 // EstimateInstantEvalRunJSONBody defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBody struct {
+	// ConfirmedMaxPriceUsd The priceUsd of an estimate whose isPriceMaximum was true, to hold the run to it. The run is never charged more: rows it has no room for are skipped as query_cost_ceiling, and a run that can no longer be held to a maximum is refused, so estimate it again. The estimate endpoint ignores it.
+	ConfirmedMaxPriceUsd *float32 `json:"confirmedMaxPriceUsd,omitempty"`
+
 	// End With target: the newest instant to judge. Defaults to now.
 	End *time.Time `json:"end,omitempty"`
 
@@ -151441,6 +151468,9 @@ type ClientInterface interface {
 	// GetApiExperimentsRunsByRunIdResults request
 	GetApiExperimentsRunsByRunIdResults(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiExperimentsBySlugRunsByRunIdFeedback request
+	GetApiExperimentsBySlugRunsByRunIdFeedback(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiExperimentsBySlug request
 	GetApiExperimentsBySlug(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -155616,6 +155646,18 @@ func (c *Client) GetApiExperimentsRunsByRunId(ctx context.Context, runId string,
 
 func (c *Client) GetApiExperimentsRunsByRunIdResults(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiExperimentsRunsByRunIdResultsRequest(c.Server, runId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiExperimentsBySlugRunsByRunIdFeedback(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest(c.Server, experimentSlug, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -168719,6 +168761,47 @@ func NewGetApiExperimentsRunsByRunIdResultsRequest(server string, runId string, 
 			rawQueryFragments = append(rawQueryFragments, encoded)
 		}
 		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest generates requests for GetApiExperimentsBySlugRunsByRunIdFeedback
+func NewGetApiExperimentsBySlugRunsByRunIdFeedbackRequest(server string, experimentSlug string, runId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "experimentSlug", experimentSlug, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "runId", runId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/experiments/%s/runs/%s/feedback", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -182054,6 +182137,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetApiExperimentsRunsByRunIdResultsWithResponse request
 	GetApiExperimentsRunsByRunIdResultsWithResponse(ctx context.Context, runId string, params *GetApiExperimentsRunsByRunIdResultsParams, reqEditors ...RequestEditorFn) (*GetApiExperimentsRunsByRunIdResultsResponse, error)
+
+	// GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse request
+	GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error)
 
 	// GetApiExperimentsBySlugWithResponse request
 	GetApiExperimentsBySlugWithResponse(ctx context.Context, slug string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugResponse, error)
@@ -196044,6 +196130,59 @@ func (r GetApiExperimentsRunsByRunIdResultsResponse) ContentType() string {
 	return ""
 }
 
+type GetApiExperimentsBySlugRunsByRunIdFeedbackResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		// Feedback Only verdicts on outputs this run still holds, newest first
+		Feedback []struct {
+			Author *struct {
+				Id   string  `json:"id"`
+				Name *string `json:"name"`
+			} `json:"author"`
+			Comment *string `json:"comment"`
+
+			// CreatedAt Epoch milliseconds
+			CreatedAt int     `json:"createdAt"`
+			Id        string  `json:"id"`
+			RowIndex  int     `json:"rowIndex"`
+			TargetId  string  `json:"targetId"`
+			TraceId   *string `json:"traceId"`
+
+			// UpdatedAt Epoch milliseconds
+			UpdatedAt int                                                                          `json:"updatedAt"`
+			Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+		} `json:"feedback"`
+
+		// IsTruncated More verdicts exist than were read; the newest are shown
+		IsTruncated bool `json:"isTruncated"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiExperimentsBySlugRunsByRunIdFeedbackResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApiExperimentsBySlugResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -202211,10 +202350,13 @@ type EstimateInstantEvalRunResponse struct {
 		// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 		FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+		// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+		IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
+
 		// IsRowsCapped Whether the statement matches more rows than the run may judge.
 		IsRowsCapped bool `json:"isRowsCapped"`
 
-		// PriceUsd What the run would cost you, in United States dollars.
+		// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Requests Classifications the run would make, one per judged row.
@@ -217529,6 +217671,15 @@ func (c *ClientWithResponses) GetApiExperimentsRunsByRunIdResultsWithResponse(ct
 		return nil, err
 	}
 	return ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp)
+}
+
+// GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse request returning *GetApiExperimentsBySlugRunsByRunIdFeedbackResponse
+func (c *ClientWithResponses) GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse(ctx context.Context, experimentSlug string, runId string, reqEditors ...RequestEditorFn) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error) {
+	rsp, err := c.GetApiExperimentsBySlugRunsByRunIdFeedback(ctx, experimentSlug, runId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp)
 }
 
 // GetApiExperimentsBySlugWithResponse request returning *GetApiExperimentsBySlugResponse
@@ -235341,6 +235492,55 @@ func ParseGetApiExperimentsRunsByRunIdResultsResponse(rsp *http.Response) (*GetA
 	return response, nil
 }
 
+// ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse parses an HTTP response from a GetApiExperimentsBySlugRunsByRunIdFeedbackWithResponse call
+func ParseGetApiExperimentsBySlugRunsByRunIdFeedbackResponse(rsp *http.Response) (*GetApiExperimentsBySlugRunsByRunIdFeedbackResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiExperimentsBySlugRunsByRunIdFeedbackResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Feedback Only verdicts on outputs this run still holds, newest first
+			Feedback []struct {
+				Author *struct {
+					Id   string  `json:"id"`
+					Name *string `json:"name"`
+				} `json:"author"`
+				Comment *string `json:"comment"`
+
+				// CreatedAt Epoch milliseconds
+				CreatedAt int     `json:"createdAt"`
+				Id        string  `json:"id"`
+				RowIndex  int     `json:"rowIndex"`
+				TargetId  string  `json:"targetId"`
+				TraceId   *string `json:"traceId"`
+
+				// UpdatedAt Epoch milliseconds
+				UpdatedAt int                                                                          `json:"updatedAt"`
+				Verdict   GetApiExperimentsBySlugRunsByRunIdFeedback200JSONResponseBodyFeedbackVerdict `json:"verdict"`
+			} `json:"feedback"`
+
+			// IsTruncated More verdicts exist than were read; the newest are shown
+			IsTruncated bool `json:"isTruncated"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApiExperimentsBySlugResponse parses an HTTP response from a GetApiExperimentsBySlugWithResponse call
 func ParseGetApiExperimentsBySlugResponse(rsp *http.Response) (*GetApiExperimentsBySlugResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -242293,10 +242493,13 @@ func ParseEstimateInstantEvalRunResponse(rsp *http.Response) (*EstimateInstantEv
 			// FreeBudgetRemainingUsd What is left of the free Instant Evals budget, in United States dollars. Only present for an organization without a paid plan.
 			FreeBudgetRemainingUsd *float32 `json:"freeBudgetRemainingUsd,omitempty"`
 
+			// IsPriceMaximum True when priceUsd is the most the run can cost rather than a typical price, for the data at the time of the estimate; left out otherwise. Send priceUsd back as confirmedMaxPriceUsd to hold the run to it when the data may change in between.
+			IsPriceMaximum *bool `json:"isPriceMaximum,omitempty"`
+
 			// IsRowsCapped Whether the statement matches more rows than the run may judge.
 			IsRowsCapped bool `json:"isRowsCapped"`
 
-			// PriceUsd What the run would cost you, in United States dollars.
+			// PriceUsd What the run would cost you, in United States dollars, or the most it can cost when isPriceMaximum is true.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Requests Classifications the run would make, one per judged row.

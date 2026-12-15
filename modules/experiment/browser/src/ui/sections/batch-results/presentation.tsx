@@ -21,6 +21,16 @@ export type RenderBatchEvaluatorResult = (input: { result: BatchEvaluatorResult 
 
 export type RenderTracePeek = (input: { traceId: string }) => ReactNode;
 
+/** The thumbs and what people said, beside the evaluator chips. */
+export type RenderResultFeedback = (input: {
+  rowIndex: number;
+  targetOutput: BatchTargetOutput;
+  /** The cell holds an output, no error, and is not running. */
+  isRatable: boolean;
+  /** Tells the cell a popover is open, so Escape closes only the popover. */
+  onOpenChange: (isOpen: boolean) => void;
+}) => ReactNode;
+
 export type RenderDatasetImage = (input: { src: string }) => ReactNode;
 
 export const formatScore = (score: number | null): string =>

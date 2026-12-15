@@ -17,6 +17,7 @@ import {
   evaluationsListRowOf,
   extractDatasetId,
   pickLatestRun,
+  leadingEvaluationsOf,
 } from "../rules/experiment-evaluations-list.rules.ts";
 import type { ExperimentService } from "./experiment.service.ts";
 
@@ -96,9 +97,7 @@ export class ExperimentListingService {
       .map((experiment) => {
         const runs = runsByExperimentId[experiment.id] ?? [];
         const latestRun = pickLatestRun(runs);
-        const primaryMetric = latestRun
-          ? Object.values(latestRun.summary.evaluations)[0]
-          : undefined;
+        const primaryMetric = leadingEvaluationsOf(runs)[0];
         const datasetId = datasetIdByExperimentId.get(experiment.id);
 
         return {

@@ -34,12 +34,12 @@ function doorOver(app: EvaluationApi) {
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
-  return (path: string) =>
+  return (path: string, extra: Record<string, unknown> = {}) =>
     mounted.fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ data: { input: "hi", output: "go away" } }),
+        body: JSON.stringify({ data: { input: "hi", output: "go away" }, ...extra }),
       }),
     );
 }
@@ -102,6 +102,49 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       expect(response.status).toBe(200);
       expect(runs[0]?.verdictEngine).toEqual(FAILS_ON_TRUE);
+    });
+  });
+});
+
+describe("Feature: A guardrail run keeps LangWatch Instant on the single call", () => {
+  const monitor = {
+    id: "monitor-1",
+    name: "Rude",
+    checkType: "langevals/llm_boolean",
+    parameters: { prompt: "Return true when the output is rude" },
+    enabled: true,
+    evaluatorVersion: 1,
+  };
+
+  describe("given a guardrail evaluate call", () => {
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run the guardrail mark", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      const response = await doorOver(app)("/api/guardrails/rude-monitor/evaluate");
+
+      expect(response.status).toBe(200);
+      expect(runs[0]?.isGuardrail).toBe(true);
+    });
+
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run the mark when as_guardrail is set on the evaluate path", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      await doorOver(app)("/api/evaluations/rude-monitor/evaluate", { as_guardrail: true });
+
+      expect(runs[0]?.isGuardrail).toBe(true);
+    });
+  });
+
+  describe("given a plain evaluate call", () => {
+    /** @scenario A guardrail on LangWatch Instant sends no route */
+    it("hands the run no guardrail mark", async () => {
+      const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
+
+      await doorOver(app)("/api/evaluations/rude-monitor/evaluate");
+
+      expect(runs[0]).not.toHaveProperty("isGuardrail");
     });
   });
 });
