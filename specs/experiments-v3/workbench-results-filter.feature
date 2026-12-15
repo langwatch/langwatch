@@ -496,3 +496,105 @@ Feature: Workbench results filter, sort and rerun failed
   Scenario: The virtualized body renders only the filtered rows
     Given a virtualized table body showing 3 filtered rows of a larger dataset
     Then it sizes the virtualizer to the shown rows and labels each row with its dataset index
+
+  # ============================================================================
+  # Review: what people said about a result
+  # ============================================================================
+
+  @unit
+  Scenario: A thumbs-down marks the row bad and a thumbs-up marks it good
+    Given a result with a thumbs-down and another with a thumbs-up
+    When I look at rows marked bad or marked good
+    Then each shows only the rows with that verdict
+
+  @unit
+  Scenario: A row is read on the targets in scope, and one verdict is enough
+    Given a row with a thumbs-down on one of two targets
+    When I look at any target and then at the other target
+    Then the row is marked bad on any target and not reviewed on the other
+
+  @unit
+  Scenario: A verdict that belongs to an earlier result does not count
+    Given a verdict on a result that was rerun and now has another trace
+    Then the row is not reviewed
+
+  @unit
+  Scenario: Two people who disagree both find the row
+    Given one person marked a row good and another marked it bad
+    When I look at rows marked bad, marked good, or marked bad by one person
+    Then the row is in both lists, and with a person picked only that person's verdict counts
+
+  @unit
+  Scenario: Not reviewed lists the results that can still be rated
+    Given rows with a verdict, with none, with an error, with no output and still running
+    When I look at rows not reviewed
+    Then only the rows that can be rated and have no verdict show
+
+  @unit
+  Scenario: Not reviewed by one person lists what that person has not rated
+    Given a row only a colleague rated
+    When I look at rows not reviewed by someone else
+    Then the row shows
+
+  @unit
+  Scenario: A review combines with failed, passed, target and evaluator
+    Given rows that failed and rows marked bad
+    When I show failed rows marked bad
+    Then only the rows that are both show
+
+  @unit
+  Scenario: Each review choice is counted as the rows it would show
+    Given rows with verdicts and a status filter
+    Then the counts of marked bad, marked good and not reviewed match what each shows
+
+  @unit
+  Scenario: A review narrows the other counts but never the rerun
+    Given failed rows and a review that hides some of them
+    Then the Show counts follow the review, the rerun count and plan do not
+
+  @unit
+  Scenario: Only people who left a verdict are offered, you first
+    Given verdicts by me, a colleague and a deleted account
+    Then the people offered are me and the colleague, and I am named "You"
+
+  @unit
+  Scenario: The summary names the review and the person
+    Given views marked bad, marked good and not reviewed, with and without a person
+    Then each summary says so beside the other filters
+
+  @unit
+  Scenario: A row the person rated stays while the review is on
+    Given a review is on and I rate a shown row so it no longer matches
+    Then the row stays shown and counted until the filter changes
+    And the pin is dropped when the number of rows changes
+
+  @integration
+  Scenario: The review choices appear only once someone left a verdict
+    Given a run with no verdicts
+    When I open the results filter
+    Then there is no Review group
+    And once a verdict exists the Review group is offered with counts
+
+  @integration
+  Scenario: Showing the rows marked bad, by one person
+    Given two people marked rows bad and good
+    When I choose marked bad and then one person
+    Then only the rows that person marked bad show, and the trigger names them
+
+  @integration
+  Scenario: Rating a row while not reviewed is on keeps the row until the filter changes
+    Given the not reviewed filter is on
+    When I rate a shown row
+    Then the row stays under the pointer and leaves when I change the filter
+
+  @integration
+  Scenario: Rows hold still while a run goes with a review on
+    Given a review is on and a run is going
+    When a colleague's verdict arrives
+    Then the shown rows do not change until the run ends
+
+  @integration
+  Scenario: The review filter resets with the experiment and dataset and is not saved
+    Given a review filter is on
+    When I open another experiment or dataset
+    Then every row shows and the saved workbench state is unchanged
