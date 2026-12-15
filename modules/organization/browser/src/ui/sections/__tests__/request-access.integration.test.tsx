@@ -65,14 +65,23 @@ describe("Request access", () => {
 
   describe("given a Lite Member refused for want of a full seat", () => {
     /** @scenario "The Lite Member refusal offers Request access" */
-    it("sends the request with what they were doing and says the admins were told", async () => {
-      renderWithOrganizationHost(<RequestAccessAction reason="run_experiments" />, liteMember());
+    it("sends the request with what they were doing and toasts that the admins were told", async () => {
+      const { host } = renderWithOrganizationHost(
+        <RequestAccessAction reason="run_experiments" />,
+        liteMember(),
+      );
 
       await userEvent.click(screen.getByRole("button", { name: "Request access" }));
 
       expect(state.sent).toEqual([{ organizationId: "org-1", reason: "run_experiments" }]);
       expect(await screen.findByRole("button", { name: "Access requested" })).toBeDisabled();
-      expect(screen.getByText(/admins were told/)).toBeInTheDocument();
+      expect(host.successes).toEqual([
+        expect.objectContaining({
+          title: "Access requested",
+          description: expect.stringMatching(/admins were told/),
+        }),
+      ]);
+      expect(screen.queryByText(/admins were told/)).toBeNull();
     });
 
     /** @scenario "A request that could not be sent keeps the button" */

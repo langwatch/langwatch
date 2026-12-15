@@ -8,7 +8,7 @@ import { useState } from "react";
 
 import { useOrganizationHost } from "../model/organization-host.ts";
 import { api } from "./organization-api.ts";
-import { useShowErrorToast } from "./organization-feedback.ts";
+import { useOrganizationToaster, useShowErrorToast } from "./organization-feedback.ts";
 
 export type AccessRequestStatus = MyAccessRequest["status"];
 
@@ -29,6 +29,7 @@ function currentStatus({
 export function useAccessRequest({ reason }: { reason?: SeatRequestReason }) {
   const host = useOrganizationHost();
   const showErrorToast = useShowErrorToast();
+  const toaster = useOrganizationToaster();
   const utils = api.useUtils();
   const organizationId = host.scope().organizationId ?? "";
   const offered = host.isLiteMember() && organizationId !== "";
@@ -47,6 +48,11 @@ export function useAccessRequest({ reason }: { reason?: SeatRequestReason }) {
         ...(reason ? { reason } : {}),
       });
       setSent({ organizationId, answer });
+      toaster.create({
+        type: "success",
+        title: "Access requested",
+        description: "Your organization's admins were told. You'll get an email when they answer.",
+      });
       void utils.seatRequest.myAccessRequest.invalidate();
     } catch (error) {
       showErrorToast({ error, fallbackTitle: "Couldn't send your access request" });
