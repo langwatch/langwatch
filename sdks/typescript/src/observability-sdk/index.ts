@@ -4,6 +4,9 @@ export {
   type LangWatchExporterOptions,
   LangWatchTraceExporter,
   type LangWatchTraceExporterOptions,
+  type TraceFilter,
+  type Criteria,
+  type Match,
   LangWatchLogsExporter,
   type LangWatchLogsExporterOptions,
 } from "./exporters";

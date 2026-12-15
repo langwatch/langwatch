@@ -32,13 +32,18 @@ const simpleChatMessageArraySchema = z.array(simpleChatMessageSchema);
 function createSafeFallbackValue(value: unknown): string {
   if (typeof value === "object" && value !== null) {
     try {
-      return JSON.stringify(value);
+      return JSON.stringify(value, withoutCyclesOrBigInts());
     } catch {
       return JSON.stringify({ type: "raw", value: "[Non-Serializable]" });
     }
   }
 
-  return String(value);
+  try {
+    return String(value);
+  } catch {
+    // A function or object whose toString() throws
+    return "[Non-Serializable]";
+  }
 }
 
 /**
@@ -99,7 +104,10 @@ function processChatMessages(value: unknown): SpanInputOutput {
  * Converts any value to a SpanInputOutput format with soft validation.
  * Never throws errors, always returns a valid SpanInputOutput.
  */
-function convertToSpanInputOutput(value: unknown): SpanInputOutput {
+function convertToSpanInputOutput(
+  value: unknown,
+  ancestors: readonly unknown[] = [],
+): SpanInputOutput {
   try {
     // Handle null/undefined
     if (value === null || value === undefined) {
@@ -118,11 +126,13 @@ function convertToSpanInputOutput(value: unknown): SpanInputOutput {
       return processChatMessages(value);
     }
 
-    // Handle arrays (non-chat messages)
+    // Handle arrays (non-chat messages); an array inside itself is marked, not walked again
     if (Array.isArray(value)) {
+      if (ancestors.includes(value)) return { type: "text", value: "[Circular]" };
+      const path = [...ancestors, value];
       return spanInputOutputSchema.parse({
         type: "list",
-        value: value.map((item) => convertToSpanInputOutput(item)),
+        value: value.map((item) => convertToSpanInputOutput(item, path)),
       });
     }
 
@@ -236,6 +246,39 @@ export function processSpanInputOutput(typeOrValue: unknown, value?: unknown): S
     // Ultimate fallback - if any validation fails, return as text
     return createSafeSpanInputOutput("text", typeOrValue);
   }
+}
+
+const NON_SERIALISABLE = JSON.stringify({ type: "text", value: "[Non-Serializable]" });
+
+/**
+ * Processes a value into the JSON string stored on `langwatch.input`/`langwatch.output`.
+ * Never throws: cycles become "[Circular]", BigInts become strings, and anything else
+ * JSON cannot hold (a throwing toJSON or getter) becomes a "[Non-Serializable]" text value.
+ */
+export function serialiseSpanInputOutput(typeOrValue: unknown, value?: unknown): string {
+  try {
+    const json = JSON.stringify(
+      processSpanInputOutput(typeOrValue, value),
+      withoutCyclesOrBigInts(),
+    );
+    // A root toJSON() returning undefined, a function or a symbol drops `value` without throwing
+    return json.includes('"value":') ? json : NON_SERIALISABLE;
+  } catch {
+    return NON_SERIALISABLE;
+  }
+}
+
+/** A JSON.stringify replacer that tracks the ancestors of the value being written. */
+function withoutCyclesOrBigInts() {
+  const ancestors: unknown[] = [];
+  return function (this: unknown, _key: string, value: unknown): unknown {
+    if (typeof value === "bigint") return value.toString();
+    if (typeof value !== "object" || value === null) return value;
+    while (ancestors.length > 0 && ancestors.at(-1) !== this) ancestors.pop();
+    if (ancestors.includes(value)) return "[Circular]";
+    ancestors.push(value);
+    return value;
+  };
 }
 
 /**
