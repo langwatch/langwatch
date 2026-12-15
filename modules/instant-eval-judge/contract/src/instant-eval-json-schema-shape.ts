@@ -58,8 +58,8 @@ export function jsonSchemaShapeOf({
   const keys = Object.keys(schema);
   if (keys.some((key) => REFERENCE_KEYWORDS.includes(key))) return refused("reference");
   if (keys.some((key) => UNION_KEYWORDS.includes(key))) return shapeOfUnion(schema);
-  if (isNullable({ schema, types })) return plainTypes({ schema, types, reason: "nullable" });
-  if (types.length > 1) return plainTypes({ schema, types, reason: "union" });
+  if (isNullable({ schema, types })) return plainTypes({ schema, reason: "nullable" });
+  if (types.length > 1) return plainTypes({ schema, reason: "union" });
   if (keys.includes("const") || keys.includes("enum")) return shapeOfValues(schema);
   return shapeOfType({ schema, type: types[0] });
 }
@@ -95,7 +95,7 @@ function hasInvalidValues({
   if (list === undefined) return false;
   if (!Array.isArray(list) || list.length === 0) return true;
   const scalars = list.filter(isScalar);
-  if (new Set(scalars).size !== scalars.length || list.some(isInfinite)) return true;
+  if (new Set(scalars).size !== scalars.length) return true;
   return list.length === 1 && isOfNoType({ value: list[0], types });
 }
 
@@ -140,24 +140,20 @@ function omittable({
 
 function plainTypes({
   schema,
-  types,
   reason,
 }: {
   schema: JsonObject;
-  types: readonly string[];
   reason: InstantEvalJsonSchemaRefusal;
 }): JsonSchemaShape {
-  const isScalars = types.length > 0 && types.every((type) => SCALAR_TYPES.includes(type));
-  return omittable({ isPlain: isScalars && hasOnly({ schema, allowed: ["type"] }), reason });
+  return omittable({ isPlain: hasOnly({ schema, allowed: ["type"] }), reason });
 }
 
-/** `anyOf` a scalar or null, as generators write an optional field; any other union is unread. */
+/** `anyOf` scalars and null, as generators write an optional field; any other union is unread. */
 function shapeOfUnion(schema: JsonObject): JsonSchemaShape {
   const { anyOf } = schema;
   const isPlain =
     hasOnly({ schema, allowed: ["anyOf"] }) &&
     Array.isArray(anyOf) &&
-    anyOf.length === 2 &&
     anyOf.every(isBareScalarType) &&
     anyOf.some((one: JsonObject) => one.type === "null");
   return omittable({ isPlain, reason: "union" });

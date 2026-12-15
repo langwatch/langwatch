@@ -243,4 +243,26 @@ describe("calls that go wrong", () => {
     expect(await spentWith({ input_tokens: 100 })).toBeCloseTo(worst, 3);
     expect(await spentWith({ input_tokens: 100, output_tokens: 10 })).toBeLessThan(worst / 2);
   });
+
+  it("charges a decision its worst case when its priced output was not reported", async () => {
+    const costWith = async (usage: object) => {
+      await agent.close();
+      agent = new MockAgent();
+      agent.disableNetConnect();
+      printed = [];
+      const { decisions } = FAKE_UPSTREAMS;
+      const answers = [{ type: "predicate", name: "q", probability: 0.9 }];
+      installReply({ agent, fake: decisions, reply: { status: 200, body: { answers, usage } } });
+      const backends = {
+        ...LIVE_PRICING.backends,
+        "decision-a": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 50 },
+      };
+      const prices = JSON.stringify({ version: "t", backends });
+      await start({ env: { ...FULL_ENV, INSTANT_EVAL_JUDGE_PRICING: prices } });
+      const row = printed.find((line) => line.includes("| decision-a |"));
+      return Number(row?.split(" | ").at(-1));
+    };
+    expect(await costWith({ input_tokens: 100 })).toBeGreaterThan(0.19);
+    expect(await costWith({ input_tokens: 100, output_tokens: 10 })).toBeCloseTo(0.00051, 6);
+  });
 });

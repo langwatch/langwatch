@@ -117,15 +117,15 @@ answer differently twice.
 
 At the list prices in the repo's catalogue (USD per million tokens in and out: hosted classifier
 0.042 and 0, Decisions 0.10 and 0, two LLM kinds 0.10 and 0.50, the long-context LLM kind 0.75 and
-3.75), for the 102 fixtures here: 385 calls (23 on each decision kind, 113 on each LLM kind, which
+3.75), for the 165 fixtures here: 613 calls (35 on each decision kind, 181 on each LLM kind, which
 takes every sendable schema and asks the fitting ones twice).
 
 |            | Input per call   | Output per call  | USD        |
 | ---------- | ---------------- | ---------------- | ---------- |
-| Expected   | about 700 tokens | about 400 tokens | about 0.24 |
-| Worst case | a token per byte | 4,000 tokens     | about 2.26 |
+| Expected   | about 700 tokens | about 400 tokens | about 0.39 |
+| Worst case | a token per byte | 4,000 tokens     | about 3.62 |
 
-The figure printed by the run is the authority. A cap of **2.5 USD** clears the worst case; at 2 USD
+The figure printed by the run is the authority. A cap of **4 USD** clears the worst case; at 3 USD
 the run refuses to start, which is the guard working.
 
 ## CI
