@@ -1,6 +1,7 @@
 import type {
   InstantEvalJudgeLedgerSpend,
   InstantEvalJudgeLedgerSpendCopy,
+  InstantEvalJudgeSpendTotal,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
@@ -131,5 +132,15 @@ export class InstantEvalJudgeFactsService {
 
   getSpendTotal({ organizationId }: { organizationId: string }): Promise<{ spendNanoUsd: bigint }> {
     return this.repositories.spend.getTotal({ organizationId });
+  }
+
+  /** The total a peer's free budget counts, in a number: far below 2^53 nano USD for any budget. */
+  async getSpendTotalNanoUsd({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<InstantEvalJudgeSpendTotal> {
+    const { spendNanoUsd } = await this.repositories.spend.getTotal({ organizationId });
+    return { spendNanoUsd: Number(spendNanoUsd) };
   }
 }

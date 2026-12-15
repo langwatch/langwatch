@@ -143,9 +143,8 @@ function harness({
   const budget = InstantEvalFreeBudgetService.create({
     peers: {
       findOrganizationId: async () => "org-1",
-      listProjectIds: async () => ["project-1"],
       isFreePlan: async () => true,
-      sumSpendNanoUsdByRequestType: async () => spentNanoUsd,
+      getSpendTotal: async () => ({ spendNanoUsd: spentNanoUsd }),
     },
     reservations,
     isBounded: true,

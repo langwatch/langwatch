@@ -1,12 +1,10 @@
 /**
- * What an organization without a paid plan may have of Instant Evals: the
- * gateway spend ledger, cached for a minute, counted beside the holds taken
- * for work the ledger has not learned about yet.
+ * What an organization without a paid plan may have of Instant Evals: the judge's spend total,
+ * counted beside the holds taken for work it has not recorded yet (ADR-174 decision 8).
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
 import {
-  INSTANT_EVAL_REQUEST_TYPE,
   INSTANT_EVAL_FREE_BUDGET_USD,
   InstantEvalFreeBudgetExhaustedError,
 } from "@langwatch/instant-eval-judge-contract";
@@ -30,16 +28,13 @@ const CACHE_TTL_MS = 60_000;
 interface InstantEvalBudgetPeers {
   /** The organization the project belongs to, or undefined when it has none. */
   findOrganizationId(input: { projectId: string }): Promise<string | undefined>;
-  /** Every project of the organization, archived ones included: the ledger's
-   *  tenant is the project the spend happened in, whatever became of it. */
-  listProjectIds(input: { organizationId: string }): Promise<readonly string[]>;
   /** Whether the organization is on a plan without a subscription. */
   isFreePlan(input: { organizationId: string }): Promise<boolean>;
-  /** The ledger read, in integer nano-USD. */
-  sumSpendNanoUsdByRequestType(input: {
-    tenantIds: readonly string[];
-    requestType: string;
-  }): Promise<number>;
+  /**
+   * The judge's spend total, in integer nano-USD. Its row lands before the gateway ledger's and
+   * releases the hold that stood for it, so the ledger would miss a charge in between.
+   */
+  getSpendTotal(input: { organizationId: string }): Promise<{ spendNanoUsd: number }>;
   /** Whether the project runs on its own decision model, which the budget never binds (ADR-182). */
   isOwnDecisionModel?(input: { projectId: string }): Promise<boolean>;
 }
@@ -118,12 +113,14 @@ export class InstantEvalFreeBudgetService {
     const organizationId = await this.#boundOrganizationOf(projectId);
     if (organizationId === undefined) return;
 
+    // Holds before the spend: a charge's row lands before its hold goes, so one read sees it.
+    const heldNanoUsd = await this.reservations.heldNanoUsd({
+      organizationId,
+      ...(reservationId === undefined ? {} : { except: reservationId }),
+    });
     const committedUsd = instantEvalCommittedUsd({
-      spentNanoUsd: await this.#spentNanoUsd(organizationId),
-      heldNanoUsd: await this.reservations.heldNanoUsd({
-        organizationId,
-        ...(reservationId === undefined ? {} : { except: reservationId }),
-      }),
+      spentNanoUsd: await this.#readSpentNanoUsd(organizationId),
+      heldNanoUsd,
       inFlightUsd,
     });
     if (isWithinInstantEvalBudget({ committedUsd })) return;
@@ -151,19 +148,32 @@ export class InstantEvalFreeBudgetService {
     const organizationId = await this.#boundOrganizationOf(projectId);
     if (organizationId === undefined) return;
 
-    // Read past the cache: the worker that released a finished run's hold cleared only its own.
+    const nanoUsd = Math.round(priceUsd * NANO_USD_PER_USD);
     const spentNanoUsd = await this.#readSpentNanoUsd(organizationId);
     const outcome = await this.reservations.reserve({
       organizationId,
       reservationId,
-      nanoUsd: Math.round(priceUsd * NANO_USD_PER_USD),
+      nanoUsd,
       limitNanoUsd: instantEvalBudgetRoomNanoUsd({ spentNanoUsd }),
       ttlMs: INSTANT_EVAL_RESERVATION_TTL_MS,
     });
-    if (outcome.isReserved) return;
+    if (!outcome.isReserved) {
+      throw new InstantEvalFreeBudgetExhaustedError({
+        spentUsd: (spentNanoUsd + outcome.heldNanoUsd) / NANO_USD_PER_USD,
+        budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
+      });
+    }
 
+    // A row that landed after the first read released its hold before ours counted the holds:
+    // read the spend again, after the hold, so it counts here (ADR-174 decision 8).
+    const settledNanoUsd = await this.#readSpentNanoUsd(organizationId);
+    const othersNanoUsd = outcome.heldNanoUsd - nanoUsd;
+    if (nanoUsd <= instantEvalBudgetRoomNanoUsd({ spentNanoUsd: settledNanoUsd + othersNanoUsd })) {
+      return;
+    }
+    await this.reservations.release({ organizationId, reservationId });
     throw new InstantEvalFreeBudgetExhaustedError({
-      spentUsd: (spentNanoUsd + outcome.heldNanoUsd) / NANO_USD_PER_USD,
+      spentUsd: (settledNanoUsd + othersNanoUsd) / NANO_USD_PER_USD,
       budgetUsd: INSTANT_EVAL_FREE_BUDGET_USD,
     });
   }
@@ -227,10 +237,7 @@ export class InstantEvalFreeBudgetService {
 
   async #readSpentNanoUsd(organizationId: string): Promise<number> {
     const nowMs = this.now().epochMilliseconds;
-    const nanoUsd = await this.peers.sumSpendNanoUsdByRequestType({
-      tenantIds: await this.peers.listProjectIds({ organizationId }),
-      requestType: INSTANT_EVAL_REQUEST_TYPE,
-    });
+    const { spendNanoUsd: nanoUsd } = await this.peers.getSpendTotal({ organizationId });
     this.#spent.set(organizationId, { nanoUsd, expiresAt: nowMs + CACHE_TTL_MS });
 
     return nanoUsd;

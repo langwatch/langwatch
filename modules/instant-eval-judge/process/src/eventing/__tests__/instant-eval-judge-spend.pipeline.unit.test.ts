@@ -116,6 +116,27 @@ describe("given the judge's spend pipeline", () => {
     });
   });
 
+  describe("when Instant Evals asks for the spend total once a row has landed", () => {
+    /** @scenario "The judge answers its spend total to the runs' free budget" */
+    it("counts the row, in a number of nano USD", async () => {
+      const { facts, append } = harness();
+      const { fact } = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-total",
+        inputTokens: 500,
+        occurredAt: NOW,
+      });
+
+      await append(fact);
+      await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
+
+      await expect(
+        facts.getSpendTotalNanoUsd({ organizationId: ORGANIZATION_ID }),
+      ).resolves.toEqual({ spendNanoUsd: fact.priceNanoUsd });
+    });
+  });
+
   describe("when one request is priced twice", () => {
     it("keeps one row for it", async () => {
       const { facts, append } = harness();

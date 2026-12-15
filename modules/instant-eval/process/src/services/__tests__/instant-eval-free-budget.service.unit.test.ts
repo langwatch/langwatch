@@ -1,6 +1,6 @@
 /**
- * The free Instant Evals budget: one dollar across every project of an
- * organization without a paid plan, read once a minute.
+ * The free Instant Evals budget: one dollar across every project of an organization without a
+ * paid plan, counted from the judge's spend total.
  *
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
@@ -17,18 +17,18 @@ const NANO = 1_000_000_000;
 function serviceWith({
   spentNanoUsd = 0,
   isFree = true,
-  projects = ["proj_1"],
   isBounded = true,
   isOwnDecisionModel = false,
 }: {
   spentNanoUsd?: number;
   isFree?: boolean;
-  projects?: string[];
   isBounded?: boolean;
   isOwnDecisionModel?: boolean;
 } = {}) {
   const clock = { now: 0 };
-  const sumSpendNanoUsdByRequestType = vi.fn(async () => spentNanoUsd);
+  const getSpendTotal = vi.fn(async (_input: { organizationId: string }) => ({
+    spendNanoUsd: spentNanoUsd,
+  }));
   const isFreePlan = vi.fn(async () => isFree);
   const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
     now: () => Temporal.Instant.fromEpochMilliseconds(clock.now),
@@ -36,9 +36,8 @@ function serviceWith({
   const service = InstantEvalFreeBudgetService.create({
     peers: {
       findOrganizationId: async () => "org_1",
-      listProjectIds: async () => projects,
       isFreePlan,
-      sumSpendNanoUsdByRequestType,
+      getSpendTotal,
       isOwnDecisionModel: async () => isOwnDecisionModel,
     },
     reservations,
@@ -46,7 +45,7 @@ function serviceWith({
     now: () => Temporal.Instant.fromEpochMilliseconds(clock.now),
   });
 
-  return { service, sumSpendNanoUsdByRequestType, isFreePlan, reservations, clock };
+  return { service, getSpendTotal, isFreePlan, reservations, clock };
 }
 
 async function codeOf(run: () => Promise<unknown>): Promise<unknown> {
@@ -89,35 +88,31 @@ describe("given an organization with no paid plan", () => {
   });
 
   describe("when its projects spent 0.60 and 0.50 dollars", () => {
-    /** @scenario "The spend is read across every project of the organization" */
-    it("reads the spend across both projects and refuses", async () => {
-      const { service, sumSpendNanoUsdByRequestType } = serviceWith({
-        spentNanoUsd: 1.1 * NANO,
-        projects: ["proj_1", "proj_2"],
-      });
+    /** @scenario "The spend is the judge's spend total for the organization" */
+    it("reads the organization's judge spend total and refuses", async () => {
+      const { service, getSpendTotal } = serviceWith({ spentNanoUsd: 1.1 * NANO });
 
       expect(await codeOf(() => service.assertWithinBudget({ projectId: "proj_2" }))).toBe(
         "instant_eval_free_budget_exhausted",
       );
-      expect(sumSpendNanoUsdByRequestType).toHaveBeenCalledWith({
-        tenantIds: ["proj_1", "proj_2"],
-        requestType: "instant_eval",
-      });
+      expect(getSpendTotal).toHaveBeenCalledWith({ organizationId: "org_1" });
     });
   });
 
-  describe("when the budget is checked twice within a minute", () => {
-    /** @scenario "The spend is cached per organization for one minute" */
-    it("reads the ledger once, and again once the minute is up", async () => {
-      const { service, sumSpendNanoUsdByRequestType, clock } = serviceWith({ spentNanoUsd: 0 });
+  describe("when its standing is asked twice within a minute", () => {
+    /** @scenario "The free budget figure is cached per organization for one minute" */
+    it("reads the spend once, again once the minute is up, and afresh for every check", async () => {
+      const { service, getSpendTotal, clock } = serviceWith({ spentNanoUsd: 0 });
 
-      await service.assertWithinBudget({ projectId: "proj_1" });
+      await service.standing({ projectId: "proj_1" });
       await service.standing({ projectId: "proj_1" });
 
-      expect(sumSpendNanoUsdByRequestType).toHaveBeenCalledTimes(1);
+      expect(getSpendTotal).toHaveBeenCalledTimes(1);
       clock.now = 60_001;
       await service.standing({ projectId: "proj_1" });
-      expect(sumSpendNanoUsdByRequestType).toHaveBeenCalledTimes(2);
+      expect(getSpendTotal).toHaveBeenCalledTimes(2);
+      await service.assertWithinBudget({ projectId: "proj_1" });
+      expect(getSpendTotal).toHaveBeenCalledTimes(3);
     });
   });
 
@@ -141,14 +136,14 @@ describe("given an organization on a paid plan", () => {
     /** @scenario "A paid organization has no budget" */
     /** @scenario "The estimate tells a paid organization nothing about a free budget" */
     it("has no budget to be within, and reads no spend", async () => {
-      const { service, sumSpendNanoUsdByRequestType } = serviceWith({
+      const { service, getSpendTotal } = serviceWith({
         spentNanoUsd: 10 * NANO,
         isFree: false,
       });
 
       await expect(service.assertWithinBudget({ projectId: "proj_1" })).resolves.toBeUndefined();
       expect((await service.standing({ projectId: "proj_1" })).remainingUsd).toBeNull();
-      expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+      expect(getSpendTotal).not.toHaveBeenCalled();
     });
   });
 
@@ -262,19 +257,19 @@ describe("given a free organization with sixty cents of budget left", () => {
 
   describe("when a run's spend has landed and its hold is released", () => {
     /** @scenario "A hold is released when the run's spend lands" */
-    it("frees the budget for the next run and reads the ledger again", async () => {
-      const { service, sumSpendNanoUsdByRequestType } = serviceWith({
+    it("frees the budget for the next run and reads the spend again", async () => {
+      const { service, getSpendTotal } = serviceWith({
         spentNanoUsd: 0.4 * NANO,
       });
       await service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.5 });
-      const before = sumSpendNanoUsdByRequestType.mock.calls.length;
+      const before = getSpendTotal.mock.calls.length;
 
       await service.release({ projectId: "proj_1", reservationId: "run_a" });
 
       await expect(
         service.reserve({ projectId: "proj_1", reservationId: "run_b", priceUsd: 0.5 }),
       ).resolves.toBeUndefined();
-      expect(sumSpendNanoUsdByRequestType.mock.calls.length).toBe(before + 1);
+      expect(getSpendTotal.mock.calls.length).toBeGreaterThan(before);
     });
   });
 });
@@ -283,7 +278,7 @@ describe("given an api and a worker that share the holds but each cache the spen
   describe("when the worker finishes the one run the budget covers and releases its hold", () => {
     /** @scenario "A hold the worker released does not admit the api's next run against a stale spend" */
     it("refuses the api's next two starts inside the cached minute", async () => {
-      const ledger = { nanoUsd: 0.6 * NANO };
+      const spend = { nanoUsd: 0.6 * NANO };
       const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
         now: () => Temporal.Instant.fromEpochMilliseconds(0),
       });
@@ -291,22 +286,24 @@ describe("given an api and a worker that share the holds but each cache the spen
         InstantEvalFreeBudgetService.create({
           peers: {
             findOrganizationId: async () => "org_1",
-            listProjectIds: async () => ["proj_1"],
             isFreePlan: async () => true,
-            sumSpendNanoUsdByRequestType: async () => ledger.nanoUsd,
+            getSpendTotal: async () => ({ spendNanoUsd: spend.nanoUsd }),
           },
           reservations,
           now: () => Temporal.Instant.fromEpochMilliseconds(0),
         });
       const api = process();
       const worker = process();
-      await api.assertWithinBudget({ projectId: "proj_1" });
+      await api.standing({ projectId: "proj_1" });
 
       await api.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.4 });
-      ledger.nanoUsd += 0.4 * NANO;
+      spend.nanoUsd += 0.4 * NANO;
       await worker.release({ projectId: "proj_1", reservationId: "run_a" });
 
-      await api.assertWithinBudget({ projectId: "proj_1" });
+      await api.standing({ projectId: "proj_1" });
+      expect(await codeOf(() => api.assertWithinBudget({ projectId: "proj_1" }))).toBe(
+        "instant_eval_free_budget_exhausted",
+      );
       for (const reservationId of ["run_b", "run_c"]) {
         expect(
           await codeOf(() => api.reserve({ projectId: "proj_1", reservationId, priceUsd: 0.4 })),
@@ -319,8 +316,8 @@ describe("given an api and a worker that share the holds but each cache the spen
 describe("given a deployment that does not bill Instant Evals", () => {
   describe("when a free organization at ten dollars of spend runs one", () => {
     /** @scenario "A paid organization has no budget" */
-    it("reads no ledger, holds nothing and refuses nothing", async () => {
-      const { service, sumSpendNanoUsdByRequestType, reservations } = serviceWith({
+    it("reads no spend, holds nothing and refuses nothing", async () => {
+      const { service, getSpendTotal, reservations } = serviceWith({
         spentNanoUsd: 10 * NANO,
         isBounded: false,
       });
@@ -330,7 +327,7 @@ describe("given a deployment that does not bill Instant Evals", () => {
       await service.release({ projectId: "proj_1", reservationId: "run_a" });
 
       expect((await service.standing({ projectId: "proj_1" })).remainingUsd).toBeNull();
-      expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+      expect(getSpendTotal).not.toHaveBeenCalled();
       await expect(reservations.heldNanoUsd({ organizationId: "org_1" })).resolves.toBe(0);
     });
   });
@@ -339,8 +336,8 @@ describe("given a deployment that does not bill Instant Evals", () => {
 describe("given a project on its own decision model", () => {
   describe("when its free organization has spent the whole budget", () => {
     /** @scenario "The free budget never binds a project on an own decision model" */
-    it("neither refuses nor holds, and reads no ledger", async () => {
-      const { service, sumSpendNanoUsdByRequestType, reservations } = serviceWith({
+    it("neither refuses nor holds, and reads no spend", async () => {
+      const { service, getSpendTotal, reservations } = serviceWith({
         spentNanoUsd: 5 * NANO,
         isOwnDecisionModel: true,
       });
@@ -349,8 +346,58 @@ describe("given a project on its own decision model", () => {
       await expect(
         service.reserve({ projectId: "proj_1", reservationId: "run_1", priceUsd: 2 }),
       ).resolves.toBeUndefined();
-      expect(sumSpendNanoUsdByRequestType).not.toHaveBeenCalled();
+      expect(getSpendTotal).not.toHaveBeenCalled();
       expect(await reservations.heldNanoUsd({ organizationId: "org_1" })).toBe(0);
+    });
+  });
+});
+
+describe("given a single judge call's charge the judge's spend counts and the gateway ledger not yet", () => {
+  /** The gateway ledger would read 0.90 dollars; the judge's spend row already counts the 0.09. */
+  function lagging() {
+    const reservations = MemoryInstantEvalBudgetReservationsRepository.create({
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+    const service = InstantEvalFreeBudgetService.create({
+      peers: {
+        findOrganizationId: async () => "org_1",
+        isFreePlan: async () => true,
+        getSpendTotal: async () => ({ spendNanoUsd: 0.99 * NANO }),
+      },
+      reservations,
+      now: () => Temporal.Instant.fromEpochMilliseconds(0),
+    });
+    return { service, reservations };
+  }
+
+  describe("when a run or a judged query holds five cents", () => {
+    /** @scenario "A run counts a single judge call's charge the ledger has not learned yet" */
+    it("is refused and holds nothing, so the spend never passes the dollar", async () => {
+      const { service, reservations } = lagging();
+
+      expect(
+        await codeOf(() =>
+          service.reserve({ projectId: "proj_1", reservationId: "run_a", priceUsd: 0.05 }),
+        ),
+      ).toBe("instant_eval_free_budget_exhausted");
+      expect(await reservations.heldNanoUsd({ organizationId: "org_1" })).toBe(0);
+    });
+  });
+
+  describe("when a run under way asks for a page having judged five cents", () => {
+    /** @scenario "A run counts a single judge call's charge the ledger has not learned yet" */
+    it("is refused", async () => {
+      const { service } = lagging();
+
+      expect(
+        await codeOf(() =>
+          service.assertWithinBudget({
+            projectId: "proj_1",
+            reservationId: "run_a",
+            inFlightUsd: 0.05,
+          }),
+        ),
+      ).toBe("instant_eval_free_budget_exhausted");
     });
   });
 });

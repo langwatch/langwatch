@@ -435,6 +435,14 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And nothing the call does after it ends puts the hold back
       And only a charge whose spend row never lands lets the hold lapse, after a day
 
+    # Runs and judged queries read the judge's spend total, not the gateway ledger: the judge's row
+    # lands first and releases the hold, so the ledger would miss the charge between (ADR-174 d8).
+    @unit
+    Scenario: The judge answers its spend total to the runs' free budget
+      Given a free organization whose judge call's spend row has landed
+      When Instant Evals asks the judge for the organization's spend total
+      Then the total counts that row at once, in integer nano USD
+
     @unit
     Scenario: A spend row that lands while a call is out counts in the call's next send
       Given a free organization's judge call admitted before another call's spend row landed

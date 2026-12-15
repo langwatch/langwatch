@@ -103,14 +103,12 @@ function routedProject() {
   const projects = createApiFixture<ProjectApi>(
     {
       findOrganizationId: async () => ORGANIZATION_ID,
-      listIdsByOrganization: async () => [PROJECT_ID],
     },
     "ProjectApi",
   );
-  // Nothing spent yet and no gateway budget set, so every hold fits.
+  // No gateway budget set, so every hold fits.
   const gateway = createApiFixture<GatewayApi>(
     {
-      sumSpendNanoUsdByRequestType: async () => 0,
       checkBudget: async () => ({
         decision: "allow",
         warnings: [],
@@ -129,6 +127,8 @@ function routedProject() {
         if (holdId) await reservations.release({ organizationId, reservationId: holdId });
       },
       queryHoldPricing: async () => INSTANT_EVAL_PRICING,
+      // Nothing spent yet.
+      getSpendTotal: async () => ({ spendNanoUsd: 0 }),
     },
     "InstantEvalJudgeApi",
   );
@@ -165,9 +165,8 @@ function routedProject() {
     budget: InstantEvalFreeBudgetService.create({
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
-        listProjectIds: ({ organizationId }) => projects.listIdsByOrganization({ organizationId }),
         isFreePlan: async () => true,
-        sumSpendNanoUsdByRequestType: (input) => gateway.sumSpendNanoUsdByRequestType(input),
+        getSpendTotal: (input) => judges.getSpendTotal(input),
         isOwnDecisionModel: (input) => judge.isOwnDecisionModel(input),
       },
       reservations,
