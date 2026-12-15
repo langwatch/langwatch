@@ -346,6 +346,7 @@ describe("given the failure log line", () => {
       sql,
       error: new QueryMemoryExceededError({ hint, meta: { reads } }),
       projectIds: ["project-1"],
+      target: "shared",
     });
 
     const [fields] = lines.find((args) => args.at(-1) === "LangWatchQL failed") ?? [];

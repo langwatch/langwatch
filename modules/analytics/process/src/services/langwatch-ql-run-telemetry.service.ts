@@ -100,22 +100,22 @@ export class LangWatchQLRunTelemetryService {
   }
 
   /**
-   * A run refused or failed anywhere on its way: counted under its error code and the target its
-   * route chose (shared when refused before one was), and logged at its fault's level with the
-   * projects it ran over, so a failing customer can be found by project.
+   * A run refused or failed anywhere on its way: counted under its error code and the target the
+   * caller resolved (shared when refused before a route chose one), and logged at its fault's
+   * level with the projects it ran over, so a failing customer can be found by project.
    */
   recordFailed({
     telemetry,
     sql,
     error,
     projectIds = [],
-    target = "shared",
+    target,
   }: {
     telemetry: LangWatchQLRunTelemetry | undefined;
     sql: string;
     error: unknown;
     projectIds?: readonly string[];
-    target?: LangWatchQLTarget;
+    target: LangWatchQLTarget;
   }): void {
     const outcome = langWatchQLFailureOutcome(error);
     this.runs.inc({ caller: langWatchQLTelemetryCaller(telemetry), outcome, target });

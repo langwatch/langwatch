@@ -431,6 +431,7 @@ describe("LangWatchQL run telemetry", () => {
         telemetry: WIDGET_RUN,
         sql: SQL,
         error: new DOMException("The run was cancelled", "AbortError"),
+        target: "shared",
       });
 
       expect(lineNamed("LangWatchQL failed")).toMatchObject({ outcome: "aborted" });
@@ -446,6 +447,7 @@ describe("LangWatchQL run telemetry", () => {
         telemetry: { caller: "workbench" },
         sql: SQL,
         error: new TypeError("Cannot read properties of undefined"),
+        target: "shared",
       });
 
       expect(lineNamed("LangWatchQL failed")).toMatchObject({ outcome: "unhandled" });
@@ -468,6 +470,7 @@ describe("LangWatchQL run telemetry", () => {
           sql: SQL,
           error,
           projectIds: ["project-1", "project-2"],
+          target: "shared",
         });
 
         expect(levelOf("LangWatchQL failed"), error.code).toBe("error");
@@ -482,7 +485,13 @@ describe("LangWatchQL run telemetry", () => {
     /** @scenario "Telemetry: a failed query is logged at its fault's level with the projects it ran over" */
     it("logs a query over its memory limit as a warning, and never the error's message", () => {
       const error = new QueryMemoryExceededError();
-      telemetry.recordFailed({ telemetry: WIDGET_RUN, sql: SQL, error, projectIds: ["project-1"] });
+      telemetry.recordFailed({
+        telemetry: WIDGET_RUN,
+        sql: SQL,
+        error,
+        projectIds: ["project-1"],
+        target: "shared",
+      });
 
       expect(levelOf("LangWatchQL failed")).toBe("warn");
       const line = lineNamed("LangWatchQL failed");
