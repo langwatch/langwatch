@@ -130,7 +130,9 @@ vi.mock("../../../features/guided-onboarding/ui/takeover/guided-takeover.tsx", (
       data-phase={props.initialPhase}
       data-paths={(props.initialPaths ?? []).join(",")}
       data-return-to={props.returnTo ?? ""}
-    />
+    >
+      land
+    </button>
   ),
 }));
 

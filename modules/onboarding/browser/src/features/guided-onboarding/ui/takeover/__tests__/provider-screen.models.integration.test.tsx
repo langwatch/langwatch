@@ -5,6 +5,7 @@
  * Spec: specs/features/onboarding/guided-welcome-takeover.feature
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import type * as InstantEvalClient from "@langwatch/instant-eval-client";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
@@ -41,7 +42,7 @@ vi.mock("../../../../../behavior/onboarding-api.ts", () => ({
 }));
 
 vi.mock("@langwatch/instant-eval-client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@langwatch/instant-eval-client")>()),
+  ...(await importOriginal<typeof InstantEvalClient>()),
   instantEvalClient: {
     instantEval: {
       freeAllowance: { useQuery: () => ({ data: { allowance: allowance.value } }) },
