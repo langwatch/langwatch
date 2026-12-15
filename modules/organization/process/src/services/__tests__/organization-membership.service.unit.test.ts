@@ -40,6 +40,7 @@ describe("OrganizationMembershipService", () => {
   const mockRepo: OrganizationMembershipRepository = {
     createMembership: vi.fn(),
     readJoinerSeat: vi.fn(),
+    readDirectorySeat: vi.fn(async () => "FULL" as const),
     findMembershipStates: vi.fn(),
     findPersonalTeamsInScopes: vi.fn(),
     findSharedTeamIds: vi.fn(),
@@ -354,6 +355,65 @@ describe("OrganizationMembershipService", () => {
         pending: true,
       });
       expect(attached).toEqual([]);
+    });
+  });
+
+  describe("when the organization lands new directory members on a Lite Member seat", () => {
+    beforeEach(() => {
+      vi.mocked(mockRepo.readJoinerSeat).mockResolvedValue("MEMBER");
+      vi.mocked(mockRepo.readDirectorySeat).mockResolvedValue("LITE");
+      mockCheckLimit.mockResolvedValue({ allowed: true, limitType: "members", current: 0, max: 5 });
+      vi.mocked(mockRepo.createMembership).mockResolvedValue({
+        outcome: "created",
+        seat: "EXTERNAL",
+        pending: false,
+      });
+    });
+
+    /** @scenario "A first single sign-on lands on a Lite Member seat when the organization chose Lite" */
+    it("writes a Lite Member row for a first single sign-on though a full seat is free", async () => {
+      await service.createMembership({ organizationId: "org-123", userId: "user-456" });
+
+      expect(vi.mocked(mockRepo.createMembership).mock.calls.at(-1)?.[0]).toMatchObject({
+        seat: "EXTERNAL",
+        pending: false,
+      });
+    });
+
+    /** @scenario "A Lite directory seat leaves joins by email domain and approved requests alone" */
+    it("leaves a join by domain or an approved request on the joiner seat", async () => {
+      vi.mocked(mockRepo.createMembership).mockResolvedValue({
+        outcome: "created",
+        seat: "MEMBER",
+        pending: false,
+      });
+
+      await service.createMembership({
+        organizationId: "org-123",
+        userId: "user-456",
+        admittedBy: { actor: { type: "user", id: "admin-1" }, commandId: "approve:jr-3" },
+      });
+
+      expect(vi.mocked(mockRepo.createMembership).mock.calls.at(-1)?.[0]).toMatchObject({
+        seat: "MEMBER",
+      });
+      expect(mockRepo.readDirectorySeat).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A Lite directory seat leaves a Developer joiner seat alone" */
+    it("leaves a Developer joiner seat on its own seat", async () => {
+      vi.mocked(mockRepo.readJoinerSeat).mockResolvedValue("DEVELOPER");
+      vi.mocked(mockRepo.createMembership).mockResolvedValue({
+        outcome: "created",
+        seat: "DEVELOPER",
+        pending: false,
+      });
+
+      await service.createMembership({ organizationId: "org-123", userId: "user-456" });
+
+      expect(vi.mocked(mockRepo.createMembership).mock.calls.at(-1)?.[0]).toMatchObject({
+        seat: "DEVELOPER",
+      });
     });
   });
 

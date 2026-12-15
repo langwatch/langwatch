@@ -28,8 +28,10 @@ import {
   ORGANIZATION_KIND,
   auditImpersonationMetadataSchema,
   auditTargetNameMetadataSchema,
+  readDirectorySeat,
 } from "@langwatch/organization-contract";
 import type {
+  DirectorySeat,
   FullyLoadedOrganization,
   OrganizationAdmission,
   OrganizationFounding,
@@ -2011,6 +2013,14 @@ export class PrismaOrganizationMembershipRepository implements OrganizationMembe
       select: { joinerRole: true },
     });
     return readJoinerRole(organization?.joinerRole);
+  }
+
+  async readDirectorySeat({ organizationId }: { organizationId: string }): Promise<DirectorySeat> {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { directorySeat: true },
+    });
+    return readDirectorySeat(organization?.directorySeat);
   }
 
   async createMembership(input: AdmissionWrite): Promise<OrganizationAdmission> {

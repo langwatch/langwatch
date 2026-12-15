@@ -90,6 +90,7 @@ export type StoredOrganizationSettings = {
   presenceEnabled: boolean;
   traceSharingEnabled: boolean;
   primaryIntent: OrganizationIntent | null;
+  directorySeat: OrganizationSettings["directorySeat"];
   s3Endpoint: string | null;
   s3AccessKeyId: string | null;
   s3Bucket: string | null;

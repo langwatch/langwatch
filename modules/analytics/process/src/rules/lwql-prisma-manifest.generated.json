@@ -4627,6 +4627,15 @@
           "documentation": "The organisation role handed to a person admitted without an invitation:\na self-service domain join (`domainJoin`) or an SSO-admitted login.\n`MEMBER` (default, a Full seat) or `DEVELOPER` (ADR-171). Set on the\norganisation settings page only; the join flow never asks, and an\ninvitation always names its own role."
         },
         {
+          "name": "directorySeat",
+          "columnName": "directorySeat",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The seat a SCIM create or a first single sign-on lands on while one is\nfree: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,\nan admin promotes later). A Developer joiner seat and a directory group\nasserting the admin role are unaffected."
+        },
+        {
           "name": "joinDomains",
           "columnName": "joinDomains",
           "type": "String",

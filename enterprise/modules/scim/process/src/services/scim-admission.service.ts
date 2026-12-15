@@ -24,8 +24,9 @@ type ScimAdmissionDependencies = {
   plans: Pick<EntitlementApi, "getActivePlan">;
   connections: ScimHeldConnections;
   membershipAccess: ScimMembershipAccessService;
-  /** Organization takes a held seat back, and opens the seat request of one left waiting. */
-  members: Pick<ScimMembers, "takeBackHeldSeat" | "openSeatRequestForAdmission">;
+  /** Organization takes a held seat back, opens the seat request of one left waiting, and
+   *  answers the seat its new directory members land on. */
+  members: Pick<ScimMembers, "takeBackHeldSeat" | "openSeatRequestForAdmission" | "getSettings">;
 };
 
 const logger = createLogger("langwatch:scim:admission");
@@ -80,7 +81,10 @@ export class ScimAdmissionService {
     organizationId: string;
   }): Promise<void> {
     const asserted = await this.directoryAssertedOrganizationRole({ userId, organizationId });
-    const plan = await this.options.plans.getActivePlan({ organizationId, user: { id: userId } });
+    const [plan, { directorySeat }] = await Promise.all([
+      this.options.plans.getActivePlan({ organizationId, user: { id: userId } }),
+      this.options.members.getSettings({ organizationId }),
+    ]);
     const { takesHeldSeat, admission } = await this.options.seats.withSeatLock({
       organizationId,
       work: async (lease) => {
@@ -92,9 +96,11 @@ export class ScimAdmissionService {
         // (seat-rotation.feature).
         const isHeld = holds.length > 0;
         const counted = isHeld ? { ...seats, fullMembers: seats.fullMembers - 1 } : seats;
+        // A held seat was a full one, so the person takes it back whatever new arrivals get.
         const { role, pending } = admissionSeat({
           requested: asserted,
           ...seatsFree({ plan, seats: counted }),
+          ...(isHeld ? {} : { directorySeat }),
         });
         let outcome: OrganizationAdmission["outcome"] = "created";
         await lease.assertHeld();

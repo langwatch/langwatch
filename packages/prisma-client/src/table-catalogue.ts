@@ -759,6 +759,7 @@ export const prismaModelFieldCatalogue = {
     "ssoProvider",
     "domainJoin",
     "joinerRole",
+    "directorySeat",
     "joinDomains",
     "presenceEnabled",
     "traceSharingEnabled",

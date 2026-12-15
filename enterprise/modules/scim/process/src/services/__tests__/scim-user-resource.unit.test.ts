@@ -11,7 +11,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GrantsFake } from "../../__tests__/support/grants-fake.ts";
 import { HeldConnectionsFake } from "../../__tests__/support/held-connections-fake.ts";
-import { OrganizationAdministrationFake } from "../../__tests__/support/organization-administration-fake.ts";
+import {
+  OrganizationAdministrationFake,
+  organizationSettingsFixture,
+} from "../../__tests__/support/organization-administration-fake.ts";
 import { scimRepositoryFixture } from "../../__tests__/support/scim-repository-fixture.ts";
 import type { ScimMembers } from "../../channels/scim-channels.registry.ts";
 import type {
@@ -87,6 +90,9 @@ class DirectoryStore {
       holdSeatOfDepartingMember: vi.fn(async () => undefined),
       takeBackHeldSeat: vi.fn(async () => undefined),
       openSeatRequestForAdmission: vi.fn(async () => undefined),
+      getSettings: vi.fn(async ({ organizationId }: { organizationId: string }) =>
+        organizationSettingsFixture({ organizationId }),
+      ),
     };
   }
 

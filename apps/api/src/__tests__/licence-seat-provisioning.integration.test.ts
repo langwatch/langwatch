@@ -96,13 +96,16 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
     name,
     maxMembers,
     maxMembersLite,
+    directorySeat,
   }: {
     name: string;
     maxMembers: number;
     maxMembersLite?: number;
+    directorySeat?: "FULL" | "LITE";
   }) {
     const organization = await prisma.organization.create({
       data: {
+        ...(directorySeat === undefined ? {} : { directorySeat }),
         name: `${name} ${ns}`,
         slug: `--test-org-${name}-${ns}`,
         license: signedEnterpriseLicense({
@@ -187,7 +190,11 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
       body: JSON.stringify({ description: `Directory ${ns}`, connectionId }),
     });
 
-    return { organizationId, scimToken: mintedToken.parse(await minted.json()).token };
+    return {
+      organizationId,
+      scimToken: mintedToken.parse(await minted.json()).token,
+      apiKeyToken: `${API_KEY_PREFIX}${lookupId}_${secret}`,
+    };
   }
 
   async function provision({ scimToken, email }: { scimToken: string; email: string }) {
@@ -250,6 +257,74 @@ describe.skipIf(!stores)("given SCIM provisioning on a licensed organization", (
 
       expect(status).toBe(201);
       expect(FULL_SEAT_ROLES).toContain(membership?.role);
+    });
+  });
+
+  describe("when the organization lands new directory members on a Lite Member seat", () => {
+    /** @scenario "A SCIM create lands on a Lite Member seat when the organization chose Lite" */
+    it("admits the person as a Lite Member though full seats are free", async () => {
+      const { scimToken } = await seedOrganization({
+        name: "dirlite",
+        maxMembers: 5,
+        directorySeat: "LITE",
+      });
+
+      const { status, membership } = await provision({
+        scimToken,
+        email: `reader-${ns}@${DOMAIN}`,
+      });
+
+      expect(status).toBe(201);
+      expect(membership?.role).toBe("EXTERNAL");
+      expect(membership?.disabledAt).toBeNull();
+    });
+
+    /** @scenario "An admin chooses Lite for new directory members through the REST API" */
+    it("takes the choice over the REST API and lands the next create on it", async () => {
+      const { organizationId, scimToken, apiKeyToken } = await seedOrganization({
+        name: "dirrest",
+        maxMembers: 5,
+      });
+      const headers = {
+        Authorization: `Bearer ${apiKeyToken}`,
+        "Content-Type": "application/json",
+      };
+
+      const patched = await api.fetch("/api/organization", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({ directorySeat: "LITE" }),
+      });
+      const read = await api.fetch("/api/organization", { headers });
+      const { membership } = await provision({ scimToken, email: `rest-${ns}@${DOMAIN}` });
+
+      expect(patched.status).toBe(200);
+      expect(z.looseObject({ directorySeat: z.string() }).parse(await read.json())).toMatchObject({
+        directorySeat: "LITE",
+      });
+      expect(membership?.organizationId).toBe(organizationId);
+      expect(membership?.role).toBe("EXTERNAL");
+    });
+
+    /** @scenario "An unknown seat for new directory members is refused" */
+    it("refuses a seat that does not exist and keeps the stored one", async () => {
+      const { organizationId, apiKeyToken } = await seedOrganization({
+        name: "dirbad",
+        maxMembers: 5,
+      });
+
+      const refused = await api.fetch("/api/organization", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${apiKeyToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ directorySeat: "ADMIN" }),
+      });
+      const stored = await prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: { directorySeat: true },
+      });
+
+      expect(refused.status).toBe(422);
+      expect(stored?.directorySeat).toBe("FULL");
     });
   });
 

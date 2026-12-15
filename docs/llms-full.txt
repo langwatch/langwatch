@@ -72690,7 +72690,7 @@ using single sign-on. Changing a policy requires `organization:manage`.
 
 ## Lite Members
 
-A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations. A Lite Member cannot see costs, the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
+A Lite Member is a read-only seat, counted apart from full seats. On a team or a project a Lite Member can read traces, analytics and costs, evaluations, datasets, prompts, workflows, experiments and scenarios, and can create and update annotations. A Lite Member cannot see the LangWatch AI Gateway pages or the audit log, cannot change anything else, and has the same limits over the API and MCP. In the settings pages a Lite Member can only hold the Viewer role.
 
 ## Developers
 
@@ -74515,7 +74515,7 @@ Self-hosted deployments keep the same 49-day default. A license opens the same w
 </Accordion>
 
   <Accordion title="What is the difference between a full member and a lite member?">
-    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, and they can leave annotations on what they read. They cannot see costs, and they cannot create, edit or delete anything else.
+    Which seat someone occupies follows from what they can do. A **full member** can change things: build prompts, run experiments, edit datasets, configure the gateway. A **lite member** can only look at what the team produces. They open the projects they are invited to and read traces, analytics, evaluations, scenario runs, datasets, prompts and experiments, costs included, and they can leave annotations on what they read. They cannot create, edit or delete anything else.
 
     Those are permissions rather than screens, so the same limits apply wherever they reach the data, including the API and the MCP server. Read-only reviewers, stakeholders watching dashboards, and anyone who comments but does not build are lite members. See [Seats](/platform/members-and-teams#lite-members) for the full breakdown.
   </Accordion>

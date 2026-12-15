@@ -180,6 +180,7 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
       presenceEnabled: organization.presenceEnabled,
       traceSharingEnabled: organization.traceSharingEnabled,
       primaryIntent: organization.primaryIntent,
+      directorySeat: organization.directorySeat ?? "FULL",
       s3Endpoint: organization.s3Endpoint,
       s3AccessKeyId: organization.s3AccessKeyId,
       s3Bucket: organization.s3Bucket,
@@ -433,6 +434,7 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     presenceEnabled?: boolean;
     traceSharingEnabled?: boolean;
     primaryIntent?: StoredOrganizationSettings["primaryIntent"];
+    directorySeat?: StoredOrganizationSettings["directorySeat"];
     s3Endpoint?: string | null;
     s3AccessKeyId?: string | null;
     s3SecretAccessKey?: string | null;
@@ -449,12 +451,8 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
       organization.traceSharingEnabled = input.traceSharingEnabled;
     }
     if (input.primaryIntent !== undefined) organization.primaryIntent = input.primaryIntent;
-    if (input.s3Endpoint !== undefined) organization.s3Endpoint = input.s3Endpoint || null;
-    if (input.s3AccessKeyId !== undefined) organization.s3AccessKeyId = input.s3AccessKeyId || null;
-    if (input.s3SecretAccessKey !== undefined) {
-      organization.s3SecretAccessKey = input.s3SecretAccessKey || null;
-    }
-    if (input.s3Bucket !== undefined) organization.s3Bucket = input.s3Bucket || null;
+    if (input.directorySeat !== undefined) organization.directorySeat = input.directorySeat;
+    applyS3Settings({ organization, input });
     organization.updatedAt = nowInstant();
   }
 
@@ -775,4 +773,28 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
       },
     };
   }
+}
+
+/** The S3 storage fields a settings update carries; a blank one clears what is stored. */
+function applyS3Settings({
+  organization,
+  input,
+}: {
+  organization: Pick<
+    MemoryOrganizationRow,
+    "s3Endpoint" | "s3AccessKeyId" | "s3SecretAccessKey" | "s3Bucket"
+  >;
+  input: {
+    s3Endpoint?: string | null;
+    s3AccessKeyId?: string | null;
+    s3SecretAccessKey?: string | null;
+    s3Bucket?: string | null;
+  };
+}): void {
+  if (input.s3Endpoint !== undefined) organization.s3Endpoint = input.s3Endpoint || null;
+  if (input.s3AccessKeyId !== undefined) organization.s3AccessKeyId = input.s3AccessKeyId || null;
+  if (input.s3SecretAccessKey !== undefined) {
+    organization.s3SecretAccessKey = input.s3SecretAccessKey || null;
+  }
+  if (input.s3Bucket !== undefined) organization.s3Bucket = input.s3Bucket || null;
 }

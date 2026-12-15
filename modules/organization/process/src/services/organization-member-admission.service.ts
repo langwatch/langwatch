@@ -6,6 +6,7 @@ import {
   type AdmissionSeat,
   CannotRemoveLastAdminError,
   CannotRemoveSelfError,
+  DEFAULT_DIRECTORY_SEAT,
   OrganizationUserRole,
   type OrganizationAdmission,
 } from "@langwatch/organization-contract";
@@ -147,7 +148,12 @@ export class OrganizationMemberAdmissionService {
             : [];
         const decided = hold
           ? admissionSeat({ requested, fullSeatFree: true, liteSeatFree: true })
-          : await this.decideSeat({ organizationId, userId, requested });
+          : await this.decideSeat({
+              organizationId,
+              userId,
+              requested,
+              directoryArrival: admittedBy === undefined,
+            });
         await lease.assertHeld();
         return this.repo.createMembership({
           organizationId,
@@ -198,28 +204,35 @@ export class OrganizationMemberAdmissionService {
   }
 
   /** Asks the seats only for a full seat: a Developer is its own seat (ADR-171). The person
-   *  admitted stands in as the plan user; no human acts on an arrival. */
+   *  admitted stands in as the plan user; no human acts on an arrival. A first single sign-on
+   *  follows the organization's seat for new directory members. */
   private async decideSeat({
     organizationId,
     userId,
     requested,
+    directoryArrival,
   }: {
     organizationId: string;
     userId: string;
     requested: "MEMBER" | "DEVELOPER";
+    directoryArrival: boolean;
   }): Promise<AdmissionSeat<"MEMBER" | "DEVELOPER">> {
     if (requested === "DEVELOPER") {
       return admissionSeat({ requested, fullSeatFree: true, liteSeatFree: true });
     }
     const user = { id: userId };
-    const [members, membersLite] = await Promise.all([
+    const [members, membersLite, directorySeat] = await Promise.all([
       this.dependencies.seats.checkLimit({ organizationId, resource: "members", user }),
       this.dependencies.seats.checkLimit({ organizationId, resource: "membersLite", user }),
+      directoryArrival
+        ? this.repo.readDirectorySeat({ organizationId })
+        : Promise.resolve(DEFAULT_DIRECTORY_SEAT),
     ]);
     return admissionSeat({
       requested,
       fullSeatFree: members.allowed,
       liteSeatFree: membersLite.allowed,
+      directorySeat,
     });
   }
 

@@ -74,6 +74,87 @@ Feature: A directory or a first single sign-on never takes a full seat the licen
       When the directory creates "invited-full@acme.example"
       Then "invited-full@acme.example" is a Lite Member of the organization
 
+  Rule: an organization may land every directory arrival on a Lite Member seat
+
+    # A directory sync can push hundreds of people at once. While full seats are free each takes
+    # one, so the seats the customer bought for builders fill with readers by accident. The
+    # organization setting "Seat for new directory members" is Full (the default, and the value
+    # every existing organization keeps) or Lite. Lite lands SCIM creates and first single sign-ons
+    # on a Lite Member seat; an admin promotes whoever needs to build. A directory group that
+    # asserts the admin role is a deliberate choice and still takes a full seat while one is free.
+
+    @unit
+    Scenario: The directory seat defaults to Full
+      Given an organization that never chose a seat for new directory members
+      When an admin reads the organization's settings
+      Then the seat for new directory members is Full
+
+    @integration
+    Scenario: A SCIM create lands on a Lite Member seat when the organization chose Lite
+      Given the licence covers more full member seats than are in use
+      And the organization's seat for new directory members is Lite
+      When the directory creates "reader@acme.example"
+      Then the directory is answered that the user was created
+      And "reader@acme.example" is a Lite Member of the organization
+
+    @integration
+    Scenario: An admin chooses Lite for new directory members through the REST API
+      Given an organization API key with permission to manage the organization
+      When it sets the seat for new directory members to Lite
+      Then the organization's settings read the seat for new directory members as Lite
+      And the next SCIM create lands on a Lite Member seat
+
+    @integration
+    Scenario: An unknown seat for new directory members is refused
+      Given an organization API key with permission to manage the organization
+      When it sets the seat for new directory members to "ADMIN"
+      Then the request is refused as invalid
+      And the seat for new directory members is unchanged
+
+    @unit
+    Scenario: A first single sign-on lands on a Lite Member seat when the organization chose Lite
+      Given the licence covers more full member seats than are in use
+      And the organization's seat for new directory members is Lite
+      And the connection admits new arrivals automatically
+      When "arrival@acme.example" signs in through the connection for the first time
+      Then "arrival@acme.example" is a Lite Member of the organization
+
+    @unit
+    Scenario: A Lite directory seat with no Lite Member seat left holds the person pending
+      Given the organization's seat for new directory members is Lite
+      And every Lite Member seat the licence covers is in use
+      When the directory creates "waiting@acme.example"
+      Then "waiting@acme.example" is held pending with no access to the organization
+
+    @unit
+    Scenario: A directory group asserting the admin role still takes a free full seat
+      Given the organization's seat for new directory members is Lite
+      And a full member seat is free
+      When the directory creates a person it maps to a group holding the admin role
+      Then the person is an admin of the organization
+
+    @unit
+    Scenario: A Lite directory seat leaves joins by email domain and approved requests alone
+      Given the organization's seat for new directory members is Lite
+      And a full member seat is free
+      When "colleague@acme.example" joins by a verified email domain or an approved join request
+      Then "colleague@acme.example" lands on the seat chosen for people who join
+
+    @unit
+    Scenario: A Lite directory seat leaves a Developer joiner seat alone
+      Given the organization's seat for new directory members is Lite
+      And the seat for people who join is Developer
+      When "dev@acme.example" signs in through the connection for the first time
+      Then "dev@acme.example" holds a Developer seat
+
+    @integration
+    Scenario: An admin chooses the seat for new directory members on the authentication settings
+      Given I manage an organization
+      When I open the authentication settings
+      Then I see the seat for new directory members set to Full
+      When I choose Lite and save
+      Then the organization's seat for new directory members is Lite
+
   Rule: a Lite Member seat holds an organization-wide Viewer grant however the person arrives
 
     # Ruling (Alex, 2026-10-09): an SSO arrival or an approved join request given a Lite Member

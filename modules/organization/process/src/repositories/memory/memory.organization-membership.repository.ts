@@ -22,6 +22,8 @@ import {
   auditTargetNameMetadataSchema,
   ORGANIZATION_KIND,
   PricingModel,
+  readDirectorySeat,
+  type DirectorySeat,
 } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, type Instant } from "@langwatch/time";
 
@@ -598,6 +600,10 @@ export class MemoryOrganizationMembershipRepository implements OrganizationMembe
     organizationId: string;
   }): Promise<"MEMBER" | "DEVELOPER"> {
     return readJoinerRole(this.memory.organizations.get(organizationId)?.joinerRole);
+  }
+
+  async readDirectorySeat({ organizationId }: { organizationId: string }): Promise<DirectorySeat> {
+    return readDirectorySeat(this.memory.organizations.get(organizationId)?.directorySeat);
   }
 
   async createMembership(input: {

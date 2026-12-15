@@ -7,16 +7,31 @@ export type AdmissionSeat<Requested extends string> = Readonly<{
   pending: boolean;
 }>;
 
+/** The seat a directory arrival (SCIM create, first single sign-on) lands on while one is free. */
+export const DIRECTORY_SEATS = ["FULL", "LITE"] as const;
+export type DirectorySeat = (typeof DIRECTORY_SEATS)[number];
+export const DEFAULT_DIRECTORY_SEAT: DirectorySeat = "FULL";
+
+/** A stored value read as a seat: anything but LITE is the default. */
+export function readDirectorySeat(stored: string | null | undefined): DirectorySeat {
+  return stored === "LITE" ? "LITE" : DEFAULT_DIRECTORY_SEAT;
+}
+
 export function admissionSeat<Requested extends "ADMIN" | "MEMBER" | "DEVELOPER">({
   requested,
   fullSeatFree,
   liteSeatFree,
+  directorySeat = DEFAULT_DIRECTORY_SEAT,
 }: Readonly<{
   requested: Requested;
   fullSeatFree: boolean;
   liteSeatFree: boolean;
+  /** Only a directory arrival passes it; an asserted ADMIN still takes a free full seat. */
+  directorySeat?: DirectorySeat;
 }>): AdmissionSeat<Requested> {
-  if (requested === "DEVELOPER" || fullSeatFree) return { role: requested, pending: false };
+  if (requested === "DEVELOPER") return { role: requested, pending: false };
+  const wantsLite = directorySeat === "LITE" && requested === "MEMBER";
+  if (fullSeatFree && !wantsLite) return { role: requested, pending: false };
   return { role: "EXTERNAL", pending: !liteSeatFree };
 }
 

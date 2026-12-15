@@ -25,6 +25,7 @@ import {
   type DocsPlaygroundPolicy,
   type OrganizationCurrency,
   ORGANIZATION_KIND,
+  readDirectorySeat,
 } from "@langwatch/organization-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient, type Team } from "@langwatch/prisma-client/generated";
@@ -539,6 +540,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
         presenceEnabled: true,
         traceSharingEnabled: true,
         primaryIntent: true,
+        directorySeat: true,
         s3Endpoint: true,
         s3AccessKeyId: true,
         s3Bucket: true,
@@ -550,6 +552,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
 
     return {
       ...stored,
+      directorySeat: readDirectorySeat(stored.directorySeat),
       s3Endpoint: stored.s3Endpoint ? this.cipher.decrypt(stored.s3Endpoint) : null,
       s3AccessKeyId: stored.s3AccessKeyId ? this.cipher.decrypt(stored.s3AccessKeyId) : null,
     };
@@ -568,6 +571,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
           ? { traceSharingEnabled: input.traceSharingEnabled }
           : {}),
         ...(input.primaryIntent !== undefined ? { primaryIntent: input.primaryIntent } : {}),
+        ...(input.directorySeat !== undefined ? { directorySeat: input.directorySeat } : {}),
         ...(input.s3Endpoint !== undefined
           ? { s3Endpoint: this.#sealOrNull(input.s3Endpoint) }
           : {}),

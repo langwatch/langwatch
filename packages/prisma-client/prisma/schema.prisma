@@ -1374,6 +1374,11 @@ model Organization {
   /// organisation settings page only; the join flow never asks, and an
   /// invitation always names its own role.
   joinerRole                 OrganizationUserRole @default(MEMBER)
+  /// The seat a SCIM create or a first single sign-on lands on while one is
+  /// free: `FULL` (default, a full member seat) or `LITE` (a Lite Member seat,
+  /// an admin promotes later). A Developer joiner seat and a directory group
+  /// asserting the admin role are unaffected.
+  directorySeat              String               @default("FULL")
   /// The domains an administrator NAMED when turning automatic joining on.
   /// Empty means automatic joining admits nobody whatever `domainJoin` says -
   /// which is what keeps a setting left on from admitting a domain nobody

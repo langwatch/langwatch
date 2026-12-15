@@ -435,6 +435,7 @@ export interface LwqlPrismaRows {
     readonly ssoProvider: "String?";
     readonly domainJoin: "String";
     readonly joinerRole: "OrganizationUserRole";
+    readonly directorySeat: "String";
     readonly joinDomains: "String[]";
     readonly presenceEnabled: "Boolean";
     readonly traceSharingEnabled: "Boolean";

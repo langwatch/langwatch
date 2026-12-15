@@ -16,7 +16,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GrantsFake } from "../../__tests__/support/grants-fake.ts";
 import { HeldConnectionsFake } from "../../__tests__/support/held-connections-fake.ts";
-import { OrganizationAdministrationFake } from "../../__tests__/support/organization-administration-fake.ts";
+import {
+  OrganizationAdministrationFake,
+  organizationSettingsFixture,
+} from "../../__tests__/support/organization-administration-fake.ts";
 import { MemoryScimRepository } from "../../repositories/memory/memory.scim.repository.ts";
 import type { ScimUserRecord } from "../../repositories/scim.repository.ts";
 import type { ScimCostCenterFacts } from "../scim-cost-center.service.ts";
@@ -111,6 +114,9 @@ function world() {
       holdSeatOfDepartingMember: vi.fn(async () => undefined),
       takeBackHeldSeat: vi.fn(async () => undefined),
       openSeatRequestForAdmission: vi.fn(async () => undefined),
+      getSettings: vi.fn(async ({ organizationId }: { organizationId: string }) =>
+        organizationSettingsFixture({ organizationId }),
+      ),
     },
     connections,
     prisma: store,

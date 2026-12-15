@@ -8,8 +8,10 @@ import { VStack } from "@langwatch/design-system/primitives";
 import { useJoinRequests } from "../../../../behavior/use-join-requests.ts";
 import { useTwoStepRequirement } from "../../../../behavior/use-two-step-requirement.ts";
 import type { OrganizationHostApi } from "../../../../model/organization-host.ts";
+import { useDirectorySeat } from "../../behavior/use-directory-seat.ts";
 import { useDocsPlaygroundPolicy } from "../../behavior/use-docs-playground-policy.ts";
 import { useSignInSecurity } from "../../behavior/use-sign-in-security.ts";
+import { DirectorySeatCard } from "../blocks/directory-seat-card.tsx";
 import { DocsPlaygroundCard } from "../blocks/docs-playground-card.tsx";
 import { JoinPolicyCard } from "../blocks/join-policy-card.tsx";
 import { SessionLimitCard, SignInLockoutCard } from "../blocks/sign-in-security-cards.tsx";
@@ -29,6 +31,7 @@ export function OrganizationPolicyCard({
   const twoStep = useTwoStepRequirement({ organizationId, canManage });
   const signInSecurity = useSignInSecurity({ host, organizationId });
   const docsPlayground = useDocsPlaygroundPolicy({ host, organizationId });
+  const directorySeat = useDirectorySeat({ host, organizationId });
 
   if (!canManage) return null;
 
@@ -45,6 +48,14 @@ export function OrganizationPolicyCard({
         ssoLive={twoStep.connection.connected}
         onSave={joinRequests.setJoining}
       />
+      {directorySeat.show && (
+        <DirectorySeatCard
+          key={`directory-seat:${directorySeat.directorySeat}`}
+          directorySeat={directorySeat.directorySeat}
+          saving={directorySeat.saving}
+          onSave={directorySeat.save}
+        />
+      )}
       {twoStep.show && (
         <TwoStepRequirementCard
           mfaRequired={twoStep.mfaRequired}

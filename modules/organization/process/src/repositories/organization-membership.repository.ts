@@ -14,6 +14,7 @@ import type {
   TeamUserRole,
   User,
   OrganizationAdmission,
+  DirectorySeat,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -457,6 +458,9 @@ export abstract class OrganizationMembershipRepository {
 
   /** The seat a joiner lands on when nobody decided one (ADR-171). */
   abstract readJoinerSeat: (input: { organizationId: string }) => Promise<"MEMBER" | "DEVELOPER">;
+
+  /** The seat a first single sign-on lands on while one is free (seat-limit-at-provisioning). */
+  abstract readDirectorySeat: (input: { organizationId: string }) => Promise<DirectorySeat>;
 
   /**
    * Writes the seat the service decided (ADR-171): a MEMBER carries the grant intent an
