@@ -125,6 +125,13 @@ Feature: LangWatch Models usage
       And neither "No usage in this period" nor a failure is shown
 
     @unit
+    Scenario: Usage waits until the organization in the address is selected
+      Given an address with "?org=" for another organization than the one selected
+      When the shell has not selected it yet
+      Then skeletons are shown, and nothing is read for the organization left behind
+      And its usage is read and shown once it is selected
+
+    @unit
     Scenario: While the read is on its way the page shows skeletons
       Given the usage read has not answered
       When an administrator opens Models usage

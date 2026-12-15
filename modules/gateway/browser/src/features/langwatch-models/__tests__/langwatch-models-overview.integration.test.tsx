@@ -4,7 +4,7 @@
  */
 import { LANGWATCH_MODELS_QUICKSTART_BODY } from "@langwatch/gateway-contract";
 import { LANGWATCH_HOSTED_MODELS } from "@langwatch/model-provider-contract";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,7 @@ import { hostedModelPriceOf } from "../model/hosted-model-price.ts";
 import { QUICKSTART_BODY_TEXT, quickstartSnippetsOf } from "../model/quickstart-snippets.ts";
 import LangWatchModelsOverviewScreen from "../ui/sections/langwatch-models-overview.screen.tsx";
 import { type ProcedureAnswer, renderModelsScreen } from "./support/models-test-providers.tsx";
+import { SwitchingOrganization } from "./support/switching-organization.tsx";
 
 const READ = {
   coverage: "organization",
@@ -325,6 +326,43 @@ describe("given a state that is not known yet", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/could not be read/)).toBeNull();
     expect(rendered.calls).toHaveLength(0);
+  });
+
+  /** @scenario "Figures wait until the organization in the address is selected" */
+  it("draws no figure of the organization left behind while ?org is still to be applied", async () => {
+    const rendered = renderModelsScreen({
+      screen: (
+        <SwitchingOrganization>
+          <LangWatchModelsOverviewScreen />
+        </SwitchingOrganization>
+      ),
+      answer: answers(),
+      flags: { release_langwatch_models_api: true },
+      host: fakeGatewayHost({
+        permissions: ["gatewayUsage:view"],
+        query: { org: "new-co" },
+        deployment: {
+          isSaas: true,
+          appBaseUrl: "https://app.example",
+          gatewayBaseUrl: "https://gateway.example/v1",
+        },
+      }),
+    });
+    const strip = within(screen.getByTestId("models-summary-strip"));
+
+    // The answers come at once; only the switch is slow.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(strip.queryByText(/USD/)).toBeNull();
+    expect(strip.getAllByText(/Spent this month|Free for Instant, Evals and Judge/)).toHaveLength(
+      2,
+    );
+    expect(screen.queryByTestId("models-quickstart-tabs")).toBeNull();
+    expect(rendered.calls).toHaveLength(0);
+
+    fireEvent.click(screen.getByText("switch lands"));
+    expect(await strip.findByText("12.50 USD")).toBeVisible();
+    expect(await strip.findByText("0.62 of 1.00 USD left")).toBeVisible();
+    expect(await screen.findByTestId("models-quickstart-tabs")).toBeVisible();
   });
 
   /** @scenario "A member's month spend says it covers their projects" */
