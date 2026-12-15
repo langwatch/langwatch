@@ -1020,6 +1020,36 @@ export const useEvaluationsV3Store = create<EvaluationsV3Store>()(
   }),
 );
 
+/**
+ * Browser-only selection helpers for the results view. They stay out of the contract's store
+ * type, which is shared with other hosts.
+ */
+export const selectOnlyRows = ({ rowIndices }: { rowIndices: number[] }): void => {
+  useEvaluationsV3Store.setState((state) => ({
+    ui: { ...state.ui, selectedRows: new Set(rowIndices) },
+  }));
+};
+
+/** Drops selected rows and the focused cell that are not among the rows now shown. */
+export const keepOnlyShownRows = ({ shownRows }: { shownRows: number[] }): void => {
+  const shown = new Set(shownRows);
+  const { ui } = useEvaluationsV3Store.getState();
+  const selectedRows = new Set([...ui.selectedRows].filter((row) => shown.has(row)));
+  const selectedCellHidden = ui.selectedCell !== undefined && !shown.has(ui.selectedCell.row);
+  const editingCellHidden = ui.editingCell !== undefined && !shown.has(ui.editingCell.row);
+  if (selectedRows.size === ui.selectedRows.size && !selectedCellHidden && !editingCellHidden) {
+    return;
+  }
+  useEvaluationsV3Store.setState((state) => ({
+    ui: {
+      ...state.ui,
+      selectedRows,
+      selectedCell: selectedCellHidden ? undefined : state.ui.selectedCell,
+      editingCell: editingCellHidden ? undefined : state.ui.editingCell,
+    },
+  }));
+};
+
 // ============================================================================
 // Temporal Store Hook
 // ============================================================================

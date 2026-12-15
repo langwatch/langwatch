@@ -11,6 +11,8 @@ type UseTableKeyboardNavigationParams = {
   datasetColumns: { id: string }[];
   targets: { id: string }[];
   displayRowCount: number;
+  /** Dataset rows in display order; omit to step through every row by position. */
+  rowOrder?: number[];
   editingCell: { row: number; columnId: string } | undefined;
   selectedCell: { row: number; columnId: string } | undefined;
   setSelectedCell: (cell: { row: number; columnId: string } | undefined) => void;
@@ -45,26 +47,52 @@ export const buildNavigableColumns = (
 
 type Cell = { row: number; columnId: string };
 
+/** The row one step up (-1) or down (1) from a row, or nothing at the edge. */
+const adjacentRow = ({
+  row,
+  step,
+  displayRowCount,
+  rowOrder,
+}: {
+  row: number;
+  step: -1 | 1;
+  displayRowCount: number;
+  rowOrder?: number[];
+}): number | undefined => {
+  if (rowOrder) {
+    const at = rowOrder.indexOf(row);
+    if (at >= 0) return rowOrder[at + step];
+    // A hidden row snaps to the first or last shown row in display order.
+    return step > 0 ? rowOrder[0] : rowOrder.at(-1);
+  }
+  const next = row + step;
+  return next >= 0 && next < displayRowCount ? next : undefined;
+};
+
 /** Moves the selection one column left, or wraps to the previous row's last
  *  column. */
 function selectPreviousCell({
   selectedCell,
   currentColIndex,
   allColumns,
+  displayRowCount,
+  rowOrder,
   setSelectedCell,
 }: {
   selectedCell: Cell;
   currentColIndex: number;
   allColumns: NavigableColumn[];
+  displayRowCount: number;
+  rowOrder?: number[];
   setSelectedCell: (cell: Cell | undefined) => void;
 }): void {
   if (currentColIndex > 0) {
     setSelectedCell({ row: selectedCell.row, columnId: allColumns[currentColIndex - 1]!.id });
-  } else if (selectedCell.row > 0) {
-    setSelectedCell({
-      row: selectedCell.row - 1,
-      columnId: allColumns[allColumns.length - 1]!.id,
-    });
+    return;
+  }
+  const row = adjacentRow({ row: selectedCell.row, step: -1, displayRowCount, rowOrder });
+  if (row !== undefined) {
+    setSelectedCell({ row, columnId: allColumns[allColumns.length - 1]!.id });
   }
 }
 
@@ -75,19 +103,22 @@ function selectNextCell({
   currentColIndex,
   allColumns,
   displayRowCount,
+  rowOrder,
   setSelectedCell,
 }: {
   selectedCell: Cell;
   currentColIndex: number;
   allColumns: NavigableColumn[];
   displayRowCount: number;
+  rowOrder?: number[];
   setSelectedCell: (cell: Cell | undefined) => void;
 }): void {
   if (currentColIndex < allColumns.length - 1) {
     setSelectedCell({ row: selectedCell.row, columnId: allColumns[currentColIndex + 1]!.id });
-  } else if (selectedCell.row < displayRowCount - 1) {
-    setSelectedCell({ row: selectedCell.row + 1, columnId: allColumns[0]!.id });
+    return;
   }
+  const row = adjacentRow({ row: selectedCell.row, step: 1, displayRowCount, rowOrder });
+  if (row !== undefined) setSelectedCell({ row, columnId: allColumns[0]!.id });
 }
 
 /** Keys typed in a feedback control (thumbs, popover) are that control's, not the grid's. */
@@ -102,6 +133,7 @@ function handleTableKeyDown({
   selectedCell,
   allColumns,
   displayRowCount,
+  rowOrder,
   setSelectedCell,
   setEditingCell,
   toggleRowSelection,
@@ -111,6 +143,7 @@ function handleTableKeyDown({
   selectedCell: Cell | undefined;
   allColumns: NavigableColumn[];
   displayRowCount: number;
+  rowOrder?: number[];
   setSelectedCell: (cell: Cell | undefined) => void;
   setEditingCell: (cell: Cell | undefined) => void;
   toggleRowSelection: (rowIndex: number) => void;
@@ -137,13 +170,21 @@ function handleTableKeyDown({
   }
   if (event.key === "Tab") {
     if (event.shiftKey) {
-      selectPreviousCell({ selectedCell, currentColIndex, allColumns, setSelectedCell });
+      selectPreviousCell({
+        selectedCell,
+        currentColIndex,
+        allColumns,
+        displayRowCount,
+        rowOrder,
+        setSelectedCell,
+      });
     } else {
       selectNextCell({
         selectedCell,
         currentColIndex,
         allColumns,
         displayRowCount,
+        rowOrder,
         setSelectedCell,
       });
     }
@@ -155,6 +196,7 @@ function handleTableKeyDown({
     currentColIndex,
     allColumns,
     displayRowCount,
+    rowOrder,
   });
   if (target) setSelectedCell(target);
 }
@@ -177,17 +219,25 @@ function arrowTarget({
   currentColIndex,
   allColumns,
   displayRowCount,
+  rowOrder,
 }: {
   key: string;
   selectedCell: Cell;
   currentColIndex: number;
   allColumns: NavigableColumn[];
   displayRowCount: number;
+  rowOrder?: number[];
 }): Cell | undefined {
   const { row, columnId } = selectedCell;
-  if (key === "ArrowUp") return row > 0 ? { row: row - 1, columnId } : undefined;
-  if (key === "ArrowDown")
-    return row < displayRowCount - 1 ? { row: row + 1, columnId } : undefined;
+  if (key === "ArrowUp" || key === "ArrowDown") {
+    const next = adjacentRow({
+      row,
+      step: key === "ArrowUp" ? -1 : 1,
+      displayRowCount,
+      rowOrder,
+    });
+    return next === undefined ? undefined : { row: next, columnId };
+  }
   const nextColumn =
     key === "ArrowLeft" ? allColumns[currentColIndex - 1] : allColumns[currentColIndex + 1];
   return key === "ArrowLeft" || key === "ArrowRight"
@@ -203,6 +253,7 @@ export const useTableKeyboardNavigation = ({
   datasetColumns,
   targets,
   displayRowCount,
+  rowOrder,
   editingCell,
   selectedCell,
   setSelectedCell,
@@ -220,6 +271,7 @@ export const useTableKeyboardNavigation = ({
         selectedCell,
         allColumns,
         displayRowCount,
+        rowOrder,
         setSelectedCell,
         setEditingCell,
         toggleRowSelection,
@@ -233,6 +285,7 @@ export const useTableKeyboardNavigation = ({
     selectedCell,
     allColumns,
     displayRowCount,
+    rowOrder,
     setSelectedCell,
     setEditingCell,
     toggleRowSelection,
