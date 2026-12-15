@@ -32,7 +32,7 @@ Each run records the values it used, so every result shows which plan it tested.
 
 - **Plans and tiers.** One cancellation scenario, run for `free` and run for `enterprise`.
 - **Test data for setup.** A parameter such as `customer` or `orders` can hold a JSON object or list: the records setup creates. Type the JSON into the parameter's value in the scenario editor. The scenario carries its own test data, so a different world is a different scenario. See [Scenario Connector](/agent-testing/scenario-connector#how-do-i-give-a-scenario-connector-test-data).
-- **The facts of the case.** A tier, a count and an amount, read by the simulated user, the agent and the judge alike. The agent can build the data from them on the first turn. See [Check the world, not the words](/agent-testing/check-the-world).
+- **The facts of the case.** A tier, a count and an amount, read by the simulated user, the agent and the judge alike. A setup hook can build the data from them before the first turn. See [Check the world, not the words](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state).
 - **Regions, tenants and languages.** The same conversation against `eu-central` and `us-east`, or against two tenants of your product.
 - **Values your agent's API needs.** An HTTP target puts `{{ params.NAME }}` in its URL or request body, so your endpoint receives the value on every request.
 

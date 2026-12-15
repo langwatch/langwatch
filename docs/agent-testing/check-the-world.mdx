@@ -1,11 +1,11 @@
 ---
 title: Check the World, Not the Words
 sidebarTitle: Check the world
-keywords: langwatch, agent testing, state of world, side effects, seed data, test data, run parameters, connected agent, tool span, evaluator, exact match, refund, booking
-description: Test an agent that changes data by what changed, not by what it says it did. Parameters describe the case, the first turn builds it, and a state_of_world span shows the judge the result.
+keywords: langwatch, agent testing, state of world, side effects, seed data, test data, setup hook, teardown, run parameters, connected agent, tool span, evaluator, exact match, refund, booking
+description: Test an agent that changes data by what changed, not by what it says it did. Parameters carry the values of the case, a setup hook builds its data, and a state_of_world span shows the judge the result.
 ---
 
-To test an agent that changes data, check the state it leaves behind: make run parameters the case, seed the world on the first turn, and compare a value without the judge. For which cases to write, see [Scenario Suite Design](/agent-testing/designing-a-suite). For organising and running the suite, see [Build a Scenario Suite](/agent-testing/build-a-scenario-suite).
+To test an agent that changes data, check the state it leaves behind: put the values of the case in run parameters, create its data in a setup hook, and compare a value without the judge. For which cases to write, see [Scenario Suite Design](/agent-testing/designing-a-suite). For organising and running the suite, see [Build a Scenario Suite](/agent-testing/build-a-scenario-suite). For the rules behind test data, setup and teardown, see the [best practices](/agent-testing/best-practices/overview).
 
 ## Why the reply is not enough
 
@@ -17,8 +17,8 @@ This page shows two levels. Both work with a [connected agent](/agent-testing/co
 
 | Level | Who writes it | What it adds |
 |---|---|---|
-| **1. Parameters are the case** | The person who writes the scenario | The case is stated once, as readable facts, and the simulated user, the agent and the judge all read the same values. |
-| **2. Seed the world, report its state** | The developer who connects the agent | The agent builds the case on the first turn and reports the resulting data in a span, so the judge checks the data, not the reply. |
+| **1. Parameters are the case** | The person who writes the scenario | The values of the case are stated once, as readable facts, and the simulated user, the agent and the judge all read the same values. |
+| **2. Seed the world, report its state** | The developer who connects the agent | A setup hook creates the data before the first turn, teardown removes it, and the agent reports the resulting data in a span, so the judge checks the data, not the reply. |
 
 ## Level 1: parameters are the case
 
@@ -34,7 +34,9 @@ The original charge is untouched
 Tells the customer when the money arrives
 ```
 
-With the defaults `customer_tier = plus`, `charges = 2` and `amount = 49.95`, the run renders the situation as "A plus member was charged 2 times for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values. The criteria assume one duplicate charge (`charges = 2`). A case with more charges needs its own criteria.
+With the defaults `customer_tier = plus`, `charges = 2` and `amount = 49.95`, the run renders the situation as "A plus member was charged 2 times for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values.
+
+A parameter changes a value, not the world. Run the same case for another amount or tier by changing the parameter. The criteria assume one duplicate charge (`charges = 2`), so a case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
 
 The connected agent declares the same names as keyword arguments, so it receives the values too:
 
@@ -56,25 +58,34 @@ Write parameters as readable facts about the case: a tier, a count, an amount. P
 
 ## Level 2: seed the world, report its state
 
-The agent builds the data for the case on the first turn, and reports the state of that data in a span after every turn.
+A [setup hook](/agent-testing/setup-and-teardown-hooks) creates the data for the case before the first turn, the agent reports the state of that data in a span on every turn, and a teardown hook removes the data after the last turn. Create test data only in setup: setup returns the ids as the run's state, so teardown knows what to delete. See [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up).
 
-1. On the first turn, `session` is `None`.
-2. Build the data from the parameters. Scope it to the `thread_id`, and flag it as test data.
-3. Write a function decorated with `@langwatch.span(name="state_of_world", type="tool")`. It returns a few flat facts about the data.
-4. Call it once after the setup, and once after each turn.
-5. Return the session, so the next turn finds the same data.
+1. Declare a setup hook that reads the parameters, refuses to run outside a test environment, creates the data and flags it as test data, and returns the ids.
+2. Write a function decorated with `@langwatch.span(name="state_of_world", type="tool")`. It returns a few flat facts about the data.
+3. In the agent, read the ids from `state`, and call the span function before and after each turn.
+4. Declare a teardown hook that deletes the data in reverse order.
 
 The name `state_of_world` is only an example: any span name works, and the platform gives it no special meaning, so the evaluator mapping uses the name you choose.
 
 ```python
+import os
+
 import langwatch
 
 from my_app import payments, SupportAgent
 
+TEST_ENVIRONMENTS = {"development", "staging"}
+
+
+def require_test_environment() -> None:
+    # Fails closed: an unset or unknown environment refuses too.
+    if os.environ.get("APP_ENV") not in TEST_ENVIRONMENTS:
+        raise RuntimeError("Refusing to seed test data outside development or staging")
+
 
 @langwatch.span(name="state_of_world", type="tool")
-def state_of_world(thread_id: str, charge_id: str) -> dict:
-    refunds = payments.refunds(namespace=thread_id)
+def state_of_world(customer_id: str, charge_id: str) -> dict:
+    refunds = payments.refunds(customer_id=customer_id)
     return {
         "refund_count": len(refunds),
         "refund_total": round(sum(r.amount for r in refunds), 2),
@@ -83,37 +94,51 @@ def state_of_world(thread_id: str, charge_id: str) -> dict:
 
 
 @langwatch.connect_agent(name="support-agent")
-async def support_agent(
-    messages: list[dict],
-    thread_id: str,
-    session: dict | None = None,
-    *,
+async def support_agent(messages: list[dict], state: dict | None = None):
+    # `state` is what setup returned: the ids of the records it created
+    customer_id, charge_id = state["customer_id"], state["charge_id"]
+    state_of_world(customer_id, charge_id)  # before this turn
+    reply = await SupportAgent(customer_id=customer_id).run(messages)
+    state_of_world(customer_id, charge_id)  # after this turn
+    return reply
+
+
+@support_agent.scenario.setup
+async def setup(
+    run: langwatch.agent.ScenarioRun,
     customer_tier: str = "plus",
     charges: int = 2,
     amount: float = 49.95,
-):
-    if session is None:  # first turn: build the data for this conversation (development or staging only)
-        customer = payments.find_customer(namespace=thread_id) or payments.create_customer(
-            tier=customer_tier, namespace=thread_id, test=True
-        )
-        existing = [c.id for c in payments.charges(customer.id)]
-        charge_ids = existing + [payments.charge(customer.id, amount) for _ in range(charges - len(existing))]
-        session = {"customer_id": customer.id, "charge_id": charge_ids[0]}
-        state_of_world(thread_id, session["charge_id"])  # before
-
-    reply = await SupportAgent(customer_id=session["customer_id"]).run(messages)
-
-    state_of_world(thread_id, session["charge_id"])  # after this turn
-    return langwatch.AgentReply(
-        reply,
-        session=session,
-        state={"namespace": thread_id, "customer_id": session["customer_id"], "charge_id": session["charge_id"]},
+) -> dict:
+    require_test_environment()
+    customer = payments.create_customer(
+        tier=customer_tier, test=True, external_ref=run.scenario_run_id
     )
+    try:
+        charge_ids = [payments.charge(customer.id, amount) for _ in range(charges)]
+    except Exception:
+        payments.delete_customer(customer.id)  # undo the partial setup, then fail
+        raise
+    return {"customer_id": customer.id, "charge_id": charge_ids[0], "charge_ids": charge_ids}
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    if not state:  # None when setup failed: setup undid its own work
+        return None
+    customer = payments.find_customer(state["customer_id"])
+    if customer is None or not customer.test:  # gone already, or not test data
+        return {"deleted": {}}
+    payments.delete_refunds(customer_id=customer.id)
+    for charge_id in reversed(state["charge_ids"]):
+        payments.delete_charge(charge_id)
+    payments.delete_customer(customer.id)
+    return {"deleted": {"charges": len(state["charge_ids"]), "customers": 1}}
 ```
 
-Seeding is keyed by `thread_id`, so a retried first turn reuses the data and completes a partial seed.
+Never seed test data in production. The guard in `require_test_environment` raises before anything is created, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
 
-`payments` stands for your own test back end. The session value is limited to 64 kilobytes, so keep ids in it, not the data.
+`payments` stands for your own test back end. Teardown checks the test flag on the customer before it deletes anything, so a wrong id in the state cannot remove real data. Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
 
 ### What the judge reads
 
@@ -142,8 +167,8 @@ For an exact check, compare one fact. Add a second tool span that returns only t
 
 ```python
 @langwatch.span(name="refund_total", type="tool")
-def refund_total(thread_id: str) -> float:
-    return round(sum(r.amount for r in payments.refunds(namespace=thread_id)), 2)
+def refund_total(customer_id: str) -> float:
+    return round(sum(r.amount for r in payments.refunds(customer_id=customer_id)), 2)
 ```
 
 Call it after the turn, next to `state_of_world`. Then attach an Exact Match evaluator to the [test suite](/agent-testing/evaluators):
@@ -183,8 +208,7 @@ Compare one fact, not the whole `state_of_world` object, because a whole-object 
 ## Caveats
 
 - **Keep the facts short and flat.** The judge reads a digest of the trace. A large trace becomes a structure-only tree that the judge has to expand, and a repeated long string is shown once. A few scalar facts read the same at any trace size.
-- **Clean up after the run.** Declare a teardown hook to remove the data a run made, as [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks) shows. The hook gets the scenario state, not the session or thread id, so return the seeded ids as state with `AgentReply(..., state={...})`, or seed in a setup hook. A teardown does not run if the agent process dies, so also delete test data older than a few hours on a schedule, found by the test flag.
-- **Seed in development or staging only.** Never seed test data in production.
+- **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records. Records flagged as test data and older than a few hours are safe to remove, and `external_ref` names the run that made each one.
 - **Self-hosted: run langevals.** Exact Match runs in langevals. If langevals is not running, the evaluator errors, and a required one fails the run.
 - **Background work is not covered.** The span reports the state when the function returns. Work that continues after the call, such as a queued job, is not in it.
 

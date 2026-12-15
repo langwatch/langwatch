@@ -9,7 +9,7 @@ description: Plan, organise and maintain a full set of scenarios for one agent, 
 
 A scenario suite is the full set of scenarios that tells you whether your agent is safe to ship. It covers the flows that would hurt most if they broke, it runs on every change in a small form and on a schedule in a broad form, and every production failure you fix adds a scenario to it, so the same failure cannot come back unnoticed.
 
-This page covers how to organise, run and maintain that set. For which cases to write and when the suite is complete, see [Scenario Suite Design](/agent-testing/designing-a-suite). For checking the data the agent changed, see [Check the World, Not the Words](/agent-testing/check-the-world). The single pieces have their own pages: [Scenarios](/agent-testing/scenarios), [Test suites](/agent-testing/test-suites), [Run plans](/agent-testing/run-plans), [Run parameters](/agent-testing/run-parameters), [Run from CI](/agent-testing/run-from-ci) and [Results](/agent-testing/results).
+This page covers how to organise, run and maintain that set. For which cases to write and when the suite is complete, see [Scenario Suite Design](/agent-testing/designing-a-suite). For checking the data the agent changed, see [Check the World, Not the Words](/agent-testing/check-the-world). For the rules behind test data, setup, teardown and CI gates, see the [best practices](/agent-testing/best-practices/overview). The single pieces have their own pages: [Scenarios](/agent-testing/scenarios), [Test suites](/agent-testing/test-suites), [Run plans](/agent-testing/run-plans), [Run parameters](/agent-testing/run-parameters), [Run from CI](/agent-testing/run-from-ci) and [Results](/agent-testing/results).
 
 ## How to organise scenarios
 
@@ -21,7 +21,7 @@ A small agent can start with one suite. Split by area when the fields or the own
 | ----------------- | -------------------------------------------------------------- | ----------------------------------------- |
 | **Test suite**    | One area of the agent, owned by one team                       | `Refunds`, `Billing`                      |
 | **Label**         | A cut across suites: speed, risk, or the kind of failure       | `smoke`, `safety`, `regression`           |
-| **Target**        | Which environment: `support-agent` in `production` and in `development` are separate targets | `connected:support-agent@staging`         |
+| **Target**        | Which environment: `support-agent` in `staging` and in `production` are separate targets | `connected:support-agent@staging`         |
 | **Run parameter** | One scenario under several setups, instead of copies of it     | `amount=49.95`, `plan=pro`                |
 | **Run plan name** | One history on the Results tab for one way you run the suite   | `PR smoke`, `Refunds nightly`             |
 
@@ -63,7 +63,7 @@ RESULT=$(langwatch run-plan run --test-suite Refunds --target connected:support-
 echo "$RESULT" | jq -es '.[0].outcome == "passed" or .[0].outcome == "failed"'
 ```
 
-The job then stays green on `failed`, so your team reads the pass bar on Results. `failed` also counts a run that ended without success and with no verdict, such as one that errored or was cancelled, so read those there too. A run that succeeded with no verdict counts as passed.
+The job then stays green on `failed`, so your team reads the pass bar on Results. A run whose setup errored has no verdict and shows as **Not scored**, so read those there too. If you poll the batch API, a **Not scored** run counts in neither `passCount` nor `failCount`, so a check of `failCount == 0` alone passes a batch whose setups all failed: require `passCount == totalCount`. See [Running and CI](/agent-testing/best-practices/running-and-ci#not-scored-versus-failed).
 
 This form does not gate a release. For a plan such as `Refunds pre-release`, have the job check `results` in the JSON against your bar. Each row gives the `scenarioId` and no labels, so match the rows to your labels yourself.
 
@@ -89,6 +89,8 @@ A scenario that reads or writes real data needs that data to exist before the fi
 
 You declare them on the connected agent in the SDK. For the arguments, what happens when a hook fails and the limits, see [Setup and teardown hooks](/agent-testing/setup-and-teardown-hooks).
 
+By default every run of a plan starts at once. When scenarios share test data, such as a seeded account that one scenario changes and another reads, set **Max parallel runs** on the plan to cap how many run together, and set it to 1 to run them one at a time. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs).
+
 Give each run its own names for the data it makes, such as a trace name or an order reference with the run id in it. Runs of one plan share a project, so counting "every trace named `checkout`" includes what other runs left behind. Traces have no delete route, so teardown cannot remove them; give each run its own trace name so counts stay exact.
 
 ## How much will a suite cost to run
@@ -110,7 +112,7 @@ What the platform shows, per run and per plan:
 
 What it does not show: a cost estimate before a run starts, a token count on a run, and a cost budget or cap on a run plan. LangWatch adds up the cost of the spans in each run's trace that have a cost, and **Avg agent cost** counts only the spans of your agent. A run whose trace never arrives shows no cost.
 
-Runtime follows the same arithmetic. The scenario workers run a fixed number of conversations at a time, so a plan of many long conversations queues behind itself and takes longer than its slowest run. `langwatch run-plan run --wait` waits up to 45 minutes by default; pass `--wait 90` for a longer suite.
+Runtime follows the same arithmetic. By default every run of a plan starts at once. A plan with **Max parallel runs** set starts only that many at a time, so it takes longer. See [Max parallel runs](/agent-testing/run-plans#max-parallel-runs). `langwatch run-plan run --wait` waits up to 45 minutes by default; pass `--wait 90` for a longer suite.
 
 ## How do scenarios move from draft to production
 

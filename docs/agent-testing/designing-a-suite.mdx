@@ -7,7 +7,7 @@ description: Define what correct means for your agent as a scenario suite in the
 
 Use a scenario suite, the whole set of scenarios for one agent, to state what your agent must do, where its limits are, and how you prove it from what the agent did, not from what it said. This page is about correctness. Attacks and abuse are a separate discipline with their own method. See [Red Teaming](/agent-testing/red-teaming).
 
-This page covers design: which cases to write and when the suite is complete. To organise, run and maintain the suite, see [Build a Scenario Suite](/agent-testing/build-a-scenario-suite). To check the data the agent changed, see [Check the World, Not the Words](/agent-testing/check-the-world).
+This page covers design: which cases to write and when the suite is complete. To organise, run and maintain the suite, see [Build a Scenario Suite](/agent-testing/build-a-scenario-suite). To check the data the agent changed, see [Check the World, Not the Words](/agent-testing/check-the-world). For the rules behind test data, setup, teardown and CI gates, see the [best practices](/agent-testing/best-practices/overview).
 
 Every example on this page tests one support agent with two tools, `lookup_order` and `issue_refund`. To write a single scenario first, see [Scenarios](/agent-testing/scenarios).
 
@@ -97,9 +97,9 @@ The judge reads the agent's [linked traces](/agent-testing/linking-your-traces),
 
 ## How to seed test data for a scenario
 
-Put the data a scenario needs in the test environment the target points at. Seed data the agent only reads there before the run. Data the agent changes needs a fresh copy per run, because a refund in the first repetition changes what the second one sees: [seed it per conversation](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state).
+Put the data a scenario needs in the test environment the target points at. Seed data the agent only reads there before the run. Data the agent changes needs a fresh copy per run, because a refund in the first repetition changes what the second one sees: [create it in a setup hook](/agent-testing/check-the-world#level-2-seed-the-world-report-its-state), and remove it in teardown.
 
-Put the values that stay the same on every run in scenario fields, such as `expected_amount`. A field holds one value per scenario, so an id that differs per run stays in the session or the state, and one that differs per environment goes in a [run parameter](/agent-testing/run-parameters).
+Put the values that stay the same on every run in scenario fields, such as `expected_amount`. A field holds one value per scenario, so an id that differs per run stays in the state, and one that differs per environment goes in a [run parameter](/agent-testing/run-parameters).
 
 Compute every date from the current time, because a fixed date falls outside a "last 24 hours" window the next day and the scenario then fails because of the date, not the agent.
 
