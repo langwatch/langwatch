@@ -106,6 +106,25 @@ describe("allocateCreditsByStretch", () => {
         "m-10": 3 * DOLLAR,
       });
     });
+
+    /** @scenario "On a day with both, Strict checks are paid before that day's model calls" */
+    it("pays the day's Strict sum first, though a model call came earlier that day", () => {
+      const hour = 3_600_000;
+      const allocated = allocateCreditsByStretch({
+        purchases,
+        rows: [
+          model("m-early", day(3) + hour / 6, DOLLAR),
+          strict("s", day(3) + hour / 2, 8 * DOLLAR),
+          model("m-late", day(3) + 23 * hour, 10 * DOLLAR),
+        ],
+      });
+
+      expect(paid(allocated.perRow)).toEqual({
+        "m-early": DOLLAR,
+        s: 8 * DOLLAR,
+        "m-late": DOLLAR,
+      });
+    });
   });
 });
 

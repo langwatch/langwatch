@@ -723,6 +723,20 @@ describe("given a judge call on LangWatch cloud", () => {
     });
   });
 
+  describe("when a paid LangWatch models API call comes from a free organization with budget left", () => {
+    it("reserves no hold, so its fact carries no hold to release", async () => {
+      const { service, holds, recorded, seed } = harness({ spentNanoUsd: 0n });
+      await seed();
+      const reserve = vi.spyOn(holds, "reserve");
+
+      await service.judge({ ...call, billedAs: "model_call" });
+
+      expect(reserve).not.toHaveBeenCalled();
+      expect(await holds.heldNanoUsd({ organizationId: ORGANIZATION_ID })).toBe(0);
+      expect(recorded[0]?.holdId).toBeUndefined();
+    });
+  });
+
   describe("when an in-platform judge call is priced", () => {
     it("leaves its fact unmarked", async () => {
       const { service, recorded, seed } = harness();

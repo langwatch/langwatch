@@ -118,6 +118,15 @@ Feature: Prepaid credits pay for calls to LangWatch models
       Then credits still pay all $9 of the Strict checks
       And they pay $11 of the $16 of model calls
 
+    @unit
+    Scenario: On a day with both, Strict checks are paid before that day's model calls
+      Given an organisation with $10 of credits
+      And on one UTC day a model call priced at $1 at 00:10, Strict checks priced at $8 at 00:30
+      And a model call priced at $10 at 23:00
+      When the day is allocated
+      Then credits pay all $8 of the Strict checks
+      And they pay $2 of the $11 of model calls
+
   Rule: The monthly bill charges only what credits did not pay
 
     @unit

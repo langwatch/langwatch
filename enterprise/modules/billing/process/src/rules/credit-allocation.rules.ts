@@ -4,6 +4,7 @@
  * draws table (ADR-250 decision 4). Money is integer nano-USD, times epoch milliseconds.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
+import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   type CreditPurchaseStatus,
   NANO_USD_PER_CENT,
@@ -122,8 +123,8 @@ export function allocateCredits({
 
 /**
  * Allocation over stretches only purchases and UTC day starts bound, whatever window asked
- * (ADR-252 v4): a read cut at a window's edge is summed back into its stretch-day, and both meters'
- * days are allocated in time order, so a later day never moves what an earlier one counted.
+ * (ADR-252 v5): a read cut at a window's edge is summed back into its stretch-day, days are
+ * allocated in time order, and inside one stretch-day Strict's sum pays before model calls'.
  */
 export function allocateCreditsByStretch({
   purchases,
@@ -135,14 +136,21 @@ export function allocateCreditsByStretch({
   const edgesMs = creditAllocationEdgesMs({ purchases, fromMs: NaN, toMs: NaN });
   const stretchOf = (atMs: number) => edgesMs.filter((edgeMs) => edgeMs <= atMs).length;
   const cuts = new Map<string, CreditSpendRow[]>();
+  const stretchDayOf = new Map<string, string>();
+  const stretchDayStartsMs = new Map<string, number>();
   for (const row of rows) {
-    const day = utcDayOf(row.occurredAtMs);
-    const key = `stretch-${stretchOf(row.occurredAtMs)}:${day}:${row.requestType ?? ""}`;
+    const stretchDay = `stretch-${stretchOf(row.occurredAtMs)}:${utcDayOf(row.occurredAtMs)}`;
+    const rank = row.requestType === PII_REDACTION_REQUEST_TYPE ? 0 : 1;
+    const key = `${stretchDay}:${rank}:${row.requestType ?? ""}`;
     cuts.set(key, [...(cuts.get(key) ?? []), row]);
+    stretchDayOf.set(key, stretchDay);
+    const startMs = stretchDayStartsMs.get(stretchDay) ?? row.occurredAtMs;
+    stretchDayStartsMs.set(stretchDay, Math.min(startMs, row.occurredAtMs));
   }
+  // Both meters' sums of a stretch-day share its first time, so the rank in the key orders them.
   const merged = [...cuts].map(([key, cut]) => ({
     requestId: key,
-    occurredAtMs: Math.min(...cut.map(({ occurredAtMs }) => occurredAtMs)),
+    occurredAtMs: stretchDayStartsMs.get(stretchDayOf.get(key) ?? "") ?? 0,
     costNanoUsd: cut.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),
     ...(cut[0]?.requestType === undefined ? {} : { requestType: cut[0].requestType }),
   }));
