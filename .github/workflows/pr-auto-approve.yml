@@ -330,6 +330,8 @@ jobs:
         id: llm
         if: steps.pr-data.outputs.oversized == 'false' && steps.path-check.outputs.blocked == 'false'
         env:
+          # Repo Actions variable, so a retired model is a settings change, not a PR.
+          MODEL: ${{ vars.AUTO_APPROVE_MODEL || 'gpt-6.1-terra' }}
           # A LangWatch virtual key with its own daily budget, not a provider key.
           OPENAI_API_KEY: ${{ secrets.PR_AUTO_APPROVE_GATEWAY_VIRTUAL_KEY }}
         run: |
@@ -343,8 +345,9 @@ jobs:
             --arg title "$PR_TITLE" \
             --arg body "$PR_BODY" \
             --arg diff "$PR_DIFF" \
+            --arg model "$MODEL" \
             '{
-              model: "gpt-6.1-terra",
+              model: $model,
               response_format: {
                 type: "json_schema",
                 json_schema: {

@@ -36,6 +36,12 @@ export interface FeatureFlagDefinition {
    */
   envOverridable?: false;
   /**
+   * What the flag resolves to while its operator row can't be read. Unset, the registry default
+   * answers; `"off"` makes a kill switch fail closed, so an operator's off is never undone by an
+   * outage. The env override and FEATURE_FLAG_FORCE_ENABLE still win first.
+   */
+  whenUnreadable?: "off";
+  /**
    * Present when the flag is a user-selectable experiment. Its effective
    * value is then base availability combined with tenant policy and the
    * individual's opt-in, rather than availability alone.
@@ -295,7 +301,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One and the PII endpoints. Off by default; enable per organization with a targeting rule.",
+      "LangWatch models on the gateway: a LangWatch API key holding models:call lists LangWatch's own models with prices and calls System One, Decisions and the PII endpoints. Off by default; enable per organization with a targeting rule.",
   },
   {
     key: "release_ui_ai_gateway_menu_enabled",
@@ -417,11 +423,11 @@ export const FEATURE_FLAGS = [
   {
     key: "release_langy_team_enabled",
     scope: "SYSTEM",
-    defaultValue: false,
-    envOverridable: false,
+    defaultValue: true,
+    whenUnreadable: "off",
     family: "Langy",
     description:
-      "Opens team Langy (ADR-232, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. Strictly narrower than release_langy_enabled and only read where Langy is already open. Off = every new conversation is private and records nothing new, exactly as before, which is the rollback position. Internal flag store only, so the /ops/feature-flags toggle is the one lever.",
+      "Team Langy (ADR-232 decision 17, spec: specs/langy/team-conversation.feature): a new conversation records its scope and may be a team conversation of its project. On by default on cloud and self-hosted, so team Langy is on wherever release_langy_enabled is on; it stays only as a kill switch, turned off per project (or organization) with a targeting rule, or for a whole install with RELEASE_LANGY_TEAM_ENABLED=0. Off, every new conversation is private and records nothing new, team conversations are hidden and none is deleted, exactly as before team Langy.",
   },
   {
     key: "release_langy_ui_actions",

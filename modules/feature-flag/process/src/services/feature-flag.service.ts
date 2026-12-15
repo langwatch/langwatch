@@ -36,7 +36,7 @@ import {
   isRegisteredFlag,
   tenantPolicyOf,
 } from "../rules/feature-flag-registry.rules.ts";
-import type { FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import { UNREADABLE_ROW, type FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
 import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
@@ -105,7 +105,10 @@ export class FeatureFlagService {
     }
 
     const stored = await this.resolveStoredValue(flagKey, ruleContextForTarget(target));
-    if (stored !== null) {
+    if (stored === UNREADABLE_ROW && definition.whenUnreadable === "off") {
+      return false;
+    }
+    if (typeof stored === "boolean") {
       return stored;
     }
 
@@ -369,10 +372,10 @@ export class FeatureFlagService {
   private async resolveStoredValue(
     flagKey: string,
     context: RuleEvaluationContext = {},
-  ): Promise<boolean | null> {
+  ): Promise<boolean | null | typeof UNREADABLE_ROW> {
     const row = await this.renamed.findRow(flagKey);
-    if (row === null) {
-      return null;
+    if (row === null || row === UNREADABLE_ROW) {
+      return row;
     }
 
     const ruleHit = deriveRuleOutcome(
