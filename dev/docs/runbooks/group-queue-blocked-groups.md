@@ -97,19 +97,23 @@ Read the error first. Then:
 
 ### The actions
 
-All are on the Ops pages and need the `ops:manage` platform permission. Group-wide and
-bulk actions are audited.
+All are on the Ops pages and need the `ops:manage` platform permission. Audited:
+`unblockGroup`, `unblockAll`, `drainGroup`, `moveToDlq`, `moveAllBlockedToDlq`,
+`redriveManyFromDlq` and `discardManyFromDlq`. The canaries (`canaryUnblock`,
+`canaryRedrive`) and single `replayFromDlq` leave no audit row. `ops.retryBlocked`
+unblocks one group the same way but needs a `jobId` and leaves no audit row: use
+`ops.unblockGroup`.
 
-| Action (UI)                   | Procedure                                                                                                           | What it does                                                                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Retry now                     | `ops.retryBlocked`                                                                                                  | Unblocks one group (the same as `unblockGroup`): clears its error, retry chain, failure streak and claim strikes, puts it back in the ready set |
-| Unblock All                   | `ops.unblockAll`                                                                                                    | The same, for every blocked group of the queue                                                                                                  |
-| Canary Unblock                | `ops.canaryUnblock` (`count` 1 to 100, default 5, optional `pipelineFilter`)                                        | Unblocks a random sample; the rest stay blocked                                                                                                 |
-| Drain Group                   | `ops.drainGroup`                                                                                                    | **Deletes** the group's staged jobs and clears its state. Not recoverable from the queue                                                        |
-| Move to DLQ / Move All to DLQ | `ops.moveToDlq`, `ops.moveAllBlockedToDlq` (`pipelineFilter`, `errorFilter`; preview with `drainAllBlockedPreview`) | Moves the group's jobs to the DLQ and frees the group: later jobs for the same aggregate run without the failed one                             |
-| Redrive                       | `ops.replayFromDlq`, `ops.redriveManyFromDlq` (explicit group ids)                                                  | Puts dead-lettered jobs back on their live group and wakes dispatch                                                                             |
-| Canary Redrive                | `ops.canaryRedrive` (`count`, `pipelineFilter`)                                                                     | Redrives a random sample                                                                                                                        |
-| Discard                       | `ops.discardManyFromDlq` (explicit group ids)                                                                       | **Deletes** the dead-lettered jobs for good; the audit row is the only trace                                                                    |
+| Action (UI)                   | Procedure                                                                                                           | What it does                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Retry now                     | `ops.unblockGroup` (`queueName`, `groupId`)                                                                         | Unblocks one group: clears its error, retry chain, failure streak and claim strikes, puts it back in the ready set  |
+| Unblock All                   | `ops.unblockAll`                                                                                                    | The same, for every blocked group of the queue                                                                      |
+| Canary Unblock                | `ops.canaryUnblock` (`count` 1 to 100, default 5, optional `pipelineFilter`)                                        | Unblocks a random sample; the rest stay blocked                                                                     |
+| Drain Group                   | `ops.drainGroup`                                                                                                    | **Deletes** the group's staged jobs and clears its state. Not recoverable from the queue                            |
+| Move to DLQ / Move All to DLQ | `ops.moveToDlq`, `ops.moveAllBlockedToDlq` (`pipelineFilter`, `errorFilter`; preview with `drainAllBlockedPreview`) | Moves the group's jobs to the DLQ and frees the group: later jobs for the same aggregate run without the failed one |
+| Redrive                       | `ops.replayFromDlq`, `ops.redriveManyFromDlq` (explicit group ids)                                                  | Puts dead-lettered jobs back on their live group and wakes dispatch                                                 |
+| Canary Redrive                | `ops.canaryRedrive` (`count`, `pipelineFilter`)                                                                     | Redrives a random sample                                                                                            |
+| Discard                       | `ops.discardManyFromDlq` (explicit group ids)                                                                       | **Deletes** the dead-lettered jobs for good; the audit row is the only trace                                        |
 
 ### Canary first
 

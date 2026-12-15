@@ -1247,6 +1247,36 @@ describe("GroupQueueMetricsCollector — oldest blocked age", () => {
       });
     });
   });
+
+  describe("given a cycle published an age and the next cycle cannot scan the blocked set", () => {
+    describe("when the next cycle runs", () => {
+      /** @scenario "A failed blocked-set scan keeps the last age instead of reading zero" */
+      it("writes no age and warns", async () => {
+        const opts: Parameters<typeof makeRedis>[0] & { blockedScanRejects: boolean } = {
+          blocked: ["t1/a"],
+          routing: { "t1/a": ["trace_processing", "projection", "traceSummary"] },
+          blockedSince: { "t1/a": [ago(DAY), "", ""] },
+          blockedScanRejects: false,
+        };
+        const { redis } = makeRedis(opts);
+        const { logger, lines } = createTestLogger();
+        const collector = makeCollector({ redis, logger: logger as never });
+        await collector.collect();
+        expect(blockedAgeFor(traceFold)).toBe(DAY);
+        const ageWrites = () => meter.valuesOf("gq_oldest_blocked_age_milliseconds").length;
+        const writesBefore = ageWrites();
+
+        opts.blockedScanRejects = true;
+        await collector.collect();
+
+        expect(ageWrites()).toBe(writesBefore);
+        expect(blockedAgeFor(traceFold)).toBe(DAY);
+        expect(lines.findLine("warn", "Failed to read the blocked groups")).toMatchObject({
+          queueName: QUEUE,
+        });
+      });
+    });
+  });
 });
 
 describe("GroupQueueMetricsCollector — oldest pending age by pipeline and job", () => {

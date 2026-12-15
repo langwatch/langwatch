@@ -70,3 +70,11 @@ Feature: The age of the oldest blocked group is a metric an alert can read
     When that cycle runs
     Then the job's series keeps its last age rather than reading 0
     And a warning names the queue
+
+  @unit
+  Scenario: A failed blocked-set scan keeps the last age instead of reading zero
+    Given a cycle reported a job's oldest blocked age
+    And the next cycle cannot scan the blocked set
+    When that cycle runs
+    Then no blocked age is written, neither 0 under the job nor 0 under the queue
+    And a warning names the queue
