@@ -383,13 +383,37 @@ describe("BoardService", () => {
     }
 
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
-    it("records the key on the board it makes, with the owner as its author", async () => {
+    it("records the key on the board it makes, naming no author", async () => {
       const { owners, keys } = await personalBoards();
 
       expect({
         owners: [owners.scope, owners.createdById, owners.createdByApiKeyId],
         keys: [keys.scope, keys.createdById, keys.createdByApiKeyId],
-      }).toEqual({ owners: ["PRIVATE", OWNER, null], keys: ["PRIVATE", OWNER, KEY] });
+      }).toEqual({ owners: ["PRIVATE", OWNER, null], keys: ["PRIVATE", null, KEY] });
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("lets the owner list, open and rename the key's board as the project's owner", async () => {
+      const { service, keys } = await personalBoards();
+      const asOwner = { projectId: PROJECT, viewer: { userId: OWNER } };
+
+      const listed = await service.findBoards(asOwner);
+      const opened = await service.getBoard({ ...asOwner, dashboardId: keys.id });
+      const renamed = await service.updateBoard({
+        ...asOwner,
+        dashboardId: keys.id,
+        name: "Spend",
+      });
+
+      expect({
+        listed: listed.map(({ id, createdById }) => [id, createdById]),
+        opened: [opened.id, opened.createdById],
+        renamed: renamed.name,
+      }).toEqual({
+        listed: expect.arrayContaining([[keys.id, null]]),
+        opened: [keys.id, null],
+        renamed: "Spend",
+      });
     });
 
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
@@ -431,7 +455,7 @@ describe("BoardService", () => {
     });
 
     /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
-    it("hides every board but its own from a key, and none from the owner", async () => {
+    it("hides every board but its own from a key, both from another member, none from the owner", async () => {
       const { access, owners, keys } = await personalBoards();
 
       const hiddenFrom = async (reader: { apiKeyId?: string; viewer?: { userId: string } }) =>
@@ -440,10 +464,12 @@ describe("BoardService", () => {
       expect({
         key: await hiddenFrom({ apiKeyId: KEY }),
         otherKey: await hiddenFrom({ apiKeyId: "key-2" }),
+        otherMember: await hiddenFrom({ viewer: { userId: "member-2" } }),
         owner: await hiddenFrom({ viewer: { userId: OWNER } }),
       }).toEqual({
         key: [owners.id],
         otherKey: [owners.id, keys.id].toSorted(),
+        otherMember: [owners.id, keys.id].toSorted(),
         owner: [],
       });
     });

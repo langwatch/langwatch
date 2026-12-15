@@ -171,7 +171,9 @@ Feature: Organization-wide Dashboards area
     Then it offers Only me and Organization, with Only me picked, and no Project
     And it says the board lives in Coding agents, and at Only me names no project it is stored in
     When a board is made there with no scope named, by me or by a project key with a key id that names nobody
-    Then it is Only me, and I, the project's owner, am its author
+    Then it is Only me, and a key's board names no author
+    And I reach a key's board as the project's owner, not as its author: I open, rename and delete it
+    And I am refused a wider scope for a key's board with "dashboard_scope_author_only"
     And a key that names nobody is refused any other scope with "dashboard_scope_author_only"
     And a key's board named "My dashboard" is neither marked my My dashboard nor starred for me
     And that key opens, renames and adds widgets to only the boards it made
@@ -189,7 +191,7 @@ Feature: Organization-wide Dashboards area
     When a project key that names nobody lists my boards, opens, renames or deletes that Only me board, or adds, reads, renames or removes a widget on it
     Then each answers as for a board that does not exist, and my board and its widget are unchanged
     And the key still lists and opens the Organization board
-    And I still see in the app the boards that key made, as their author
+    And I still see in the app the boards that key made, as the project's owner, not as their author
     And a legacy project key, which has no key id, answers each as for a board that does not exist too
     And a key that names me, as my Langy session's key does, reads as me and opens my Only me board
     # Evidence: the quoted REST answers
@@ -200,6 +202,7 @@ Feature: Organization-wide Dashboards area
     And the first key made a board there
     When the second key lists my boards, opens, renames or deletes that board, or adds a widget to it
     Then each answers as for a board that does not exist
+    And another member who opens that board is answered as for a board that does not exist
     And the first key still opens and renames that board, and adds, renames and removes its widgets
     # Evidence: the quoted REST answers
 

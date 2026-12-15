@@ -149,9 +149,9 @@ export interface DashboardApi {
   createBoard(input: {
     projectId: string;
     name: string;
-    /** In a personal project, the project's owner when absent and the key names nobody. */
+    /** Its author; absent for a key that names nobody, so the board names none. */
     createdById?: string;
-    /** The key naming no person that made it, recorded beside its author. */
+    /** The key naming no person that made it, recorded when no author is named. */
     createdByApiKeyId?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;

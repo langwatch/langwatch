@@ -63,7 +63,10 @@ export class OrganizationBoardService {
     ]);
     // With no project to open in, even an Organization board is nowhere the member can read it.
     if (readable.length === 0) return [];
-    const boards = await this.#access.homed(stored);
+    const [boards, keyBoardOwners] = await Promise.all([
+      this.#access.homed(stored),
+      this.#access.findKeyBoardOwners({ boards: stored }),
+    ]);
     const sharedOwnerIds = boards
       .filter((board) => board.scope === "ORGANIZATION" && board.organizationId === organizationId)
       .map((board) => board.projectId);
@@ -77,7 +80,9 @@ export class OrganizationBoardService {
     const listed = boards.flatMap((board) => {
       if (!enabled.includes(board.projectId)) return [];
       const project = opensInById.get(board.projectId) ?? null;
-      if (!isListed({ board, viewer, organizationId, isReadable: project !== null })) return [];
+      const isReadable = project !== null;
+      const personalOwnerUserId = keyBoardOwners.get(board.projectId);
+      if (!isListed({ board, viewer, organizationId, isReadable, personalOwnerUserId })) return [];
       return [{ board, project }];
     });
     // Only a readable project's author is named; an unreadable owner names nobody.
@@ -182,14 +187,17 @@ function isListed({
   viewer,
   organizationId,
   isReadable,
+  personalOwnerUserId,
 }: {
   board: BoardRecord;
   viewer: DashboardViewer;
   organizationId: string;
   isReadable: boolean;
+  /** The owner of the board's personal project, who reaches its key-made boards there. */
+  personalOwnerUserId: string | undefined;
 }): boolean {
   if (isReadable) {
-    const place = { projectId: board.projectId, organizationId: void 0 };
+    const place = { projectId: board.projectId, organizationId: void 0, personalOwnerUserId };
     return dashboardStanding({ board, viewer, place }) === "home";
   }
   return board.scope === "ORGANIZATION" && board.organizationId === organizationId;

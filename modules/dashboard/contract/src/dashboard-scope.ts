@@ -20,8 +20,15 @@ export type ScopedDashboard = Pick<
 > &
   Readonly<{ createdByApiKeyId?: string | null }>;
 
-/** Where a board is read from: the project in the address, and its organization when known. */
-export type DashboardPlace = Readonly<{ projectId: string; organizationId: string | undefined }>;
+/**
+ * Where a board is read from: the project in the address, its organization when known, and the
+ * member who owns it when it is a personal project.
+ */
+export type DashboardPlace = Readonly<{
+  projectId: string;
+  organizationId: string | undefined;
+  personalOwnerUserId?: string | undefined;
+}>;
 
 /**
  * The reader and where they stand; no viewer is a project credential, which reads no Only me
@@ -99,6 +106,30 @@ export function isMadeByKey({
   return apiKeyId !== undefined && board.createdByApiKeyId === apiKeyId;
 }
 
+/** Whether a key naming nobody made the board: then it names no author. */
+export function isKeyMadeBoard(
+  board: Pick<ScopedDashboard, "createdById" | "createdByApiKeyId">,
+): boolean {
+  return board.createdById === null && (board.createdByApiKeyId ?? null) !== null;
+}
+
+/**
+ * Whether the viewer owns the personal project a key-made board is stored in. They reach it as
+ * that project's owner, never as its author, so they never change who sees it.
+ */
+function isKeyBoardsProjectOwner({
+  board,
+  viewer,
+  place,
+}: Omit<Reading, "apiKeyId"> & { board: ScopedDashboard }): boolean {
+  return (
+    viewer !== undefined &&
+    board.projectId === place.projectId &&
+    place.personalOwnerUserId === viewer.userId &&
+    isKeyMadeBoard(board)
+  );
+}
+
 export function dashboardStanding({
   board,
   viewer,
@@ -106,7 +137,10 @@ export function dashboardStanding({
   apiKeyId,
 }: Reading & { board: ScopedDashboard }): DashboardStanding {
   if (board.projectId === place.projectId) {
-    const isOwn = isDashboardAuthor({ board, viewer }) || isMadeByKey({ board, apiKeyId });
+    const isOwn =
+      isDashboardAuthor({ board, viewer }) ||
+      isMadeByKey({ board, apiKeyId }) ||
+      isKeyBoardsProjectOwner({ board, viewer, place });
     return board.scope === "PRIVATE" && !isOwn ? "none" : "home";
   }
 

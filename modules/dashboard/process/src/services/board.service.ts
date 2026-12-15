@@ -7,6 +7,7 @@ import {
   dashboardIdSchema,
   DashboardNotFoundError,
   DashboardPersonalProjectNeedsKeyError,
+  DashboardScopeAuthorOnlyError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   homeAllowsScope,
   homeProductIn,
@@ -95,14 +96,14 @@ export class BoardService {
 
   /**
    * A new board at Project, homed in LLM Ops unless named; in a personal project Only me in Coding
-   * agents, the owner's when only a key is named (recorded), refused when neither is. Starred for
+   * agents, authorless when only a key is named (recorded), refused when neither is. Starred for
    * its maker when asked (ADR-003, decision 6) or for their My dashboard (AC160b, AC170).
    */
   async createBoard(input: {
     projectId: string;
     name: string;
     createdById?: string;
-    /** The key naming no person that makes it: only it, and the owner, see it at Only me. */
+    /** The key naming no person that makes it: only it, and a personal project's owner, see it. */
     createdByApiKeyId?: string;
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
@@ -117,8 +118,8 @@ export class BoardService {
       ...fields
     } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
-    const personal = await this.#access.findPersonalOwner({ projectId: parsed.projectId });
-    const isPersonalProject = personal !== undefined;
+    const isPersonalProject =
+      (await this.#access.findPersonalOwner({ projectId: parsed.projectId })) !== undefined;
     // A legacy key names nobody and has no id: it could never reopen an Only me board made here.
     if (isPersonalProject && named === undefined && createdByApiKeyId === undefined) {
       throw new DashboardPersonalProjectNeedsKeyError();
@@ -136,16 +137,14 @@ export class BoardService {
     if (!homeAllowsScope({ homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(homeProduct);
     }
-    // Only the default Only me board of a key naming nobody is its owner's; a wider one is refused.
-    const owner = scope === fallback ? (personal?.ownerUserId ?? void 0) : void 0;
-    const createdById = named ?? owner;
+    // Who sees a board is its author's call; a key naming nobody is none, so it takes the default.
     // Checked before the write, so a refused scope leaves no board behind.
+    if (scope !== fallback && named === undefined) throw new DashboardScopeAuthorOnlyError();
     const { organizationId } =
       scope === fallback
         ? { organizationId: null }
-        : await this.#access.getScopeStamp({ projectId: parsed.projectId, createdById, scope });
+        : await this.#access.getScopeStamp({ projectId: parsed.projectId, scope });
 
-    // Only the member acting makes a board their My dashboard, never the owner a key stands for.
     const myDashboardOfUserId = await this.#newMyDashboardOwner({
       projectId: parsed.projectId,
       name: parsed.name,
@@ -155,7 +154,7 @@ export class BoardService {
       id: generate(DASHBOARD_KSUID_RESOURCE).toString(),
       projectId: parsed.projectId,
       name: parsed.name,
-      createdById: createdById ?? null,
+      createdById: named ?? null,
       // A person's own key is that person: only a key naming nobody is recorded.
       createdByApiKeyId: named === undefined ? (createdByApiKeyId ?? null) : null,
       scope,

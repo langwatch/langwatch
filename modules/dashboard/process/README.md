@@ -125,7 +125,7 @@ getBoard(input: { projectId: string; dashboardId: string; viewer?: DashboardView
 At `scope` (else Project; personal: Only me) in `homeProduct` (else LLM Ops) by `createdById`; their My dashboard starts starred at Only me (AC160b, AC170). Refuses `dashboards_not_enabled`, `dashboard_home_needs_org_scope`, and `dashboard_personal_project_needs_key` naming nobody.
 
 ```typescript
-createBoard(input: { projectId: string; name: string; /** In a personal project, the project's owner when absent and the key names nobody. */ createdById?: string; /** The key naming no person that made it, recorded beside its author. */ createdByApiKeyId?: string; scope?: DashboardScope; homeProduct?: DashboardHomeProduct; /** Stars it for `createdById` as it is made (ADR-003, decision 6). */ starred?: boolean; }): Promise<Board>;
+createBoard(input: { projectId: string; name: string; /** Its author; absent for a key that names nobody, so the board names none. */ createdById?: string; /** The key naming no person that made it, recorded when no author is named. */ createdByApiKeyId?: string; scope?: DashboardScope; homeProduct?: DashboardHomeProduct; /** Stars it for `createdById` as it is made (ADR-003, decision 6). */ starred?: boolean; }): Promise<Board>;
 ```
 
 #### `updateBoard`

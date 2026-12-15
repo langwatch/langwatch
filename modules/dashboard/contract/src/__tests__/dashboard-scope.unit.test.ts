@@ -129,6 +129,19 @@ describe("a board's scope", () => {
 
       expect(dashboardStanding({ board: made, viewer: AUTHOR, place: HOME })).toBe("home");
     });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("keeps a key's board for its personal project's owner, who is still not its author", () => {
+      const made = board("PRIVATE", { createdById: null, createdByApiKeyId: "key-1" });
+      const owned = { ...HOME, personalOwnerUserId: AUTHOR.userId };
+
+      expect({
+        owner: dashboardStanding({ board: made, viewer: AUTHOR, place: owned }),
+        teammate: dashboardStanding({ board: made, viewer: TEAMMATE, place: owned }),
+        noOwnerKnown: dashboardStanding({ board: made, viewer: AUTHOR, place: HOME }),
+        lock: dashboardScopeLock({ board: made, viewer: AUTHOR, place: owned, mayEdit: true }),
+      }).toEqual({ owner: "home", teammate: "none", noOwnerKnown: "none", lock: "not-author" });
+    });
   });
 
   describe("when a board is Organization", () => {

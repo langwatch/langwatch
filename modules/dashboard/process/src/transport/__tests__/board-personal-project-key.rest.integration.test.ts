@@ -32,6 +32,7 @@ type TestContext = { actor: { id: string } };
 const ACME = "organization-acme";
 const PERSONAL = "project-personal";
 const ME = "member-me";
+const SOMEONE = "member-someone";
 const KEY = "key-first";
 const OTHER_KEY = "key-second";
 const LANGY_KEY = "key-langy-session";
@@ -54,13 +55,18 @@ function world() {
     },
   });
   const trpc = TrpcRootDefinition.forContext<TestContext>().create();
-  const me = createTrpcRuntime<TestContext>({
-    root: trpc,
-    procedure: trpc.procedure,
-    members: trpcTestMembers<TestContext>({ permits: (permission) => EDITOR.includes(permission) }),
-  })
-    .mount(boardTrpcTransport, () => app)
-    .createCaller({ actor: { id: ME } });
+  /** A member in the app over tRPC, holding every editor grant. */
+  const member = (id: string) =>
+    createTrpcRuntime<TestContext>({
+      root: trpc,
+      procedure: trpc.procedure,
+      members: trpcTestMembers<TestContext>({
+        permits: (permission) => EDITOR.includes(permission),
+      }),
+    })
+      .mount(boardTrpcTransport, () => app)
+      .createCaller({ actor: { id } });
+  const me = member(ME);
 
   /** The REST door admitting one credential in my personal project, as the door resolves it. */
   const door = ({
@@ -158,7 +164,7 @@ function world() {
     return row?.createdByApiKeyId;
   };
 
-  return { app, me, keyDoor, langyDoor, myBoards, asMe, storedKeyOf };
+  return { app, me, member, keyDoor, langyDoor, myBoards, asMe, storedKeyOf };
 }
 
 const ids = (json: { data?: { id: string }[] } | undefined) => json?.data?.map(({ id }) => id);
@@ -232,14 +238,14 @@ describe("a key that names nobody, in my personal project", () => {
 
   describe("when it makes a board", () => {
     /** @scenario "A key that names nobody never reaches my Only me boards in my personal project" */
-    it("is Only me with me as its author, and I see it in the app", async () => {
+    it("is Only me naming no author, and I see it in the app as the project's owner", async () => {
       const { me, keyDoor, storedKeyOf } = world();
 
       const made = await keyDoor(KEY)("POST", "", { name: "By key" });
       const listed = await me.getAll({ projectId: PERSONAL });
       const opened = await me.getById({ projectId: PERSONAL, dashboardId: made.json.id });
 
-      expect([made.status, made.json.scope, made.json.createdById]).toEqual([201, "PRIVATE", ME]);
+      expect([made.status, made.json.scope, made.json.createdById]).toEqual([201, "PRIVATE", null]);
       expect(listed.map(({ id }) => id)).toEqual([made.json.id]);
       expect([opened.name, await storedKeyOf(made.json.id)]).toEqual(["By key", KEY]);
       expect(opened).not.toHaveProperty("createdByApiKeyId");
@@ -289,6 +295,74 @@ describe("a key that names nobody, in my personal project", () => {
         removed: 204,
         left: [],
       });
+    });
+  });
+
+  describe("when I, the project's owner, reach a board the key made", () => {
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("opens, renames, adds a widget to and deletes it, naming no author", async () => {
+      const { app, me, keyDoor } = world();
+      const made = await keyDoor(KEY)("POST", "", { name: "By key" });
+      const ref = { projectId: PERSONAL, dashboardId: made.json.id };
+
+      const opened = await me.getById(ref);
+      const renamed = await me.update({ ...ref, name: "Spend" });
+      const widget = await app.createDashboardWidget({ ...WIDGET, ...ref, viewer: { userId: ME } });
+      const [row] = await me.listInOrganization({ organizationId: ACME });
+      await app.deleteBoard({ ...ref, viewer: { userId: ME } });
+
+      expect({
+        opened: [opened.name, opened.createdById],
+        renamed: renamed.name,
+        widget: widget.dashboardId,
+        library: [row?.id, row?.createdById, row?.ownerName],
+        left: await me.getAll({ projectId: PERSONAL }),
+      }).toEqual({
+        opened: ["By key", null],
+        renamed: "Spend",
+        widget: made.json.id,
+        library: [made.json.id, null, null],
+        left: [],
+      });
+    });
+
+    /** @scenario "A new board in my personal project starts at Only me and never offers Project" */
+    it("refuses me a wider scope, as I am not its author, and it stays Only me", async () => {
+      const { me, keyDoor } = world();
+      const made = await keyDoor(KEY)("POST", "", { name: "By key" });
+      const ref = { projectId: PERSONAL, dashboardId: made.json.id };
+
+      const refused = await me.setScope({ ...ref, scope: "ORGANIZATION" }).then(
+        () => "<answered>",
+        (error: { cause?: { code?: string } }) => error.cause?.code,
+      );
+
+      expect(refused).toBe("dashboard_scope_author_only");
+      expect((await me.getById(ref)).scope).toBe("PRIVATE");
+    });
+  });
+
+  describe("when another member or another key asks for the board the key made", () => {
+    /** @scenario "A key that names nobody reaches only the boards it made, not another key's" */
+    it("answers each as not found, and I still open it", async () => {
+      const { me, member, keyDoor } = world();
+      const made = await keyDoor(KEY)("POST", "", { name: "By key" });
+      const ref = { projectId: PERSONAL, dashboardId: made.json.id };
+      const someone = member(SOMEONE);
+
+      const theirs = await someone.getById(ref).then(
+        () => "<answered>",
+        (error: { cause?: { code?: string } }) => error.cause?.code,
+      );
+      const listed = await someone.getAll({ projectId: PERSONAL });
+      const otherKey = await keyDoor(OTHER_KEY)("GET", `/${made.json.id}`);
+
+      expect({ theirs, listed, otherKey: otherKey.status }).toEqual({
+        theirs: "dashboard_not_found",
+        listed: [],
+        otherKey: 404,
+      });
+      expect((await me.getById(ref)).name).toBe("By key");
     });
   });
 

@@ -194,10 +194,13 @@ DEFAULT 'llm-ops'`, added by migration
    an id (a service key, a staff access key, a workflow-run key) records itself
    on the boards it makes (`createdByApiKeyId`), and reaches a personal
    project's Only me boards, and their widgets, only when it made them: never the
-   owner's own, nor another key's. Its default Only me board is authored by the
-   project's owner, so the owner sees it, though it never becomes their My
-   dashboard; such a key is refused any other scope and never changes a board's
-   scope. Organization boards there read as before. A legacy project key, which
+   owner's own, nor another key's. Its default Only me board names no author.
+   The owner reaches it as the project's owner, not as its author: they list,
+   open, rename and delete it and edit its widgets, but cannot widen its scope
+   (`dashboard_scope_author_only`); its author and owner name stay empty, and
+   it never becomes their My dashboard. Such a key is refused any other scope and
+   never changes a board's scope. Other members and other keys never reach it.
+   Organization boards there read as before. A legacy project key, which
    has no key id, reads and writes as it does in any other project: no Only me
    board at all. It is refused a new board in a personal project
    (`dashboard_personal_project_needs_key`), and told to use an API key made for

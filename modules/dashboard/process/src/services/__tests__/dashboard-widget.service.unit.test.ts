@@ -379,7 +379,8 @@ describe("given a personal project's Only me boards and a key that names nobody"
         id,
         projectId: PERSONAL,
         name: id,
-        createdById: OWNER,
+        // A key naming nobody is no author: its board names none.
+        createdById: createdByApiKeyId === null ? OWNER : null,
         scope: "PRIVATE",
         createdByApiKeyId,
       });

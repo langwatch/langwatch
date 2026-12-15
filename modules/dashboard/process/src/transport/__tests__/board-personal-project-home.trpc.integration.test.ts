@@ -142,7 +142,7 @@ describe("a board stored in my personal project", () => {
 
       expect([mine.scope, mine.createdById]).toEqual(["PRIVATE", ME]);
       expect((await stored(mine.id))?.createdByApiKeyId).toBeNull();
-      expect(byKey).toMatchObject({ scope: "PRIVATE", createdById: ME, homeProduct: "me" });
+      expect(byKey).toMatchObject({ scope: "PRIVATE", createdById: null, homeProduct: "me" });
       expect((await stored(byKey.id))?.createdByApiKeyId).toBe(KEY);
       expect(inShop.scope).toBe("PROJECT");
     });
@@ -238,7 +238,7 @@ describe("a board stored in my personal project", () => {
         createdByApiKeyId: KEY,
       });
 
-      expect([byKey.createdById, byKey.myDashboardOfUserId ?? null]).toEqual([ME, null]);
+      expect([byKey.createdById, byKey.myDashboardOfUserId ?? null]).toEqual([null, null]);
       expect(await starredByMe()).toEqual([]);
     });
   });
