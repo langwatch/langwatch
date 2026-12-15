@@ -110,15 +110,6 @@ describe("given an administrator opens Models usage", () => {
     expect(byProject.getByText("Batch jobs")).toBeVisible();
   });
 
-  /** @scenario "No credit balance is shown on the usage page" */
-  it("shows no credit balance", async () => {
-    open();
-
-    await screen.findByText("Spend");
-    expect(screen.queryByTestId("models-credit-slot")).toBeNull();
-    expect(screen.queryByText(/credit|balance/i)).toBeNull();
-  });
-
   /** @scenario "The footnote says days are UTC and what the invoice counts" */
   it("says days are in UTC and that free and pre-billing usage is not invoiced", async () => {
     open();

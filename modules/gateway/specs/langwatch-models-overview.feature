@@ -131,11 +131,6 @@ Feature: LangWatch Models overview
       Then the old figure is gone and the short line is shown
 
     @unit
-    Scenario: No credit balance is shown anywhere
-      Given an administrator opens the Models overview
-      Then no credit balance, top-up or zero balance is shown
-
-    @unit
     Scenario: A member's month spend says it covers their projects
       Given a member who may see only some projects
       When the member opens the Models overview

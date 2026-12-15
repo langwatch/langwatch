@@ -2,9 +2,7 @@ import { Button, Grid, HStack, Skeleton, Text, VStack } from "@langwatch/design-
 import { StatTile, StatTileFigure } from "@langwatch/design-system/stat-tile";
 import { FREE_ALLOWANCE_LABEL, freeAllowanceText } from "@langwatch/instant-eval-client";
 
-import type { ModelsCreditBalance } from "../../model/models-credit.ts";
 import { usdText } from "../../model/usage-figures.ts";
-import { ModelsCreditSlot } from "../elements/models-credit-slot.tsx";
 
 /** One figure of the strip: on its way, not available, or read. Never a zero in place of either. */
 export type StripFigure<Value> =
@@ -40,21 +38,18 @@ function FigureSkeleton({ label }: { label: string }) {
   );
 }
 
-/** Spend this month, what is left of the free allowance, and where a credit balance will sit. */
+/** Spend this month, and what is left of the free allowance. */
 export function ModelsSummaryStrip({
   spent,
   allowance,
-  credit,
 }: {
   spent: StripFigure<SpentFigure>;
   allowance: StripFigure<FreeAllowanceFigure>;
-  credit?: ModelsCreditBalance | undefined;
 }) {
   return (
     <VStack align="stretch" gap={2} data-testid="models-summary-strip">
       {/* Wide enough for "1.00 of 1.00 USD left", so a narrow page wraps a tile, not the text. */}
       <Grid gridTemplateColumns="repeat(auto-fit, minmax(min(100%, 240px), 1fr))" gap={3}>
-        <ModelsCreditSlot credit={credit} />
         {spent.state === "loading" && <FigureSkeleton label="Spent this month" />}
         {spent.state === "read" && (
           <StatTile variant="showcase" label="Spent this month">

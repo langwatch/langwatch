@@ -94,13 +94,4 @@ describe("given an administrator opens the Models overview", () => {
       }),
     ).toBeVisible();
   });
-
-  /** @scenario "No credit balance is shown anywhere" */
-  it("shows no credit balance, top-up or zero balance", async () => {
-    open();
-
-    await screen.findByText("Spent this month");
-    expect(screen.queryByTestId("models-credit-slot")).toBeNull();
-    expect(screen.queryByText(/credit|top.?up|balance/i)).toBeNull();
-  });
 });

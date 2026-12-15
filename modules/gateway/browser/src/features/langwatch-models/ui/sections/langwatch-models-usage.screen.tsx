@@ -21,7 +21,6 @@ import { callsText, usdText } from "../../model/usage-figures.ts";
 import { USAGE_RANGES, usageDaysOf, usageRangeOf, usageWindowOf } from "../../model/usage-range.ts";
 import { ModelsUsageChart } from "../blocks/models-usage-chart.tsx";
 import { ModelsUsageTables } from "../blocks/models-usage-tables.tsx";
-import { ModelsCreditSlot } from "../elements/models-credit-slot.tsx";
 
 const RANGE_CHIPS = USAGE_RANGES.map(({ value, label }) => ({ value, label }));
 
@@ -87,7 +86,6 @@ export default function LangWatchModelsUsageScreen() {
                   <StatTile variant="showcase" label="Calls">
                     <StatTileFigure>{callsText({ calls: usage.totalCalls })}</StatTileFigure>
                   </StatTile>
-                  <ModelsCreditSlot credit={void 0} />
                 </StatTileGrid>
                 <ModelsUsageChart days={days} byDay={usage.byDay} />
                 <ModelsUsageTables usage={usage} />
