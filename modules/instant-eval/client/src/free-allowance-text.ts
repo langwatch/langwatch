@@ -20,8 +20,7 @@ export function freeAllowanceText({
   const budget = `${budgetUsd.toFixed(2)} USD left`;
   if (remainingUsd <= 0) return `0.00 of ${budget}`;
   if (remainingUsd >= budgetUsd) return `${budgetUsd.toFixed(2)} of ${budget}`;
-  // The margin undoes float error (0.29 * 1000) and is far under a nano-dollar, so none is added.
-  const thousandths = Math.floor(remainingUsd * 1000 + 1e-9);
+  const thousandths = Math.floor(remainingUsd * 1000);
   if (thousandths === 0) return `Less than 0.001 of ${budget}`;
   return `${(thousandths / 1000).toFixed(3).replace(/0$/, "")} of ${budget}`;
 }
