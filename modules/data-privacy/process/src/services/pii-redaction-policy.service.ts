@@ -51,8 +51,11 @@ export type PIICheckOptions = {
  */
 export const DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH = PII_MODEL_MAX_TEXT_CHARACTERS;
 
-/** One text to analyse, and whether its name/place findings are dropped. */
-export type PiiAnalysisItem = { text: string; isNameExempt: boolean };
+/**
+ * One text to analyse, whether its name/place findings are dropped, and the listed field's key
+ * when the text is that field's whole value under a field rule.
+ */
+export type PiiAnalysisItem = { text: string; isNameExempt: boolean; field?: string | undefined };
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */
 type NativeContext =
@@ -115,11 +118,13 @@ const batchClearPII = async ({
   texts,
   options,
   spareNamesAndPlaces,
+  fields,
 }: {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
   texts: string[];
   options: PIICheckOptions;
   spareNamesAndPlaces: readonly boolean[];
+  fields?: readonly (string | undefined)[];
 }): Promise<(string | null)[]> => {
   const {
     piiRedactionLevel,
@@ -151,6 +156,7 @@ const batchClearPII = async ({
       effectivePiiLevel,
       levelUnresolved,
       spareNamesAndPlaces,
+      fields,
       recordKey,
     });
   } catch {
@@ -233,6 +239,9 @@ export class PiiRedactionPolicyService {
       texts: sent.map((item) => item.text),
       options,
       spareNamesAndPlaces: sent.map((item) => item.isNameExempt),
+      fields: sent.some((item) => item.field !== undefined)
+        ? sent.map((item) => item.field)
+        : undefined,
     });
     if (batchResults.length !== sent.length) {
       throw new Error(

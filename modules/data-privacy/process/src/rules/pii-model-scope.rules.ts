@@ -8,6 +8,7 @@ import {
   type Edit,
   nestedEdit,
   pieceEdit,
+  pieceFieldsOf,
   rawEdits,
   render,
   type Template,
@@ -46,6 +47,8 @@ export type ScopedText = Readonly<{
   pieces: readonly string[];
   /** The value sent whole, as with no field rule. */
   whole: boolean;
+  /** Per piece, the listed field's key the piece is the value of; none for other pieces. */
+  fields: readonly (string | undefined)[];
   /** The value with each piece replaced by its stored text, given in piece order. */
   rebuild: (stored: readonly (string | undefined)[]) => string;
 }>;
@@ -121,11 +124,11 @@ export function scopedTextOf({
 }
 
 function wholeText(value: string): ScopedText {
-  return { pieces: [value], whole: true, rebuild: (stored) => stored[0] ?? value };
+  return { pieces: [value], whole: true, fields: [], rebuild: (stored) => stored[0] ?? value };
 }
 
 function noText(value: string): ScopedText {
-  return { pieces: [], whole: false, rebuild: () => value };
+  return { pieces: [], whole: false, fields: [], rebuild: () => value };
 }
 
 /** An attribute named for a field, by its full key or its last dotted segment. */
@@ -145,9 +148,11 @@ type Walk = { scope: PiiModelScope; pieces: string[]; nesting: number };
 
 function fromTemplate({ template, pieces }: { template: Template; pieces: string[] }): ScopedText {
   if (pieces.length === 0) return noText(template.source);
+  const fields = pieceFieldsOf(template);
   return {
     pieces,
     whole: false,
+    fields: pieces.map((_, index) => fields.get(index)),
     rebuild: (stored) => render({ template, pieces, stored }),
   };
 }
@@ -219,27 +224,30 @@ function scanObjects({
   return "done";
 }
 
+/** `key`: the key the node is the value of, through arrays; none at the top. */
 function walkFields({
   node,
   underField,
   walk,
   template,
+  key,
 }: {
   node: JsonNode;
   underField: boolean;
   walk: Walk;
   template: Template;
+  key?: string | undefined;
 }): void {
   if (node.kind === "object") {
     if (isSkippedMessage(node, walk.scope)) return;
     for (const entry of node.entries) {
       const under = underField || walk.scope.fields.has(entry.key);
-      walkFields({ node: entry.value, underField: under, walk, template });
+      walkFields({ node: entry.value, underField: under, walk, template, key: entry.key });
     }
   } else if (node.kind === "array") {
-    for (const item of node.items) walkFields({ node: item, underField, walk, template });
+    for (const item of node.items) walkFields({ node: item, underField, walk, template, key });
   } else if (node.kind === "string" && node.value.length > 0) {
-    template.edits.push(...stringEdits({ node, underField, walk }));
+    template.edits.push(...stringEdits({ node, underField, walk, key }));
   }
 }
 
@@ -248,13 +256,15 @@ function stringEdits({
   node,
   underField,
   walk,
+  key,
 }: {
   node: StringNode;
   underField: boolean;
   walk: Walk;
+  key: string | undefined;
 }): Edit[] {
   if (underField) {
-    const { edit } = collectString(node, walk);
+    const { edit } = collectString(node, walk, key);
     return edit === null ? [] : [edit];
   }
   const nested = fieldTemplate(node.value, { ...walk, nesting: walk.nesting + 1 });
@@ -279,10 +289,17 @@ function collectTemplate(text: string, walk: Walk): Collected {
   return { template, withheld: collectJson({ node: whole, walk, template }), deep: false };
 }
 
-/** A string sent as one piece, or as its nested pieces when it holds a skipped message. */
-function collectString(node: StringNode, walk: Walk): { edit: Edit | null; withheld: boolean } {
+/**
+ * A string sent as one piece, or as its nested pieces when it holds a skipped message. `field`:
+ * the key a listed value sits under.
+ */
+function collectString(
+  node: StringNode,
+  walk: Walk,
+  field?: string,
+): { edit: Edit | null; withheld: boolean } {
   if (walk.scope.skippedRoles.size === 0) {
-    return { edit: pieceEdit(node, walk.pieces), withheld: false };
+    return { edit: pieceEdit(node, walk.pieces, field), withheld: false };
   }
   const mark = walk.pieces.length;
   const nested = collectTemplate(node.value, { ...walk, nesting: walk.nesting + 1 });
@@ -291,7 +308,7 @@ function collectString(node: StringNode, walk: Walk): { edit: Edit | null; withh
   }
   walk.pieces.length = mark;
   if (nested.deep) return { edit: null, withheld: true };
-  return { edit: pieceEdit(node, walk.pieces), withheld: false };
+  return { edit: pieceEdit(node, walk.pieces, field), withheld: false };
 }
 
 /** Collects every string outside a skipped message; true when some text was withheld. */

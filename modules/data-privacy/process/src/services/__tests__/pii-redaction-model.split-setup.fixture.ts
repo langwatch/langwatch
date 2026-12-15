@@ -305,6 +305,7 @@ export function setup({
       spareNamesAndPlaces?: boolean[];
       recordKey?: string;
       effectivePiiLevel?: PiiLevel;
+      fields?: (string | undefined)[];
     } = {},
   ) =>
     analysis.clearPresidio({
@@ -316,6 +317,8 @@ export function setup({
     });
   return {
     clear,
+    /** The analysis graph itself, for a span redaction service to run over. */
+    analysis,
     evaluate,
     presidio,
     presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),

@@ -13,6 +13,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
+import { modelTextOf, modelTextsOf, pieceAnswersOf } from "../rules/pii-field-pack.rules.ts";
 import { clearPlannedBatch } from "../rules/pii-line-answers.rules.ts";
 import { layoutOf } from "../rules/pii-line-layout.rules.ts";
 import { planBatch, sentCharactersOf } from "../rules/pii-line-plan.rules.ts";
@@ -80,6 +81,8 @@ type ModelClearInput = {
   /** The project's policy could not be resolved, so its level is not known (not merely unset). */
   levelUnresolved?: true | undefined;
   spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** Per text, the listed field's key it is the whole value of, under a field rule. */
+  fields?: readonly (string | undefined)[] | undefined;
   /** The record's trace and span, when it has them; its spend request id is derived from it. */
   recordKey?: string | undefined;
 };
@@ -244,6 +247,7 @@ export class PiiRedactionModelService {
       scope,
       texts: input.texts,
       layouts,
+      fields: input.fields,
     });
     const plan = planBatch({ texts: input.texts, layouts, held, splitting, keeping });
     const sentTexts = new Set(plan.pieces.map((piece) => piece.text));
@@ -257,6 +261,7 @@ export class PiiRedactionModelService {
         plan,
         answers,
         spareNamesAndPlaces: input.spareNamesAndPlaces,
+        fields: input.fields,
       });
     const record = (callDurationsMs: number[]) =>
       this.spend.record({
@@ -355,14 +360,15 @@ export class PiiRedactionModelService {
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
     const startedAt = performance.now();
+    const modelTexts = modelTextsOf({ texts: input.texts, pieces, fields: input.fields });
     const tried = await this.retry.run({
       kind: "single",
       admission,
       rules: SINGLE_CALL_RULES.redaction,
       attempt: () =>
         this.model.answersAttempt({
-          pieces,
-          textOf: (piece) => pieceTextOf({ texts: input.texts, piece }),
+          pieces: modelTexts,
+          textOf: (modelText) => modelTextOf({ texts: input.texts, modelText }),
           piiRedactionLevel: input.piiRedactionLevel,
           entities: input.entities,
           projectId,
@@ -383,7 +389,17 @@ export class PiiRedactionModelService {
         error,
       });
     }
-    return { answers: result.answers, callDurationsMs: [result.durationMs], durationMs, line };
+    const answers = pieceAnswersOf({ answers: result.answers });
+    if ("unplaceable" in answers) {
+      return this.#fellBack({
+        call: line,
+        outcome: "unplaceable",
+        durationMs,
+        detail: answers.unplaceable,
+        level: "warn",
+      });
+    }
+    return { answers, callDurationsMs: [result.durationMs], durationMs, line };
   }
 
   /**

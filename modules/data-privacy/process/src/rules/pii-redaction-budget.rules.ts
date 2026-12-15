@@ -49,6 +49,22 @@ export function storedTextOf({
   return budgeted.truncated ? head + PII_TRUNCATION_MARKER : head;
 }
 
+/** A budgeted value as the analysis reads it: a cut value is no longer its field's whole value. */
+export function analysisItemOf({
+  budgeted,
+  isNameExempt,
+  field,
+}: {
+  budgeted: BudgetedText;
+  isNameExempt: boolean;
+  field: string | undefined;
+}): { text: string; isNameExempt: boolean; field?: string } {
+  const text = budgeted.sent;
+  return budgeted.truncated || field === undefined
+    ? { text, isNameExempt }
+    : { text, isNameExempt, field };
+}
+
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }

@@ -299,3 +299,54 @@ Feature: Sending only chosen fields to the PII redaction model
     When a staff session sets 51 distinct field names
     Then it is refused with "data_privacy_config_invalid" and the rule is unchanged
     And 50 distinct names with repeats are accepted
+
+  # The model runs its whole pipeline once per text it is sent, so a span's
+  # listed values go as one text and repeated values are not sent again.
+  # ADR-207 decision 17.
+
+  @unit
+  Scenario: A span's listed values reach the model as one text in one call
+    Given a scope whose resolved Strict policy lists six fields of a JSON user turn
+    When a process redacts a span whose user turn holds those six keys
+    Then the model receives one call with one text
+    And that text holds each value on a line of its own after its key
+    And each value is stored with its typed marker in place, the JSON valid
+
+  @unit
+  Scenario: A finding across two packed values masks both
+    Given two listed values packed on adjacent lines
+    When the model's one finding starts in the first value and ends in the second
+    Then each value is masked over its own part of the finding
+    And no finding covers the key before a value
+
+  @unit
+  Scenario: A packed answer that does not place goes to Presidio
+    Given a span's listed values packed as one text
+    When the model answers with offsets that do not rebuild its own masked text
+    Then the whole batch is cleared by Presidio
+    And no value is stored unredacted
+
+  @unit
+  Scenario: A value the model would read as JSON is not packed
+    Given a listed field whose value is JSON with escapes the model would unfold
+    When a process redacts the span
+    Then that value is sent as a text of its own and the other listed values are packed
+
+  @unit
+  Scenario: A listed value answered in the last day is not sent again under the same field
+    Given a span whose listed values were all answered in the last day
+    When the next span carries the same values under the same fields
+    Then the model is not called and the values are masked as before
+    And a short value under another field is sent to the model
+
+  @unit
+  Scenario: A short listed value is never reused for the same text outside its field
+    Given the value "Jordan" answered clean under the field "country"
+    When a span carries "Jordan" under the field "first_name"
+    Then "Jordan" is sent to the model
+
+  @integration
+  Scenario: A listed value's answer is shared across processes through Redis
+    Given one process redacted a span with six listed values over Redis
+    When another process redacts a span with the same values under the same fields
+    Then the second process makes no model call and stores the same masked values

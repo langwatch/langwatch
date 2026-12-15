@@ -3,9 +3,12 @@ import type { StringNode } from "./offset-json.rules.ts";
 /** A text with the stretches the model reads marked by offset, to write its answers back. */
 export type Template = { source: string; edits: Edit[] };
 export type Edit = { start: number; end: number; slot: Slot };
-/** `piece` is a JSON string value, `raw` a stretch of prose, `nested` JSON inside a string. */
+/**
+ * `piece` is a JSON string value (`field`: the key it sits under, when read for a field rule),
+ * `raw` a stretch of prose, `nested` JSON inside a string.
+ */
 export type Slot =
-  | { kind: "piece"; index: number }
+  | { kind: "piece"; index: number; field?: string }
   | { kind: "raw"; index: number }
   | { kind: "nested"; decoded: string; template: Template };
 
@@ -60,9 +63,24 @@ export function nestedEdit(node: StringNode, template: Template): Edit {
   };
 }
 
-export function pieceEdit(node: StringNode, pieces: string[]): Edit {
+export function pieceEdit(node: StringNode, pieces: string[], field?: string): Edit {
   pieces.push(node.value);
-  return { start: node.start, end: node.end, slot: { kind: "piece", index: pieces.length - 1 } };
+  const index = pieces.length - 1;
+  const slot: Slot =
+    field === undefined ? { kind: "piece", index } : { kind: "piece", index, field };
+  return { start: node.start, end: node.end, slot };
+}
+
+/** Each piece's field, by piece index, for the pieces read under a field rule. */
+export function pieceFieldsOf(template: Template): Map<number, string> {
+  const fields = new Map<number, string>();
+  for (const { slot } of template.edits) {
+    if (slot.kind === "piece" && slot.field !== undefined) fields.set(slot.index, slot.field);
+    if (slot.kind === "nested") {
+      for (const [index, field] of pieceFieldsOf(slot.template)) fields.set(index, field);
+    }
+  }
+  return fields;
 }
 
 /** A stretch of prose as one piece, written back as the model returns it; none if blank. */

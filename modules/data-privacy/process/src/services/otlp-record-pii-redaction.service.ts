@@ -21,6 +21,7 @@ import {
 } from "../rules/pii-model-scope.rules.ts";
 import {
   budgetedTextOf,
+  analysisItemOf,
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
@@ -335,10 +336,13 @@ export class OtlpRecordPiiRedactionService {
       writes,
       tryPush({ name, value, isNameExempt, write }) {
         const scoped = scopedTextOf({ key: name, value, scope });
-        const parts = scoped.pieces.map((text) => {
+        const exempt = scoped.whole && isNameExempt;
+        const parts = scoped.pieces.map((text, index) => {
           const budgeted = budgetedTextOf({ text, used: used.characters, budget });
           used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
-          return { budgeted, stored: storedTextOf({ budgeted, cleared: null }) };
+          const field = scoped.fields[index];
+          const item = analysisItemOf({ budgeted, isNameExempt: exempt, field });
+          return { budgeted, item, stored: storedTextOf({ budgeted, cleared: null }) };
         });
         const store = () => {
           const stored = scoped.rebuild(parts.map((part) => part.stored));
@@ -348,7 +352,7 @@ export class OtlpRecordPiiRedactionService {
         for (const part of parts) {
           if (part.budgeted.sent.length === 0) continue;
           pending++;
-          items.push({ text: part.budgeted.sent, isNameExempt: scoped.whole && isNameExempt });
+          items.push(part.item);
           writes.push((cleared) => {
             part.stored = storedTextOf({ budgeted: part.budgeted, cleared });
             pending--;

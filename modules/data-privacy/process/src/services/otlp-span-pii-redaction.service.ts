@@ -31,6 +31,7 @@ import {
 import {
   type BudgetedText,
   budgetedTextOf,
+  analysisItemOf,
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
@@ -272,16 +273,19 @@ export class OtlpSpanPiiRedactionService {
 
     const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
     const sent = entries.flatMap((entry) =>
-      entry.budgeted
-        .filter((budgeted) => budgeted.sent.length > 0)
-        .map((budgeted) => ({ budgeted, isNameExempt: entry.isNameExempt })),
+      entry.budgeted.flatMap((budgeted, index) => {
+        if (budgeted.sent.length === 0) return [];
+        const { isNameExempt } = entry;
+        const field = entry.scoped.fields[index];
+        return [{ budgeted, item: analysisItemOf({ budgeted, isNameExempt, field }) }];
+      }),
     );
 
     const results =
       sent.length === 0
         ? []
         : await this.policy.clearBatch(
-            sent.map((item) => ({ text: item.budgeted.sent, isNameExempt: item.isNameExempt })),
+            sent.map(({ item }) => item),
             { ...options, recordKey: `${span.traceId}:${span.spanId}` },
           );
     const cleared = new Map(sent.map((item, i) => [item.budgeted, results[i] ?? null]));

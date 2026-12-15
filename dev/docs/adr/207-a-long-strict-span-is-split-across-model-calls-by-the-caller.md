@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v15: a cut inside a whitespace-free run repeats 500 characters; the line answers' masking change pending human review)
+**Status:** Accepted (v16: a field rule's values go as one text and are kept per field; the line answers' masking change pending human review)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -322,6 +322,29 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       masked, as Presidio would not mask it either.
       Rejected: per-process holding of whole texts (decision 14: misses a prompt at a new offset and
       every other process); per-piece keys for redaction (a piece's cut moves with the text before it).
+17. **A field rule's values go as one text, and are kept per field (v16).** Under a field rule
+    (`pii.fields`) a span sends a few short values, about 74 characters a call in production. The
+    model runs its whole pipeline (two GLiNER label passes and the Tracer) once per text, so cost
+    followed texts, not characters, and no value under 40 characters was ever kept, so every span
+    called the model.
+    - **Packing.** In a single call, every listed field's value is sent as a line `key: value` of
+      one text, first fit up to 4,000 characters; the key gives the model the context a bare value
+      lacks. A value the model would reshape (escaped JSON it unfolds, edge spaces), or a pack that
+      would read as JSON, goes alone as before. The packed answer must rebuild the model's own
+      masked text exactly, or the batch goes to Presidio (`unplaceable`). Each value's findings are
+      the packed findings cut to it: one that runs across two values masks both, a key is never
+      masked. Split calls are not packed.
+    - **Kept per field.** A field value's every line, short ones included, is kept for a day under
+      the scope plus the field's key (`{ field }` added to the HMAC settings). A value is reused only
+      under the same key: "Jordan" answered clean under `country` is sent again under
+      `first_name`. Other texts keep decision 16 unchanged.
+    - Billing is unchanged: the span is priced on its values' characters, never the keys.
+    - Measured with the fake model on 1,000 spans of six listed keys (about 235-character user
+      turns): 1,000 calls and 6,000 model texts before; 1,000 calls and 1,000 texts after; with the
+      same 40 transactions repeating, 40 calls and 40 texts after.
+    - Rejected: joining spans of a trace across jobs (a job redacts its spans one after another, so
+      a wait would only add latency); keeping short values without their field (a bare name or
+      place is too open to context, decision 16).
 
 ## The span deadline
 
@@ -490,6 +513,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
 | a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
+| a packed value is no less masked | each value of a packed text gets every finding of the packed answer that touches it; an answer that does not rebuild the model's masked text goes to Presidio | decision 17; pack rules and span unit tests |
 
 ## Assumptions
 
@@ -511,6 +535,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | split on for one organisation                | yes                                    | small (one organisation)                | the existing per-organisation flag (`feature-flag.ts:55`, new key `release_pii_redaction_model_split_enabled`, off by default); no env var, column or allowlist                                                                                                                                                                                                                                                                   |
 | held texts (decision 14)                     | yes                                    | large (every Strict org on the model)   | unit tests: size ranges on the whole span before holding (8,001 held with split off goes to Presidio, priced for nobody), every long text of a split span sent whole and held (v12), scope keys, ten minutes and 256 entries; human review of the PR                                                                                                                                                                              |
 | line answers (decision 16)                   | no: a missed mask stores customer text | large (every Strict org on the model)   | human review of the PR; unit tests of layout, plan, markers, skipped tokens, held-line names, Redis down and slow, failed spans; Redis integration test of the day TTL                                                                                                                                                                                                                                                            |
+| field packing and keeping (decision 17)      | no: a missed mask stores customer text | the organisations with a field rule     | human review of the PR; unit tests of packing, cut findings, refused answers, keys per field; Redis integration test across two processes                                                                                                                                                                                                                                                                                         |
 | G1 one channel, no new setting               | yes                                    | small                                   | review: `PII_REDACTION_MODEL_ENDPOINT` is read once; no second channel; split calls use `detect(request, { context })`                                                                                                                                                                                                                                                                                                            |
 | G2 context rules in one table                | yes                                    | small                                   | typecheck: `MODEL_CALL_RULES` is a `Record<ModelCallContext, ModelCallRules>`; grep: no `context === "split"` outside it                                                                                                                                                                                                                                                                                                          |
 | G3 "can split" is the channel's              | yes                                    | small                                   | typecheck: only `SplittingPresidioChannel` (the Lambda channel) accepts `split`; a split call on the HTTP channel fails to compile                                                                                                                                                                                                                                                                                                |
@@ -665,6 +690,11 @@ through the outage and 5 minutes after it, 8 seeds each:
   and base64, long hex and random tokens are skipped. In the fixture of
   `pii-line-answers.reuse.unit.test.ts` (a 150-line prompt, 25,139 characters a span) the second
   span sends 157 characters instead of the whole span. The masking change needs human review.
+
+- v16, 2026-12-15: with a field rule on, the organisation it was made for made 73,000 model calls
+  on 15 Dec of about 74 characters each (3.8 texts a call), at about the compute it cost before
+  the rule, and no span was held since the rule: its values are under 40 characters.
+  Decision 17 packs a span's listed values into one model text and keeps short values per field.
 
 - v15, 2026-12-14: a load test planted a 262-character whitespace-free address (a long token,
   as in base64 or minified JSON) across a cut. With no whitespace near the cut the cut is hard,
