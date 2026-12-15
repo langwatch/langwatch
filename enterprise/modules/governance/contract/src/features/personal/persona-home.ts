@@ -151,11 +151,7 @@ export class PersonaHomeResolverService {
     } catch {
       return {
         persona: "project_only",
-        destination: input.firstProjectSlug
-          ? `/${input.firstProjectSlug}`
-          : input.hasCodingAgentSeat
-            ? CODING_AGENTS_PATH
-            : "/onboarding/welcome",
+        destination: fallbackDestination(input),
         isOverride: false,
         governanceUiEnabled: input.hasGovernanceUi ?? false,
         intentPinned: false,
@@ -221,4 +217,14 @@ export class PersonaHomeResolverService {
         return projectHome;
     }
   }
+}
+
+/** Where a resolve that threw sends the person: their project, coding agents, or onboarding. */
+function fallbackDestination(input: {
+  firstProjectSlug: string | null;
+  hasCodingAgentSeat?: boolean;
+}): string {
+  if (input.firstProjectSlug) return `/${input.firstProjectSlug}`;
+  if (input.hasCodingAgentSeat) return CODING_AGENTS_PATH;
+  return "/onboarding/welcome";
 }

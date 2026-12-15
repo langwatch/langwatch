@@ -6,7 +6,7 @@
  * @see enterprise/modules/scim/specs/scim.feature
  */
 import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
-import { permissionsConferred } from "@langwatch/authz-contract";
+import { BRAIDS_MANAGE_PERMISSION, permissionsConferred } from "@langwatch/authz-contract";
 import { ScimTokenNotFoundError } from "@langwatch/enterprise-scim-contract";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
@@ -166,13 +166,11 @@ describe("given the SCIM tokens management family", () => {
         organizationId: "org_acme",
         caller: { type: "apiKey", id: "key_ana" },
         scope: { type: "organization", id: "org_acme" },
-        permissions: [
-          ...permissionsConferred({
-            role: "ADMIN",
-            scopeType: "ORGANIZATION",
-            customPermissions: [],
-          }),
-        ],
+        permissions: permissionsConferred({
+          role: "ADMIN",
+          scopeType: "ORGANIZATION",
+          customPermissions: [],
+        }).filter((permission) => permission !== BRAIDS_MANAGE_PERMISSION),
       });
       expect(api.scim.generateToken).not.toHaveBeenCalled();
     });

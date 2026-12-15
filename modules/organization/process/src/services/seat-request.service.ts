@@ -74,8 +74,8 @@ export interface SeatRequestPeers {
     organizationId: string;
   }): Promise<{ pricingModel: "TIERED" | "SEAT_EVENT" | null; currency: "USD" | "EUR" }>;
   organizationName(input: { organizationId: string }): Promise<string>;
-  /** The organization's own support contact setting, as written; null when unset. */
-  supportContact(input: { organizationId: string }): Promise<string | null>;
+  /** The organization's own support contact setting, as written; empty when unset. */
+  findSupportContacts(input: { organizationId: string }): Promise<readonly string[]>;
   /** Authz's Billing role holders on enabled memberships. */
   billingMembers(input: { organizationId: string }): Promise<readonly { userId: string }[]>;
   /** Whether the address holds an unexpired invitation to the organization. */
@@ -398,12 +398,12 @@ export class SeatRequestService {
   }: {
     organizationId: string;
   }): Promise<TeamAccessContacts> {
-    const [supportContact, contacts] = await Promise.all([
-      this.dependencies.peers.supportContact({ organizationId }),
+    const [supportContacts, contacts] = await Promise.all([
+      this.dependencies.peers.findSupportContacts({ organizationId }),
       this.contacts.contacts({ organizationId }),
     ]);
     return {
-      supportContact,
+      supportContact: supportContacts[0] ?? null,
       administrators: contacts.flatMap((contact) => {
         const name = contact.name ?? contact.email;
         return name ? [{ name, email: contact.email }] : [];

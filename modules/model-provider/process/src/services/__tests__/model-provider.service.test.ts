@@ -371,7 +371,6 @@ const project = projectWithTeamSchema.parse({
   s3AccessKeyId: null,
   s3SecretAccessKey: null,
   s3Bucket: null,
-  directorySeat: "FULL" as const,
   archivedAt: null,
   isPersonal: false,
   ownerUserId: null,

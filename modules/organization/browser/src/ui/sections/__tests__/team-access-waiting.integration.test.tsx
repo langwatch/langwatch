@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
- * A member of an organization who sits on none of its teams has nothing to open yet: whom to ask,
- * and Request access, answered by a toast.
- * Spec: specs/identity/identifier-model.feature, modules/organization/specs/team-access-waiting.feature
+ * A member of an organization who sits on none of its teams has nothing to open yet: whom to
+ * ask, and Request access, answered by a toast.
+ * @see modules/organization/specs/team-access-waiting.feature
  */
 import type { TeamAccessRequestOutcome } from "@langwatch/organization-contract";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";

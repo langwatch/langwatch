@@ -63,6 +63,15 @@ vi.mock("../../../behavior/use-docs-playground-policy.ts", () => ({
   }),
 }));
 
+vi.mock("../../../behavior/use-directory-seat.ts", () => ({
+  useDirectorySeat: () => ({
+    show: true,
+    directorySeat: "FULL",
+    saving: false,
+    save: vi.fn(),
+  }),
+}));
+
 afterEach(cleanup);
 
 function DeclaredCard({ organizationId, canReadMembership }: AuthenticationOverviewCardProps) {

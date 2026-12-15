@@ -909,8 +909,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
           dependencies.entitlement.getActivePlan({ organizationId }),
         pricing: (input) => organizations.getPricing(input),
         organizationName,
-        supportContact: async (input) =>
-          (await organizations.getSettings(input)).supportContact ?? null,
+        findSupportContacts: async (input) => {
+          const { supportContact } = await organizations.getSettings(input);
+          return supportContact ? [supportContact] : [];
+        },
         billingMembers: (input) => dependencies.permissions.listBillingMembers(input),
         hasOpenInvite: (input) => setup.repositories.invite.hasOpenInviteForEmail(input),
         inviteMember: async ({ organizationId, email, invitedBy }) => {
