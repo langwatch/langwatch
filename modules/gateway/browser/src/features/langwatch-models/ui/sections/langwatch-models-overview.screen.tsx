@@ -46,9 +46,8 @@ function allowanceFigureOf({
 
 /** The Models overview: what is spent, the four hosted models, and the first call. */
 export default function LangWatchModelsOverviewScreen() {
-  const usage = useLangWatchModelsUsage({
-    window: usageWindowOf({ range: "mtd", nowMs: nowEpochMs() }),
-  });
+  const window = usageWindowOf({ range: "mtd", nowMs: nowEpochMs() });
+  const usage = useLangWatchModelsUsage({ window });
   const allowance = useFreeAllowance();
   const availability = useModelsApiAvailability();
 
@@ -82,7 +81,7 @@ export default function LangWatchModelsOverviewScreen() {
                 data-testid="hosted-models"
               >
                 {LANGWATCH_HOSTED_MODELS.map((model) => (
-                  <HostedModelCard key={model.id} model={model} />
+                  <HostedModelCard key={model.id} model={model} today={window.toDay} />
                 ))}
               </Grid>
             </Box>

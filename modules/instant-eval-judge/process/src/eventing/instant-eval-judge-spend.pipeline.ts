@@ -7,9 +7,9 @@ import {
   type StaticPipelineDefinition,
 } from "@langwatch/eventing";
 /**
- * The judge's own priced facts, one per judge call, on the organization's aggregate (ADR-174
- * decision 13). Its subscriber writes one spend row per request id and never rewrites one, so a
- * repeated fact adds nothing. Spec: modules/instant-eval/specs/instant-eval-judge-model.feature
+ * The judge's priced facts on the organization's aggregate (ADR-174 decisions 8, 13): one spend row
+ * per request id, never rewritten, then the hold the fact names is released.
+ * Spec: modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import {
   INSTANT_EVAL_JUDGE_SPEND_AGGREGATE_TYPE,
@@ -47,12 +47,13 @@ export function buildInstantEvalJudgeSpendPipeline({
     .withEventSubscriber("instantEvalJudgeSpendRow", {
       events: [INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE],
       handler: async (event) => {
-        const { organizationId, requestId, priceNanoUsd, occurredAt } = event.data;
+        const { organizationId, requestId, priceNanoUsd, occurredAt, holdId } = event.data;
         await facts.recordSpend({
           organizationId,
           requestId,
           spendNanoUsd: BigInt(priceNanoUsd),
           occurredAtMs: occurredAt,
+          holdId,
         });
       },
     })

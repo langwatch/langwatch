@@ -4,11 +4,18 @@ import { InlineCode } from "@langwatch/design-system/inline-code";
 import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import type { LangWatchHostedModel } from "@langwatch/model-provider-contract";
 
-import { hostedModelPriceText } from "../../model/hosted-model-price.ts";
 import { HostedModelIcon } from "./hosted-model-icon.tsx";
+import { HostedModelPrice } from "./hosted-model-price.tsx";
 
 /** One hosted model: what it is, what it costs and, where the API reaches it, its id to copy. */
-export function HostedModelCard({ model }: { model: LangWatchHostedModel }) {
+export function HostedModelCard({
+  model,
+  today,
+}: {
+  model: LangWatchHostedModel;
+  /** The UTC day, which decides whether a price listed ahead has started. */
+  today: string;
+}) {
   return (
     <Card
       variant="panel"
@@ -32,9 +39,9 @@ export function HostedModelCard({ model }: { model: LangWatchHostedModel }) {
             />
           )}
         </HStack>
-        <Text fontSize="sm">{hostedModelPriceText({ model })}</Text>
+        <HostedModelPrice price={model.listedPrice} today={today} />
         {!model.offeredOnGateway && (
-          <Text fontSize="sm" color="fg.muted">
+          <Text fontSize="xs" color="fg.muted">
             Used inside LangWatch. Not available through the API.
           </Text>
         )}

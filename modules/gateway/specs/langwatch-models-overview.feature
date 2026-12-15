@@ -18,9 +18,29 @@ Feature: LangWatch Models overview
     @unit
     Scenario: A price that is an average says it is an average
       Given an administrator opens the Models overview
-      Then the Evals and Judge cards say "average" and give an input and an output price per million tokens
-      And the Instant card gives an exact input price and says output is free
-      And the PII card gives its price per million characters
+      Then the Evals and Judge cards say their prices are averages
+      And the Instant and PII cards do not
+
+    @unit
+    Scenario: A price says what it is per and whether output is included
+      Given a listed price
+      When its card is shown
+      Then it says per million input tokens, or per million characters for the PII model
+      And it says output is included where the list has no output price, and gives the price where it has one
+
+    @unit
+    Scenario: A price by input size shows each size's price
+      Given a model listed with one price for short calls and another for long ones
+      When its card is shown
+      Then each price is shown with the input sizes it covers
+      And the prices and sizes are the ones in the hosted model list
+
+    @unit
+    Scenario: A price not charged yet says when it starts
+      Given a listed price that names a later day it is charged from
+      When its card is shown before that day
+      Then the price names the day it starts and says such a call costs less until then
+      And from that day on the card names no start day
 
     @unit
     Scenario: Judge has no API affordance

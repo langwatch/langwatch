@@ -12,7 +12,7 @@ The AI Gateway: virtual keys, gateway debits and the gateway's internal door, pl
 | Subjects       | gateway, gateway-debit, virtual-key                                                                      |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                 |
 | Api token      | `GatewayApi` = `moduleApi<GatewayApi>()("gateway")`, `contract/src/gateway.api.ts:1223` (113 operations) |
-| Other token    | `GatewayInternalDoorApi`, `process/src/transport/gateway-internal.rest.ts:113`                           |
+| Other token    | `GatewayInternalDoorApi`, `process/src/transport/gateway-internal.rest.ts:124`                           |
 | Other token    | `GatewaySpendApi`, `process/src/transport/gateway-spend.rest.ts:52`                                      |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                               |
 

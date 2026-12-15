@@ -14,6 +14,7 @@ import {
   type InstantEvalJudgeLedgerSpendCopy,
   type InstantEvalJudgeServerConfig,
   type InstantEvalJudgeSpendRecord,
+  type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
   type InstantEvalPricing,
   type InstantEvalScenarioJudgeAnswer,
@@ -234,6 +235,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   copyLedgerSpend(input: InstantEvalJudgeLedgerSpend): Promise<InstantEvalJudgeLedgerSpendCopy> {
     return this.#facts.copyLedgerSpend(input);
+  }
+
+  getSpendTotal(input: { organizationId: string }): Promise<InstantEvalJudgeSpendTotal> {
+    return this.#facts.getSpendTotalNanoUsd(input);
   }
 
   factsPipeline(): InstantEvalJudgeFactsPipeline {
