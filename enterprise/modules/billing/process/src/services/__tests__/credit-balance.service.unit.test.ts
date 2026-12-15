@@ -270,8 +270,8 @@ describe("CreditBalanceService", () => {
   });
 
   describe("given a purchase every month for 13 months and Strict spend every day", () => {
-    /** @scenario "A year of monthly purchases reads one sum per stretch, not every row" */
-    it("answers at most one sum per stretch, and the same amounts as allocation over every row", async () => {
+    /** @scenario "A year of monthly purchases reads one sum per stretch and day, not every row" */
+    it("answers at most one sum per stretch and day, and the same amounts as allocation over every row", async () => {
       const startMs = Date.UTC(2025, 0, 3);
       const nowMs = Date.UTC(2026, 1, 10);
       const world = creditsWorld({ nowMs, lookup: USAGE_BILLED });
@@ -324,7 +324,9 @@ describe("CreditBalanceService", () => {
         });
       }
       const stretches = 5 * purchases.length + 3;
-      expect(Math.max(...world.answeredSizes)).toBeLessThanOrEqual(stretches);
+      const days = Math.ceil((nowMs - startMs) / DAY_MS);
+      expect(Math.max(...world.answeredSizes)).toBeLessThanOrEqual(stretches + days);
+      expect(Math.max(...world.answeredSizes)).toBeLessThan(allRows.length);
     });
   });
 

@@ -50,7 +50,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       stripePaymentIntentId: `pi_${suffix}`,
       stripeInvoiceId: `in_${suffix}`,
       purchasedByUserId: "user_owner",
-      paysStrict: true,
       purchasedAt: at("2026-03-01T10:05:00Z"),
       expiresAt: at("2027-03-01T10:05:00Z"),
     };
@@ -65,7 +64,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       ...paid,
       stripeCheckoutSessionId: `cs_${suffix}_early`,
       stripePaymentIntentId: `pi_${suffix}_early`,
-      paysStrict: false,
       purchasedAt: at("2026-01-01T00:00:00Z"),
     });
 
@@ -86,7 +84,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       `cs_${suffix}_early`,
       `cs_${suffix}`,
     ]);
-    expect(listed.map((each) => each.paysStrict)).toEqual([false, true]);
     expect(listed[1]).toMatchObject({
       amountUsdCents: 2500,
       chargedAmountMinor: 2125,
@@ -108,7 +105,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       stripePaymentIntentId: `pi_${suffix}_refunded_first`,
       stripeInvoiceId: null,
       purchasedByUserId: null,
-      paysStrict: true,
       purchasedAt: recordedAt,
       expiresAt: at("2027-06-01T00:00:00Z"),
       standing: {
@@ -140,7 +136,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       stripePaymentIntentId: intent,
       stripeInvoiceId: null,
       purchasedByUserId: null,
-      paysStrict: true,
       purchasedAt: recordedAt,
       expiresAt: at("2027-07-01T00:00:00Z"),
       standing: { state: "kept", disputedAt: recordedAt, keptAt: recordedAt, refundedAt: null },
@@ -169,7 +164,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
       stripePaymentIntentId: intent,
       stripeInvoiceId: null,
       purchasedByUserId: null,
-      paysStrict: true,
       purchasedAt: at("2026-04-01T00:00:00Z"),
       expiresAt: at("2027-04-01T00:00:00Z"),
     });
@@ -206,7 +200,6 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
         stripePaymentIntentId: intent,
         stripeInvoiceId: null,
         purchasedByUserId: null,
-        paysStrict: true,
         purchasedAt: at("2026-05-01T00:00:00Z"),
         expiresAt: at("2027-05-01T00:00:00Z"),
       });

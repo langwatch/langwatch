@@ -66,12 +66,6 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       Then the box says credits pay for Strict PII checks, then for LangWatch models API calls, then for both
       And it never promises a use whose release flag is off
 
-    @integration
-    Scenario: A purchase that never pays for Strict checks says so
-      Given credits bought while only release_model_credits was on
-      When an admin opens Plan & billing with release_strict_credits on too
-      Then that purchase's row says it pays for LangWatch models API calls only
-
   Rule: The Add credits dialog charges in the page's currency
 
     @integration

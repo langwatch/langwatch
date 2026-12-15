@@ -8282,8 +8282,6 @@ model CreditPurchase {
   stripePaymentIntentId   String?
   stripeInvoiceId         String?
   purchasedByUserId       String?
-  /// Whether Strict checks may draw it: release_strict_credits was on at checkout (ADR-252).
-  paysStrict              Boolean   @default(true)
   /// When our webhook recorded the paid checkout, never Stripe's event time.
   purchasedAt             DateTime
   /// purchasedAt plus 12 calendar months.

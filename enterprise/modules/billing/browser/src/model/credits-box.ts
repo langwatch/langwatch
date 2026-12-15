@@ -182,17 +182,7 @@ export type CreditPurchaseRow = {
   chip: { label: string; tone: "neutral" | "bad" } | null;
 };
 
-/** Said on a purchase Strict checks never draw: bought while only release_model_credits was on. */
-export const CREDITS_MODELS_ONLY = "Pays for LangWatch models API calls only";
-
-/** One purchase's row; a live one that never pays for Strict checks says so (ADR-252 v3). */
 export function creditPurchaseRow(purchase: CreditPurchaseView): CreditPurchaseRow {
-  const row = rowByStatus(purchase);
-  if (purchase.paysStrict || row.struck) return row;
-  return { ...row, detail: `${row.detail}. ${CREDITS_MODELS_ONLY}` };
-}
-
-function rowByStatus(purchase: CreditPurchaseView): CreditPurchaseRow {
   const bought = `Bought ${PURCHASE_DATE.format(purchase.purchasedAt)}`;
   const expires = PURCHASE_DATE.format(purchase.expiresAt);
   const left = `${formatCreditUsd(purchase.remainingUsd)} of ${formatCreditUsd(purchase.amountUsd)} left`;

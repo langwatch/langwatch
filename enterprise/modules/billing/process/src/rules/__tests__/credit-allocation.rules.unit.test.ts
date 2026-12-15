@@ -35,7 +35,6 @@ function purchase(
     disputedAtMs: null,
     keptAtMs: null,
     refundedAtMs: null,
-    paysStrict: true,
     ...overrides,
   };
 }
@@ -65,22 +64,46 @@ describe("allocateCreditsByStretch", () => {
     it("splits the same $10 between the two types either way", () => {
       const whole = allocateCreditsByStretch({
         purchases,
-        rows: [model("m", day(2), 6 * DOLLAR), strict("s", day(20), 6 * DOLLAR)],
+        rows: [
+          model("m-2", day(2), DOLLAR),
+          strict("s", day(20), 6 * DOLLAR),
+          model("m-21", day(21), 5 * DOLLAR),
+        ],
       });
       const cut = allocateCreditsByStretch({
         purchases,
         rows: [
-          model("m-before", day(2), DOLLAR),
-          model("m-after", day(21), 5 * DOLLAR),
+          model("m-2", day(2), DOLLAR),
           strict("s", day(20), 6 * DOLLAR),
+          model("m-21-before", day(21), 2 * DOLLAR),
+          model("m-21-after", day(21) + 6 * 3_600_000, 3 * DOLLAR),
         ],
       });
 
-      expect(paid(whole.perRow)).toEqual({ m: 6 * DOLLAR, s: 4 * DOLLAR });
+      expect(paid(whole.perRow)).toEqual({ "m-2": DOLLAR, s: 6 * DOLLAR, "m-21": 3 * DOLLAR });
       expect(paid(cut.perRow)).toEqual({
-        "m-before": DOLLAR,
-        "m-after": 5 * DOLLAR,
-        s: 4 * DOLLAR,
+        "m-2": DOLLAR,
+        s: 6 * DOLLAR,
+        "m-21-before": 2 * DOLLAR,
+        "m-21-after": DOLLAR,
+      });
+    });
+
+    /** @scenario "Strict checks and model calls are paid in the order they happened" */
+    it("pays a Strict day before a later day of model calls, across both meters", () => {
+      const allocated = allocateCreditsByStretch({
+        purchases,
+        rows: [
+          model("m-3", day(3), DOLLAR),
+          strict("s-4", day(4), 6 * DOLLAR),
+          model("m-10", day(10), 15 * DOLLAR),
+        ],
+      });
+
+      expect(paid(allocated.perRow)).toEqual({
+        "m-3": DOLLAR,
+        "s-4": 6 * DOLLAR,
+        "m-10": 3 * DOLLAR,
       });
     });
   });

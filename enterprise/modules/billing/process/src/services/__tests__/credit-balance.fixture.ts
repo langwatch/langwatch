@@ -108,18 +108,7 @@ export function creditsWorld({
     answeredSizes,
     ledger,
     /** Records a paid purchase at our clock `atMs`, expiring 12 calendar months later. */
-    async buy({
-      usd,
-      atMs,
-      intent,
-      paysStrict = true,
-    }: {
-      usd: number;
-      atMs: number;
-      intent?: string;
-      /** Whether release_strict_credits was on at checkout (ADR-252 v3). */
-      paysStrict?: boolean;
-    }) {
+    async buy({ usd, atMs, intent }: { usd: number; atMs: number; intent?: string }) {
       const purchasedAt = instantOf(atMs);
       const { purchase } = await purchases.recordPaid({
         organizationId: ORG,
@@ -130,7 +119,6 @@ export function creditsWorld({
         stripePaymentIntentId: intent ?? `pi_${atMs}_${usd}`,
         stripeInvoiceId: null,
         purchasedByUserId: null,
-        paysStrict,
         purchasedAt,
         expiresAt: purchasedAt
           .toZonedDateTimeISO("UTC")

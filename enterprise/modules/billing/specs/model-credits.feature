@@ -102,28 +102,21 @@ Feature: Prepaid credits pay for calls to LangWatch models
       Then it is $8
 
     @unit
-    Scenario: Credits bought with only release_model_credits on never pay for Strict checks
+    Scenario: Any credit bought pays for Strict checks and model calls alike
       Given an organisation that accepted the Strict price long ago
       And it bought $5 of credits while only release_model_credits was on
       And Strict checks priced at $1 were recorded after the purchase
       When the balance is read
-      Then it is $5, and the Strict meter bills the $1 as before
-      And Strict routing reads no credits to pay with
+      Then it is $4 for Strict routing, for model calls and on the Credits box alike
 
     @unit
-    Scenario: Credits bought with release_strict_credits on pay for Strict checks
-      Given an organisation that accepted the Strict price
-      And it bought $5 of credits while release_strict_credits was on
-      And Strict checks priced at $1 were recorded after the purchase
-      When the balance is read
-      Then it is $4
-
-    @unit
-    Scenario: A checkout says whether its credits may pay for Strict checks
-      Given release_strict_credits is on or off for an organisation buying credits
-      When the paid checkout is recorded
-      Then the purchase pays for Strict checks only when release_strict_credits was on at checkout
-      And a checkout opened before this release, which never says, pays for Strict as it was sold
+    Scenario: Strict checks and model calls are paid in the order they happened
+      Given an organisation that bought $10 of credits on January 1st and $10 on January 2nd
+      And model calls priced at $1 on January 3rd and Strict checks priced at $9 on January 4th
+      And credits paid all $9 of the Strict checks on January 5th
+      When model calls priced at $15 on January 10th are reported in January
+      Then credits still pay all $9 of the Strict checks
+      And they pay $11 of the $16 of model calls
 
   Rule: The monthly bill charges only what credits did not pay
 

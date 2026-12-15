@@ -100,7 +100,6 @@ export function recentPurchase(): CreditPurchaseView {
     remainingUsd: 25,
     status: "active",
     checkoutSessionId: "cs_new",
-    paysStrict: true,
   };
 }
 

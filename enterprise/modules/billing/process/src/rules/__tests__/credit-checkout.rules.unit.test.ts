@@ -32,7 +32,6 @@ describe("creditCheckoutMetadataOf and creditCheckoutOf", () => {
       chargedCurrency: "EUR",
       returnTo: "data_privacy",
       purchasedByUserId: "user_ana",
-      paysStrict: false,
     });
 
     expect(creditCheckoutOf(metadata)).toEqual({
@@ -45,27 +44,7 @@ describe("creditCheckoutMetadataOf and creditCheckoutOf", () => {
         chargedCurrency: "EUR",
         returnTo: "data_privacy",
         purchasedByUserId: "user_ana",
-        paysStrict: false,
       },
-    });
-  });
-
-  /** @scenario "A checkout says whether its credits may pay for Strict checks" */
-  it("reads a checkout opened before paysStrict was written as paying for Strict", () => {
-    const metadata = creditCheckoutMetadataOf({
-      organizationId: "org_acme",
-      amountUsdCents: 1000,
-      chargedAmountMinor: 1000,
-      chargedCurrency: "USD",
-      returnTo: "billing",
-      paysStrict: true,
-    });
-    const { paysStrict: _written, ...earlier } = metadata;
-
-    expect(metadata.paysStrict).toBe("true");
-    expect(creditCheckoutOf(earlier)).toMatchObject({ checkout: { paysStrict: true } });
-    expect(creditCheckoutOf({ ...earlier, paysStrict: "false" })).toMatchObject({
-      checkout: { paysStrict: false },
     });
   });
 
@@ -81,7 +60,6 @@ describe("creditCheckoutMetadataOf and creditCheckoutOf", () => {
       chargedAmountMinor: 1000,
       chargedCurrency: "USD",
       returnTo: "billing",
-      paysStrict: true,
     });
 
     expect(creditCheckoutOf({ ...metadata, amountUsdCents: "10.5" })).toEqual({ kind: "other" });

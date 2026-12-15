@@ -40,7 +40,6 @@ import {
   creditSpendInWindow,
   type CreditSpendRow,
   isCreditUsableAt,
-  utcMonthStartsMs,
 } from "../rules/credit-allocation.rules.ts";
 import { creditPayerOf } from "../rules/credit-payer.rules.ts";
 import {
@@ -111,7 +110,7 @@ export class CreditBalanceService {
    * (decision 8). It throws only when the organization lookup itself fails.
    */
   async getCreditPayer({ organizationId }: { organizationId: string }): Promise<CreditPayerRead> {
-    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId, strictOnly: true }).catch(
+    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId }).catch(
       (error: unknown) => {
         logger.error({ organizationId, error }, "could not read the credit balance");
         return null;
@@ -270,24 +269,19 @@ export class CreditBalanceService {
     };
   }
 
-  /**
-   * The balance now; zero without a purchase that is still alive, reading no row then.
-   * `strictOnly` counts only purchases Strict checks may draw (ADR-252 v3).
-   */
+  /** The balance now; zero without a purchase that is still alive, reading no row then. */
   async #balanceNanoUsd({
     organizationId,
     records: read,
-    strictOnly = false,
   }: {
     organizationId: string;
     records?: readonly CreditPurchaseRecord[];
-    strictOnly?: boolean;
   }): Promise<number> {
     const nowMs = this.now().epochMilliseconds;
     const records = read ?? (await this.peers.findPurchases({ organizationId }));
     const ledger = await this.#ledger({ organizationId, records, fromMs: nowMs, toMs: Infinity });
     if (ledger === "no_credits") return 0;
-    return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs, strictOnly });
+    return creditBalanceNanoUsdAt({ ...ledger, atMs: nowMs });
   }
 
   /**
@@ -342,10 +336,6 @@ export class CreditBalanceService {
     if (start.outcome === "none") return "no_credits";
     // The window's own rows are read too: its billable total counts spend from before a purchase.
     const readFromMs = Math.min(start.fromMs, fromMs);
-    const monthStartsMs = utcMonthStartsMs({
-      fromMs: readFromMs,
-      toMs: Math.min(toMs, this.now().epochMilliseconds),
-    });
     const rows = await this.#billableRows({
       organizationId,
       fromMs: readFromMs,
@@ -354,7 +344,7 @@ export class CreditBalanceService {
         purchases,
         fromMs,
         toMs,
-        splitsMs: [...splitsMs, ...monthStartsMs],
+        splitsMs,
       }),
     });
     return { ...allocateCreditsByStretch({ purchases, rows }), purchases, rows };
@@ -363,7 +353,7 @@ export class CreditBalanceService {
   /**
    * The one billable-spend read (ADR-250 decision 3, ADR-252 decision 1): priced, confirmed
    * `pii_redaction` spend from the later of `fromMs` and the acceptance (none without one), and
-   * `langwatch_models` spend from `fromMs`, each one sum per stretch between `edgesMs`.
+   * `langwatch_models` spend from `fromMs`, each one sum per stretch between `edgesMs` and UTC day.
    */
   async #billableRows({
     organizationId,
@@ -392,7 +382,7 @@ export class CreditBalanceService {
       });
       const prefix = requestType === PII_REDACTION_REQUEST_TYPE ? "" : "models-";
       return sums.map(({ stretch, firstOccurredAtMs, costNanoUsd }) => ({
-        requestId: `${prefix}stretch-${stretch}`,
+        requestId: `${prefix}stretch-${stretch}@${firstOccurredAtMs}`,
         occurredAtMs: firstOccurredAtMs,
         costNanoUsd,
         requestType,

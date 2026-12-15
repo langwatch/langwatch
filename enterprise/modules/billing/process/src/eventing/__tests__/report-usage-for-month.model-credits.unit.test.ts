@@ -189,8 +189,8 @@ describe("the monthly report with meters whose windows start apart", () => {
 
       await january.report();
 
-      expect(january.sentTo(INSTANT_EVAL_USD_EVENT_NAME)).toBe(0);
-      expect(january.sentTo(PII_REDACTION_USD_EVENT_NAME)).toBe(2);
+      expect(january.sentTo(INSTANT_EVAL_USD_EVENT_NAME)).toBe(2);
+      expect(january.sentTo(PII_REDACTION_USD_EVENT_NAME)).toBe(0);
     });
   });
 });

@@ -28,8 +28,6 @@ export const CREDIT_LINE_NAME = "LangWatch credits";
 export type CreditAvailability = Readonly<{
   isSaas: boolean;
   isReleased(input: { organizationId: string }): Promise<boolean>;
-  /** release_strict_credits is on: the credits bought now pay for Strict checks (ADR-252 v3). */
-  paysStrict(input: { organizationId: string }): Promise<boolean>;
 }>;
 
 type CreditCheckoutOptions = Readonly<{
@@ -90,7 +88,6 @@ export class CreditCheckoutService {
       amountUsd: amountUsdCents / 100,
       currency: chargedCurrency,
     });
-    const paysStrict = await this.options.availability.paysStrict({ organizationId });
     const session = await payments.createPaymentCheckoutSession({
       customerId,
       currency: chargedCurrency.toLowerCase(),
@@ -102,7 +99,6 @@ export class CreditCheckoutService {
         chargedCurrency,
         returnTo,
         ...(purchasedByUserId ? { purchasedByUserId } : {}),
-        paysStrict,
       }),
       ...creditReturnUrlsOf({ publicBaseUrl, returnTo }),
       clientReferenceId: `credits_${organizationId}`,

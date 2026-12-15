@@ -268,14 +268,14 @@ Feature: Prepaid credits are bought once and spent first
     Scenario: Billing sums priced spend between allocation edges on ClickHouse
       Given priced, free and unconfirmed Strict spend rows in the ledger
       When billing reads the spend credits are allocated over, cut at the times allocation can change
-      Then it gets one sum per stretch between those times, of only the priced confirmed rows, oldest first
+      Then it gets one sum per stretch between those times and UTC day, of only the priced confirmed rows, oldest first
 
     @unit
-    Scenario: A year of monthly purchases reads one sum per stretch, not every row
+    Scenario: A year of monthly purchases reads one sum per stretch and day, not every row
       Given an organisation that bought credits every month for 13 months and runs Strict every day
       And one purchase was disputed and won, and one was refunded
       When its balance and each month's credit-paid part are read
-      Then the spend read answers at most one sum per stretch between purchase, expiry, dispute and refund times
+      Then the spend read answers at most one sum per UTC day and stretch between purchase, expiry, dispute and refund times
       And every answer equals allocation over each row
 
     @unit

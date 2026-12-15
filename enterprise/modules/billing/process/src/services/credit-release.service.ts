@@ -32,15 +32,4 @@ export class CreditReleaseService {
       return false;
     }
   }
-
-  /** Whether credits bought now pay for Strict checks (ADR-252 v3); a failed read says no. */
-  async paysStrict({ organizationId }: { organizationId: string }): Promise<boolean> {
-    const target = { kind: "organization", organizationId } as const;
-    try {
-      return await this.deps.flags.isEnabled(STRICT_CREDITS_FLAG, target);
-    } catch (error) {
-      logger.error({ error, organizationId }, "release flag read failed; not paying for Strict");
-      return false;
-    }
-  }
 }

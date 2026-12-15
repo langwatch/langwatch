@@ -27,7 +27,6 @@ function purchaseAt(purchasedAt: number): CreditPurchaseView {
     remainingUsd: 25,
     status: "active",
     checkoutSessionId: "cs_1",
-    paysStrict: true,
   } as CreditPurchaseView;
 }
 

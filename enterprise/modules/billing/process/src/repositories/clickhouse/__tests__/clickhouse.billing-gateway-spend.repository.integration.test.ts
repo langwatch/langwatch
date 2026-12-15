@@ -106,4 +106,32 @@ describe("ClickHouseBillingGatewaySpendRepository on ClickHouse", () => {
       ]);
     });
   });
+
+  describe("given priced rows on two UTC days inside one stretch", () => {
+    /** @scenario "Billing sums priced spend between allocation edges on ClickHouse" */
+    it("answers one sum per day, oldest first", async () => {
+      const nextDayMs = Date.UTC(2026, 11, 2, 1);
+      await client.insert({
+        table: "gateway_spend",
+        format: "JSONEachRow",
+        values: [
+          row({ requestId: "day-1", atMs: BASE_MS + 20_000, costNanoUsd: 1_000 }),
+          row({ requestId: "day-2", atMs: nextDayMs, costNanoUsd: 2_000 }),
+        ],
+      });
+
+      await expect(
+        repository.findSpendSumsByRequestType({
+          tenantIds: [TENANT],
+          requestType: "pii_redaction",
+          fromMs: BASE_MS + 10_000,
+          toMs: nextDayMs + 1,
+          edgesMs: [BASE_MS + 10_000],
+        }),
+      ).resolves.toEqual([
+        { stretch: 1, firstOccurredAtMs: BASE_MS + 20_000, costNanoUsd: 1_000 },
+        { stretch: 1, firstOccurredAtMs: nextDayMs, costNanoUsd: 2_000 },
+      ]);
+    });
+  });
 });

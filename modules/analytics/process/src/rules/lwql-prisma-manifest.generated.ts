@@ -3093,7 +3093,6 @@ export interface LwqlPrismaRows {
     readonly stripePaymentIntentId: "String?";
     readonly stripeInvoiceId: "String?";
     readonly purchasedByUserId: "String?";
-    readonly paysStrict: "Boolean";
     readonly purchasedAt: "DateTime";
     readonly expiresAt: "DateTime";
     readonly state: "String";

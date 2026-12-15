@@ -31160,15 +31160,6 @@
           "documentation": ""
         },
         {
-          "name": "paysStrict",
-          "columnName": "paysStrict",
-          "type": "Boolean",
-          "kind": "scalar",
-          "isList": false,
-          "isOptional": false,
-          "documentation": "Whether Strict checks may draw it: release_strict_credits was on at checkout (ADR-252)."
-        },
-        {
           "name": "purchasedAt",
           "columnName": "purchasedAt",
           "type": "DateTime",

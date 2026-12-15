@@ -19,8 +19,6 @@ export type CreditPurchaseRecord = Readonly<{
   stripePaymentIntentId: string | null;
   stripeInvoiceId: string | null;
   purchasedByUserId: string | null;
-  /** Whether Strict checks may draw it: release_strict_credits was on at checkout (ADR-252 v3). */
-  paysStrict: boolean;
   purchasedAt: Instant;
   expiresAt: Instant;
   state: CreditPurchaseState;
@@ -49,8 +47,6 @@ export type CreditPurchasePaid = Readonly<{
   stripePaymentIntentId: string | null;
   stripeInvoiceId: string | null;
   purchasedByUserId: string | null;
-  /** Whether Strict checks may draw it: release_strict_credits was on at checkout (ADR-252 v3). */
-  paysStrict: boolean;
   purchasedAt: Instant;
   expiresAt: Instant;
 }>;

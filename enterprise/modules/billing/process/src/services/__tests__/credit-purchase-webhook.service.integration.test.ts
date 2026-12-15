@@ -88,7 +88,6 @@ describe.skipIf(!DB_URL)("credits webhook events out of order on Postgres", () =
         chargedAmountMinor: 1000,
         chargedCurrency: "USD",
         returnTo: "billing",
-        paysStrict: true,
       }),
     });
 

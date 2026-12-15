@@ -18,15 +18,8 @@ const CUSTOMER = "cus_acme";
 function world({
   isSaas = true,
   released = true,
-  strictReleased = true,
   customerCurrency = null,
-}: {
-  isSaas?: boolean;
-  released?: boolean;
-  /** release_strict_credits: its purchases pay for Strict checks too (ADR-252 v3). */
-  strictReleased?: boolean;
-  customerCurrency?: string | null;
-} = {}) {
+}: { isSaas?: boolean; released?: boolean; customerCurrency?: string | null } = {}) {
   const customers = MemoryStripeCustomersChannel.create();
   customers.seed({ id: CUSTOMER, currency: customerCurrency });
   const payments = MemoryStripePaymentsChannel.create();
@@ -35,7 +28,6 @@ function world({
     availability: {
       isSaas,
       isReleased: async ({ organizationId }) => released && organizationId === ORGANIZATION,
-      paysStrict: async ({ organizationId }) => strictReleased && organizationId === ORGANIZATION,
     },
     customers: {
       getOrCreateCustomerId: async ({ organizationId }) => {
@@ -93,22 +85,12 @@ describe("buying credits", () => {
         chargedCurrency: "USD",
         returnTo: "billing",
         purchasedByUserId: "user_ana",
-        paysStrict: "true",
       },
       successUrl:
         "https://app.example.test/settings/subscription?credits=paid&session_id={CHECKOUT_SESSION_ID}",
       cancelUrl: "https://app.example.test/settings/subscription?credits=cancelled",
       clientReferenceId: `credits_${ORGANIZATION}`,
     });
-  });
-
-  /** @scenario "A checkout says whether its credits may pay for Strict checks" */
-  it("writes that its credits never pay for Strict with only release_model_credits on", async () => {
-    const { buy, payments } = world({ strictReleased: false });
-
-    await buy({ amountUsd: 10 });
-
-    expect(payments.checkoutSessions[0]?.request.metadata.paysStrict).toBe("false");
   });
 
   it("returns to Data privacy when the buyer came from there", async () => {

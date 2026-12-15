@@ -109,8 +109,8 @@ export class ClickHouseBillingGatewaySpendRepository extends BillingGatewaySpend
           AND CostNanoUSD > 0
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           ${until}
-        GROUP BY Stretch
-        ORDER BY Stretch
+        GROUP BY Stretch, toStartOfDay(OccurredAt, 'UTC') AS Day
+        ORDER BY Stretch, Day
       `,
       params: {
         ...Object.fromEntries(tenantIds.map((id, index) => [`tenant${index}`, id])),

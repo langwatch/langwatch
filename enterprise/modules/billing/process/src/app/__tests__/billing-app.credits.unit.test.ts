@@ -53,7 +53,6 @@ function billingApp({
       stripePaymentIntentId: `pi_${usd}`,
       stripeInvoiceId: null,
       purchasedByUserId: null,
-      paysStrict: true,
       purchasedAt,
       expiresAt: purchasedAt.toZonedDateTimeISO("UTC").add({ months: 12 }).toInstant(),
     });

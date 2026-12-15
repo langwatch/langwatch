@@ -26,44 +26,60 @@ function modelCall(
   world.spend({ requestId, atMs, usd, requestType: LANGWATCH_MODELS_REQUEST_TYPE });
 }
 
-describe("a purchase and the Strict checks it may pay", () => {
-  const MONTH = { fromMs: Date.UTC(2026, 2, 1), toMs: Date.UTC(2026, 3, 1) };
-
-  describe("given $5 bought with only release_model_credits on, then $1 of Strict", () => {
-    /** @scenario "Credits bought with only release_model_credits on never pay for Strict checks" */
-    it("keeps $5 for model calls, credits none of the Strict and routes no Strict to credits", async () => {
+describe("a purchase and the Strict checks it pays", () => {
+  describe("given $5 bought while only release_model_credits was on, then $1 of Strict", () => {
+    /** @scenario "Any credit bought pays for Strict checks and model calls alike" */
+    it("leaves $4 for Strict routing, model calls and the Credits box alike", async () => {
       const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: Date.UTC(2025, 0, 1) });
-      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS, paysStrict: false });
+      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS });
       world.spend({ requestId: "s1", atMs: NOW_MS - DAY_MS, usd: 1 });
 
       const modelCalls = await world.credits.getModelCallPayer(ORG);
       const strict = await world.credits.getCreditPayer(ORG);
-      const window = await world.credits.findCreditSpendInWindow({
-        ...ORG,
-        ...MONTH,
-        requestType: PII_REDACTION_REQUEST_TYPE,
-      });
-
-      expect(modelCalls.balanceNanoUsd).toBe(5 * DOLLAR_NANO_USD);
-      expect(strict).toEqual({ payer: "none", balanceNanoUsd: 0 });
-      expect(window).toEqual({
-        outcome: "allocated",
-        billableNanoUsd: DOLLAR_NANO_USD,
-        creditPaidNanoUsd: 0,
-      });
-    });
-  });
-
-  describe("given $5 bought with release_strict_credits on, then $1 of Strict", () => {
-    /** @scenario "Credits bought with release_strict_credits on pay for Strict checks" */
-    it("leaves $4", async () => {
-      const world = creditsWorld({ nowMs: NOW_MS, acceptedAtMs: Date.UTC(2025, 0, 1) });
-      await world.buy({ usd: 5, atMs: NOW_MS - 5 * DAY_MS, paysStrict: true });
-      world.spend({ requestId: "s1", atMs: NOW_MS - DAY_MS, usd: 1 });
-
-      const modelCalls = await world.credits.getModelCallPayer(ORG);
+      const box = await world.credits.summary({ ...ORG, available: true });
 
       expect(modelCalls.balanceNanoUsd).toBe(4 * DOLLAR_NANO_USD);
+      expect(strict).toEqual({ payer: "credits", balanceNanoUsd: 4 * DOLLAR_NANO_USD });
+      expect(box).toMatchObject({ balanceUsd: 4, payer: "credits" });
+    });
+  });
+});
+
+describe("Strict checks and model calls in one month, credits running out", () => {
+  const JANUARY = { fromMs: Date.UTC(2026, 0, 1), toMs: Date.UTC(2026, 1, 1) };
+  const at = (dayOfJanuary: number) => Date.UTC(2026, 0, dayOfJanuary, 12);
+
+  /** @scenario "Strict checks and model calls are paid in the order they happened" */
+  it("keeps paying the Strict checks a later model call came after", async () => {
+    const world = creditsWorld({ nowMs: at(5), acceptedAtMs: Date.UTC(2025, 0, 1) });
+    await world.buy({ usd: 10, atMs: Date.UTC(2026, 0, 1) });
+    await world.buy({ usd: 10, atMs: Date.UTC(2026, 0, 2) });
+    modelCall(world, { requestId: "m-jan-3", atMs: at(3), usd: 1 });
+    world.spend({ requestId: "s-jan-4", atMs: at(4), usd: 9 });
+    const strictPaid = async () => {
+      const read = await world.credits.findCreditSpendInWindow({
+        ...ORG,
+        ...JANUARY,
+        requestType: PII_REDACTION_REQUEST_TYPE,
+      });
+      return read.outcome === "allocated" ? read.creditPaidNanoUsd : 0;
+    };
+    const onTheFifth = await strictPaid();
+
+    modelCall(world, { requestId: "m-jan-10", atMs: at(10), usd: 15 });
+    world.state.nowMs = JANUARY.toMs;
+    const modelCalls = await world.credits.findCreditSpendInWindow({
+      ...ORG,
+      ...JANUARY,
+      requestType: LANGWATCH_MODELS_REQUEST_TYPE,
+    });
+
+    expect(onTheFifth).toBe(9 * DOLLAR_NANO_USD);
+    expect(await strictPaid()).toBe(9 * DOLLAR_NANO_USD);
+    expect(modelCalls).toEqual({
+      outcome: "allocated",
+      billableNanoUsd: 16 * DOLLAR_NANO_USD,
+      creditPaidNanoUsd: 11 * DOLLAR_NANO_USD,
     });
   });
 });

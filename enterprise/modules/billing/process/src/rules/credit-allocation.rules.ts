@@ -4,15 +4,14 @@
  * draws table (ADR-250 decision 4). Money is integer nano-USD, times epoch milliseconds.
  * Spec: enterprise/modules/billing/specs/credits.feature.
  */
-import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   type CreditPurchaseStatus,
   NANO_USD_PER_CENT,
 } from "@langwatch/enterprise-billing-contract";
-import { Temporal } from "@langwatch/time";
 
 import type { CreditPurchaseRecord } from "../repositories/credit-purchase.repository.ts";
-import { billingMonthOf } from "./billing-month.rules.ts";
+
+const DAY_MS = 86_400_000;
 
 /** A purchase as allocation reads it. */
 export type CreditAllocationPurchase = Readonly<{
@@ -23,8 +22,6 @@ export type CreditAllocationPurchase = Readonly<{
   disputedAtMs: number | null;
   keptAtMs: number | null;
   refundedAtMs: number | null;
-  /** Whether Strict rows may draw it: release_strict_credits was on at checkout (ADR-252 v3). */
-  paysStrict: boolean;
 }>;
 
 /**
@@ -53,20 +50,7 @@ export function creditAllocationPurchaseOf(record: CreditPurchaseRecord): Credit
     disputedAtMs: record.disputedAt?.epochMilliseconds ?? null,
     keptAtMs: record.keptAt?.epochMilliseconds ?? null,
     refundedAtMs: record.refundedAt?.epochMilliseconds ?? null,
-    paysStrict: record.paysStrict,
   };
-}
-
-/** A Strict row, or one naming no type, draws only purchases that pay for Strict (ADR-252 v3). */
-function mayPay({
-  purchase,
-  row,
-}: {
-  purchase: CreditAllocationPurchase;
-  row: CreditSpendRow;
-}): boolean {
-  const strict = row.requestType === undefined || row.requestType === PII_REDACTION_REQUEST_TYPE;
-  return purchase.paysStrict || !strict;
 }
 
 /**
@@ -125,8 +109,7 @@ export function allocateCredits({
     for (const purchase of ordered) {
       if (owed === 0) break;
       const left = remaining.get(purchase.id) ?? 0;
-      if (left === 0 || !mayPay({ purchase, row })) continue;
-      if (!isCreditUsableAt({ purchase, atMs: row.occurredAtMs })) continue;
+      if (left === 0 || !isCreditUsableAt({ purchase, atMs: row.occurredAtMs })) continue;
       const taken = Math.min(left, owed);
       remaining.set(purchase.id, left - taken);
       owed -= taken;
@@ -138,10 +121,9 @@ export function allocateCredits({
 }
 
 /**
- * Allocation over stretches only purchases and UTC month starts bound, whatever window asked
- * (ADR-252 v3): a read cut at a window's edge is summed back into its stretch, allocated once, and
- * its credit goes to its cuts oldest first. Two meters split the same credit, and a later month
- * never moves what an earlier one counted.
+ * Allocation over stretches only purchases and UTC day starts bound, whatever window asked
+ * (ADR-252 v4): a read cut at a window's edge is summed back into its stretch-day, and both meters'
+ * days are allocated in time order, so a later day never moves what an earlier one counted.
  */
 export function allocateCreditsByStretch({
   purchases,
@@ -154,8 +136,8 @@ export function allocateCreditsByStretch({
   const stretchOf = (atMs: number) => edgesMs.filter((edgeMs) => edgeMs <= atMs).length;
   const cuts = new Map<string, CreditSpendRow[]>();
   for (const row of rows) {
-    const month = utcMonthOf(row.occurredAtMs);
-    const key = `stretch-${stretchOf(row.occurredAtMs)}:${month}:${row.requestType ?? ""}`;
+    const day = utcDayOf(row.occurredAtMs);
+    const key = `stretch-${stretchOf(row.occurredAtMs)}:${day}:${row.requestType ?? ""}`;
     cuts.set(key, [...(cuts.get(key) ?? []), row]);
   }
   const merged = [...cuts].map(([key, cut]) => ({
@@ -180,44 +162,23 @@ export function allocateCreditsByStretch({
   return { perRow, remainingNanoUsdByPurchase: allocated.remainingNanoUsdByPurchase };
 }
 
-/** The UTC calendar month a time falls in, as `YYYY-MM`. */
-function utcMonthOf(atMs: number): string {
-  return billingMonthOf({ now: Temporal.Instant.fromEpochMilliseconds(atMs) });
+/** The UTC calendar day a time falls in, as its start in epoch milliseconds. */
+function utcDayOf(atMs: number): number {
+  return Math.floor(atMs / DAY_MS) * DAY_MS;
 }
 
-/** Every UTC month start inside (fromMs, toMs]: a read cut there keeps each month's sums apart. */
-export function utcMonthStartsMs({ fromMs, toMs }: { fromMs: number; toMs: number }): number[] {
-  const starts: number[] = [];
-  let next = Temporal.Instant.fromEpochMilliseconds(fromMs)
-    .toZonedDateTimeISO("UTC")
-    .with({ day: 1 })
-    .startOfDay()
-    .add({ months: 1 });
-  while (next.epochMilliseconds <= toMs) {
-    starts.push(next.epochMilliseconds);
-    next = next.add({ months: 1 });
-  }
-  return starts;
-}
-
-/**
- * The balance at `atMs`: what purchases usable then have left, never below zero; `strictOnly`
- * counts only the purchases Strict checks may draw.
- */
+/** The balance at `atMs`: what purchases usable then have left. Never below zero. */
 export function creditBalanceNanoUsdAt({
   purchases,
   remainingNanoUsdByPurchase,
   atMs,
-  strictOnly = false,
 }: {
   purchases: readonly CreditAllocationPurchase[];
   remainingNanoUsdByPurchase: ReadonlyMap<string, number>;
   atMs: number;
-  strictOnly?: boolean;
 }): number {
   return purchases
     .filter((purchase) => isCreditUsableAt({ purchase, atMs }))
-    .filter((purchase) => purchase.paysStrict || !strictOnly)
     .reduce((sum, { id }) => sum + Math.max(remainingNanoUsdByPurchase.get(id) ?? 0, 0), 0);
 }
 

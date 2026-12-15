@@ -10,6 +10,8 @@ import {
 } from "../billing-gateway-spend.repository.ts";
 import type { MemoryBillingStore } from "./memory.billing.store.ts";
 
+const DAY_MS = 86_400_000;
+
 /** The ClickHouse read's twin over the store's ledger rows. */
 export class MemoryBillingGatewaySpendRepository extends BillingGatewaySpendRepository {
   private constructor(private readonly store: MemoryBillingStore) {
@@ -52,7 +54,10 @@ export class MemoryBillingGatewaySpendRepository extends BillingGatewaySpendRepo
     edgesMs,
   }: SpendSumsByRequestTypeQuery): Promise<BillingGatewaySpendSum[]> {
     const tenants = new Set(tenantIds);
-    const sums = new Map<number, { firstOccurredAtMs: number; costNanoUsd: number }>();
+    const sums = new Map<
+      string,
+      { stretch: number; firstOccurredAtMs: number; costNanoUsd: number }
+    >();
     for (const row of this.store.gatewaySpend) {
       const counted =
         tenants.has(row.tenantId) &&
@@ -63,13 +68,17 @@ export class MemoryBillingGatewaySpendRepository extends BillingGatewaySpendRepo
         (toMs === undefined || row.occurredAtMs < toMs);
       if (!counted) continue;
       const stretch = edgesMs.filter((edge) => edge <= row.occurredAtMs).length;
-      const sum = sums.get(stretch);
-      sums.set(stretch, {
+      const key = `${stretch}:${Math.floor(row.occurredAtMs / DAY_MS)}`;
+      const sum = sums.get(key);
+      sums.set(key, {
+        stretch,
         firstOccurredAtMs: Math.min(sum?.firstOccurredAtMs ?? row.occurredAtMs, row.occurredAtMs),
         costNanoUsd: (sum?.costNanoUsd ?? 0) + row.costNanoUsd,
       });
     }
-    return [...sums].toSorted(([a], [b]) => a - b).map(([stretch, sum]) => ({ stretch, ...sum }));
+    return [...sums.values()].toSorted(
+      (a, b) => a.stretch - b.stretch || a.firstOccurredAtMs - b.firstOccurredAtMs,
+    );
   }
 
   async sumBudgetSpendNanoUsd({
