@@ -10,7 +10,8 @@ import (
 
 // Payment is Stripe's payment intent. A one-off checkout stores one from its first attempt:
 // requires_payment_method after a decline, processing while a delayed method settles, then
-// succeeded. A paid invoice's is built on the fly, so its charge can be disputed or refunded too.
+// succeeded. An invoice's is built on the fly from the invoice, paid or failed, so its charge can
+// be disputed or refunded too. payment_method is set only when a card was saved or used.
 type Payment struct {
 	ID               string            `json:"id"`
 	Object           string            `json:"object"`
@@ -23,6 +24,8 @@ type Payment struct {
 	LatestCharge     string            `json:"latest_charge"`
 	Livemode         bool              `json:"livemode"`
 	Metadata         map[string]string `json:"metadata"`
+	PaymentMethod    *string           `json:"payment_method"`
+	SetupFutureUsage *string           `json:"setup_future_usage"`
 	Status           string            `json:"status"`
 
 	invoice     *string
@@ -31,18 +34,20 @@ type Payment struct {
 
 // PaymentError is a payment intent's last_payment_error: why its latest attempt failed.
 type PaymentError struct {
-	Charge      string `json:"charge,omitempty"`
-	Code        string `json:"code"`
-	DeclineCode string `json:"decline_code,omitempty"`
-	DocURL      string `json:"doc_url"`
-	Message     string `json:"message"`
-	Type        string `json:"type"`
+	Charge        string         `json:"charge,omitempty"`
+	Code          string         `json:"code"`
+	DeclineCode   string         `json:"decline_code,omitempty"`
+	DocURL        string         `json:"doc_url"`
+	Message       string         `json:"message"`
+	PaymentMethod *PaymentMethod `json:"payment_method,omitempty"`
+	Type          string         `json:"type"`
 }
 
 const (
-	intentSucceeded   = "succeeded"
-	intentProcessing  = "processing"
-	intentNeedsMethod = "requires_payment_method"
+	intentSucceeded      = "succeeded"
+	intentProcessing     = "processing"
+	intentNeedsMethod    = "requires_payment_method"
+	intentRequiresAction = "requires_action"
 )
 
 // attemptFailure is the last_payment_error a card fault leaves on the intent, and the
@@ -228,6 +233,9 @@ func (s *Server) paymentSession(sess *Session, specs []params, p params) (*Sessi
 	}
 	sess.Currency = ptr(lines[0].currency)
 	sess.AmountSubtotal = sess.AmountTotal
+	sess.TotalDetails = &TotalDetails{}
+	sess.setupUsage = p.sub("payment_intent_data").str("setup_future_usage")
+	sess.updateAddress = p.sub("customer_update").str("address") == "auto"
 	sess.AutomaticTax = &AutomaticTax{Enabled: p.sub("automatic_tax").boolean("enabled")}
 	sess.InvoiceCreation = &InvoiceCreation{Enabled: p.sub("invoice_creation").boolean("enabled")}
 	sess.invoiceMeta, sess.intentMeta = p.sub("invoice_creation").sub("invoice_data").metadata(), p.sub("payment_intent_data").metadata()
@@ -247,9 +255,12 @@ func lineLabel(l sessionLine) string {
 // completePayment runs one attempt at a payment-mode session under the fault kind taken for it
 // ("" pays). A card fault leaves the session open and its intent requires_payment_method, with
 // payment_intent.payment_failed; a delayed method completes it unpaid with the intent processing;
-// otherwise it is paid. The intent is the one an earlier attempt made, as Stripe reuses it.
+// otherwise it is paid. The intent is the one an earlier attempt made, as Stripe reuses it, and it
+// is for the total with the tax of the buyer's country, which the session takes once it completes.
 func (s *Server) completePayment(sess *Session, kind string) *apiError {
 	pay := s.sessionPayment(sess)
+	tax, country := s.sessionTax(sess)
+	pay.Amount = sess.AmountSubtotal + tax
 	if lastErr, refused := attemptFailure(kind); refused != nil {
 		s.track(sess, pay)
 		if lastErr.Type == "card_error" {
@@ -262,6 +273,7 @@ func (s *Server) completePayment(sess *Session, kind string) *apiError {
 	if sess.CustomerDetails == nil {
 		sess.CustomerDetails = &CustomerDetails{Email: optional(sess.customerEmail)}
 	}
+	s.takeTax(sess, country, tax)
 	if kind == faultDelayed {
 		s.track(sess, pay)
 		pay.Status, pay.LastPaymentError = intentProcessing, nil
@@ -285,8 +297,49 @@ func (s *Server) sessionPayment(sess *Session) *Payment {
 	}
 	return &Payment{
 		Object: "payment_intent", Amount: sess.AmountTotal, Created: s.now().Unix(), Currency: deref(sess.Currency),
-		Customer: sess.Customer, Metadata: orEmpty(sess.intentMeta),
+		Customer: sess.Customer, Metadata: orEmpty(sess.intentMeta), SetupFutureUsage: optional(sess.setupUsage),
 	}
+}
+
+// sessionTax is the tax a session adds for its buyer, and the buyer's country: the one the
+// complete call named, else NL. A session without automatic tax adds none.
+func (s *Server) sessionTax(sess *Session) (int64, string) {
+	country := strings.ToUpper(cmp.Or(sess.buyerCountry, defaultBuyerCountry))
+	if sess.AutomaticTax == nil || !sess.AutomaticTax.Enabled {
+		return 0, country
+	}
+	return s.taxFor(country, sess.AmountSubtotal), country
+}
+
+// takeTax puts the tax on a completing session and the buyer's country where Stripe records it:
+// on the session's customer details, and on the customer when it asked to be updated.
+func (s *Server) takeTax(sess *Session, country string, tax int64) {
+	sess.TotalDetails, sess.AmountTotal = &TotalDetails{AmountTax: tax}, sess.AmountSubtotal+tax
+	if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled || sess.buyerCountry != "" {
+		sess.CustomerDetails.Address = &Address{Country: country}
+	}
+	if c := s.st.customers[deref(sess.Customer)]; c != nil && sess.updateAddress {
+		c.Address = &Address{Country: country}
+	}
+}
+
+// saveCard saves the card a payment-mode checkout paid with on its customer when the session asked
+// to keep it (setup_future_usage). Without that no card is saved and the intent has no payment_method.
+func (s *Server) saveCard(sess *Session, pay *Payment) {
+	if sess.setupUsage == "" || sess.Customer == nil || pay.PaymentMethod != nil {
+		return
+	}
+	pay.PaymentMethod = ptr(s.newCard(*sess.Customer).ID)
+}
+
+// renderPayment is pay as answered: payment_method is the card's id, or the card when expanded.
+func (s *Server) renderPayment(pay *Payment, expandMethod bool) any {
+	if !expandMethod || pay.PaymentMethod == nil || s.st.method(*pay.PaymentMethod) == nil {
+		return pay
+	}
+	out := fields(pay)
+	out["payment_method"] = s.st.method(*pay.PaymentMethod)
+	return out
 }
 
 // track stores a new intent under its own id and names it on the session.
@@ -303,12 +356,18 @@ func (s *Server) track(sess *Session, pay *Payment) {
 // collect succeeds the intent and marks the session paid, with a paid invoice when the session
 // asked for one. A first attempt's intent takes the invoice's pi_ id, as before.
 func (s *Server) collect(sess *Session, pay *Payment) {
+	s.saveCard(sess, pay)
 	now, currency := s.now().Unix(), deref(sess.Currency)
 	if sess.InvoiceCreation != nil && sess.InvoiceCreation.Enabled {
 		inv := s.draftInvoice(*sess.Customer, currency, "charge_automatically", nil, sess.invoiceMeta)
 		inv.AutoAdvance, inv.Attempted, inv.AttemptCount = false, true, 1
 		for _, l := range sess.lines {
 			s.addLine(inv, &Line{Amount: l.AmountTotal, Description: optional(l.Description), Period: Period{Start: now, End: now}, Price: l.Price, Quantity: l.Quantity, Type: "invoiceitem"})
+		}
+		if sess.AutomaticTax != nil && sess.AutomaticTax.Enabled && sess.TotalDetails != nil {
+			inv.AutomaticTax = AutomaticTax{Enabled: true, Status: ptr("complete")}
+			inv.Tax = ptr(sess.TotalDetails.AmountTax)
+			inv.retotal()
 		}
 		if pay.ID != "" {
 			inv.PaymentIntent = ptr(pay.ID)
@@ -383,11 +442,19 @@ func (s *Server) paymentByRef(ref string) *Payment {
 		return nil
 	}
 	paidAt := cmp.Or(deref64(inv.StatusTransitions.PaidAt), inv.Created)
-	return &Payment{
+	pay := &Payment{
 		ID: intent, Object: "payment_intent", Amount: inv.AmountPaid, AmountReceived: inv.AmountPaid, Created: paidAt,
 		Currency: inv.Currency, Customer: &inv.Customer, LatestCharge: chargeIDOf(intent), Metadata: map[string]string{},
 		Status: "succeeded", invoice: &inv.ID, fromInvoice: true,
 	}
+	if inv.method != nil {
+		pay.PaymentMethod = ptr(inv.method.ID)
+	}
+	if inv.intentError != nil && deref(inv.Status) != "paid" {
+		failure := *inv.intentError
+		pay.Amount, pay.AmountReceived, pay.Created, pay.Status, pay.LastPaymentError = inv.AmountDue, 0, inv.Created, inv.intentStatus, &failure
+	}
+	return pay
 }
 
 func deref64(n *int64) int64 {
@@ -408,7 +475,7 @@ func (s *Server) chargeOf(pay *Payment) *Charge {
 	switch pay.Status {
 	case intentProcessing:
 		ch.AmountCaptured, ch.Paid, ch.Refunded, ch.Status = 0, false, false, "pending"
-	case intentNeedsMethod:
+	case intentNeedsMethod, intentRequiresAction:
 		ch.AmountCaptured, ch.Paid, ch.Refunded, ch.Status = 0, false, false, "failed"
 	}
 	return ch
@@ -447,9 +514,9 @@ func (s *Server) getSession(r *http.Request, _ params) (any, error) {
 	return sess, nil
 }
 
-func (s *Server) getPaymentIntent(r *http.Request, _ params) (any, error) {
+func (s *Server) getPaymentIntent(r *http.Request, p params) (any, error) {
 	if pay := s.paymentByRef(r.PathValue("id")); pay != nil && strings.HasPrefix(r.PathValue("id"), "pi_") {
-		return pay, nil
+		return s.renderPayment(pay, p.expands("payment_method")), nil
 	}
 	return nil, noSuch("payment_intent", r.PathValue("id"))
 }

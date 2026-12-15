@@ -45,7 +45,7 @@ var simPublicVerbs = map[string]string{
 	"outbound":  "status|list|deliveries|clear|wait|fault|receiver|urls",
 	"lambda":    "status|list|get|clear|fault",
 	"github":    "status|list|pulls|deliveries|calls|deliver|pr|install|fault|clear",
-	"payment":   "status|list|customers|subscriptions|checkouts|invoices|refunds|disputes|usage|complete|settle|retry|dispute|close-dispute|refund|advance|fault|deliver|hold|release|clear",
+	"payment":   "status|list|customers|subscriptions|checkouts|invoices|refunds|disputes|cards|tax|usage|complete|settle|retry|dispute|close-dispute|refund|advance|fault|deliver|hold|release|clear",
 	"storage":   "list|buckets|objects|object|presign|delete|clear|seed|fault",
 	"voice":     "status|list|get|clear",
 	"telemetry": "status|list|get|send|load|fuzz|post|fixtures|fixture|stop|console",
