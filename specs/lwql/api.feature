@@ -966,6 +966,14 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And every grant is a SELECT, with no POSTGRES or NAMED COLLECTION grant
 
   @unit
+  Scenario: The private render target lists its unpoliced views from the image
+    Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID names an organization and a key pepper is set
+    When lwql-render-access-config runs
+    Then it also writes lwql-unfiltered-views.txt at the root of LWQL_RENDER_OUT_DIR, owner-only
+    And the file names, sorted and one per line, exactly the reader's grants that carry no row policy
+    And the shared target writes no such file
+
+  @unit
   Scenario: The private render target fails by name without a key pepper
     Given LWQL_RENDER_PRIVATE_ORGANIZATION_ID is set
     And none of API_KEY_PEPPER, CREDENTIALS_SECRET or NEXTAUTH_SECRET is set, nor a password hash or the organization's own password
