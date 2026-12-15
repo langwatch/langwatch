@@ -70,11 +70,13 @@ describe("creditCheckoutMetadataOf and creditCheckoutOf", () => {
 });
 
 describe("creditReturnUrlsOf", () => {
+  /** @scenario "A paid checkout comes back naming its checkout session" */
   it("returns to Plan & billing with the outcome in the query", () => {
     expect(
       creditReturnUrlsOf({ publicBaseUrl: "https://app.example.test/", returnTo: "billing" }),
     ).toEqual({
-      successUrl: "https://app.example.test/settings/subscription?credits=paid",
+      successUrl:
+        "https://app.example.test/settings/subscription?credits=paid&session_id={CHECKOUT_SESSION_ID}",
       cancelUrl: "https://app.example.test/settings/subscription?credits=cancelled",
     });
   });
@@ -83,7 +85,8 @@ describe("creditReturnUrlsOf", () => {
     expect(
       creditReturnUrlsOf({ publicBaseUrl: "https://app.example.test", returnTo: "data_privacy" }),
     ).toEqual({
-      successUrl: "https://app.example.test/settings/data-privacy?credits=paid",
+      successUrl:
+        "https://app.example.test/settings/data-privacy?credits=paid&session_id={CHECKOUT_SESSION_ID}",
       cancelUrl: "https://app.example.test/settings/data-privacy?credits=cancelled",
     });
   });

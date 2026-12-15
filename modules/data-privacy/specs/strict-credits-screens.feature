@@ -58,7 +58,7 @@ Feature: Turning Strict on says who pays for it
 
     @integration
     Scenario: Credits that have not landed yet are waited for, never bought again
-      Given checkout returned to Data privacy as paid and the balance still reads rush-script.00
+      Given checkout returned to Data privacy as paid and the balance still reads $0.00
       When the Turn on Strict dialog opens again
       Then it says the payment was received and the credits will appear shortly
       And its button is Check again, which reads the balance again, never Add credits
@@ -116,5 +116,12 @@ Feature: Turning Strict on says who pays for it
     @integration
     Scenario: With the release flag off, billing is not asked
       Given release_strict_credits is off for the organisation
+      When the Data privacy host mounts
+      Then billing's credits summary is never read and the page reads the credits as not shown
+
+    @integration
+    Scenario: Off Cloud, or without organization:view, billing is not asked
+      Given release_strict_credits is on for the organisation
+      And the install is not LangWatch Cloud, or the reader lacks organization:view
       When the Data privacy host mounts
       Then billing's credits summary is never read and the page reads the credits as not shown

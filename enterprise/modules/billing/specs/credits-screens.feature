@@ -57,8 +57,8 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
     @integration
     Scenario: A dollar buyer picks a preset and goes to checkout
       Given an admin of a dollar organisation opens Add credits
-      When they pick $25 and continue
-      Then credits.buy is called for $25 in USD
+      When they pick $50 and continue
+      Then credits.buy is called for $50 in USD
       And the browser goes to the checkout address it answered
 
     @integration
@@ -99,6 +99,19 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       Then a banner says the payment was received and the credits will appear shortly
       And it shows no balance
       And the credits are read again every 2 seconds for up to 30 seconds
+
+    @integration
+    Scenario: The credits stop being read again once the purchase lands or the wait ends
+      Given an admin returns from a paid credits checkout
+      When billing records the purchase, or 30 seconds pass without it
+      Then the credits are no longer read again every 2 seconds
+
+    @integration
+    Scenario: A paid checkout waits for its own purchase, never another recent one
+      Given an admin returns from a paid credits checkout, whose address names its checkout session
+      And billing recorded another checkout's purchase a minute ago but not this one
+      Then the banner says the credits will appear shortly
+      And reopening that address once this purchase is recorded, even minutes later, shows the new balance
 
     @integration
     Scenario: A paid checkout still unconfirmed after the wait says what happens next

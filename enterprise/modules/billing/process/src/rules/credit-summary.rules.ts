@@ -44,5 +44,6 @@ export function creditPurchaseViewOf({
     expiresAt: record.expiresAt.epochMilliseconds,
     remainingUsd: creditUsdOf(remainingNanoUsd),
     status,
+    checkoutSessionId: record.stripeCheckoutSessionId,
   };
 }

@@ -19,6 +19,9 @@ export const CreditsQueryValue = { add: "add", paid: "paid", cancelled: "cancell
 /** Where Add credits was asked from, so checkout returns there. */
 export const CREDITS_FROM_QUERY_KEY = "from";
 
+/** The checkout session a paid checkout came back with, filled in by Stripe. */
+export const CREDITS_SESSION_QUERY_KEY = "session_id";
+
 export const PLAN_AND_BILLING_PATH = "/settings/subscription";
 
 /** Plan & billing with Add credits open, started from Data privacy's Turn on Strict dialog. */

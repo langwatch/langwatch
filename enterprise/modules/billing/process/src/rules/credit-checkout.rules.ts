@@ -19,6 +19,8 @@ export const CREDIT_CHECKOUT_PURPOSE = "langwatch_credits" as const;
 
 /** The query value the screens read after checkout returns: `?credits=paid` or `cancelled`. */
 export const CREDIT_RETURN_QUERY = "credits" as const;
+/** Stripe fills in the paid checkout's session, so the page waits for that purchase. */
+export const CREDIT_SESSION_QUERY = "session_id" as const;
 
 const centsText = z
   .string()
@@ -102,7 +104,7 @@ export function creditReturnUrlsOf({
 }): { successUrl: string; cancelUrl: string } {
   const page = creditPageUrlOf({ publicBaseUrl, returnTo });
   return {
-    successUrl: `${page}?${CREDIT_RETURN_QUERY}=paid`,
+    successUrl: `${page}?${CREDIT_RETURN_QUERY}=paid&${CREDIT_SESSION_QUERY}={CHECKOUT_SESSION_ID}`,
     cancelUrl: `${page}?${CREDIT_RETURN_QUERY}=cancelled`,
   };
 }

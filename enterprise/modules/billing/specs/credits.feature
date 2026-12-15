@@ -19,6 +19,12 @@ Feature: Prepaid credits are bought once and spent first
       And the answer is the checkout's address
 
     @unit
+    Scenario: A paid checkout comes back naming its checkout session
+      When a credits checkout's return addresses are worked out
+      Then the paid address names the checkout session Stripe fills in
+      And the cancelled address names none
+
+    @unit
     Scenario: A euro buyer is charged at 0.85 euro per dollar
       Given an organisation whose Plan & billing currency is EUR
       When the charge for $10 of credits is worked out

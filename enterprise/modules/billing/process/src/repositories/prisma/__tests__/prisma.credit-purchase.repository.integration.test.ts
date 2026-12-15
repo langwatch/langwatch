@@ -32,8 +32,11 @@ describe.skipIf(!DB_URL)("credits purchases on Postgres", () => {
   const purchases = PrismaCreditPurchaseRepository.create(prisma);
 
   afterAll(async () => {
-    await prisma.creditPurchase.deleteMany({ where: { organizationId } });
-    await prisma.$disconnect();
+    try {
+      await prisma.creditPurchase.deleteMany({ where: { organizationId } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   /** @scenario "Purchases are kept on Postgres" */

@@ -86,7 +86,8 @@ describe("buying credits", () => {
         returnTo: "billing",
         purchasedByUserId: "user_ana",
       },
-      successUrl: "https://app.example.test/settings/subscription?credits=paid",
+      successUrl:
+        "https://app.example.test/settings/subscription?credits=paid&session_id={CHECKOUT_SESSION_ID}",
       cancelUrl: "https://app.example.test/settings/subscription?credits=cancelled",
       clientReferenceId: `credits_${ORGANIZATION}`,
     });
@@ -98,7 +99,7 @@ describe("buying credits", () => {
     await buy({ amountUsd: 10, returnTo: "data_privacy" });
 
     expect(payments.checkoutSessions[0]?.request.successUrl).toBe(
-      "https://app.example.test/settings/data-privacy?credits=paid",
+      "https://app.example.test/settings/data-privacy?credits=paid&session_id={CHECKOUT_SESSION_ID}",
     );
   });
 

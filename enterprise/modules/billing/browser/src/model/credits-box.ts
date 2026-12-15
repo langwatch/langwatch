@@ -6,6 +6,7 @@
 import {
   CREDITS_FROM_QUERY_KEY,
   CREDITS_QUERY_KEY,
+  CREDITS_SESSION_QUERY_KEY,
   CreditsQueryValue,
 } from "@langwatch/enterprise-billing-client";
 import {
@@ -100,16 +101,22 @@ export const CREDITS_POLL_WINDOW_MS = 30_000;
 const CREDITS_LANDING_SKEW_MS = 5 * 60_000;
 
 /**
- * A paid checkout has landed once the summary holds a purchase made around the moment the page
- * came back; the redirect alone proves nothing, the webhook records the purchase.
+ * A paid checkout has landed once the summary holds its purchase: the one its checkout session
+ * paid for, or, when the address names none, one made around the moment the page came back.
+ * The redirect alone proves nothing; the webhook records the purchase.
  */
 export function paidCreditsLanded({
   purchases,
   openedAt,
+  checkoutSessionId = null,
 }: {
   purchases: readonly CreditPurchaseView[];
   openedAt: number;
+  checkoutSessionId?: string | null;
 }): boolean {
+  if (checkoutSessionId) {
+    return purchases.some((purchase) => purchase.checkoutSessionId === checkoutSessionId);
+  }
   return purchases.some((purchase) => purchase.purchasedAt >= openedAt - CREDITS_LANDING_SKEW_MS);
 }
 
@@ -125,6 +132,8 @@ export type CreditsAddressState = {
   outcome: "paid" | "cancelled" | null;
   openDialog: boolean;
   returnTo: CreditReturnTo;
+  /** The checkout session a paid checkout came back with; null when the address names none. */
+  checkoutSessionId: string | null;
 };
 
 function outcomeOf(value: string | undefined): CreditsAddressState["outcome"] {
@@ -140,6 +149,7 @@ export function creditsAddressStateOf(
     outcome: outcomeOf(value),
     openDialog: value === CreditsQueryValue.add,
     returnTo: query[CREDITS_FROM_QUERY_KEY] === "data_privacy" ? "data_privacy" : "billing",
+    checkoutSessionId: query[CREDITS_SESSION_QUERY_KEY] || null,
   };
 }
 

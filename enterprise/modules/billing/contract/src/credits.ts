@@ -69,6 +69,8 @@ const creditPurchaseViewSchemaDefinition = z
     expiresAt: z.number().int(),
     remainingUsd: z.number().nonnegative(),
     status: creditPurchaseStatusSchema,
+    /** The checkout that paid for it: a paid checkout comes back naming it. */
+    checkoutSessionId: z.string(),
   })
   .strict();
 export interface CreditPurchaseViewSchema extends Named<

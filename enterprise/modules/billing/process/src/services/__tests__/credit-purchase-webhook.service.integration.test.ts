@@ -57,8 +57,11 @@ describe.skipIf(!DB_URL)("credits webhook events out of order on Postgres", () =
   });
 
   afterAll(async () => {
-    await prisma.creditPurchase.deleteMany({ where: { organizationId } });
-    await prisma.$disconnect();
+    try {
+      await prisma.creditPurchase.deleteMany({ where: { organizationId } });
+    } finally {
+      await connection.closeOnce();
+    }
   });
 
   const event = (type: string, object: Record<string, unknown>): Stripe.Event =>

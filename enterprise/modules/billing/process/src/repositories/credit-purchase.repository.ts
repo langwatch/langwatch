@@ -64,12 +64,12 @@ export abstract class CreditPurchaseRepository {
   /** The organization's purchases, oldest `purchasedAt` first, ties by id. */
   abstract findByOrganization(input: { organizationId: string }): Promise<CreditPurchaseRecord[]>;
 
-  /** A dispute was opened on the payment: the purchase stops paying from `at`. */
   /** Every purchase a payment intent paid for (one, in practice), oldest first. */
   abstract findByPaymentIntent(input: {
     stripePaymentIntentId: string;
   }): Promise<CreditPurchaseRecord[]>;
 
+  /** A dispute was opened on the payment: the purchase stops paying from `at`. */
   abstract markDisputed(input: {
     stripePaymentIntentId: string;
     at: Instant;

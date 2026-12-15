@@ -9,6 +9,7 @@ import {
   CREDITS_ADMIN_ONLY,
   creditLimitsNote,
   creditPurchaseRow,
+  creditsAddressStateOf,
   customAmountError,
   paidCreditsLanded,
 } from "../credits-box.ts";
@@ -25,6 +26,7 @@ function purchaseAt(purchasedAt: number): CreditPurchaseView {
     expiresAt: purchasedAt + 365 * 86_400_000,
     remainingUsd: 25,
     status: "active",
+    checkoutSessionId: "cs_1",
   } as CreditPurchaseView;
 }
 
@@ -54,9 +56,21 @@ describe("paidCreditsLanded", () => {
     expect(paidCreditsLanded({ purchases: [old], openedAt: NOW })).toBe(false);
   });
 
-  it("is true once a purchase is recorded around the moment the page came back", () => {
+  it("without a session in the address, is true once a purchase is recorded around the return", () => {
     const fresh = purchaseAt(NOW + 3_000);
     expect(paidCreditsLanded({ purchases: [fresh], openedAt: NOW })).toBe(true);
+  });
+
+  it("waits for the purchase of the checkout session the address names, however old", () => {
+    const other = { ...purchaseAt(NOW + 3_000), checkoutSessionId: "cs_other" };
+    const mine = { ...purchaseAt(NOW - 3_600_000), checkoutSessionId: "cs_mine" };
+
+    expect(
+      paidCreditsLanded({ purchases: [other], openedAt: NOW, checkoutSessionId: "cs_mine" }),
+    ).toBe(false);
+    expect(
+      paidCreditsLanded({ purchases: [other, mine], openedAt: NOW, checkoutSessionId: "cs_mine" }),
+    ).toBe(true);
   });
 });
 
@@ -70,5 +84,18 @@ describe("creditPurchaseRow", () => {
       struck: true,
       chip: { label: "Refunded", tone: "neutral" },
     });
+  });
+});
+
+describe("creditsAddressStateOf", () => {
+  it("reads the checkout session a paid checkout came back with", () => {
+    expect(creditsAddressStateOf({ credits: "paid", session_id: "cs_mine" })).toMatchObject({
+      outcome: "paid",
+      checkoutSessionId: "cs_mine",
+    });
+  });
+
+  it("has no checkout session when the address names none", () => {
+    expect(creditsAddressStateOf({ credits: "paid" })).toMatchObject({ checkoutSessionId: null });
   });
 });

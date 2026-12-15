@@ -86,14 +86,6 @@ type NotificationServiceOptions = {
   usageLimitEmail: UsageLimitEmailChannel;
 };
 
-// ---------------------------------------------------------------------------
-// NotificationService - Channel dispatch (HOW to send)
-// ---------------------------------------------------------------------------
-
-/**
- * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
- * no business logic -- just "send X via channel Y."
- */
 /** A prepaid credits payment event as ops hear of it (ADR-250). */
 export type CreditsPaymentAlert = Readonly<{
   event: (typeof CREDITS_PAYMENT_EVENTS)[number];
@@ -106,6 +98,14 @@ export type CreditsPaymentAlert = Readonly<{
   reason?: string;
 }>;
 
+// ---------------------------------------------------------------------------
+// NotificationService - Channel dispatch (HOW to send)
+// ---------------------------------------------------------------------------
+
+/**
+ * Channel dispatch service: owns all delivery channels (email, Slack, Hubspot). Contains
+ * no business logic -- just "send X via channel Y."
+ */
 export class NotificationService {
   private readonly config: NotificationServiceOptions["config"];
   private readonly slack: BillingAlertChannel;

@@ -106,6 +106,7 @@ function ReleasedCreditsSection({
   const { summary, failed, retry } = useCreditsSummary({
     organizationId,
     awaitingPurchaseSince: address.outcome === "paid" ? openedAt : undefined,
+    checkoutSessionId: address.checkoutSessionId,
   });
   const waitEnded = useCreditsWaitEnded({
     since: address.outcome === "paid" ? openedAt : undefined,
@@ -123,7 +124,11 @@ function ReleasedCreditsSection({
     <>
       {address.outcome === "paid" && (
         <PaidCheckoutBanner
-          landed={paidCreditsLanded({ purchases: summary.purchases, openedAt })}
+          landed={paidCreditsLanded({
+            purchases: summary.purchases,
+            openedAt,
+            checkoutSessionId: address.checkoutSessionId,
+          })}
           waitEnded={waitEnded}
           balanceUsd={summary.balanceUsd}
         />

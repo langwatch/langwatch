@@ -32,10 +32,13 @@ export function useCreditsReleased(): boolean {
 export function useCreditsSummary({
   organizationId,
   awaitingPurchaseSince,
+  checkoutSessionId = null,
 }: {
   organizationId: string;
   /** Set on return from a paid checkout: the read repeats, for a bounded time, until it lands. */
   awaitingPurchaseSince?: number;
+  /** The checkout session that paid checkout came back with, when the address names one. */
+  checkoutSessionId?: string | null;
 }): {
   summary: CreditsSummary | null;
   failed: boolean;
@@ -52,7 +55,11 @@ export function useCreditsSummary({
               const data = query.state.data;
               const landed =
                 data?.available === true &&
-                paidCreditsLanded({ purchases: data.purchases, openedAt: awaitingPurchaseSince });
+                paidCreditsLanded({
+                  purchases: data.purchases,
+                  openedAt: awaitingPurchaseSince,
+                  checkoutSessionId,
+                });
               const expired = nowEpochMs() - awaitingPurchaseSince > CREDITS_POLL_WINDOW_MS;
               return landed || expired ? false : CREDITS_POLL_INTERVAL_MS;
             },

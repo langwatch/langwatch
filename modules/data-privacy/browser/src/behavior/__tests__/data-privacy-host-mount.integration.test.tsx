@@ -45,12 +45,16 @@ class TestScope extends UiScope {
 }
 
 class OrganizationViewer extends UiSession {
+  constructor(private readonly canViewOrganization: boolean = true) {
+    super();
+  }
+
   currentUser() {
     return null;
   }
 
-  hasPermission(): boolean {
-    return true;
+  hasPermission(permission: string): boolean {
+    return permission !== "organization:view" || this.canViewOrganization;
   }
 
   isSettled(): boolean {
@@ -64,8 +68,8 @@ class OrganizationViewer extends UiSession {
       permissions: {
         status: "ready",
         isLoading: false,
-        can: () => true,
-        canInOrganization: () => true,
+        can: (permission: string) => this.hasPermission(permission),
+        canInOrganization: (permission: string) => this.hasPermission(permission),
       },
     };
   }
@@ -98,16 +102,23 @@ function CreditsReader() {
 function renderOnCloud({
   strictCreditsReleased = false,
   reader = <CurrencyReader />,
-}: { strictCreditsReleased?: boolean; reader?: ReactElement } = {}) {
+  isSaaS = true,
+  canViewOrganization = true,
+}: {
+  strictCreditsReleased?: boolean;
+  reader?: ReactElement;
+  isSaaS?: boolean;
+  canViewOrganization?: boolean;
+} = {}) {
   const services: UiHostServices = {
     ...createUiHostServicesFromHost(
       { route: () => ({ params: {}, query: {} }), navigate: () => void 0 },
-      new OrganizationViewer(),
+      new OrganizationViewer(canViewOrganization),
     ),
     scope: new TestScope(),
     deployment: {
       isDevelopment: false,
-      isSaaS: true,
+      isSaaS,
       appBaseUrl: "http://localhost",
       hasNlpService: true,
       hasLangevals: true,
@@ -250,6 +261,24 @@ describe("given the Data Privacy host mounted on LangWatch Cloud with prepaid cr
   /** @scenario "With the release flag off, billing is not asked" */
   it("never reads the summary when release_strict_credits is off", () => {
     renderOnCloud({ strictCreditsReleased: false, reader: <CreditsReader /> });
+
+    expect(credits.summary).not.toHaveBeenCalled();
+    expect(JSON.parse(screen.getByTestId("credits").textContent ?? "")).toEqual({
+      kind: "not-shown",
+    });
+  });
+
+  /** @scenario "Off Cloud, or without organization:view, billing is not asked" */
+  it.each([
+    { where: "off Cloud", isSaaS: false, canViewOrganization: true },
+    { where: "without organization:view", isSaaS: true, canViewOrganization: false },
+  ])("never reads the summary $where", ({ isSaaS, canViewOrganization }) => {
+    renderOnCloud({
+      strictCreditsReleased: true,
+      reader: <CreditsReader />,
+      isSaaS,
+      canViewOrganization,
+    });
 
     expect(credits.summary).not.toHaveBeenCalled();
     expect(JSON.parse(screen.getByTestId("credits").textContent ?? "")).toEqual({

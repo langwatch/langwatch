@@ -178,7 +178,16 @@ function recentPurchase(): CreditPurchaseView {
     expiresAt: purchasedAt + 365 * DAY,
     remainingUsd: 25,
     status: "active",
+    checkoutSessionId: "cs_new",
   };
+}
+
+type PollQuery = { state: { data: CreditsSummary | undefined } };
+
+/** The summary read's refetchInterval, as the last render handed it to the query. */
+function refetchIntervalOf(): (query: PollQuery) => number | false {
+  const options = state.queryOptions as { refetchInterval: (query: PollQuery) => number | false };
+  return options.refetchInterval;
 }
 
 const box = () => screen.getByTestId("credits-box");
@@ -292,6 +301,7 @@ describe("the Credits box on Plan & billing", () => {
       const expired: CreditPurchaseView = {
         id: "p-old",
         amountUsd: 10,
+        checkoutSessionId: "cs_old",
         chargedAmountMinor: 1000,
         chargedCurrency: "USD",
         purchasedAt: NOON_9_DEC_2026 - 372 * DAY,
@@ -410,6 +420,48 @@ describe("coming back from checkout", () => {
     expect(banner.textContent).toContain("Your credits will appear shortly.");
     expect(banner.textContent).not.toContain("$0.00");
     expect(state.queryOptions).toMatchObject({ refetchInterval: expect.any(Function) });
+  });
+
+  /** @scenario The credits stop being read again once the purchase lands or the wait ends */
+  it("reads again every 2 seconds only until the purchase lands or the wait ends", () => {
+    vi.useFakeTimers({ now: NOON_9_DEC_2026 });
+    try {
+      render_({ query: { credits: "paid", session_id: "cs_new" } });
+      const refetchInterval = refetchIntervalOf();
+      const unread = { state: { data: undefined } };
+      const waiting = { state: { data: summaryWith() } };
+      const landed = { state: { data: summaryWith({ purchases: [recentPurchase()] }) } };
+
+      expect(refetchInterval(unread)).toBe(2_000);
+      expect(refetchInterval(waiting)).toBe(2_000);
+      expect(refetchInterval(landed)).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(CREDITS_POLL_WINDOW_MS + 1);
+      });
+
+      expect(refetchInterval(waiting)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** @scenario A paid checkout waits for its own purchase, never another recent one */
+  it("waits for its own checkout's purchase, and finds it when the address is reopened later", () => {
+    const other = { ...recentPurchase(), id: "p-other", checkoutSessionId: "cs_other" };
+    state.summary = summaryWith({ balanceUsd: 25, payer: "credits", purchases: [other] });
+    render_({ query: { credits: "paid", session_id: "cs_new" } });
+
+    expect(screen.getByTestId("credits-paid").textContent).toContain(
+      "Your credits will appear shortly.",
+    );
+
+    cleanup();
+    const mine = { ...recentPurchase(), purchasedAt: Date.now() - 10 * 60_000 };
+    state.summary = summaryWith({ balanceUsd: 50, payer: "credits", purchases: [other, mine] });
+    render_({ query: { credits: "paid", session_id: "cs_new" } });
+
+    expect(screen.getByTestId("credits-paid").textContent).toContain("Your balance is $50.00.");
   });
 
   /** @scenario A paid checkout still unconfirmed after the wait says what happens next */

@@ -764,7 +764,7 @@ describe("given prepaid credits on LangWatch Cloud", () => {
     const [session] = stripe?.channels.payments.checkoutSessions ?? [];
     expect(url).toBe(session?.url);
     expect(session?.request.successUrl).toBe(
-      "https://app.langwatch.example/settings/subscription?credits=paid",
+      "https://app.langwatch.example/settings/subscription?credits=paid&session_id={CHECKOUT_SESSION_ID}",
     );
   });
 
