@@ -22,6 +22,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import type { FeatureSetup } from "@langwatch/process";
+import { anthropicApiKey, geminiApiKey, openAiApiKey } from "@langwatch/secrets";
 import { nowInstant } from "@langwatch/time";
 
 import {
@@ -77,13 +78,19 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   static readonly contract = InstantEvalJudgeApi;
   static readonly dependencies = {};
   static readonly config = instantEvalJudgeConfig;
-  /** LangWatch's classifier and router keys, read only where LangWatch runs the install. */
+  /**
+   * LangWatch's classifier and router keys, read only where LangWatch runs the install. Each
+   * router key unset falls back to the platform's own key for its provider.
+   */
   static readonly secrets = {
     classifierApiKey,
     hostedDecisionsApiKey,
     llmJudgeAnthropicApiKey,
     llmJudgeGeminiApiKey,
     llmJudgeOpenAiApiKey,
+    anthropicApiKey,
+    geminiApiKey,
+    openAiApiKey,
   } as const;
 
   readonly #facts: InstantEvalJudgeFactsService;

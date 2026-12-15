@@ -29,6 +29,25 @@ export class LangyTeamReadGateService {
     return new LangyTeamReadGateService(options);
   }
 
+  /** The one place a missing gate is read: team Langy is not wired here, so there is no team. */
+  static answerOf({
+    gate,
+    projectId,
+    userId,
+  }: {
+    gate: Pick<LangyTeamReadGateService, "ask"> | null | undefined;
+    projectId: string;
+    userId: string;
+  }): Promise<LangyTeamReadAnswer> {
+    return gate ? gate.ask({ projectId, userId }) : Promise.resolve(LANGY_TEAM_READ.NO_TEAM);
+  }
+
+  /** One read's or one turn's team answer: asked on first need, then reused, a failure too. */
+  static askOnce(input: Parameters<typeof LangyTeamReadGateService.answerOf>[0]): AskTeam {
+    let asked: Promise<LangyTeamReadAnswer> | null = null;
+    return () => (asked ??= LangyTeamReadGateService.answerOf(input));
+  }
+
   private constructor(private readonly deps: LangyTeamReadGateOptions) {}
 
   async ask({
