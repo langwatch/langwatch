@@ -4,62 +4,47 @@
  */
 import { UiHostServiceProvider } from "@langwatch/browser-host/capabilities";
 import { UiFlagsService, type UiFlags } from "@langwatch/browser-host/feature-flag";
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { Currency, StripeEnvironment } from "@langwatch/enterprise-billing-contract";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { fireEvent, screen, within } from "@testing-library/react";
 
 import {
-  BillingHostApi,
+  type BillingHostApi,
   BillingHostProvider,
   type BillingHostOrganization,
 } from "../../../model/billing-host.ts";
 import { CreditsSection, UsageCreditsSection } from "../credits-section.tsx";
 
-class TestBillingHost extends BillingHostApi {
-  readonly left: string[] = [];
-  readonly replaced: string[] = [];
-  constructor(private readonly query: Record<string, string> = {}) {
-    super();
-  }
-  organization(): BillingHostOrganization {
-    return { id: "org-1", name: "Acme", pricingModel: "SEAT_EVENT" };
-  }
-  activeTeamId(): string | undefined {
-    return undefined;
-  }
-  canInviteMembers(): boolean {
-    return true;
-  }
-  canReadMonthBreakdown(): boolean {
-    return true;
-  }
-  canReadHeldSeats(): boolean {
-    return true;
-  }
-  routeQuery(): Readonly<Record<string, string | undefined>> {
-    return this.query;
-  }
-  isSaaS(): boolean {
-    return true;
-  }
-  isDeploymentSettled(): boolean {
-    return true;
-  }
-  stripeEnvironment(): StripeEnvironment {
-    return "test";
-  }
-  navigate(): void {}
-  replace(to: string): void {
-    this.replaced.push(to);
-  }
-  leaveTo(url: string): void {
-    this.left.push(url);
-  }
-  applicationOrigin(): string {
-    return "http://localhost";
-  }
-  succeeded(): void {}
-  failed(): void {}
+/** The host a page gives the screens; records where the page left to and what it replaced. */
+function testBillingHost({ query }: { query: Record<string, string> }) {
+  const left: string[] = [];
+  const replaced: string[] = [];
+  const host = createApiFixture<BillingHostApi>(
+    {
+      organization: (): BillingHostOrganization => ({
+        id: "org-1",
+        name: "Acme",
+        pricingModel: "SEAT_EVENT",
+      }),
+      activeTeamId: () => undefined,
+      canInviteMembers: () => true,
+      canReadMonthBreakdown: () => true,
+      canReadHeldSeats: () => true,
+      routeQuery: () => query,
+      isSaaS: () => true,
+      isDeploymentSettled: () => true,
+      stripeEnvironment: (): StripeEnvironment => "test",
+      navigate: () => undefined,
+      replace: (to: string) => void replaced.push(to),
+      leaveTo: (url: string) => void left.push(url),
+      applicationOrigin: () => "http://localhost",
+      succeeded: () => undefined,
+      failed: () => undefined,
+    },
+    "BillingHostApi",
+  );
+  return { host, left, replaced };
 }
 
 export function render_({
@@ -75,30 +60,24 @@ export function render_({
   query?: Record<string, string>;
   usage?: boolean;
 } = {}) {
-  const host = new TestBillingHost(query);
+  const { host, left, replaced } = testBillingHost({ query });
   const flags: UiFlags = { flag: ({ name }) => name === "release_strict_credits" && flagOn };
-  render(
-    usage ? (
-      <UsageCreditsSection organizationId="org-1" />
-    ) : (
-      <CreditsSection
-        organizationId="org-1"
-        planName="Growth plan"
-        currency={currency}
-        canBuy={canBuy}
-      />
-    ),
-    {
-      wrapper: ({ children }) => (
-        <DesignSystemProvider forcedTheme="light">
-          <UiHostServiceProvider value={new Map([[UiFlagsService.name, flags]])}>
-            <BillingHostProvider value={host}>{children}</BillingHostProvider>
-          </UiHostServiceProvider>
-        </DesignSystemProvider>
-      ),
-    },
+  const section = usage ? (
+    <UsageCreditsSection organizationId="org-1" />
+  ) : (
+    <CreditsSection
+      organizationId="org-1"
+      planName="Growth plan"
+      currency={currency}
+      canBuy={canBuy}
+    />
   );
-  return host;
+  renderWithDesignSystem(
+    <UiHostServiceProvider value={new Map([[UiFlagsService.name, flags]])}>
+      <BillingHostProvider value={host}>{section}</BillingHostProvider>
+    </UiHostServiceProvider>,
+  );
+  return { left, replaced };
 }
 
 export const box = () => screen.getByTestId("credits-box");

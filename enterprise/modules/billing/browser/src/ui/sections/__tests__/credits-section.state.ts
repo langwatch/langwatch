@@ -1,11 +1,12 @@
+import type { CreditPurchaseView, CreditsSummary } from "@langwatch/enterprise-billing-contract";
 /**
  * The credits binding the credits screens' tests mock, and the summaries they hand it. Imported by
  * each test's vi.mock factory, so it imports no component.
  */
-import type { CreditPurchaseView, CreditsSummary } from "@langwatch/enterprise-billing-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 export const state = {
-  summary: undefined as unknown,
+  summary: undefined as CreditsSummary | undefined,
   summaryFailed: false,
   refetches: 0,
   buys: [] as unknown[],
@@ -13,35 +14,52 @@ export const state = {
   checkoutUrl: "https://checkout.stripe.test/c/credits",
 };
 
+type SummaryRead = {
+  data: CreditsSummary | undefined;
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => Promise<void>;
+};
+
+type CreditsHooks = {
+  summary: { useQuery: (input: unknown, options: unknown) => SummaryRead };
+  buy: {
+    useMutation: () => {
+      isPending: boolean;
+      mutate: (input: unknown, handlers: { onSuccess: (out: { url: string }) => void }) => void;
+    };
+  };
+};
+
 export function creditsBillingApiMock() {
-  return {
-    billingApi: {
-      credits: {
-        summary: {
-          useQuery: (_input: unknown, options: unknown) => {
-            state.queryOptions = options;
-            return {
-              data: state.summaryFailed ? undefined : state.summary,
-              isLoading: false,
-              isError: state.summaryFailed,
-              refetch: async () => {
-                state.refetches += 1;
-              },
-            };
-          },
-        },
-        buy: {
-          useMutation: () => ({
-            isPending: false,
-            mutate: (input: unknown, handlers: { onSuccess: (out: { url: string }) => void }) => {
-              state.buys.push(input);
-              handlers.onSuccess({ url: state.checkoutUrl });
+  const credits = createApiFixture<CreditsHooks>(
+    {
+      summary: {
+        useQuery: (_input, options) => {
+          state.queryOptions = options;
+          return {
+            data: state.summaryFailed ? undefined : state.summary,
+            isLoading: false,
+            isError: state.summaryFailed,
+            refetch: async () => {
+              state.refetches += 1;
             },
-          }),
+          };
         },
       },
+      buy: {
+        useMutation: () => ({
+          isPending: false,
+          mutate: (input, handlers) => {
+            state.buys.push(input);
+            handlers.onSuccess({ url: state.checkoutUrl });
+          },
+        }),
+      },
     },
-  };
+    "billingApi.credits",
+  );
+  return { billingApi: createApiFixture<{ credits: CreditsHooks }>({ credits }, "billingApi") };
 }
 
 export function resetCreditsState(): void {
