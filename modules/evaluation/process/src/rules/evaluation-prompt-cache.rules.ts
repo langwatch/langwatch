@@ -18,12 +18,14 @@ const SYSTEM_KEY = /(?:^|[._])(?:system_instructions|system_prompt|system_messag
 const STRING_LITERAL = /'(?:[^'\\]|\\.)*'/g;
 /** A column the language names in PascalCase, such as CapturedInput or TraceId. */
 const COLUMN = /\b[A-Z][A-Za-z0-9]*\b/;
+/** The selection's alias, `AS name` in any case, which names the variable and reads nothing. */
+const ALIAS = /\s+AS\s+[A-Za-z_][A-Za-z0-9_]*\s*$/i;
 
 /** Whether a selection reads only system-category attributes, so it repeats across traces. */
 export function isStableSelection(text: string): boolean {
   const keys = [...text.matchAll(ATTRIBUTE_READ)].map((match) => match[1] ?? "");
   if (keys.length === 0 || !keys.every((key) => SYSTEM_KEY.test(key))) return false;
-  const rest = text.replace(ATTRIBUTE_READ, "").replace(STRING_LITERAL, "");
+  const rest = text.replace(ALIAS, "").replace(ATTRIBUTE_READ, "").replace(STRING_LITERAL, "");
   return !COLUMN.test(rest);
 }
 

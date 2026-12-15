@@ -43,9 +43,10 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    statement's variables, since a built-in evaluator's data keeps only its declared fields.
 
 2. **Which variables are stable.** A rules function reads the monitor's match plan. A selected
-   variable is stable when its expression reads only system-category attributes, such as
-   `Attributes['gen_ai.system_instructions']` or a key ending in `system_prompt`. It is not stable
-   when it also reads a per-trace column, another attribute or an app function.
+   variable is stable when its expression, alias aside, reads only system-category attributes:
+   keys ending in `system_prompt`, `system_instructions`, `system_message` or `system`, such as
+   `Attributes['app.system_prompt'] AS system_prompt`. It is not stable when it also reads a
+   per-trace column, another attribute or an app function.
 3. **How long the cache lasts.** A rules function picks the lifetime from the monitor's settled
    runs in the last hour. The count comes from the Redis buckets the error rate already keeps
    (`MonitorErrorRateRepository.countRuns`), so it costs one `HMGET`. A read that fails or takes
@@ -106,6 +107,9 @@ which is correct, only less cached.
   judge. Vertex Claude and other providers are unchanged.
 - A decision-model judge (OpenAI Decisions API), the langevals fallback and monitors on the legacy
   field mappings (no match plan) get the key and the lifetime but no stable block.
+- LangWatchQL removes captured-content keys from `Attributes`, and `gen_ai.system_instructions` is
+  one, so a query cannot select it today. Only system prompts kept under a non-content key are
+  cached as stable context until LangWatchQL exposes the system instructions as their own column.
 - A monitor's first runs after an edit start a new count, so they run without a marker until the
   rate builds up again. The edit changes the prefix anyway.
 - Clients of the gateway chat route that put markers on messages now get them honoured, and no

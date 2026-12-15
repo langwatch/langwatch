@@ -194,11 +194,12 @@ Feature: An online evaluation's LLM judge runs in TypeScript
 
   @unit
   Scenario: The agent's system instructions are sent ahead of the per-trace content
-    Given an online evaluation whose query selects Attributes['gen_ai.system_instructions'] as system_prompt
+    Given an online evaluation whose query selects Attributes['app.system_prompt'] AS system_prompt
     And selects the captured input and output
     When its stable variables are read from the query
     Then system_prompt is stable and the input and output are not
     And a selection that also reads a per-trace column, another attribute or an app function is not stable
+    And the alias, in either case, is read as the variable's name and not as a column
 
   @unit
   Scenario: The cache lifetime follows the monitor's matches in the last hour

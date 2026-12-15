@@ -46,6 +46,15 @@ describe("stableVariablesOf", () => {
     expect(isStableSelection("Attributes['metadata.system_prompt']")).toBe(true);
     expect(isStableSelection("Attributes['metadata.system_prompt_version_note']")).toBe(false);
   });
+
+  /** @scenario The agent's system instructions are sent ahead of the per-trace content */
+  it("reads a selection with its alias, in either case, as the expression alone", () => {
+    expect(isStableSelection("Attributes['app.system_prompt'] AS system_prompt")).toBe(true);
+    expect(isStableSelection("Attributes['app.system_prompt'] as system_prompt")).toBe(true);
+    expect(
+      isStableSelection("concat(Attributes['app.system_prompt'], CapturedInput) AS mixed"),
+    ).toBe(false);
+  });
 });
 
 describe("promptCacheTtlOf", () => {
