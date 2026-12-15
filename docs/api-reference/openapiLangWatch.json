@@ -51973,7 +51973,7 @@
             }
           },
           "499": {
-            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again. A cost recorded before the abort stays, so a retry can be billed again",
             "content": {
               "application/json": {
                 "schema": {
@@ -51985,7 +51985,7 @@
                     },
                     "retryable": {
                       "type": "boolean",
-                      "description": "True: nothing was recorded, so the call can be sent again"
+                      "description": "True: no verdict was recorded, so the call can be sent again. A cost already recorded stays, and a retry can incur another"
                     }
                   },
                   "required": [
@@ -52349,7 +52349,7 @@
             }
           },
           "499": {
-            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again. A cost recorded before the abort stays, so a retry can be billed again",
             "content": {
               "application/json": {
                 "schema": {
@@ -52361,7 +52361,7 @@
                     },
                     "retryable": {
                       "type": "boolean",
-                      "description": "True: nothing was recorded, so the call can be sent again"
+                      "description": "True: no verdict was recorded, so the call can be sent again. A cost already recorded stays, and a retry can incur another"
                     }
                   },
                   "required": [
@@ -52734,7 +52734,7 @@
             }
           },
           "499": {
-            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again",
+            "description": "The request was aborted (a deploy cut or the caller left) before the evaluator finished. No verdict was recorded; send it again. A cost recorded before the abort stays, so a retry can be billed again",
             "content": {
               "application/json": {
                 "schema": {
@@ -52746,7 +52746,7 @@
                     },
                     "retryable": {
                       "type": "boolean",
-                      "description": "True: nothing was recorded, so the call can be sent again"
+                      "description": "True: no verdict was recorded, so the call can be sent again. A cost already recorded stays, and a retry can incur another"
                     }
                   },
                   "required": [
