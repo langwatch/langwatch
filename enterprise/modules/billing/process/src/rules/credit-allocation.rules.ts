@@ -22,11 +22,15 @@ export type CreditAllocationPurchase = Readonly<{
   refundedAtMs: number | null;
 }>;
 
-/** One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance. */
+/**
+ * One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance, or a
+ * `langwatch_models` call (ADR-252). `requestType` absent reads as any type.
+ */
 export type CreditSpendRow = Readonly<{
   requestId: string;
   occurredAtMs: number;
   costNanoUsd: number;
+  requestType?: string;
 }>;
 
 /** What allocation answers: credit paid per request id, and what each purchase has left. */
@@ -160,19 +164,29 @@ export function creditRowsReadStart({
   return { outcome: "from", fromMs: startMs };
 }
 
-/** The billable spend in [fromMs, toMs) and the part of it credits paid. */
+/**
+ * The billable spend in [fromMs, toMs) and the part of it credits paid; with `requestType`, only
+ * that type's rows, so each meter subtracts its own credit-paid part (ADR-252 decision 6).
+ */
 export function creditSpendInWindow({
   rows,
   perRow,
   fromMs,
   toMs,
+  requestType,
 }: {
   rows: readonly CreditSpendRow[];
   perRow: ReadonlyMap<string, number>;
   fromMs: number;
   toMs: number;
+  requestType?: string;
 }): { billableNanoUsd: number; creditPaidNanoUsd: number } {
-  const inWindow = rows.filter(({ occurredAtMs }) => occurredAtMs >= fromMs && occurredAtMs < toMs);
+  const inWindow = rows.filter(
+    (row) =>
+      row.occurredAtMs >= fromMs &&
+      row.occurredAtMs < toMs &&
+      (requestType === undefined || row.requestType === requestType),
+  );
   const ids = new Set(inWindow.map(({ requestId }) => requestId));
   return {
     billableNanoUsd: inWindow.reduce((sum, { costNanoUsd }) => sum + Math.max(costNanoUsd, 0), 0),

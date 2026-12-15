@@ -133,6 +133,33 @@ describe("given the judge's spend pipeline", () => {
       expect((await total(facts)).spendNanoUsd).toBe(BigInt(fact.priceNanoUsd));
     });
   });
+
+  describe("when a paid LangWatch models API call is priced", () => {
+    /** @scenario "A model call's spend is written to the ledger as a LangWatch models call" */
+    it("writes no row to the judge's own free allowance total", async () => {
+      const { facts, append } = harness();
+      const { fact } = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-model-call",
+        inputTokens: 500,
+        occurredAt: NOW,
+      });
+      const inPlatform = instantEvalJudgeSpendPricedOf({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "request-in-platform",
+        inputTokens: 500,
+        occurredAt: NOW,
+      }).fact;
+
+      await append({ ...fact, billedAs: "model_call" });
+      await append(inPlatform);
+      await vi.waitFor(async () => expect((await total(facts)).spendNanoUsd).toBeGreaterThan(0n));
+
+      expect((await total(facts)).spendNanoUsd).toBe(BigInt(inPlatform.priceNanoUsd));
+    });
+  });
 });
 
 describe("the priced fact", () => {

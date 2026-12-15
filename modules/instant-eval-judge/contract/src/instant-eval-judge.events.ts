@@ -37,6 +37,8 @@ const instantEvalJudgeSpendPricedEventDataSchemaDefinition = z.object({
   requests: z.number().int().positive().optional(),
   /** The run a run's spend belongs to, so the ledger row names it. */
   runId: z.string().min(1).optional(),
+  /** A paid LangWatch models API call (ADR-252): a `langwatch_models` row, off the allowance. */
+  billedAs: z.literal("model_call").optional(),
 });
 export interface InstantEvalJudgeSpendPricedEventDataSchema extends Named<
   typeof instantEvalJudgeSpendPricedEventDataSchemaDefinition

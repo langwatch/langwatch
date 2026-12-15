@@ -84,6 +84,7 @@ async function mount() {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: LiveGatewayRepositories.create({
       prisma,

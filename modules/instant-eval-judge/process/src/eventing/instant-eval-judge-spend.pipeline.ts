@@ -47,6 +47,8 @@ export function buildInstantEvalJudgeSpendPipeline({
     .withEventSubscriber("instantEvalJudgeSpendRow", {
       events: [INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE],
       handler: async (event) => {
+        // A paid model call never counts against the $1 free allowance (ADR-252 decision 5).
+        if (event.data.billedAs === "model_call") return;
         const { organizationId, requestId, priceNanoUsd, occurredAt } = event.data;
         await facts.recordSpend({
           organizationId,

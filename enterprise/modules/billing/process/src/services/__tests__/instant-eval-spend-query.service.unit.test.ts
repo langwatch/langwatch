@@ -26,7 +26,10 @@ function serviceWith({
   isSpendSourceAvailable?: boolean;
   projects?: string[];
 } = {}) {
-  const sumSpendNanoUsdByRequestType = vi.fn(async () => nanoUsd);
+  // Only in-platform judgements were spent: the month has no LangWatch models calls (ADR-252).
+  const sumSpendNanoUsdByRequestType = vi.fn(async ({ requestType }: { requestType: string }) =>
+    requestType === "instant_eval" ? nanoUsd : 0,
+  );
 
   return {
     sumSpendNanoUsdByRequestType,
@@ -34,6 +37,7 @@ function serviceWith({
       isSpendSourceAvailable: () => isSpendSourceAvailable,
       listProjectIds: async () => projects,
       sumSpendNanoUsdByRequestType,
+      findCreditSpendInWindow: async () => ({ outcome: "no_credits" }),
     }),
   };
 }

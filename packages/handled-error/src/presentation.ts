@@ -6470,6 +6470,17 @@ const presentations = {
       return `${reset} An admin can raise it in AI Gateway budgets.`;
     },
   },
+  credits_required: {
+    // The gateway's 402 for a LangWatch models call nobody pays for (ADR-252).
+    title: "LangWatch models calls need prepaid credits",
+    describe: () =>
+      "This organization has not bought prepaid credits yet. Buy credits in Plan & billing, then send the call again. Nothing was charged.",
+  },
+  credits_exhausted: {
+    title: "Your prepaid credits are used up",
+    describe: () =>
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. Nothing was charged.",
+  },
   end_user_required: {
     title: "This key needs a user on every request",
     describe: () => "Send the OpenAI user field or the X-LangWatch-End-User-Id header.",

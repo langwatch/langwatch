@@ -170,6 +170,7 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
     @unit
     Scenario: A decisions call over the free allowance is refused as for System One
       Given the organization has used its free LangWatch models allowance
+      And the release flag "release_model_credits" is off for the organization (credits-required.feature covers it on)
       When the client POSTs /v1/decisions on a LangWatch model
       Then the response is 402 with code "budget_exceeded"
       And nothing is charged

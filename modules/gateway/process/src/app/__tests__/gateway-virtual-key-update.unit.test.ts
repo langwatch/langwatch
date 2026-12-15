@@ -68,6 +68,7 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {

@@ -13,6 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PREDICATE = {
   type: "predicate",
@@ -67,6 +68,7 @@ function doorOver({ judge = judgeDouble() }: { judge?: ReturnType<typeof judgeDo
   const door = LangwatchModelsDoorService.create({
     judge: judge.api,
     pii: createApiFixture<DataPrivacyApi>({}),
+    payer: modelCreditsNotReleased(),
   });
   const call = (payload: unknown) =>
     door.answer({ operation: "decisions", raw: envelope(payload) });

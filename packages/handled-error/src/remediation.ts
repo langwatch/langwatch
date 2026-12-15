@@ -1114,6 +1114,20 @@ const registry = {
     ],
   },
 
+  credits_required: {
+    tips: [
+      "An organization admin or billing member buys credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are bought",
+    ],
+  },
+
+  credits_exhausted: {
+    tips: [
+      "An organization admin or billing member buys more credits in Settings, then Plan & billing",
+      "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
   pii_credits_required: {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",

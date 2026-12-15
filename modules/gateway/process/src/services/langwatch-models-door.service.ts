@@ -27,6 +27,10 @@ import {
   decisionsAnswersOf,
   judgeQuestionsOfDecisions,
 } from "../rules/langwatch-models-decisions-wire.rules.ts";
+import type {
+  LangwatchModelsPayerService,
+  ModelCallPayment,
+} from "./langwatch-models-payer.service.ts";
 
 /** The hosted operations the gateway posts to this door (ruling 1). */
 const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
@@ -35,6 +39,8 @@ export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[numb
 type LangwatchModelsDoorCollaborators = Readonly<{
   judge: Pick<InstantEvalJudgeApi, "judge">;
   pii: Pick<DataPrivacyApi, "detectPii" | "redactPii">;
+  /** Who pays for a System One or Decisions call (ADR-252); PII keeps its own Strict payer. */
+  payer: Pick<LangwatchModelsPayerService, "paymentOf">;
 }>;
 
 /** Evals sends each question to the router on its own, so one call asks at most this many. */
@@ -125,6 +131,29 @@ const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> = {
     code: "budget_exceeded",
     message: "this organization has used its free LangWatch models allowance",
   },
+};
+
+/** Nobody pays for the call (ADR-252 decision 3): refused before the judge, nothing charged. */
+const CREDITS_REFUSALS: Record<"credits_required" | "credits_exhausted", PublicRefusal> = {
+  credits_required: {
+    status: 402,
+    code: "credits_required",
+    message:
+      "LangWatch models calls are paid from prepaid credits; buy credits on Plan & billing to start. Nothing was charged",
+  },
+  credits_exhausted: {
+    status: 402,
+    code: "credits_exhausted",
+    message:
+      "this organization's prepaid credits are used up; buy more on Plan & billing to continue. Nothing was charged",
+  },
+};
+
+/** The balance could not be read: never free, never charged, so the caller retries. */
+const BALANCE_UNREAD: PublicRefusal = {
+  ...NOT_ANSWERED,
+  message:
+    "LangWatch models could not read this organization's credit balance; nothing was charged, retry soon",
 };
 
 /** A skip that charged nothing: a busy or oversized call says so, anything else may be retried. */
@@ -325,9 +354,20 @@ export class LangwatchModelsDoorService {
     text: string;
     questions: InstantEvalQuestion[];
   }): Promise<JudgedOnce> {
+    // A failed flag or billing read is an unreadable balance: never free (ADR-252 decision 3).
+    const payment = await this.collaborators.payer
+      .paymentOf({ organizationId: envelope.organization_id })
+      .catch((): ModelCallPayment => ({ kind: "unreadable" }));
+    if (payment.kind === "refused") {
+      return { outcome: "refused", answer: publicRefusal(CREDITS_REFUSALS[payment.code]) };
+    }
+    if (payment.kind === "unreadable") {
+      return { outcome: "refused", answer: publicRefusal(BALANCE_UNREAD) };
+    }
     let answered: Awaited<ReturnType<InstantEvalJudgeApi["judge"]>>;
     try {
       answered = await this.collaborators.judge.judge({
+        ...(payment.kind === "paid" ? { billedAs: "model_call" as const } : {}),
         projectId: envelope.project_id,
         text,
         questions,

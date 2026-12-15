@@ -97,7 +97,8 @@ export function CreditsBox({
         </Heading>
       </HStack>
       <Text color="fg.muted" textStyle="bodySm">
-        Prepaid credits pay for Strict PII checks first. From $10, charged once with a VAT receipt.
+        Prepaid credits pay for Strict PII checks and LangWatch models API calls first. From $10,
+        charged once with a VAT receipt.
       </Text>
       <SettingList variant="boxed" data-testid="credits-rows">
         <SettingRow label="Current balance" hint={CREDITS_LAG_NOTE} data-testid="credits-balance">

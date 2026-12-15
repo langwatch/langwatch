@@ -28,6 +28,12 @@ export const INSTANT_EVAL_SPEND_MODEL = "langwatch-instant-preview";
 export const INSTANT_EVAL_REQUEST_TYPE = "instant_eval";
 
 /**
+ * The request type of a paid API call to LangWatch models (ADR-252 decision 5): billed from credits
+ * or the Instant Evals meter, never counted against the $1 free allowance.
+ */
+export const LANGWATCH_MODELS_REQUEST_TYPE = "langwatch_models";
+
+/**
  * The rate identity stamped on an outcome. A judgement has no model registry,
  * so it stamps the two published numbers it was priced with: a price change
  * changes the stamp, which tells a replay from a re-rating.

@@ -24,6 +24,7 @@ import {
   LangwatchModelsDoorService,
   type LangwatchModelsOperation,
 } from "../langwatch-models-door.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 type PricedFact = Readonly<{ projectId: string; requestKey: string | undefined }>;
 
@@ -119,7 +120,11 @@ function doorOver({
   judge?: ReturnType<typeof judgeDouble>;
   pii?: ReturnType<typeof piiDouble>;
 } = {}) {
-  const door = LangwatchModelsDoorService.create({ judge: judge.api, pii: pii.api });
+  const door = LangwatchModelsDoorService.create({
+    judge: judge.api,
+    pii: pii.api,
+    payer: modelCreditsNotReleased(),
+  });
   const call = (operation: LangwatchModelsOperation, raw: string) =>
     door.answer({ operation, raw });
   return { judge, pii, call };

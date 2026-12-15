@@ -12,6 +12,7 @@ import {
   pickInstantEvalJudgementRoutedSpend,
   pickInstantEvalRoutedSpend,
   instantEvalSkipped,
+  type InstantEvalBilledAs,
   type InstantEvalClassification,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeCall,
@@ -191,16 +192,24 @@ export class InstantEvalJudgeService {
     }
   }
 
-  async judge({ requestKey, ...call }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
+  async judge({
+    requestKey,
+    billedAs,
+    ...call
+  }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = call;
     if (decisionModel) {
       const judgement = await this.classifyOnce({ ...call, requestKey });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
-    const admission = await this.admit({ projectId, isRouted: call.route !== undefined });
+    const admission = await this.admit({
+      projectId,
+      isRouted: call.route !== undefined,
+      checksFreeBudget: billedAs === undefined,
+    });
     if (admission.outcome === "refused") return admission;
 
-    const spend = { organizationId: admission.organizationId, projectId, requestKey };
+    const spend = { organizationId: admission.organizationId, projectId, requestKey, billedAs };
     const judgement = await this.classifyRecordingStop({ spend, call });
     // A skip billed nothing, so it records nothing; a routed cost with no input tokens still bills.
     if (!isInstantEvalSpendBillable(judgement))
@@ -213,14 +222,17 @@ export class InstantEvalJudgeService {
 
   /**
    * What every metered call checks before anything is sent: LangWatch Cloud, a project the judge
-   * has learned, and a free budget not yet spent. A refusal names its code and calls nothing.
+   * has learned, and a free budget not yet spent, unless a paid model call skips it (ADR-252). A
+   * refusal names its code and calls nothing.
    */
   async admit({
     projectId,
     isRouted,
+    checksFreeBudget = true,
   }: {
     projectId: string;
     isRouted: boolean;
+    checksFreeBudget?: boolean;
   }): Promise<InstantEvalJudgeAdmission> {
     // Off cloud nothing judges, so the project's placement is never the reason to give. A routed
     // call needs no hosted classifier key: boot checks the keys its table can reach.
@@ -238,6 +250,7 @@ export class InstantEvalJudgeService {
     }
 
     const { organizationId } = placement;
+    if (!checksFreeBudget) return { outcome: "admitted", organizationId };
     const budget = await this.budgetOf({ organizationId });
     if (budget.outcome === "exhausted") {
       const { message } = new InstantEvalFreeBudgetExhaustedError({
@@ -258,14 +271,19 @@ export class InstantEvalJudgeService {
     spend,
     call,
   }: {
-    spend: Readonly<{ organizationId: string; projectId: string; requestKey?: string | undefined }>;
+    spend: Readonly<{
+      organizationId: string;
+      projectId: string;
+      requestKey?: string | undefined;
+      billedAs?: InstantEvalBilledAs | undefined;
+    }>;
     call: InstantEvalClassification;
   }): Promise<InstantEvalJudgement> {
     try {
       return await this.classifyOnce(call);
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
-        const { organizationId, projectId } = spend;
+        const { organizationId, projectId, billedAs } = spend;
         const { inputTokens, costNanoUsd } = error;
         let priceUsd: number;
         try {
@@ -274,6 +292,7 @@ export class InstantEvalJudgeService {
             projectId,
             inputTokens,
             costNanoUsd,
+            billedAs,
           });
         } catch (recordError) {
           this.logger.error(
@@ -305,6 +324,7 @@ export class InstantEvalJudgeService {
     costNanoUsd,
     model,
     requests,
+    billedAs,
   }: {
     organizationId: string;
     projectId: string;
@@ -313,6 +333,7 @@ export class InstantEvalJudgeService {
     costNanoUsd: number | undefined;
     model?: string | undefined;
     requests?: number | undefined;
+    billedAs?: InstantEvalBilledAs | undefined;
   }): Promise<number> {
     const routed = this.priced(pickInstantEvalJudgementRoutedSpend({ inputTokens, costNanoUsd }));
     const { priceUsd, fact } = instantEvalJudgeSpendPricedOf({
@@ -328,7 +349,7 @@ export class InstantEvalJudgeService {
       ...this.pricing(),
       routed: routed && { ...routed, model },
     });
-    await this.record({ fact });
+    await this.record({ fact: billedAs ? { ...fact, billedAs } : fact });
     return priceUsd;
   }
 

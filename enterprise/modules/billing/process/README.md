@@ -196,6 +196,14 @@ Strict routing found nobody paying: emails the organization's admins and Billing
 noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
 ```
 
+#### `getModelCallPayer`
+
+Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a usage-billed organisation, nobody, `unknown` when the balance could not be read, or the `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
+
+```typescript
+getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
+```
+
 ## REST transport
 
 ### `billingStripeWebhookRest`
@@ -303,21 +311,21 @@ Contract `../contract/src/credits.trpc.ts:16`, router `src/transport/credits.trp
 
 ```typescript
 // credits.summary
-// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:108
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:130
 interface Input {
   organizationId: string;
 }
-type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:100
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:122
 
 // credits.buy
-// Input: creditsBuyInputSchema, ../contract/src/credits.ts:119
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:141
 interface Input {
   organizationId: string;
   amountUsd: number;
   currency?: "USD" | "EUR";
   returnTo?: "billing" | "data_privacy";
 }
-// Output: creditsCheckoutSchema, ../contract/src/credits.ts:125
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:147
 interface Output {
   url: string;
 }
@@ -596,12 +604,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:323`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:324`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:325`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:326`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:327`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:328`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:324`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:325`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:326`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:327`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:328`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:329`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

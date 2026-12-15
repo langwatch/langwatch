@@ -12,6 +12,7 @@ import {
 } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
@@ -320,6 +321,7 @@ import { GatewayTraceExportKeyService } from "../services/gateway-trace-export-k
 import { GatewayService } from "../services/gateway.service.ts";
 import { LangwatchModelsKeyService } from "../services/langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../services/langwatch-models-door.service.ts";
+import { LangwatchModelsPayerService } from "../services/langwatch-models-payer.service.ts";
 import { TwilioCredentialService } from "../services/twilio-credential.service.ts";
 import type {
   GatewayInternalBucketRequest,
@@ -1224,6 +1226,8 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     instantEvalJudge: InstantEvalJudgeApi,
     /** The PII model a LangWatch models PII call is answered and priced by. */
     dataPrivacy: DataPrivacyApi,
+    /** Who pays for a LangWatch models call: prepaid credits or the monthly bill (ADR-252). */
+    billing: BillingApi,
   };
   static readonly config = gatewayConfig;
   static readonly publicConfig = gatewayBrowserConfig.project;
@@ -1419,6 +1423,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     const modelsDoor = LangwatchModelsDoorService.create({
       judge: setup.dependencies.instantEvalJudge,
       pii: setup.dependencies.dataPrivacy,
+      payer: LangwatchModelsPayerService.create({
+        featureFlags: setup.dependencies.featureFlags,
+        billing: setup.dependencies.billing,
+      }),
     });
 
     return new GatewayModule({

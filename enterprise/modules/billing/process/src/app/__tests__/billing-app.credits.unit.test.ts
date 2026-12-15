@@ -128,3 +128,32 @@ describe("BillingModule prepaid credits", () => {
     });
   });
 });
+
+describe("BillingModule model call payer", () => {
+  describe("given an install that is not LangWatch Cloud, with credits recorded", () => {
+    /** @scenario "Off LangWatch Cloud the licence decides, not credits" */
+    it("answers the licence and reads no balance", async () => {
+      const { app, buy } = billingApp({ isSaas: false });
+      await buy(5);
+
+      await expect(app.getModelCallPayer({ organizationId: ORG })).resolves.toEqual({
+        payer: "licence",
+        balanceNanoUsd: null,
+        hasPurchased: false,
+      });
+    });
+  });
+
+  describe("given LangWatch Cloud and an organisation that bought $5 of credits", () => {
+    it("answers credits from billing's own purchases", async () => {
+      const { app, buy } = billingApp({ isSaas: true });
+      await buy(5);
+
+      await expect(app.getModelCallPayer({ organizationId: ORG })).resolves.toEqual({
+        payer: "credits",
+        balanceNanoUsd: 5_000_000_000,
+        hasPurchased: true,
+      });
+    });
+  });
+});

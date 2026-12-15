@@ -39,6 +39,28 @@ export interface CreditPayerReadSchema extends Named<typeof creditPayerReadSchem
 export const creditPayerReadSchema: CreditPayerReadSchema = creditPayerReadSchemaDefinition;
 export type CreditPayerRead = z.infer<typeof creditPayerReadSchema>;
 
+/** The release flag for credits paying API calls to LangWatch models (ADR-252); on by default. */
+export const MODEL_CREDITS_FLAG = "release_model_credits" as const;
+
+/**
+ * Who pays for an API call to LangWatch models (ADR-252 decision 2): a Strict payer, or `licence`
+ * off LangWatch Cloud, where no balance is read. `hasPurchased` tells never bought from spent.
+ */
+const modelCallPayerReadSchemaDefinition = z
+  .object({
+    payer: z.enum([...creditPayerSchema.options, "licence"]),
+    balanceNanoUsd: z.number().int().nonnegative().nullable(),
+    hasPurchased: z.boolean(),
+  })
+  .strict();
+export interface ModelCallPayerReadSchema extends Named<
+  typeof modelCallPayerReadSchemaDefinition
+> {}
+export const modelCallPayerReadSchema: ModelCallPayerReadSchema =
+  modelCallPayerReadSchemaDefinition;
+export type ModelCallPayerRead = z.infer<typeof modelCallPayerReadSchema>;
+export type ModelCallPayer = ModelCallPayerRead["payer"];
+
 /** A purchase as the screens show it: still paying, spent, past its 12 months, disputed or refunded. */
 export const creditPurchaseStatusSchema = z.enum([
   "active",

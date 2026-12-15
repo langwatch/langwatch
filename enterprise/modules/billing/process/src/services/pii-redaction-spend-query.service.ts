@@ -12,7 +12,7 @@ import {
   instantEvalWindowMs,
   nanoUsdToInstantEvalMeterUnits,
 } from "../rules/instant-eval-meter.rules.ts";
-import type { CreditSpendInWindow } from "./credit-balance.service.ts";
+import type { CreditPaidRequestType, CreditSpendInWindow } from "./credit-balance.service.ts";
 
 const logger = createLogger("langwatch:billing:piiRedactionSpendQuery");
 
@@ -36,6 +36,7 @@ interface PiiRedactionSpendQueryPeers {
     organizationId: string;
     fromMs: number;
     toMs: number;
+    requestType: CreditPaidRequestType;
   }): Promise<CreditSpendInWindow>;
 }
 
@@ -86,7 +87,11 @@ export class PiiRedactionSpendQueryService {
 
     // Prepaid credits pay first (ADR-250): bill the window's billable rows minus what credits
     // paid, in nano-USD, converted once. With no purchase that could pay here, sum as before.
-    const credited = await this.peers.findCreditSpendInWindow({ organizationId, ...window });
+    const credited = await this.peers.findCreditSpendInWindow({
+      organizationId,
+      requestType: PII_REDACTION_REQUEST_TYPE,
+      ...window,
+    });
     const nanoUsd =
       credited.outcome === "allocated"
         ? credited.billableNanoUsd - credited.creditPaidNanoUsd

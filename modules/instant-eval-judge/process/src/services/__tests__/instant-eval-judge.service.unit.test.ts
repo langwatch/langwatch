@@ -297,6 +297,32 @@ describe("given a judge call on LangWatch cloud", () => {
       expect(recorded.every((fact) => fact.priceNanoUsd > 1_000)).toBe(true);
     });
   });
+
+  describe("when a paid LangWatch models API call comes from a free organization past one dollar", () => {
+    /** @scenario "A paid model call never draws the free Instant Evals allowance" */
+    it("judges it without the free allowance check and marks its fact as a model call", async () => {
+      const { service, classifier, recorded, seed } = harness({ spentNanoUsd: ONE_DOLLAR });
+      await seed();
+
+      const answer = await service.judge({ ...call, billedAs: "model_call" });
+
+      expect(answer).toMatchObject({ outcome: "judged" });
+      expect(classifier.classify).toHaveBeenCalledTimes(1);
+      expect(recorded).toHaveLength(1);
+      expect(recorded[0]).toMatchObject({ billedAs: "model_call" });
+    });
+  });
+
+  describe("when an in-platform judge call is priced", () => {
+    it("leaves its fact unmarked", async () => {
+      const { service, recorded, seed } = harness();
+      await seed();
+
+      await service.judge(call);
+
+      expect(recorded[0]?.billedAs).toBeUndefined();
+    });
+  });
 });
 
 describe("given a judge call off LangWatch cloud", () => {
