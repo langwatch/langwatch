@@ -167,7 +167,6 @@
       "ignoredDependencies": [
         "@langwatch/clickhouse-migrations",
         "@langwatch/evaluation-process",
-        "@langwatch/instant-eval-process",
         "@langwatch/ksuid",
         "@langwatch/process-stores"
       ]

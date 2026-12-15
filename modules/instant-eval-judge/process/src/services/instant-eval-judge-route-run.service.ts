@@ -327,9 +327,10 @@ export class InstantEvalJudgeRouteRunService {
     text?: string;
   }): Promise<Leg> {
     const { ceilingSend } = this;
-    if (!ceilingSend)
-      return this.backends.send({ ...input, paid: (spend) => void this.paid(spend) });
     const { backend, questions, text } = input;
+    // A scenario's LLM leg reads the judgement's one shared send, which holds its own worst case.
+    if (!ceilingSend || (this.scenario && this.isLlm(backend)))
+      return this.backends.send({ ...input, paid: (spend) => void this.paid(spend) });
     const { table, pricing } = this.deps;
     const heldNanoUsd = instantEvalJudgeSendWorstCaseNanoUsd({
       backend,
