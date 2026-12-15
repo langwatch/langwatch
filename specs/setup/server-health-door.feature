@@ -114,6 +114,14 @@ Feature: The process boundary's built-in health door
       And the components stop only once the handler settles, or the unwind budget runs out
 
     @unit
+    Scenario: The stores close only once every application handler has settled or been aborted
+      Given two requests served through the API's HTTP mux are still running at the drain grace
+      And the client of one of them has already gone away
+      When the server cuts the responses still open
+      Then both handlers have seen their request signal abort
+      And no hosted component has heard shutdown begin or stopped before they did
+
+    @unit
     Scenario: An open event stream is closed at shutdown rather than waited on
       Given a client holds an event stream open when the server closes
       When the application drains
