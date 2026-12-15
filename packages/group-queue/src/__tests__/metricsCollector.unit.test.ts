@@ -90,6 +90,10 @@ function makeRedis(
     blockedScanRejects?: boolean;
     /** groupId -> the [pipeline, jobType, jobName] its head job's header carries. */
     routing?: Record<string, [string, string, string]>;
+    /** groupId -> [blockedAt, error timestamp, head score] the blocked-time script reads. */
+    blockedSince?: Record<string, [string, string, string]>;
+    /** Make the blocked-time script reject. */
+    blockedSinceRejects?: boolean;
     /** tenantId -> parked group count; the keys are the parked-tenants registry. */
     parked?: Record<string, number>;
   } = {},
@@ -120,10 +124,14 @@ function makeRedis(
     const nextCursor = cursor + pageSize >= members.length ? "0" : String(cursor + pageSize);
     return [nextCursor, page];
   });
-  // The two scripts route on different keys: the head-ages script on the ready set, the
-  // label script on the blocked set.
+  // The scripts route on different keys: the head-ages script on the ready set, the
+  // blocked-time script on its first group's error hash, the label script on the blocked set.
   const evalsha = vi.fn(
     async (_sha: string, _numKeys: number, key: string, _prefix: string, ...ids: string[]) => {
+      if (key.endsWith(":error")) {
+        if (opts.blockedSinceRejects) throw new Error("script failed");
+        return ids.flatMap((id) => opts.blockedSince?.[id] ?? ["", "", ""]);
+      }
       if (opts.evalshaRejects) throw new Error("script failed");
       if (key === `${PREFIX}ready`) {
         return ids.flatMap((id) => [
@@ -1055,13 +1063,155 @@ describe("GroupQueueMetricsCollector — blocked groups by pipeline and job", ()
         const collector = makeCollector({ redis });
         await collector.collect();
         const namingBlocked = () =>
-          evalsha.mock.calls.filter((call) => call.includes("t1/a")).length;
+          evalsha.mock.calls.filter(
+            (call) => call[2] === `${PREFIX}blocked` && call.includes("t1/a"),
+          ).length;
         expect(namingBlocked()).toBe(1);
 
         await collector.collect();
 
         expect(namingBlocked()).toBe(1);
         expect(blockedFor(traceFold)).toBe(1);
+      });
+    });
+  });
+});
+
+describe("GroupQueueMetricsCollector — oldest blocked age", () => {
+  beforeEach(() => {
+    meter = createRecordingMeterProvider();
+    meter.install();
+    vi.useFakeTimers({ now: Date.now() });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    meter.uninstall();
+  });
+
+  const traceFold = {
+    pipeline_name: "trace_processing",
+    job_type: "projection",
+    job_name: "traceSummary",
+  };
+  const evalHandler = { pipeline_name: "evaluation", job_type: "handler", job_name: "runEval" };
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const DAY = 24 * HOUR;
+
+  function blockedAgeFor(labels: Record<string, string>): number | undefined {
+    return meter
+      .valuesOf("gq_oldest_blocked_age_milliseconds", { queue_name: QUEUE, ...labels })
+      .at(-1);
+  }
+
+  const ago = (ms: number) => String(Date.now() - ms);
+
+  describe("given blocked groups of two jobs blocked at different times", () => {
+    describe("when a cycle runs", () => {
+      /** @scenario "The oldest blocked age is the longest-blocked group per pipeline and job" */
+      it("reports each job's longest-blocked group, not the newest or a sum", async () => {
+        const { redis } = makeRedis({
+          blocked: ["t1/a", "t2/a", "t1/b"],
+          routing: {
+            "t1/a": ["trace_processing", "projection", "traceSummary"],
+            "t2/a": ["trace_processing", "projection", "traceSummary"],
+            "t1/b": ["evaluation", "handler", "runEval"],
+          },
+          blockedSince: {
+            "t1/a": [ago(10 * MINUTE), ago(11 * MINUTE), ""],
+            "t2/a": [ago(2 * DAY), ago(3 * DAY), ""],
+            "t1/b": [ago(HOUR), "", ""],
+          },
+        });
+
+        await runCollect(redis);
+
+        expect(blockedAgeFor(traceFold)).toBe(2 * DAY);
+        expect(blockedAgeFor(evalHandler)).toBe(HOUR);
+      });
+    });
+  });
+
+  describe("given groups blocked before the blocked time was recorded", () => {
+    describe("when a cycle runs", () => {
+      /** @scenario "A group blocked before the blocked time was recorded reads from its blocked job" */
+      it("reads the blocked job's time, else the head job's score", async () => {
+        const { redis } = makeRedis({
+          blocked: ["t1/a", "t1/b"],
+          routing: {
+            "t1/a": ["trace_processing", "projection", "traceSummary"],
+            "t1/b": ["evaluation", "handler", "runEval"],
+          },
+          blockedSince: {
+            "t1/a": ["", ago(5 * DAY), ago(6 * DAY)],
+            "t1/b": ["", "", ago(9 * DAY)],
+          },
+        });
+
+        await runCollect(redis);
+
+        expect(blockedAgeFor(traceFold)).toBe(5 * DAY);
+        expect(blockedAgeFor(evalHandler)).toBe(9 * DAY);
+      });
+    });
+  });
+
+  describe("given a job whose blocked group was unblocked", () => {
+    describe("when the next cycle runs", () => {
+      /** @scenario "A job whose blocked groups were all cleared reads zero" */
+      it("sets that job's age to 0 instead of leaving its last value", async () => {
+        const blocked = ["t1/a", "t1/b"];
+        const { redis } = makeRedis({
+          blocked,
+          routing: {
+            "t1/a": ["trace_processing", "projection", "traceSummary"],
+            "t1/b": ["evaluation", "handler", "runEval"],
+          },
+          blockedSince: { "t1/a": [ago(HOUR), "", ""], "t1/b": [ago(DAY), "", ""] },
+        });
+        const collector = makeCollector({ redis });
+        await collector.collect();
+        expect(blockedAgeFor(evalHandler)).toBe(DAY);
+
+        blocked.splice(1, 1);
+        await collector.collect();
+
+        expect(blockedAgeFor(evalHandler)).toBe(0);
+        // The second cycle fires one interval after the first.
+        expect(blockedAgeFor(traceFold)).toBe(HOUR + METRICS_INTERVAL_MS);
+      });
+    });
+  });
+
+  describe("given nothing is blocked", () => {
+    describe("when a cycle runs", () => {
+      it("reports 0 under the queue alone, so an alert has a series to read", async () => {
+        const { redis } = makeRedis();
+
+        await runCollect(redis);
+
+        expect(lastGauge("gq_oldest_blocked_age_milliseconds")).toBe(0);
+      });
+    });
+  });
+
+  describe("given the blocked-time script rejects", () => {
+    describe("when a cycle runs", () => {
+      /** @scenario "Unreadable blocked times do not stop the cycle" */
+      it("publishes no age for those groups and still counts them", async () => {
+        const { redis } = makeRedis({
+          blocked: ["t1/a"],
+          routing: { "t1/a": ["trace_processing", "projection", "traceSummary"] },
+          blockedSinceRejects: true,
+        });
+
+        await runCollect(redis);
+
+        expect(blockedAgeFor(traceFold)).toBeUndefined();
+        expect(
+          meter.valuesOf("gq_blocked_groups", { queue_name: QUEUE, ...traceFold }).at(-1),
+        ).toBe(1);
       });
     });
   });
