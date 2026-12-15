@@ -8,6 +8,7 @@ import { type Trunk, TRUNK_PITCHES, TRUNK_QUESTIONS } from "@langwatch/analytics
 import { Heading, Text, VStack } from "@langwatch/design-system/primitives";
 
 import { useAddTemplate } from "../../behavior/use-add-template.ts";
+import { useBoardReader } from "../../behavior/use-board-access.ts";
 import { useSavedDashboards } from "../../behavior/use-saved-dashboards.ts";
 import { useStoreProject } from "../../behavior/use-store-project.ts";
 import { useTemplateLibraryFilters } from "../../behavior/use-template-library-filters.ts";
@@ -71,9 +72,13 @@ export function TemplatesLibrary({ atOrganization = false }: { atOrganization?: 
     storeProject: store.storeProject,
     existingNames: atOrganization ? store.namesInStore : saved.boards.map(({ name }) => name),
   });
+  const reader = useBoardReader();
   // At the organization level a board is made Only me in the store project, so it needs both
-  // grants there (ADR-002); with none, nothing makes a board.
-  const offersAdd = !atOrganization || (store.storeProject !== void 0 && store.mayShare);
+  // grants there (ADR-002); with none, nothing makes a board. In a project every copy is then
+  // updated (boards.update), so Add asks analytics:update beside analytics:create (AC184).
+  const offersAdd = atOrganization
+    ? store.storeProject !== void 0 && store.mayShare
+    : reader.mayCreate && reader.mayEdit;
 
   const addedHref = ({ board }: LibraryTemplate) => {
     if (atOrganization) return void 0;
