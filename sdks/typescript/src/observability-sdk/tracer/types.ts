@@ -92,8 +92,8 @@ export interface LangWatchTracer extends Tracer {
   /**
    * @param name - The name of the span
    * @param fn - Function to execute with the managed span and `args`
-   * @param args - Passed to `fn` after the span and recorded as input; a lone `{ dataCapture }` is
-   *   read as span options instead (the 3.1 docs form), so it never reaches `fn`
+   * @param args - Passed to `fn` after the span and recorded as input. In a JavaScript call
+   *   `(name, fn, { dataCapture })`, the 3.1 docs form, that object is read as span options
    * @returns The return value of the provided function
    */
   withActiveSpan<A extends unknown[], R>(

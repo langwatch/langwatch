@@ -39184,7 +39184,7 @@ except ExperimentRunFailedError as e:
   ### TypeScript
 
 ```typescript
-// The error classes load from "langwatch" from version 3.2.0
+// The error classes load from "langwatch" from version 3.2.0 (2.7.0 on 2.x)
 import {
   ExperimentNotFoundError,
   ExperimentTimeoutError,
@@ -65561,14 +65561,15 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
   manually using try/catch/finally blocks.
 
-  From version 3.2.0, arguments given after `fn` are passed to it and recorded as the span input,
+  From version 3.2.0 (2.7.0 on 2.x), arguments given after `fn` are passed to it and recorded as the span input,
   and its return value is recorded as the span output, as `dataCapture` allows.
   Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
   fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
   overrides the global setting for one span.
 
-  A single argument after `fn` that is only `{ dataCapture }` is read as span options, as the 3.1
-  docs wrote it, and is not passed to `fn`. See [Capturing Inputs &
+  The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
+  the call has only those three arguments, the object is read as span options and is not passed to
+  `fn`. TypeScript rejects that form, so put the options before `fn`. See [Capturing Inputs &
   Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 
@@ -67001,7 +67002,7 @@ This tutorial covers how to:
 
 ## Automatic Input and Output Capture
 
-From `langwatch` 3.2.0, `tracer.withActiveSpan()` records two things on the span by itself:
+From `langwatch` 3.2.0, and 2.7.0 on the 2.x line, `tracer.withActiveSpan()` records two things on the span by itself:
 
 - **Input**: the arguments you pass after the callback. `withActiveSpan` hands them to the callback after the span. One argument is recorded as it is; several are recorded as a list. With no arguments, no input is recorded.
 - **Output**: the value the callback returns, or resolves to when it is async. `undefined` and `null` are not recorded. When the callback throws, the span records the error and no output.
@@ -67009,9 +67010,9 @@ From `langwatch` 3.2.0, `tracer.withActiveSpan()` records two things on the span
 Input or output you set yourself with `span.setInput()` or `span.setOutput()` always wins. A value that can't be turned into JSON, such as an object that refers to itself, never breaks your code: it is recorded in a readable form instead. `tracer.startActiveSpan()` does not record anything by itself, because you end that span yourself.
 
 <Note>
-  On `langwatch` 2.x and 3.0 to 3.1, `withActiveSpan` records no input or output by itself. Call `span.setInput()` and
-  `span.setOutput()` inside the callback, as shown in [Explicitly Setting Inputs and
-  Outputs](#explicitly-setting-inputs-and-outputs).
+  On `langwatch` 2.6 and earlier, and 3.0 to 3.1, `withActiveSpan` records no input or output by itself. Upgrade to
+  2.7.0 (2.x, published under the `v2-latest` npm tag) or 3.2.0, or call `span.setInput()` and `span.setOutput()`
+  inside the callback, as shown in [Explicitly Setting Inputs and Outputs](#explicitly-setting-inputs-and-outputs).
 </Note>
 
 The `dataCapture` setting of your observability setup decides what is recorded, and each span can override it. When you upgrade from an earlier version, existing `withActiveSpan` callbacks start recording what they return. If a return value holds data you don't want in traces, set `dataCapture: "input"` or `"none"` for the app or for that span.
@@ -67630,7 +67631,7 @@ async function performRAG(userQuery: string): Promise<string> {
     // 2. Generate answer using the contexts
     const finalAnswer = await generateAnswerFromContext(retrievedDocs, query);
 
-    // From langwatch 3.2.0, the RAG span records its input (query, passed after the
+    // From langwatch 3.2.0 (2.7.0 on 2.x), the RAG span records its input (query, passed after the
     // callback) when dataCapture is "all" or "input", and its output (finalAnswer)
     // when dataCapture is "all" or "output".
     return finalAnswer;

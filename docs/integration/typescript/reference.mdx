@@ -246,14 +246,15 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
   recording, status setting, and span ending. This is a safer and more ergonomic alternative to
   manually using try/catch/finally blocks.
 
-  From version 3.2.0, arguments given after `fn` are passed to it and recorded as the span input,
+  From version 3.2.0 (2.7.0 on 2.x), arguments given after `fn` are passed to it and recorded as the span input,
   and its return value is recorded as the span output, as `dataCapture` allows.
   Span options, and then a context, can go between `name` and `fn`: `withActiveSpan(name, options,
   fn, ...args)` or `withActiveSpan(name, options, context, fn, ...args)`. `options.dataCapture`
   overrides the global setting for one span.
 
-  A single argument after `fn` that is only `{ dataCapture }` is read as span options, as the 3.1
-  docs wrote it, and is not passed to `fn`. See [Capturing Inputs &
+  The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
+  the call has only those three arguments, the object is read as span options and is not passed to
+  `fn`. TypeScript rejects that form, so put the options before `fn`. See [Capturing Inputs &
   Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 

@@ -1,21 +1,20 @@
 {
+  "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "forceConsistentCasingInFileNames": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "target": "ES2022",
     "module": "nodenext",
     "moduleResolution": "nodenext",
+    "types": ["node"],
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
-    "noEmit": true,
-    "types": ["node"]
+    "tsBuildInfoFile": "dist/tsconfig.typecheck.tsbuildinfo",
+    "composite": true,
+    "noEmit": false
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules"],
+  "files": [],
+  "include": [],
   "references": [
     {
-      "path": "../../../sdks/typescript"
+      "path": "./tsconfig.app.json"
     }
   ]
 }

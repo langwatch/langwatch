@@ -84,7 +84,7 @@ async function performRAG(userQuery: string): Promise<string> {
     // 2. Generate answer using the contexts
     const finalAnswer = await generateAnswerFromContext(retrievedDocs, query);
 
-    // From langwatch 3.2.0, the RAG span records its input (query, passed after the
+    // From langwatch 3.2.0 (2.7.0 on 2.x), the RAG span records its input (query, passed after the
     // callback) when dataCapture is "all" or "input", and its output (finalAnswer)
     // when dataCapture is "all" or "output".
     return finalAnswer;
