@@ -1,0 +1,131 @@
+---
+title: Prepaid credits
+description: "Buy LangWatch Cloud credits in advance and spend them on Strict PII checks and LangWatch models API calls before the monthly bill"
+sidebarTitle: Prepaid credits
+keywords: credits, prepaid credits, balance, top up, strict, pii, langwatch models, system one, decisions, credits_required, credits_exhausted, refund, dispute, expiry, vat
+---
+
+Prepaid credits are money you put on your LangWatch Cloud organisation in advance. LangWatch keeps the balance and spends it for you, before anything reaches your monthly bill.
+
+<Note>
+  Credits are on LangWatch Cloud only, and they are rolling out: not every organisation sees them
+  yet. Self-hosted deployments do not use credits.
+</Note>
+
+## What credits pay for
+
+One balance pays for two things:
+
+- **Strict PII checks** made by the [LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model), from the moment an organisation admin accepts the Strict price.
+- **API calls to LangWatch models**: System One (`POST /v1/systemone`) and Decisions (`POST /v1/decisions`) calls on a `langwatch/*` model.
+
+Each use is charged at its normal price. The balance falls by exactly what each check or call costs.
+
+Credits do not pay for the monthly plan, for events, or for Instant Evals you run inside LangWatch. An organisation that has Strict included at no charge never spends credits on it.
+
+## Buying credits
+
+Open **Settings → Plan & billing** and press **Add credits** in the Credits box.
+
+- **Who can buy:** organisation admins and Billing members. Other members see the balance but cannot add credits.
+- **How much:** from \$10 to \$5,000 for each purchase. You can buy as often as you like.
+- **Currency:** you pay in the currency chosen on Plan & billing. In euros the charge is 0.85 euros for each dollar of credit, so \$10 of credit costs €8.50.
+- **Tax and receipt:** the payment is a one-off Stripe Checkout payment, not a subscription. Where VAT applies it is added on top, and you get a receipt with the VAT shown.
+
+Credits appear once the payment is confirmed. A card payment is confirmed within seconds. A bank payment can take a few days; until then the Credits box says the payment is not confirmed yet.
+
+If a payment is declined or fails, no credits are added and you are not charged. If you cancel at checkout, you are not charged and the Credits box says the checkout was cancelled.
+
+## How credits are spent
+
+Credits are always spent before the monthly bill. A check or call is paid by credits or by the bill, never both.
+
+- **Oldest purchase first:** each use is paid from the oldest purchase that still has money left, so credits that expire soonest are used first.
+- **Day by day, in time order:** Strict checks and model calls are paid in the order they happened. Within one day, that day's Strict checks are paid before that day's model calls.
+- **Split payments:** when a check or call costs more than what is left, credits pay what is left and the rest is treated as described in [Running out](#running-out).
+
+The balance can take up to a minute to catch up with recent use. Use in that minute after the balance reaches \$0 is not taken from a later purchase: on a monthly plan it goes on the bill, otherwise LangWatch absorbs it. The balance never shows below \$0.00.
+
+## Expiry
+
+Each purchase expires 12 months after it is recorded. Whatever is left of it then is no longer spendable, and the unused amount is not refunded.
+
+The Credits box lists each purchase with its expiry date and shows the amount that expires in the next 30 days.
+
+## Running low and running out
+
+The Credits box says **Running low** when the balance is \$2 or less.
+
+### Running out
+
+When the balance reaches \$0, what happens depends on your plan and the use:
+
+| Your organisation | Strict PII checks | API calls to LangWatch models |
+| --- | --- | --- |
+| On a monthly usage plan (Growth) | Carry on with no gap, paid on the monthly bill, once Strict is a line on your bill. Without that line, they fall back to the free basic check | Carry on with no gap, paid on the monthly bill |
+| Any other organisation, such as one on the Free plan | Fall back to the free basic check (rule-based detection). Organisation admins get one email saying no prepaid credits are left | Refused with `402 credits_exhausted` until you buy more credits |
+
+Traces are never stopped when credits run out. Strict goes back to the model shortly after you buy credits again.
+
+### Before your first purchase
+
+An organisation that is not on a monthly plan and has never bought credits:
+
+- gets `402 credits_required` on API calls to LangWatch models;
+- keeps the free basic check for Strict, and is asked to add credits when it turns Strict on.
+
+The free \$1 Instant Evals allowance never pays for API calls, so an organisation that has not bought credits cannot make paid model calls with it. It stays available for Instant Evals run inside LangWatch.
+
+### The API answer
+
+Both refusals use the gateway's [error envelope](/ai-gateway/api/errors) with HTTP status 402, and tell you to buy credits on Plan & billing. A refused call is never charged.
+
+```json
+{
+  "error": {
+    "type": "credits_exhausted",
+    "code": "credits_exhausted",
+    "message": "...",
+    "fault": "customer"
+  }
+}
+```
+
+| `code`              | When                                                                               | What to do                                          |
+| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `credits_required`  | The organisation never bought credits and is not on a monthly plan.                | Buy credits on Plan & billing, then retry.          |
+| `credits_exhausted` | The organisation bought credits, but none are left: spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry.     |
+
+If LangWatch cannot read your balance for a moment, the call is refused with `503 hosted_service_unavailable` and is not charged. Retry it.
+
+The [`/v1/pii` endpoints](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) answer `402 pii_credits_required` when there is no one to pay for a Strict check.
+
+## On a monthly plan
+
+Organisations on a monthly usage plan (Growth) can buy credits too. Credits are spent first, and the monthly bill charges only what credits did not pay:
+
+- The Strict PII line on your invoice shows Strict use minus the part credits paid.
+- The Instant Evals line on your invoice shows Instant Evals use plus LangWatch models API calls, minus the part credits paid.
+
+When credits run out, use carries on and is billed monthly as before. An amount already reported on your bill never goes down because of a later purchase: credits pay only for use after the purchase is recorded.
+
+## Refunds and disputes
+
+- **Refunds:** if a payment for credits is refunded, in full or in part, whatever is left of that purchase stops counting from the moment the refund is recorded. Use it already paid for stays paid.
+- **Disputes:** if you dispute a payment with your bank (a chargeback), whatever is left of that purchase stops counting while the dispute is open. A bank enquiry that does not take the money back stops no credit.
+- **Dispute outcome:** if the dispute is decided in LangWatch's favour, the remaining credit becomes usable again for use from then on. If it is decided in your favour, the purchase stays stopped.
+
+Expired credit is not refunded.
+
+## Where to see your balance
+
+- **Settings → Plan & billing**, in the Credits box: the current balance, what was spent from credits, credits expiring in the next 30 days, and each purchase with its date, expiry and status (for example refunded or disputed).
+- **Settings → Usage**: how much was used from credits this month, for Strict checks and model calls together.
+
+Your receipts are in your Stripe receipt email and with your invoices on Plan & billing.
+
+## Related
+
+- [Pricing](/pricing)
+- [Data privacy: Strict with the LangWatch PII Redaction Model](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model)
+- [AI Gateway error envelope](/ai-gateway/api/errors)

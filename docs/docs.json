@@ -380,6 +380,7 @@
             "pages": [
               "pricing",
               "pricing/billable-events",
+              "pricing/prepaid-credits",
               "support",
               "status"
             ]
