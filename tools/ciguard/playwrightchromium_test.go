@@ -19,6 +19,7 @@ const goodPlaywrightAction = `runs:
       id: playwright-install
       shell: bash
       run: |
+        echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null
         install() {
           sudo timeout 90 apt-get -o Acquire::Retries=3 update \
             || echo "::warning::apt-get update failed"
@@ -105,4 +106,13 @@ func TestPlaywrightJobBudgetCoversTheInstall(t *testing.T) {
 	assert.Contains(t, strings.Join(playwrightProblems(t, goodPlaywrightAction, subdir), "\n"), "cannot cover")
 	assert.Contains(t, strings.Join(playwrightProblems(t, goodPlaywrightAction, noJobTimeout), "\n"), "no numeric timeout-minutes")
 	assert.Contains(t, strings.Join(playwrightProblems(t, goodPlaywrightAction, jobTooShort), "\n"), "cannot cover")
+}
+
+// @scenario "A retry waits for the package lock the first attempt still holds"
+func TestPlaywrightAptWaitsForThePackageLock(t *testing.T) {
+	noLockWait := strings.Replace(goodPlaywrightAction,
+		"        echo 'DPkg::Lock::Timeout \"300\";' | sudo tee /etc/apt/apt.conf.d/90-lock-timeout >/dev/null\n", "", 1)
+
+	assert.NotEqual(t, goodPlaywrightAction, noLockWait)
+	assert.Contains(t, strings.Join(playwrightProblems(t, noLockWait, goodPlaywrightWorkflow), "\n"), "package lock")
 }

@@ -27,6 +27,8 @@ var (
 	playwrightAptTolerated = regexp.MustCompile(`apt-get [^\n]*\bupdate\b[ \t]*(\\\n[ \t]*)?\|\|`)
 	playwrightInstall      = regexp.MustCompile(`timeout (\d+) pnpm [^\n]*playwright install --with-deps chromium`)
 	playwrightRetry        = regexp.MustCompile(`install \|\| \{[^}]*sleep (\d+); install; \}`)
+	// A timed-out attempt can leave apt-get running; the retry's apt calls must wait for its lock.
+	playwrightLockWait = regexp.MustCompile(`DPkg::Lock::Timeout "\d+";[^\n]*/etc/apt/apt\.conf\.d/`)
 )
 
 // playwrightBudget is the worst case of one install step, in seconds: two attempts and the pause.
@@ -78,6 +80,9 @@ func playwrightInstallProblems(run string) (playwrightBudget, []string) {
 	}
 	if !playwrightAptTolerated.MatchString(run) {
 		problems = append(problems, "a failed apt-get update is not handled on its line, so errexit stops the retry before the install")
+	}
+	if !playwrightLockWait.MatchString(run) {
+		problems = append(problems, "apt calls do not wait for the package lock (DPkg::Lock::Timeout in apt.conf.d), so a retry fails while the first attempt's apt-get still runs")
 	}
 	inst := playwrightInstall.FindStringSubmatch(run)
 	if inst == nil {
