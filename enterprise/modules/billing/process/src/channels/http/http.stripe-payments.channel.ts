@@ -6,6 +6,7 @@ import {
   StripePaymentsChannel,
   type BillingPaymentCheckoutRequest,
   type BillingPaymentStanding,
+  type BillingSavedCard,
 } from "../stripe-payments.channel.ts";
 
 /**
@@ -25,6 +26,7 @@ export class HttpStripePaymentsChannel extends StripePaymentsChannel {
     request: BillingPaymentCheckoutRequest,
   ): Promise<{ checkoutSessionId: string; url: string | null }> {
     const metadata = { ...request.metadata };
+    const autoTopUp = request.saveCardForAutoTopUp;
     const session = await this.stripe.checkout.sessions.create({
       mode: "payment",
       currency: request.currency,
@@ -47,7 +49,17 @@ export class HttpStripePaymentsChannel extends StripePaymentsChannel {
         },
       ],
       invoice_creation: { enabled: true, invoice_data: { metadata } },
-      payment_intent_data: { metadata },
+      payment_intent_data: {
+        metadata,
+        ...(autoTopUp ? { setup_future_usage: "off_session" as const } : {}),
+      },
+      // Cards only: SEPA settles in days and can be reversed for weeks (ADR-253 decision 2).
+      ...(autoTopUp
+        ? {
+            payment_method_types: ["card" as const],
+            custom_text: { submit: { message: autoTopUp.termsText } },
+          }
+        : {}),
       metadata,
       success_url: request.successUrl,
       cancel_url: request.cancelUrl,
@@ -55,6 +67,29 @@ export class HttpStripePaymentsChannel extends StripePaymentsChannel {
       allow_promotion_codes: false,
     });
     return { checkoutSessionId: session.id, url: session.url };
+  }
+
+  async findSavedCards({
+    paymentIntentId,
+  }: {
+    paymentIntentId: string;
+  }): Promise<BillingSavedCard[]> {
+    const intent = await this.stripe.paymentIntents.retrieve(paymentIntentId, {
+      expand: ["payment_method"],
+    });
+    const method = intent.payment_method;
+    if (!method || typeof method === "string" || !method.card || !method.customer) return [];
+    return [{ paymentMethodId: method.id, brand: method.card.brand, last4: method.card.last4 }];
+  }
+
+  async detachCard({ paymentMethodId }: { paymentMethodId: string }): Promise<void> {
+    try {
+      await this.stripe.paymentMethods.detach(paymentMethodId);
+    } catch (error) {
+      // Stripe refuses a second detach; the card is off the customer either way.
+      const message = error instanceof Error ? error.message : "";
+      if (!message.includes("not attached to a customer")) throw error;
+    }
   }
 
   async getPaymentStanding({

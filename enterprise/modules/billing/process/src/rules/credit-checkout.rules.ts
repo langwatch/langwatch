@@ -35,6 +35,10 @@ const creditCheckoutMetadataSchema = z.object({
   chargedCurrency: currencySchema,
   returnTo: creditReturnToSchema,
   purchasedByUserId: z.string().min(1).optional(),
+  /** Set when auto top-up was ticked (ADR-253): the paid checkout records the agreement. */
+  autoTopUpThresholdUsdCents: centsText.optional(),
+  autoTopUpMonthlyLimitUsdCents: centsText.optional(),
+  autoTopUpTermsVersion: z.string().min(1).optional(),
 });
 export type CreditCheckoutMetadata = z.infer<typeof creditCheckoutMetadataSchema>;
 
@@ -46,6 +50,7 @@ export function creditCheckoutMetadataOf({
   chargedCurrency,
   returnTo,
   purchasedByUserId,
+  autoTopUp,
 }: {
   organizationId: string;
   amountUsdCents: number;
@@ -53,6 +58,7 @@ export function creditCheckoutMetadataOf({
   chargedCurrency: Currency;
   returnTo: CreditReturnTo;
   purchasedByUserId?: string;
+  autoTopUp?: { thresholdUsdCents: number; monthlyLimitUsdCents: number; termsVersion: string };
 }): Record<string, string> {
   return {
     purpose: CREDIT_CHECKOUT_PURPOSE,
@@ -62,6 +68,13 @@ export function creditCheckoutMetadataOf({
     chargedCurrency,
     returnTo,
     ...(purchasedByUserId ? { purchasedByUserId } : {}),
+    ...(autoTopUp
+      ? {
+          autoTopUpThresholdUsdCents: String(autoTopUp.thresholdUsdCents),
+          autoTopUpMonthlyLimitUsdCents: String(autoTopUp.monthlyLimitUsdCents),
+          autoTopUpTermsVersion: autoTopUp.termsVersion,
+        }
+      : {}),
   };
 }
 

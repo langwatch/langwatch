@@ -12,6 +12,7 @@ import { HubspotFormChannel, type HubspotFormReceipt } from "../hubspot-form.cha
 import { SesBillingFixedEmailChannel } from "../ses/ses.billing-fixed-email.channel.ts";
 import { SesConnectedStatementMailChannel } from "../ses/ses.connected-statement-mail.channel.ts";
 import { SesCreditPaymentFailedEmailChannel } from "../ses/ses.credit-payment-failed-email.channel.ts";
+import { SesCreditsAutoTopUpEmailChannel } from "../ses/ses.credits-auto-top-up-email.channel.ts";
 import { SesCreditsRanOutEmailChannel } from "../ses/ses.credits-ran-out-email.channel.ts";
 import { SesLicenseEmailChannel } from "../ses/ses.license-email.channel.ts";
 import { SesPaymentRecoveryEmailChannel } from "../ses/ses.payment-recovery-email.channel.ts";
@@ -48,6 +49,7 @@ export class HttpBillingChannels {
       stripe,
       alerts: SlackBillingAlertChannel.create(),
       billingFixedEmail: SesBillingFixedEmailChannel.create(mailer),
+      creditsAutoTopUpEmail: SesCreditsAutoTopUpEmailChannel.create(mailer),
       creditPaymentFailedEmail: SesCreditPaymentFailedEmailChannel.create(mailer),
       creditsRanOutEmail: SesCreditsRanOutEmailChannel.create(mailer),
       hubspotForms: HttpHubspotFormChannel.create(),

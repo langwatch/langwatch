@@ -11,6 +11,12 @@ export const CREDITS_PAYMENT_EVENTS = [
   "dispute_lost",
   "refunded",
   "amount_mismatch",
+  "auto_top_up_on",
+  "auto_top_up_charged",
+  "auto_top_up_needs_confirmation",
+  "auto_top_up_off",
+  "auto_top_up_limit_reached",
+  "auto_top_up_daily_max",
 ] as const;
 
 type CreditsPaymentEvent = (typeof CREDITS_PAYMENT_EVENTS)[number];
@@ -51,6 +57,36 @@ const HEADLINES: Record<CreditsPaymentEvent, { title: string; tone: NoticeTone; 
     tone: "failure",
     note: "Stripe took a different amount or currency than the checkout asked; no credit was recorded. Check the payment and refund or credit by hand.",
   },
+  auto_top_up_on: {
+    title: "Auto top-up turned on",
+    tone: "win",
+    note: "The card is saved and the agreement recorded (ADR-253).",
+  },
+  auto_top_up_charged: {
+    title: "Auto top-up charged",
+    tone: "win",
+    note: "The saved card paid the top-up plus tax; the credit is recorded.",
+  },
+  auto_top_up_needs_confirmation: {
+    title: "Auto top-up needs the cardholder",
+    tone: "warning",
+    note: "The bank asked for authentication; auto top-up is paused and the admins got the pay link.",
+  },
+  auto_top_up_off: {
+    title: "Auto top-up turned off",
+    tone: "warning",
+    note: "No further top-up is charged; the saved card is detached.",
+  },
+  auto_top_up_limit_reached: {
+    title: "Auto top-up monthly limit reached",
+    tone: "warning",
+    note: "No top-up until the 1st (UTC); the admins got one email.",
+  },
+  auto_top_up_daily_max: {
+    title: "Auto top-up daily cap reached",
+    tone: "failure",
+    note: "Five top-ups today: no more today. Check the organisation's spend.",
+  },
 };
 
 /** A prepaid credits payment changed at Stripe: bought, failed, disputed, refunded or mispaid. */
@@ -58,7 +94,7 @@ export const creditsPaymentNotice = defineNotice({
   id: "credits-payment",
   title: "Credits payment event",
   sentWhen:
-    "Stripe tells billing a prepaid credits payment was recorded, failed, disputed, won, lost, refunded or paid a different amount; to the subscriptions channel.",
+    "Stripe tells billing a prepaid credits payment was recorded, failed, disputed, won, lost, refunded or paid a different amount, or auto top-up turned on, charged, paused, turned off or hit a limit; to the subscriptions channel.",
   schema: z.object({
     event: z.enum(CREDITS_PAYMENT_EVENTS),
     organizationId: z.string(),
@@ -99,6 +135,12 @@ export const creditsPaymentNotice = defineNotice({
   },
 });
 
+/** The dashboard page an id opens on: a checkout, an auto top-up invoice, else a payment. */
+const STRIPE_PAGES: readonly (readonly [string, string])[] = [
+  ["cs_", "checkout/sessions"],
+  ["in_", "invoices"],
+];
+
 function stripePaymentUrl({
   stripeId,
   stripeTestMode,
@@ -107,6 +149,6 @@ function stripePaymentUrl({
   stripeTestMode: boolean;
 }): string {
   const mode = stripeTestMode ? "test/" : "";
-  const kind = stripeId.startsWith("cs_") ? "checkout/sessions" : "payments";
+  const kind = STRIPE_PAGES.find(([prefix]) => stripeId.startsWith(prefix))?.[1] ?? "payments";
   return `https://dashboard.stripe.com/${mode}${kind}/${encodeURIComponent(stripeId)}`;
 }

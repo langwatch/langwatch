@@ -8,6 +8,7 @@
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
   CREDIT_RUNNING_LOW_USD,
+  type AutoTopUpView,
   type CreditPayer,
   type CreditPayerRead,
   type CreditsSummary,
@@ -92,6 +93,22 @@ export type CreditSpendInWindow =
 /** One allocation over the rows a window needs, with the purchases it ran over. */
 type CreditLedger = CreditAllocation &
   Readonly<{ purchases: readonly CreditAllocationPurchase[]; rows: readonly CreditSpendRow[] }>;
+
+/** The auto top-up row where auto top-up is not composed: never offered, never on. */
+const NO_AUTO_TOP_UP: AutoTopUpView = {
+  offered: false,
+  status: "never",
+  amountUsd: null,
+  charge: null,
+  thresholdUsd: null,
+  monthlyLimitUsd: null,
+  chargedThisMonthUsd: 0,
+  limitReached: false,
+  card: null,
+  endReason: null,
+  endedAt: null,
+  confirmUrl: null,
+};
 
 export class CreditBalanceService {
   private readonly now: () => Instant;
@@ -205,10 +222,13 @@ export class CreditBalanceService {
     organizationId,
     available,
     request,
+    autoTopUp = NO_AUTO_TOP_UP,
   }: {
     organizationId: string;
     available: boolean;
     request?: CurrencyRequest;
+    /** The auto top-up row (ADR-253); absent where it is not composed. */
+    autoTopUp?: AutoTopUpView;
   }): Promise<CreditsSummary> {
     const now = this.now();
     const nowMs = now.epochMilliseconds;
@@ -266,7 +286,23 @@ export class CreditBalanceService {
           status,
         });
       }),
+      autoTopUp,
     };
+  }
+
+  /** The balance now in nano-USD, as routing reads it; null when it could not be read. */
+  async getBalance({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ balanceNanoUsd: number | null }> {
+    const balanceNanoUsd = await this.#balanceNanoUsd({ organizationId }).catch(
+      (error: unknown) => {
+        logger.error({ organizationId, error }, "could not read the credit balance");
+        return null;
+      },
+    );
+    return { balanceNanoUsd };
   }
 
   /** The balance now; zero without a purchase that is still alive, reading no row then. */

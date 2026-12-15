@@ -90,6 +90,11 @@ export {
   type BillingFixedEmailProps,
 } from "./templates/billing-fixed-email.tsx";
 export {
+  creditsAutoTopUpEmailProps,
+  sendCreditsAutoTopUpEmail,
+  type CreditsAutoTopUpEmailProps,
+} from "./templates/credits-auto-top-up-email.tsx";
+export {
   creditPaymentFailedEmailProps,
   sendCreditPaymentFailedEmail,
   type CreditPaymentFailedEmailProps,

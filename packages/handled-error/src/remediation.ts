@@ -53,6 +53,20 @@ const registry = {
   credit_amount_above_maximum: {
     tips: ["Send an `amountUsd` of at most `meta.maximumUsd` (5000); buy again for more"],
   },
+  auto_top_up_threshold_out_of_range: {
+    tips: ["Send an `autoTopUp.thresholdUsd` from `meta.minimumUsd` (5) up to the purchase amount"],
+  },
+  auto_top_up_limit_out_of_range: {
+    tips: [
+      "Send an `autoTopUp.monthlyLimitUsd` from the purchase amount up to `meta.maximumUsd` (50000)",
+    ],
+  },
+  auto_top_up_unavailable: {
+    tips: [
+      "Auto top-up is offered on LangWatch Cloud with the release_credits_auto_topup flag on for the organization",
+      "Buy without `autoTopUp`, or turn the flag on through an operator rule in /ops/feature-flags",
+    ],
+  },
   credits_unavailable: {
     tips: [
       "Credits are sold on LangWatch Cloud with the release_strict_credits or release_model_credits flag on for the organization",
@@ -1124,6 +1138,7 @@ const registry = {
   credits_exhausted: {
     tips: [
       "An organization admin or billing member buys more credits in Settings, then Plan & billing",
+      "If Auto top-up is on, check it in Plan & billing: it stops at its monthly limit and turns off when the card is declined",
       "Nothing was charged; send the same call again once credits are added",
     ],
   },

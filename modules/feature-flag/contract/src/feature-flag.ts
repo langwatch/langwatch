@@ -208,6 +208,13 @@ export const FEATURE_FLAGS = [
       "Prepaid credits pay for API calls to LangWatch models (ADR-252, spec: enterprise/modules/billing/specs/model-credits.feature). On, a System One or Decisions call on a langwatch/* model is paid from the organization's credits first, then by the monthly bill for usage-billed organizations; anyone else is refused with credits_required (never bought) or credits_exhausted (402), and API calls never draw the $1 Instant Evals free allowance. On also shows the Credits box and sells credits on LangWatch Cloud, as release_strict_credits does, so nobody is refused for credits they cannot buy; any credit bought pays for both. Off by default until launch, self-hosted included (where the licence decides and no balance is read); enable per organization through an operator rule. Off, a model call is admitted, priced and billed exactly as before. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_model_credits.",
   },
   {
+    key: "release_credits_auto_topup",
+    scope: "PRODUCT",
+    defaultValue: false,
+    description:
+      "Auto top-up of prepaid credits (ADR-253, spec: enterprise/modules/billing/specs/credits-auto-top-up.feature). On, the Add credits dialog offers an unticked Auto top-up box; a purchase with it ticked saves the card and records the agreement, and when billable spend leaves the balance under the threshold the card is charged the same amount plus tax on a one-off invoice, at most the monthly limit. Off by default; enable per organization through an operator rule, on LangWatch Cloud with a credits flag on. Off, the box is not offered and no top-up is charged; agreements are kept and resume when it is on again. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_credits_auto_topup.",
+  },
+  {
     key: "release_instant_evals",
     scope: "PRODUCT",
     defaultValue: false,

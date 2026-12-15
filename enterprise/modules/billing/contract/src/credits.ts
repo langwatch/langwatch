@@ -8,6 +8,7 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { autoTopUpRequestSchema, autoTopUpViewSchema } from "./credits-auto-top-up.ts";
 import { Currency, currencySchema } from "./pricing.ts";
 
 export const CREDIT_MIN_USD = 10;
@@ -93,6 +94,8 @@ const creditPurchaseViewSchemaDefinition = z
     status: creditPurchaseStatusSchema,
     /** The checkout that paid for it: a paid checkout comes back naming it. */
     checkoutSessionId: z.string(),
+    /** Bought in Add credits, or charged by auto top-up (ADR-253). */
+    source: z.enum(["purchase", "auto_top_up"]),
   })
   .strict();
 export interface CreditPurchaseViewSchema extends Named<
@@ -116,6 +119,7 @@ const creditsSummarySchemaDefinition = z
     spentFromCreditsThisMonthUsd: z.number().nonnegative(),
     expiringIn30DaysUsd: z.number().nonnegative(),
     purchases: z.array(creditPurchaseViewSchema),
+    autoTopUp: autoTopUpViewSchema,
   })
   .strict();
 export interface CreditsSummarySchema extends Named<typeof creditsSummarySchemaDefinition> {}
@@ -136,6 +140,8 @@ const creditsBuyInputSchemaDefinition = z.object({
   amountUsd: z.number().finite(),
   currency: currencySchema.optional(),
   returnTo: creditReturnToSchema.optional(),
+  /** Ticked: the card is saved and auto top-up turns on once this purchase is paid (ADR-253). */
+  autoTopUp: autoTopUpRequestSchema.optional(),
 });
 export interface CreditsBuyInputSchema extends Named<typeof creditsBuyInputSchemaDefinition> {}
 export const creditsBuyInputSchema: CreditsBuyInputSchema = creditsBuyInputSchemaDefinition;

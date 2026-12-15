@@ -15,6 +15,7 @@ import { MemoryBillingWebhookSubscriptionRepository } from "./memory.billing-web
 import { MemoryBillingStore } from "./memory.billing.store.ts";
 import { MemoryBlockedSeatChangeRepository } from "./memory.blocked-seat-change.repository.ts";
 import { MemoryConnectedBillingRepository } from "./memory.connected-billing.repository.ts";
+import { MemoryCreditAutoTopUpRepository } from "./memory.credit-auto-top-up.repository.ts";
 import { MemoryCreditPaymentFailureNoticeRepository } from "./memory.credit-payment-failure-notice.repository.ts";
 import { MemoryCreditPurchaseRepository } from "./memory.credit-purchase.repository.ts";
 import { MemoryDuplicateSubscriptionsReportRepository } from "./memory.duplicate-subscriptions-report.repository.ts";
@@ -78,6 +79,7 @@ export class MemoryBillingRepositories {
       connectedBilling: MemoryConnectedBillingRepository.create(store),
       contractBudgets: MemoryBillingContractBudgetRepository.create(store),
       creditPurchases: MemoryCreditPurchaseRepository.create(store),
+      autoTopUps: MemoryCreditAutoTopUpRepository.create(store),
       creditPaymentFailureNotices: MemoryCreditPaymentFailureNoticeRepository.create(),
       duplicateSubscriptionsReports: MemoryDuplicateSubscriptionsReportRepository.create(store),
       gatewaySpend: MemoryBillingGatewaySpendRepository.create(store),

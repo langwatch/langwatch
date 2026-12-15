@@ -31370,6 +31370,377 @@
       ]
     },
     {
+      "name": "CreditAutoTopUpAgreement",
+      "tableName": "CreditAutoTopUpAgreement",
+      "documentation": "An organisation's agreement to auto top-up of prepaid credits (ADR-253), kept for good: a new\nagreement ends the one before as replaced, and no row is deleted (Visa stored credentials).",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "status",
+          "columnName": "status",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"on\", \"paused\" (a top-up waits for the cardholder) or \"ended\"."
+        },
+        {
+          "name": "amountUsdCents",
+          "columnName": "amountUsdCents",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The credit each top-up adds, in US cents: the purchase's amount."
+        },
+        {
+          "name": "chargedAmountMinor",
+          "columnName": "chargedAmountMinor",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "What each top-up charges before tax, in the minor unit of `chargedCurrency`."
+        },
+        {
+          "name": "chargedCurrency",
+          "columnName": "chargedCurrency",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "thresholdUsdCents",
+          "columnName": "thresholdUsdCents",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "monthlyLimitUsdCents",
+          "columnName": "monthlyLimitUsdCents",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripeCustomerId",
+          "columnName": "stripeCustomerId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripePaymentMethodId",
+          "columnName": "stripePaymentMethodId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The card saved at the checkout that turned it on."
+        },
+        {
+          "name": "cardBrand",
+          "columnName": "cardBrand",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "cardLast4",
+          "columnName": "cardLast4",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "termsVersion",
+          "columnName": "termsVersion",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "termsText",
+          "columnName": "termsText",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The exact wording shown beside the box and above Pay."
+        },
+        {
+          "name": "agreedByUserId",
+          "columnName": "agreedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "agreedAt",
+          "columnName": "agreedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "stripeCheckoutSessionId",
+          "columnName": "stripeCheckoutSessionId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "The paid checkout that turned it on: a replayed webhook finds this row."
+        },
+        {
+          "name": "inFlightAttemptId",
+          "columnName": "inFlightAttemptId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The one top-up charging now, claimed by a conditional write."
+        },
+        {
+          "name": "pausedAt",
+          "columnName": "pausedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "limitNoticeMonth",
+          "columnName": "limitNoticeMonth",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The UTC month (\"2026-12\") the \"monthly limit reached\" email went out for."
+        },
+        {
+          "name": "endedAt",
+          "columnName": "endedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endReason",
+          "columnName": "endReason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "\"turned_off\", \"declined\", \"not_confirmed\", \"disputed\", \"refunded\" or \"replaced\"."
+        },
+        {
+          "name": "endedByUserId",
+          "columnName": "endedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "CreditAutoTopUpAttempt",
+      "tableName": "CreditAutoTopUpAttempt",
+      "documentation": "One auto top-up charge (ADR-253); its id is the Stripe idempotency key of every call it makes.",
+      "primaryKey": [
+        "id"
+      ],
+      "fields": [
+        {
+          "name": "id",
+          "columnName": "id",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "agreementId",
+          "columnName": "agreementId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "amountUsdCents",
+          "columnName": "amountUsdCents",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "chargedAmountMinor",
+          "columnName": "chargedAmountMinor",
+          "type": "Int",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "chargedCurrency",
+          "columnName": "chargedCurrency",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "status",
+          "columnName": "status",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "\"charging\", \"paid\", \"needs_confirmation\", \"declined\" or \"voided\"."
+        },
+        {
+          "name": "stripeInvoiceId",
+          "columnName": "stripeInvoiceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "confirmUrl",
+          "columnName": "confirmUrl",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The invoice's page, where the cardholder confirms a payment the bank asked about."
+        },
+        {
+          "name": "failureCode",
+          "columnName": "failureCode",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "startedAt",
+          "columnName": "startedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "settledAt",
+          "columnName": "settledAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
       "name": "CreditPaymentFailureNotice",
       "tableName": "CreditPaymentFailureNotice",
       "documentation": "One \"your credits payment did not go through\" email per failed credits checkout (ADR-250\ndecision 14): claimed before sending, so a redelivered webhook sends nothing.",

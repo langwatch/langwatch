@@ -10,6 +10,10 @@ import type {
   ConnectedInvoiceRecord,
   ConnectedSeatChangeRecord,
 } from "../connected-billing.repository.ts";
+import type {
+  AutoTopUpAgreementRecord,
+  AutoTopUpAttemptRecord,
+} from "../credit-auto-top-up.repository.ts";
 import type { CreditPurchaseRecord } from "../credit-purchase.repository.ts";
 import type { BillingSubscriptionRecord } from "../subscription.repository.ts";
 
@@ -104,6 +108,8 @@ export class MemoryBillingStore {
   readonly connectedStatements = new Map<string, string>();
   /** Prepaid credits purchases (ADR-250), in the order they were recorded. */
   readonly creditPurchases: CreditPurchaseRecord[] = [];
+  readonly autoTopUpAgreements: AutoTopUpAgreementRecord[] = [];
+  readonly autoTopUpAttempts: AutoTopUpAttemptRecord[] = [];
   readonly subscriptions: BillingSubscriptionRecord[] = [];
   /** The Subscription rows an operator gave a limit beyond seats (a custom deal), by id. */
   readonly customLimitSubscriptions = new Set<string>();

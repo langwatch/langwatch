@@ -1,0 +1,499 @@
+/**
+ * @vitest-environment node
+ * Auto top-up (ADR-253): the agreement a paid checkout records, the charge a spend under the
+ * threshold makes, the limits that stop it, and every way a charge fails without a retry.
+ * @see enterprise/modules/billing/specs/credits-auto-top-up.feature
+ */
+import { Temporal, type Instant } from "@langwatch/time";
+import { describe, expect, it } from "vitest";
+
+import { MemoryStripeInvoicesChannel } from "../../channels/memory/memory.stripe-invoices.channel.ts";
+import { MemoryStripePaymentsChannel } from "../../channels/memory/memory.stripe-payments.channel.ts";
+import { MemoryBillingStore } from "../../repositories/memory/memory.billing.store.ts";
+import { MemoryCreditAutoTopUpRepository } from "../../repositories/memory/memory.credit-auto-top-up.repository.ts";
+import type { CreditCheckoutMetadata } from "../../rules/credit-checkout.rules.ts";
+import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
+import {
+  CreditAutoTopUpService,
+  type AutoTopUpMail,
+  type AutoTopUpRecordInput,
+} from "../credit-auto-top-up.service.ts";
+
+const ORG = "org_acme";
+const CUSTOMER = "cus_acme";
+const NANO_PER_USD = 1_000_000_000;
+const START = Temporal.Instant.from("2026-12-15T10:00:00Z");
+
+const CHECKOUT: CreditCheckoutMetadata = {
+  purpose: "langwatch_credits",
+  organizationId: ORG,
+  amountUsdCents: 2500,
+  chargedAmountMinor: 2500,
+  chargedCurrency: "USD",
+  returnTo: "billing",
+  purchasedByUserId: "user_ana",
+  autoTopUpThresholdUsdCents: 500,
+  autoTopUpMonthlyLimitUsdCents: 10_000,
+  autoTopUpTermsVersion: "2026-12-15",
+};
+
+function world({
+  released = true,
+  balanceUsd = 4.2,
+}: { released?: boolean; balanceUsd?: number | null } = {}) {
+  const store = MemoryBillingStore.create();
+  const agreements = MemoryCreditAutoTopUpRepository.create(store);
+  const invoices = MemoryStripeInvoicesChannel.create();
+  const payments = MemoryStripePaymentsChannel.create();
+  const recorded: AutoTopUpRecordInput[] = [];
+  const mails: AutoTopUpMail[] = [];
+  const alerts: CreditsPaymentAlert[] = [];
+  const state = { released, balanceUsd, now: START as Instant };
+  const service = CreditAutoTopUpService.create({
+    agreements,
+    released: async () => state.released,
+    balance: async () => ({
+      balanceNanoUsd:
+        state.balanceUsd === null ? null : Math.round(state.balanceUsd * NANO_PER_USD),
+    }),
+    invoices,
+    payments,
+    recordTopUp: async (input) => {
+      recorded.push(input);
+    },
+    mail: async (mail) => {
+      mails.push(mail);
+    },
+    alerts: {
+      sendSlackCreditsPayment: async (alert) => {
+        alerts.push(alert);
+      },
+    },
+    publicBaseUrl: "https://app.example.test",
+    now: () => state.now,
+  });
+  payments.saveCard({
+    paymentIntentId: "pi_checkout",
+    card: { paymentMethodId: "pm_visa", brand: "visa", last4: "4242" },
+  });
+  const turnOn = (checkout: Partial<CreditCheckoutMetadata> = {}, session = "cs_1") =>
+    service.agreementPaid({
+      checkout: { ...CHECKOUT, ...checkout },
+      checkoutSessionId: session,
+      paymentIntentId: "pi_checkout",
+      customerId: CUSTOMER,
+    });
+  const advance = (duration: Parameters<Instant["add"]>[0]) => {
+    state.now = state.now.add(duration);
+  };
+  return { service, store, invoices, payments, recorded, mails, alerts, state, turnOn, advance };
+}
+
+describe("the agreement a paid checkout records", () => {
+  /** @scenario "The paid checkout records the agreement with the card and the wording shown" */
+  it("records who, when, the amounts, the card and the exact terms", async () => {
+    const { turnOn, store, alerts } = world();
+
+    await turnOn();
+
+    expect(store.autoTopUpAgreements).toEqual([
+      expect.objectContaining({
+        organizationId: ORG,
+        status: "on",
+        amountUsdCents: 2500,
+        thresholdUsdCents: 500,
+        monthlyLimitUsdCents: 10_000,
+        stripePaymentMethodId: "pm_visa",
+        cardBrand: "visa",
+        cardLast4: "4242",
+        agreedByUserId: "user_ana",
+        agreedAt: START,
+        termsVersion: "2026-12-15",
+        termsText: expect.stringContaining("charges the card you pay with now $25 plus tax"),
+      }),
+    ]);
+    expect(alerts.map((alert) => alert.event)).toEqual(["auto_top_up_on"]);
+  });
+
+  /** @scenario "A replayed checkout records the agreement once" */
+  it("records a replayed checkout once", async () => {
+    const { turnOn, store, alerts } = world();
+
+    await turnOn();
+    await turnOn();
+
+    expect(store.autoTopUpAgreements).toHaveLength(1);
+    expect(alerts).toHaveLength(1);
+  });
+
+  /** @scenario "A new agreement ends the one before" */
+  it("ends the earlier agreement as replaced when another purchase turns it on", async () => {
+    const { turnOn, store } = world();
+
+    await turnOn();
+    await turnOn({ amountUsdCents: 5000, chargedAmountMinor: 5000 }, "cs_2");
+
+    expect(store.autoTopUpAgreements.map(({ status, endReason }) => [status, endReason])).toEqual([
+      ["ended", "replaced"],
+      ["on", null],
+    ]);
+  });
+
+  it("records nothing for a checkout without auto top-up", async () => {
+    const { turnOn, store } = world();
+
+    await turnOn({
+      autoTopUpThresholdUsdCents: undefined,
+      autoTopUpMonthlyLimitUsdCents: undefined,
+      autoTopUpTermsVersion: undefined,
+    });
+
+    expect(store.autoTopUpAgreements).toHaveLength(0);
+  });
+});
+
+describe("a check after billable spend", () => {
+  /** @scenario "Spend that takes the balance under the threshold charges the amount once" */
+  it("charges the amount once with tax, off-session with the saved card, and records the credit", async () => {
+    const { service, turnOn, invoices, recorded, store, alerts } = world({ balanceUsd: 4.2 });
+    await turnOn();
+
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toEqual([
+      expect.objectContaining({
+        customerId: CUSTOMER,
+        paymentMethodId: "pm_visa",
+        amountMinor: 2500,
+        currency: "usd",
+      }),
+    ]);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        organizationId: ORG,
+        amountUsdCents: 2500,
+        stripeInvoiceId: "in_memory_topup_1",
+      }),
+    ]);
+    expect(store.autoTopUpAttempts.map((attempt) => attempt.status)).toEqual(["paid"]);
+    expect(store.autoTopUpAgreements[0]?.inFlightAttemptId).toBeNull();
+    expect(alerts.at(-1)).toMatchObject({
+      event: "auto_top_up_charged",
+      amount: "$25.00 plus $5.25 tax",
+    });
+  });
+
+  /** @scenario "Spend that leaves the balance above the threshold charges nothing" */
+  it("charges nothing while the balance stays at or above the threshold", async () => {
+    const { service, turnOn, invoices } = world({ balanceUsd: 12 });
+    await turnOn();
+
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(0);
+  });
+
+  it("charges nothing when the balance cannot be read", async () => {
+    const { service, turnOn, invoices } = world({ balanceUsd: null });
+    await turnOn();
+
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(0);
+  });
+
+  /** @scenario "Two checks at once charge once" */
+  it("charges once when two checks run at the same time", async () => {
+    const { service, turnOn, invoices } = world();
+    await turnOn();
+
+    await Promise.all([
+      service.check({ organizationId: ORG }),
+      service.check({ organizationId: ORG }),
+    ]);
+
+    expect(new Set(invoices.autoTopUpCharges.map((charge) => charge.idempotencyKey)).size).toBe(1);
+  });
+
+  /** @scenario "A top-up still waiting to be recorded starts no second charge" */
+  it("starts no second charge while an attempt is in flight", async () => {
+    const { service, turnOn, invoices, store } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+
+    await service.check({ organizationId: ORG });
+
+    expect(store.autoTopUpAttempts).toHaveLength(1);
+  });
+
+  /** @scenario "No answer from Stripe is driven again with the same keys" */
+  it("drives an attempt Stripe did not answer again with the same key", async () => {
+    const { service, turnOn, invoices, store, recorded } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+
+    await service.check({ organizationId: ORG });
+
+    const keys = invoices.autoTopUpCharges.map((charge) => charge.idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+    expect(store.autoTopUpAttempts.map((attempt) => attempt.status)).toEqual(["paid"]);
+    expect(recorded).toHaveLength(1);
+  });
+
+  /** @scenario "A top-up that would pass the monthly limit is not charged and mailed once" */
+  it("charges nothing past the monthly limit and mails the admins once that month", async () => {
+    const { service, turnOn, invoices, mails, advance } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 5000 });
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(2);
+    expect(mails.map((mail) => mail.email.kind)).toEqual(["limit_reached"]);
+    expect(mails[0]?.email).toMatchObject({
+      monthlyLimitUsd: "$50.00",
+      resumesOn: "1 January 2027",
+    });
+
+    advance({ hours: 24 * 20 });
+    await service.check({ organizationId: ORG });
+    expect(invoices.autoTopUpCharges).toHaveLength(3);
+  });
+
+  /** @scenario "A sixth top-up in one day is not charged" */
+  it("makes at most five top-ups in a UTC day and tells ops when the fifth is charged", async () => {
+    const { service, turnOn, invoices, alerts } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 1_000_000 });
+
+    for (let check = 0; check < 6; check++) await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(5);
+    expect(alerts.filter((alert) => alert.event === "auto_top_up_daily_max")).toHaveLength(1);
+  });
+
+  /** @scenario "Nothing is charged while the flag is off" */
+  it("charges nothing while the flag is off and resumes when it is on again", async () => {
+    const { service, turnOn, invoices, state } = world({ released: false });
+    await turnOn();
+
+    await service.check({ organizationId: ORG });
+    expect(invoices.autoTopUpCharges).toHaveLength(0);
+
+    state.released = true;
+    await service.check({ organizationId: ORG });
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+  });
+});
+
+describe("a failed charge is never retried", () => {
+  /** @scenario "A declined top-up turns auto top-up off" */
+  it("voids the invoice, turns auto top-up off, detaches the card and mails once", async () => {
+    const { service, turnOn, invoices, payments, store, mails, alerts } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("declined");
+
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "declined" });
+    expect(payments.detachedCards).toEqual(["pm_visa"]);
+    expect(mails.map((mail) => mail.email)).toEqual([
+      expect.objectContaining({ kind: "turned_off", reason: "declined", charge: "$25.00" }),
+    ]);
+    expect(alerts.at(-1)).toMatchObject({ event: "auto_top_up_off", reason: "insufficient_funds" });
+  });
+
+  it("turns off without charging when Stripe cannot place the customer for tax", async () => {
+    const { service, turnOn, invoices, store, recorded } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("not_taxable");
+
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.deletedDrafts).toEqual(["in_memory_topup_1"]);
+    expect(recorded).toHaveLength(0);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "declined" });
+  });
+
+  /** @scenario "A bank asking for the cardholder pauses auto top-up with a pay link" */
+  it("pauses and mails the invoice's page when the bank asks for the cardholder", async () => {
+    const { service, turnOn, invoices, store, mails } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+    expect(store.autoTopUpAgreements[0]?.status).toBe("paused");
+    expect(mails.map((mail) => mail.email)).toEqual([
+      expect.objectContaining({
+        kind: "confirm_payment",
+        actionUrl: "https://invoice.memory.test/in_memory_topup_1",
+        confirmBy: "22 December 2026",
+      }),
+    ]);
+  });
+
+  /** @scenario "A paused top-up paid on its page turns auto top-up back on" */
+  it("records the purchase and turns back on when the waiting invoice is paid", async () => {
+    const { service, turnOn, invoices, store, recorded } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    await service.check({ organizationId: ORG });
+    const [attempt] = store.autoTopUpAttempts;
+
+    const outcome = await service.topUpInvoicePaid({
+      eventId: "evt_paid",
+      invoiceId: "in_memory_topup_1",
+      paymentIntentId: "pi_memory_topup_1",
+      metadata: {
+        purpose: "langwatch_credits_auto_top_up",
+        organizationId: ORG,
+        agreementId: attempt!.agreementId,
+        attemptId: attempt!.id,
+        amountUsdCents: "2500",
+        chargedAmountMinor: "2500",
+        chargedCurrency: "USD",
+      },
+    });
+
+    expect(outcome).toBe("handled");
+    expect(recorded).toHaveLength(1);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "on", inFlightAttemptId: null });
+    expect(store.autoTopUpAttempts[0]?.status).toBe("paid");
+  });
+
+  /** @scenario "The paid answer and invoice.paid record one purchase" */
+  it("hands one invoice to the recorder however often its paid event arrives", async () => {
+    const { service, turnOn, store, recorded } = world();
+    await turnOn();
+    await service.check({ organizationId: ORG });
+    const [attempt] = store.autoTopUpAttempts;
+    const paid = () =>
+      service.topUpInvoicePaid({
+        eventId: "evt_paid",
+        invoiceId: "in_memory_topup_1",
+        paymentIntentId: "pi_memory_topup_1",
+        metadata: {
+          purpose: "langwatch_credits_auto_top_up",
+          organizationId: ORG,
+          agreementId: attempt!.agreementId,
+          attemptId: attempt!.id,
+          amountUsdCents: "2500",
+          chargedAmountMinor: "2500",
+          chargedCurrency: "USD",
+        },
+      });
+
+    await paid();
+    await paid();
+
+    expect(new Set(recorded.map((input) => input.stripeInvoiceId))).toEqual(
+      new Set(["in_memory_topup_1"]),
+    );
+    expect(store.autoTopUpAgreements[0]?.inFlightAttemptId).toBeNull();
+  });
+
+  /** @scenario "A paused top-up unpaid for 7 days is voided and turned off" */
+  it("voids a top-up unconfirmed for 7 days and turns auto top-up off", async () => {
+    const { service, turnOn, invoices, store, mails, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    await service.check({ organizationId: ORG });
+
+    advance({ hours: 24 * 6 });
+    await service.sweep();
+    expect(store.autoTopUpAgreements[0]?.status).toBe("paused");
+
+    advance({ hours: 24 + 1 });
+    await service.sweep();
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({
+      status: "ended",
+      endReason: "not_confirmed",
+    });
+    expect(mails.at(-1)?.email).toMatchObject({ kind: "turned_off", reason: "not_confirmed" });
+  });
+
+  it("drives an unanswered attempt from the sweep when no spend comes", async () => {
+    const { service, turnOn, invoices, store, advance } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+
+    advance({ minutes: 2 });
+    await service.sweep();
+
+    expect(store.autoTopUpAttempts.map((attempt) => attempt.status)).toEqual(["paid"]);
+  });
+});
+
+describe("turning it off", () => {
+  /** @scenario "An owner turns auto top-up off" */
+  it("ends it, voids the waiting invoice and detaches the card", async () => {
+    const { service, turnOn, invoices, payments, store } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    await service.check({ organizationId: ORG });
+
+    const result = await service.turnOff({ organizationId: ORG, byUserId: "user_bo" });
+
+    expect(result).toEqual({ status: "off" });
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(payments.detachedCards).toEqual(["pm_visa"]);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({
+      status: "ended",
+      endReason: "turned_off",
+      endedByUserId: "user_bo",
+    });
+    expect(store.autoTopUpAttempts[0]?.status).toBe("voided");
+  });
+
+  /** @scenario "A dispute of an auto top-up turns it off" */
+  it("turns off when a top-up's payment is charged back", async () => {
+    const { service, turnOn, store } = world();
+    await turnOn();
+    await service.check({ organizationId: ORG });
+
+    await service.purchaseReversed({
+      reason: "disputed",
+      purchases: [{ organizationId: ORG, stripeCheckoutSessionId: "in_memory_topup_1" }],
+    });
+
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended", endReason: "disputed" });
+  });
+});
+
+describe("the Credits box's auto top-up", () => {
+  it("shows the agreement, this month's top-ups and whether the limit is reached", async () => {
+    const { service, turnOn } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 5000 });
+    await service.check({ organizationId: ORG });
+    await service.check({ organizationId: ORG });
+
+    const view = await service.view({ organizationId: ORG, offered: true });
+
+    expect(view).toEqual({
+      offered: true,
+      status: "on",
+      amountUsd: 25,
+      charge: { currency: "USD", amountMinor: 2500 },
+      thresholdUsd: 5,
+      monthlyLimitUsd: 50,
+      chargedThisMonthUsd: 50,
+      limitReached: true,
+      card: { brand: "visa", last4: "4242" },
+      endReason: null,
+      endedAt: null,
+      confirmUrl: null,
+    });
+  });
+});

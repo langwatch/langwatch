@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+
+/**
+ * Auto top-up's pure parts (ADR-253): the invoice metadata a charge carries and its webhook reads
+ * back, the UTC month and day the limits count in, and the Credits box's view of an agreement.
+ */
+import { type AutoTopUpView, currencySchema } from "@langwatch/enterprise-billing-contract";
+import type { Instant } from "@langwatch/time";
+import { z } from "zod";
+
+import type {
+  AutoTopUpAgreementRecord,
+  AutoTopUpAttemptRecord,
+} from "../repositories/credit-auto-top-up.repository.ts";
+
+/** Names an invoice as an auto top-up's; any other invoice is not ours to record. */
+const AUTO_TOP_UP_INVOICE_PURPOSE = "langwatch_credits_auto_top_up" as const;
+
+/** What the invoice's line and receipt say. */
+export const AUTO_TOP_UP_LINE_NAME = "LangWatch credits (auto top-up)";
+
+const centsText = z
+  .string()
+  .regex(/^[1-9][0-9]*$/)
+  .transform(Number);
+
+const autoTopUpInvoiceMetadataSchema = z.object({
+  purpose: z.literal(AUTO_TOP_UP_INVOICE_PURPOSE),
+  organizationId: z.string().min(1),
+  agreementId: z.string().min(1),
+  attemptId: z.string().min(1),
+  amountUsdCents: centsText,
+  chargedAmountMinor: centsText,
+  chargedCurrency: currencySchema,
+});
+type AutoTopUpInvoiceMetadata = z.infer<typeof autoTopUpInvoiceMetadataSchema>;
+
+export function autoTopUpInvoiceMetadataOf({
+  attempt,
+}: {
+  attempt: AutoTopUpAttemptRecord;
+}): Record<string, string> {
+  return {
+    purpose: AUTO_TOP_UP_INVOICE_PURPOSE,
+    organizationId: attempt.organizationId,
+    agreementId: attempt.agreementId,
+    attemptId: attempt.id,
+    amountUsdCents: String(attempt.amountUsdCents),
+    chargedAmountMinor: String(attempt.chargedAmountMinor),
+    chargedCurrency: attempt.chargedCurrency,
+  };
+}
+
+/** An invoice's metadata read back: an auto top-up's, unreadable, or someone else's. */
+export function autoTopUpInvoiceOf(
+  metadata: Readonly<Record<string, string>> | null | undefined,
+):
+  | Readonly<{ kind: "auto_top_up"; invoice: AutoTopUpInvoiceMetadata }>
+  | Readonly<{ kind: "unreadable" }>
+  | Readonly<{ kind: "other" }> {
+  if (metadata?.purpose !== AUTO_TOP_UP_INVOICE_PURPOSE) return { kind: "other" };
+  const parsed = autoTopUpInvoiceMetadataSchema.safeParse(metadata);
+  return parsed.success ? { kind: "auto_top_up", invoice: parsed.data } : { kind: "unreadable" };
+}
+
+/** "2026-12": the UTC month an instant falls in, the monthly limit's unit. */
+export function utcMonthOf({ at }: { at: Instant }): string {
+  return at.toZonedDateTimeISO("UTC").toPlainDate().toPlainYearMonth().toString();
+}
+
+export function utcMonthStartOf({ at }: { at: Instant }): Instant {
+  const date = at.toZonedDateTimeISO("UTC").toPlainDate();
+  return date.with({ day: 1 }).toZonedDateTime("UTC").toInstant();
+}
+
+export function utcDayStartOf({ at }: { at: Instant }): Instant {
+  return at.toZonedDateTimeISO("UTC").toPlainDate().toZonedDateTime("UTC").toInstant();
+}
+
+/** The 1st of the next UTC month, when a reached limit frees up again. */
+export function nextUtcMonthStartOf({ at }: { at: Instant }): Instant {
+  return utcMonthStartOf({ at }).toZonedDateTimeISO("UTC").add({ months: 1 }).toInstant();
+}
+
+/** An attempt that took, or may still take, money: these count toward the limit. */
+function attemptCounts({ attempt }: { attempt: AutoTopUpAttemptRecord }): boolean {
+  return (
+    attempt.status === "charging" ||
+    attempt.status === "paid" ||
+    attempt.status === "needs_confirmation"
+  );
+}
+
+/** The credit auto top-up added or is adding this UTC month, in US cents, before tax. */
+export function chargedThisMonthCentsOf({
+  attempts,
+  agreementIds,
+  at,
+}: {
+  attempts: readonly AutoTopUpAttemptRecord[];
+  agreementIds?: ReadonlySet<string>;
+  at: Instant;
+}): number {
+  const start = utcMonthStartOf({ at }).epochMilliseconds;
+  return attempts
+    .filter(
+      (attempt) =>
+        attempt.startedAt.epochMilliseconds >= start &&
+        attemptCounts({ attempt }) &&
+        (agreementIds === undefined || agreementIds.has(attempt.agreementId)),
+    )
+    .reduce((sum, attempt) => sum + attempt.amountUsdCents, 0);
+}
+
+/** Whether one more top-up would take this month past the agreement's limit. */
+export function limitReachedOf({
+  agreement,
+  chargedThisMonthCents,
+}: {
+  agreement: Pick<AutoTopUpAgreementRecord, "amountUsdCents" | "monthlyLimitUsdCents">;
+  chargedThisMonthCents: number;
+}): boolean {
+  return chargedThisMonthCents + agreement.amountUsdCents > agreement.monthlyLimitUsdCents;
+}
+
+const usdOf = (cents: number): number => Math.round(cents) / 100;
+
+/** The Credits box's auto top-up from the newest agreement and this month's attempts. */
+export function autoTopUpViewOf({
+  offered,
+  agreements,
+  attempts,
+  at,
+}: {
+  offered: boolean;
+  /** Newest first. */
+  agreements: readonly AutoTopUpAgreementRecord[];
+  attempts: readonly AutoTopUpAttemptRecord[];
+  at: Instant;
+}): AutoTopUpView {
+  const agreement = agreements[0];
+  const chargedThisMonthCents = chargedThisMonthCentsOf({ attempts, at });
+  if (!agreement) {
+    return {
+      offered,
+      status: "never",
+      amountUsd: null,
+      charge: null,
+      thresholdUsd: null,
+      monthlyLimitUsd: null,
+      chargedThisMonthUsd: usdOf(chargedThisMonthCents),
+      limitReached: false,
+      card: null,
+      endReason: null,
+      endedAt: null,
+      confirmUrl: null,
+    };
+  }
+  const status = agreement.status === "ended" ? "off" : agreement.status;
+  const waiting = attempts.find(
+    (attempt) =>
+      attempt.id === agreement.inFlightAttemptId && attempt.status === "needs_confirmation",
+  );
+  return {
+    offered,
+    status,
+    amountUsd: usdOf(agreement.amountUsdCents),
+    charge: { currency: agreement.chargedCurrency, amountMinor: agreement.chargedAmountMinor },
+    thresholdUsd: usdOf(agreement.thresholdUsdCents),
+    monthlyLimitUsd: usdOf(agreement.monthlyLimitUsdCents),
+    chargedThisMonthUsd: usdOf(chargedThisMonthCents),
+    limitReached: status === "on" && limitReachedOf({ agreement, chargedThisMonthCents }),
+    card: { brand: agreement.cardBrand, last4: agreement.cardLast4 },
+    endReason: agreement.endReason,
+    endedAt: agreement.endedAt?.epochMilliseconds ?? null,
+    confirmUrl: status === "paused" ? (waiting?.confirmUrl ?? null) : null,
+  };
+}
+
+/** "1 January 2027": a UTC date as the emails say it. */
+export function emailDateOf({ at }: { at: Instant }): string {
+  return at.toZonedDateTimeISO("UTC").toPlainDate().toLocaleString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}

@@ -4,6 +4,7 @@ import {
   StripePaymentsChannel,
   type BillingPaymentCheckoutRequest,
   type BillingPaymentStanding,
+  type BillingSavedCard,
 } from "../stripe-payments.channel.ts";
 
 const UNTOUCHED: BillingPaymentStanding = { refunded: false, disputeStatuses: [] };
@@ -99,5 +100,27 @@ export class MemoryStripePaymentsChannel extends StripePaymentsChannel {
       await change.land();
     }
     return read;
+  }
+
+  private readonly savedCards = new Map<string, BillingSavedCard>();
+  /** The cards detached, in order, repeats included. */
+  readonly detachedCards: string[] = [];
+
+  /** The payment saved `card` for off-session use, as a checkout with auto top-up ticked does. */
+  saveCard({ paymentIntentId, card }: { paymentIntentId: string; card: BillingSavedCard }): void {
+    this.savedCards.set(paymentIntentId, card);
+  }
+
+  async findSavedCards({
+    paymentIntentId,
+  }: {
+    paymentIntentId: string;
+  }): Promise<BillingSavedCard[]> {
+    const card = this.savedCards.get(paymentIntentId);
+    return card ? [card] : [];
+  }
+
+  async detachCard({ paymentMethodId }: { paymentMethodId: string }): Promise<void> {
+    this.detachedCards.push(paymentMethodId);
   }
 }

@@ -15,7 +15,45 @@ export type BillingInvoiceDetail = BillingInvoice &
     seatPurchase: SeatInvoicePurpose | null;
   }>;
 
+/** An auto top-up charge (ADR-253): one invoice, paid off-session with the saved card. */
+export type AutoTopUpChargeRequest = Readonly<{
+  customerId: string;
+  paymentMethodId: string;
+  /** Before tax, in the currency's minor unit; tax is added on top. */
+  amountMinor: number;
+  currency: string;
+  description: string;
+  metadata: Readonly<Record<string, string>>;
+  /** Every call the charge makes derives its idempotency key from this one. */
+  idempotencyKey: string;
+}>;
+
+/**
+ * How an auto top-up charge ended. `needs_confirmation`: the bank wants the cardholder, the
+ * invoice stays open on its page; `declined`: refused, the invoice is open and ours to void;
+ * `not_taxable`: Stripe could not place the customer for tax, nothing was charged.
+ */
+export type AutoTopUpChargeResult = Readonly<{
+  outcome: "paid" | "needs_confirmation" | "declined" | "not_taxable";
+  invoiceId: string;
+  paymentIntentId: string | null;
+  confirmUrl: string | null;
+  failureCode: string | null;
+  taxMinor: number | null;
+  totalMinor: number;
+}>;
+
 export abstract class StripeInvoicesChannel {
+  /**
+   * Charges an auto top-up: a one-off invoice with automatic tax, none of the customer's pending
+   * items, paid at once off-session with the saved card; Stripe never retries it. Throws when
+   * Stripe gives no answer, and a second call with the same key replays the first.
+   */
+  abstract chargeAutoTopUp(request: AutoTopUpChargeRequest): Promise<AutoTopUpChargeResult>;
+
+  /** Throws away an auto top-up invoice still a draft (Stripe could not tax it); voids nothing. */
+  abstract deleteDraftInvoice(input: { invoiceId: string }): Promise<void>;
+
   /** The customer's newest invoices first, at most `limit` of them; drafts included. */
   abstract listInvoices(input: { customerId: string; limit: number }): Promise<BillingInvoice[]>;
 

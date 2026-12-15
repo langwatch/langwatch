@@ -11,7 +11,12 @@ import {
   seatInvoiceMetadata,
   readSeatInvoice,
 } from "../../rules/seat-invoice.rules.ts";
-import { StripeInvoicesChannel, type BillingInvoiceDetail } from "../stripe-invoices.channel.ts";
+import {
+  StripeInvoicesChannel,
+  type AutoTopUpChargeRequest,
+  type AutoTopUpChargeResult,
+  type BillingInvoiceDetail,
+} from "../stripe-invoices.channel.ts";
 
 /** Stripe's invoices over billing's one client. */
 export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
@@ -93,6 +98,75 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
     return this.getInvoice({ invoiceId: draft.id });
   }
 
+  async chargeAutoTopUp(request: AutoTopUpChargeRequest): Promise<AutoTopUpChargeResult> {
+    const { customerId, currency, description, idempotencyKey: key } = request;
+    const metadata = { ...request.metadata };
+    // auto_advance off: Stripe neither charges it later nor retries it (ADR-253 decision 8).
+    const draft = await this.stripe.invoices.create(
+      {
+        customer: customerId,
+        currency,
+        collection_method: "charge_automatically",
+        auto_advance: false,
+        pending_invoice_items_behavior: "exclude",
+        automatic_tax: { enabled: true },
+        default_payment_method: request.paymentMethodId,
+        payment_settings: { payment_method_types: ["card"] },
+        description,
+        metadata,
+      },
+      { idempotencyKey: `${key}:invoice` },
+    );
+    await this.stripe.invoiceItems.create(
+      {
+        customer: customerId,
+        invoice: draft.id,
+        amount: request.amountMinor,
+        currency,
+        description,
+        metadata,
+      },
+      { idempotencyKey: `${key}:item` },
+    );
+    try {
+      await this.stripe.invoices.finalizeInvoice(
+        draft.id,
+        { auto_advance: false },
+        { idempotencyKey: `${key}:finalize` },
+      );
+    } catch (error) {
+      if (stripeCodeOf(error) !== "customer_tax_location_invalid") throw error;
+      return {
+        ...answerOf(draft),
+        outcome: "not_taxable",
+        failureCode: "customer_tax_location_invalid",
+      };
+    }
+    let failureCode: string | null = null;
+    try {
+      await this.stripe.invoices.pay(
+        draft.id,
+        { off_session: true, payment_method: request.paymentMethodId },
+        { idempotencyKey: `${key}:pay` },
+      );
+    } catch (error) {
+      if (!isCardRefusal(error)) throw error;
+      failureCode = declineCodeOf(error);
+    }
+    const invoice = await this.stripe.invoices.retrieve(draft.id);
+    if (invoice.status === "paid")
+      return { ...answerOf(invoice), outcome: "paid", failureCode: null };
+    return {
+      ...answerOf(invoice),
+      outcome: failureCode === "authentication_required" ? "needs_confirmation" : "declined",
+      failureCode: failureCode ?? "unknown",
+    };
+  }
+
+  async deleteDraftInvoice({ invoiceId }: { invoiceId: string }): Promise<void> {
+    await this.stripe.invoices.del(invoiceId);
+  }
+
   async findOpenSeatInvoices({
     customerId,
     subscriptionId,
@@ -134,6 +208,33 @@ function isCardRefusal(error: unknown): boolean {
     "type" in error &&
     (error as { type: unknown }).type === "StripeCardError"
   );
+}
+
+/** Stripe's error code (`authentication_required`, `card_declined`, a tax refusal), "" without one. */
+function stripeCodeOf(error: unknown): string {
+  if (typeof error !== "object" || error === null || !("code" in error)) return "";
+  return typeof error.code === "string" ? error.code : "";
+}
+
+/** Why a card was refused: the bank's decline code when it gave one, else Stripe's code. */
+function declineCodeOf(error: unknown): string {
+  const decline =
+    typeof error === "object" && error !== null && "decline_code" in error
+      ? error.decline_code
+      : null;
+  if (stripeCodeOf(error) === "authentication_required") return "authentication_required";
+  return typeof decline === "string" ? decline : stripeCodeOf(error) || "card_declined";
+}
+
+function answerOf(invoice: Stripe.Invoice): Omit<AutoTopUpChargeResult, "outcome" | "failureCode"> {
+  const intent = invoice.payment_intent;
+  return {
+    invoiceId: invoice.id,
+    paymentIntentId: typeof intent === "string" ? intent : (intent?.id ?? null),
+    confirmUrl: invoice.hosted_invoice_url ?? null,
+    taxMinor: invoice.tax ?? null,
+    totalMinor: invoice.total,
+  };
 }
 
 function detailOf(invoice: Stripe.Invoice): BillingInvoiceDetail {

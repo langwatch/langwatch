@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
+import type { AutoTopUpEndReason, Currency } from "@langwatch/enterprise-billing-contract";
+import type { Instant } from "@langwatch/time";
+import { z } from "zod";
+
+/** `paused`: a top-up waits for the cardholder to confirm it on its invoice page. */
+export const autoTopUpAgreementStatusSchema = z.enum(["on", "paused", "ended"]);
+type AutoTopUpAgreementStatus = z.infer<typeof autoTopUpAgreementStatusSchema>;
+
+/** One auto top-up agreement (ADR-253 decision 4). Money in US cents; times are our own clock. */
+export type AutoTopUpAgreementRecord = Readonly<{
+  id: string;
+  organizationId: string;
+  status: AutoTopUpAgreementStatus;
+  amountUsdCents: number;
+  chargedAmountMinor: number;
+  chargedCurrency: Currency;
+  thresholdUsdCents: number;
+  monthlyLimitUsdCents: number;
+  stripeCustomerId: string;
+  stripePaymentMethodId: string;
+  cardBrand: string;
+  cardLast4: string;
+  termsVersion: string;
+  termsText: string;
+  agreedByUserId: string | null;
+  agreedAt: Instant;
+  stripeCheckoutSessionId: string;
+  inFlightAttemptId: string | null;
+  pausedAt: Instant | null;
+  limitNoticeMonth: string | null;
+  endedAt: Instant | null;
+  endReason: AutoTopUpEndReason | null;
+  endedByUserId: string | null;
+}>;
+
+/** An agreement as a paid checkout records it. */
+export type AutoTopUpAgreementNew = Omit<
+  AutoTopUpAgreementRecord,
+  | "id"
+  | "status"
+  | "inFlightAttemptId"
+  | "pausedAt"
+  | "limitNoticeMonth"
+  | "endedAt"
+  | "endReason"
+  | "endedByUserId"
+>;
+
+/** `paid`: the purchase is recorded; `needs_confirmation`: the bank asked for the cardholder. */
+export const autoTopUpAttemptStatusSchema = z.enum([
+  "charging",
+  "paid",
+  "needs_confirmation",
+  "declined",
+  "voided",
+]);
+type AutoTopUpAttemptStatus = z.infer<typeof autoTopUpAttemptStatusSchema>;
+
+/** One top-up charge; its id is the idempotency key of every Stripe call it makes. */
+export type AutoTopUpAttemptRecord = Readonly<{
+  id: string;
+  agreementId: string;
+  organizationId: string;
+  amountUsdCents: number;
+  chargedAmountMinor: number;
+  chargedCurrency: Currency;
+  status: AutoTopUpAttemptStatus;
+  stripeInvoiceId: string | null;
+  confirmUrl: string | null;
+  failureCode: string | null;
+  startedAt: Instant;
+  settledAt: Instant | null;
+}>;
+
+export type AutoTopUpAttemptNew = Pick<
+  AutoTopUpAttemptRecord,
+  "id" | "amountUsdCents" | "chargedAmountMinor" | "chargedCurrency" | "startedAt"
+>;
+
+export type AutoTopUpAttemptPatch = Partial<
+  Pick<
+    AutoTopUpAttemptRecord,
+    "status" | "stripeInvoiceId" | "confirmUrl" | "failureCode" | "settledAt"
+  >
+>;
+
+/**
+ * Billing's auto top-up agreements and their attempts (ADR-253). Every state change is a
+ * conditional write that answers whether it happened now, so two callers racing change it once.
+ */
+export abstract class CreditAutoTopUpRepository {
+  /**
+   * Records the agreement a paid checkout made, once per checkout; the organisation's agreement
+   * still on or paused ends as replaced in the same write and comes back in `replaced`.
+   */
+  abstract recordAgreement(input: AutoTopUpAgreementNew): Promise<{
+    agreement: AutoTopUpAgreementRecord;
+    recorded: boolean;
+    replaced: AutoTopUpAgreementRecord[];
+  }>;
+
+  /** The organisation's agreements, newest first. */
+  abstract findAgreements(input: { organizationId: string }): Promise<AutoTopUpAgreementRecord[]>;
+
+  /** Every agreement paused before `pausedBefore` or with an attempt in flight, any organisation. */
+  abstract findNeedingSweep(input: { pausedBefore: Instant }): Promise<AutoTopUpAgreementRecord[]>;
+
+  /** Claims the one in-flight slot of an agreement that is on, and writes the attempt; false when taken. */
+  abstract claimAttempt(input: {
+    organizationId: string;
+    agreementId: string;
+    attempt: AutoTopUpAttemptNew;
+  }): Promise<boolean>;
+
+  /** Frees the slot `attemptId` holds; false when it holds none. */
+  abstract releaseClaim(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+  }): Promise<boolean>;
+
+  /** On to paused, waiting on the attempt in flight; false when it was not on. */
+  abstract pause(input: {
+    organizationId: string;
+    agreementId: string;
+    at: Instant;
+  }): Promise<boolean>;
+
+  /** Paused to on; false when it was not paused. */
+  abstract resume(input: { organizationId: string; agreementId: string }): Promise<boolean>;
+
+  /** On or paused to ended, stamped once; false when it had ended already. */
+  abstract end(input: {
+    organizationId: string;
+    agreementId: string;
+    reason: AutoTopUpEndReason;
+    at: Instant;
+    byUserId: string | null;
+  }): Promise<boolean>;
+
+  /** Claims the one "monthly limit reached" email of `month`; false when it went already. */
+  abstract claimLimitNotice(input: {
+    organizationId: string;
+    agreementId: string;
+    month: string;
+  }): Promise<boolean>;
+
+  /** The organisation's attempts started at or after `since`, oldest first. */
+  abstract findAttemptsSince(input: {
+    organizationId: string;
+    since: Instant;
+  }): Promise<AutoTopUpAttemptRecord[]>;
+
+  /** The attempt with this id, as a one-element list; empty when there is none. */
+  abstract findAttempt(input: {
+    organizationId: string;
+    id: string;
+  }): Promise<AutoTopUpAttemptRecord[]>;
+
+  /** The attempt a Stripe invoice charged, as a one-element list; empty for any other invoice. */
+  abstract findAttemptByInvoice(input: {
+    stripeInvoiceId: string;
+  }): Promise<AutoTopUpAttemptRecord[]>;
+
+  abstract updateAttempt(input: {
+    organizationId: string;
+    id: string;
+    patch: AutoTopUpAttemptPatch;
+  }): Promise<void>;
+}

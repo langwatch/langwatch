@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import { MODEL_CREDITS_FLAG, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
+import {
+  AUTO_TOP_UP_FLAG,
+  MODEL_CREDITS_FLAG,
+  STRICT_CREDITS_FLAG,
+} from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
 
 import type { ReleaseFlagsChannel } from "../channels/release-flags.channel.ts";
@@ -29,6 +33,18 @@ export class CreditReleaseService {
       return released.some(Boolean);
     } catch (error) {
       logger.error({ error, organizationId }, "release flag read failed; credits unavailable");
+      return false;
+    }
+  }
+
+  /** Auto top-up (ADR-253): its own flag, and credits sold at all; a failed read is off. */
+  async isAutoTopUpReleased({ organizationId }: { organizationId: string }): Promise<boolean> {
+    const target = { kind: "organization", organizationId } as const;
+    try {
+      const on = await this.deps.flags.isEnabled(AUTO_TOP_UP_FLAG, target);
+      return on && (await this.isReleased({ organizationId }));
+    } catch (error) {
+      logger.error({ error, organizationId }, "auto top-up flag read failed; not offered");
       return false;
     }
   }
