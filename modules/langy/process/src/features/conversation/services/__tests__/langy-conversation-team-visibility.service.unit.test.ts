@@ -678,6 +678,37 @@ describe("given a team conversation in the project", () => {
     });
   });
 
+  describe("when membership fails while its starter stops their turn fourteen minutes in", () => {
+    /** @scenario "Its starter can still stop their own turn fourteen minutes in when their membership check fails" */
+    it("records the stop", async () => {
+      const { conversations, teamGate } = await setup({
+        membershipFails: true,
+        teamTurnId: "turn_1",
+      });
+      let at = 1_760_000_000_000;
+      const accessStore = lapsingTurnAccess({ now: () => at });
+      await accessStore.grant({
+        projectId: PROJECT_ID,
+        conversationId: TEAM_CONVERSATION,
+        turnId: "turn_1",
+        userId: STARTER,
+      });
+      const { stop, finalizeTurn } = stopTurnIn({
+        conversations,
+        teamGate,
+        userId: STARTER,
+        accessStore,
+      });
+
+      at += 14 * 60_000;
+      await expect(stop()).resolves.toBeUndefined();
+
+      expect(finalizeTurn).toHaveBeenCalledWith(
+        expect.objectContaining({ conversationId: TEAM_CONVERSATION, outcome: "stopped" }),
+      );
+    });
+  });
+
   describe("when asking membership never answers while a team member stops a turn", () => {
     /** @scenario "A membership check that does not answer in time counts as one that failed" */
     it("refuses the stop as for a missing conversation once the cap passes", async () => {

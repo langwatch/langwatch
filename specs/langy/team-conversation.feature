@@ -498,6 +498,14 @@ Feature: Team and private Langy conversations
       And the starter stops the answer
       Then the answer is stopped
 
+    # Assumed in ADR-232, decision 9 (author's own stop): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: Its starter can still stop their own turn fourteen minutes in when their membership check fails
+      Given Langy has been answering the starter of a team conversation for fourteen minutes
+      When asking their membership fails
+      And the starter stops the answer
+      Then the answer is stopped
+
     # Assumed in ADR-232, decision 9 (3-second Stop cap): waits for the product owner's sign-off.
     @unit @pending-signoff
     Scenario: A membership check that does not answer in time counts as one that failed
