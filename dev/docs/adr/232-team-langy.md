@@ -136,6 +136,18 @@ Each decision carries one label, or none:
      they can overrule it (2026-12-14).
    - **Assumed:** for decision 7, "wrote in" means "started" until a conversation records who
      posted in it. It waits for the product owner's sign-off (langwatch/tasks#1420).
+   - **Assumed:** Stop's team membership check is capped at 3 seconds, and a check that does not
+     answer in time counts as one that failed: the turn's author may still stop under the rule
+     above, and anyone else is refused as for a missing conversation. A stuck membership service
+     must not hang Stop. It waits for the product owner's sign-off (2026-12-15).
+   - **Assumed:** in a team conversation, a turn's web push goes to the member who sent that turn,
+     not the conversation's starter; a private conversation's push still goes to its owner. If who
+     sent the turn is no longer known, the push goes to nobody rather than to the starter. It waits
+     for the product owner's sign-off (2026-12-15).
+   - **Assumed:** in a team conversation, a member's click on a confirmation card counts only when
+     they sent that card's turn, the starter included: the starter's click on a teammate's card
+     counts nothing. The card asks the person whose request it is. It waits for the product
+     owner's sign-off (2026-12-15).
 
 10. **The panel opens on team.** In a scope that has team conversations, Langy opens on the
     scope's latest team conversation, marked Team with its members' faces. New chat offers a team

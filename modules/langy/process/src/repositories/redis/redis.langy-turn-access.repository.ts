@@ -2,6 +2,7 @@ import type { Redis } from "ioredis";
 
 import {
   LANGY_TURN_ACCESS_TTL_SECONDS,
+  LANGY_TURN_SENDER_TTL_SECONDS,
   type LangyTurnAccess,
   LangyTurnAccessRepository,
   langyTurnAccessSchema,
@@ -21,12 +22,19 @@ export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
 
   async grant(access: LangyTurnAccess): Promise<void> {
     const parsed = langyTurnAccessSchema.parse(access);
-    await this.redis.set(
-      `langy:turn-access:{${parsed.conversationId}}:${parsed.turnId}`,
-      JSON.stringify(parsed),
-      "EX",
-      LANGY_TURN_ACCESS_TTL_SECONDS,
-    );
+    await Promise.all([
+      this.redis.set(
+        `langy:turn-access:{${parsed.conversationId}}:${parsed.turnId}`,
+        JSON.stringify(parsed),
+        "EX",
+        LANGY_TURN_ACCESS_TTL_SECONDS,
+      ),
+      this.redis.set(senderKey(parsed), parsed.userId, "EX", LANGY_TURN_SENDER_TTL_SECONDS),
+    ]);
+  }
+
+  async findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null> {
+    return this.redis.get(senderKey(turn));
   }
 
   async isTurnActor(access: LangyTurnAccess): Promise<boolean> {
@@ -41,4 +49,9 @@ export class LangyTurnAccessRedisRepository extends LangyTurnAccessRepository {
       return false;
     }
   }
+}
+
+/** The project is in the key so a turn id never answers for another project. */
+function senderKey(turn: Omit<LangyTurnAccess, "userId">): string {
+  return `langy:turn-sender:{${turn.conversationId}}:${turn.projectId}:${turn.turnId}`;
 }

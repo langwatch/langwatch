@@ -1,4 +1,7 @@
 import { z } from "zod";
+
+import { CONFIRM_CARD_TTL_SECONDS } from "../rules/langy-delete-confirmation.rules.ts";
+
 /**
  * The records one live turn leaves outside Postgres: who may watch it,
  * what a worker needs to pick it up, seen frame nonces, and navigate
@@ -7,6 +10,9 @@ import { z } from "zod";
 
 /** Synchronous actor authorization record for Langy's live turn stream. */
 export const LANGY_TURN_ACCESS_TTL_SECONDS = 300;
+
+/** Outlives a delete card's click window, plus five minutes to raise it: nothing refreshes it. */
+export const LANGY_TURN_SENDER_TTL_SECONDS = CONFIRM_CARD_TTL_SECONDS + 5 * 60;
 
 export const langyTurnAccessSchema = z
   .object({
@@ -29,6 +35,9 @@ export abstract class LangyTurnAccessRepository {
 
   /** Whether the recorded actor is this one. Unknown turns answer false. */
   abstract isTurnActor(access: LangyTurnAccess): Promise<boolean>;
+
+  /** Who sent the turn, kept as long as its cards can be clicked; null once unknown. */
+  abstract findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null>;
 }
 
 import { langyWorkerCredentialsSchema } from "@langwatch/langy-contract";

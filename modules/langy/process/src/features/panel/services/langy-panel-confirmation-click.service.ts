@@ -12,13 +12,13 @@ import type { LangyDeleteConfirmationService } from "../../delete-confirmation/s
 type LangyPanelConfirmationClickMembers = Readonly<{
   langy: Pick<LangyService, "findByIdVisible">;
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
-  /** Who started a turn; absent, a teammate's click in a team conversation counts nothing. */
-  turnAccess?: Pick<LangyTurnAccessRepository, "isTurnActor">;
+  /** Who sent a turn; absent, no click in a team conversation counts. */
+  turnAccess?: Pick<LangyTurnAccessRepository, "findTurnSender">;
 }>;
 
 /**
- * A click on a confirmation card that the panel sent as the next message. The owner's own message
- * carries one; in a team conversation, so does a teammate's, for a card of a turn they started.
+ * A click on a confirmation card that the panel sent as the next message. In a private conversation
+ * the owner's click counts; in a team conversation, anyone's counts only on a turn they started.
  */
 export class LangyPanelConfirmationClickService {
   static create(members: LangyPanelConfirmationClickMembers): LangyPanelConfirmationClickService {
@@ -49,15 +49,16 @@ export class LangyPanelConfirmationClickService {
     const conversationId = input.conversationId;
     const userId = input.caller.userId;
     const mayAnswer = async ({ turnId }: { turnId: string }) =>
-      (await this.members.turnAccess?.isTurnActor({ projectId, conversationId, turnId, userId })) ??
-      false;
+      (await this.members.turnAccess?.findTurnSender({ projectId, conversationId, turnId })) ===
+      userId;
 
     await confirmations.acceptSelection({
       projectId,
       conversationId,
       userId,
       parts,
-      ...(conversation.isOwn ? {} : { mayAnswer }),
+      // The starter too: in a team conversation, only a turn's sender answers its cards.
+      ...(isTeam ? { mayAnswer } : {}),
     });
   }
 }

@@ -32,6 +32,11 @@ export class LangyTurnAccessMemoryRepository extends LangyTurnAccessRepository {
     if (!stored) return false;
     return stored.projectId === access.projectId && stored.userId === access.userId;
   }
+
+  async findTurnSender(turn: Omit<LangyTurnAccess, "userId">): Promise<string | null> {
+    const stored = this.store.turnAccess.get(this.store.turnKey(turn));
+    return stored?.projectId === turn.projectId ? stored.userId : null;
+  }
 }
 
 /** The parked handoff a worker picks a turn up from. */

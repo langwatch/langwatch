@@ -111,12 +111,9 @@ export class LangyTurnStopService {
       team: LangyTeamReadGateService.askOnce({ gate: this.deps.teamGate, projectId, userId }),
       context,
     });
-    const isActor = await accessStore.isTurnActor({
-      projectId,
-      conversationId,
-      turnId,
-      userId,
-    });
+    // The sender record, not the stream's: it outlives a card's wait, which a turn can sit in.
+    const sender = await accessStore.findTurnSender({ projectId, conversationId, turnId });
+    const isActor = sender === userId;
     // A send's own check, which refuses anything but a member as not found; the turn's author is
     // refused only once confirmed off the team (ADR-232 decision 9).
     await conversations

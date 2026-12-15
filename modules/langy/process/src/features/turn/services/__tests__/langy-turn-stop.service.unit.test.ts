@@ -47,7 +47,7 @@ function makeStopDeps(
     if (!(over.isOwn ?? true)) throw new LangyConversationNotOwnedError("conv-1");
     return { id: "conv-1", isNew: false, visibility: "private" as const };
   });
-  const isTurnActor = vi.fn(async () => over.isTurnActor ?? true);
+  const findTurnSender = vi.fn(async () => ((over.isTurnActor ?? true) ? "user-1" : null));
   const markEnd = vi.fn(async () => ({ backstopped: false }));
   const cancel = vi.fn(async () => {
     if (over.cancelRejects) throw new Error("worker unreachable");
@@ -65,7 +65,7 @@ function makeStopDeps(
     credentials: {},
     worker: { cancel },
     tokenBuffer: over.emptyBuffer ? undefined : { readTail, markEnd },
-    accessStore: { isTurnActor },
+    accessStore: { findTurnSender },
     messages: null,
     finalParts: LangyFinalPartsService.create(),
     ...(over.localWork ? { localWork: over.localWork } : {}),
@@ -73,7 +73,7 @@ function makeStopDeps(
 
   return {
     deps,
-    mocks: { finalizeTurn, findByIdVisible, isTurnActor, markEnd, cancel, readTail },
+    mocks: { finalizeTurn, findByIdVisible, findTurnSender, markEnd, cancel, readTail },
   };
 }
 

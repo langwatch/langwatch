@@ -80,8 +80,8 @@ export type LangyPanelConversationMembers = Readonly<{
   turnBounds: Pick<LangyTurnsBoundsService, "assertTurnWithinBounds">;
   /** Reads a confirmation card's click that arrives as the next message. */
   confirmations?: Pick<LangyDeleteConfirmationService, "acceptSelection">;
-  /** Who started a turn; absent, a teammate's click in a team conversation counts nothing. */
-  turnAccess?: Pick<LangyTurnAccessRepository, "isTurnActor">;
+  /** Who sent a turn; absent, no click in a team conversation counts. */
+  turnAccess?: Pick<LangyTurnAccessRepository, "findTurnSender">;
   rateLimits: LangyRateLimitRepository;
   presence: Pick<PresenceApi, "getTenantEmitter" | "cleanupTenantEmitter">;
   uiActions: Pick<LangyUiActionPageService, "claim" | "complete">;

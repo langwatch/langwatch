@@ -80,7 +80,7 @@ function makeStopDeps() {
           markEnd: vi.fn(async () => ({ backstopped: false })),
         },
         admission: {},
-        accessStore: { isTurnActor: vi.fn(async () => true) },
+        accessStore: { findTurnSender: vi.fn(async () => IDS.userId) },
         messages: null,
       }),
       handoffStore,
