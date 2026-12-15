@@ -6,11 +6,13 @@
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { Toaster, toaster } from "@langwatch/design-system/toaster";
 import { extractPersistedState, type ExecutionRequest } from "@langwatch/experiment-contract";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useEvaluationsV3Store } from "../../../../behavior/experiments-v3/use-evaluations-v3-store.ts";
+import { useExecuteEvaluation } from "../../../../behavior/experiments-v3/use-execute-evaluation.ts";
+import { useResultsView } from "../../../../behavior/experiments-v3/use-results-view.ts";
 import type {
   DatasetReference,
   EvaluationResults,
@@ -1501,6 +1503,77 @@ describe("Workbench results filter", () => {
       await waitFor(() => expect(sse.requests).toHaveLength(1));
       await runEnded();
       expect(sse.requests).toHaveLength(1);
+    });
+
+    /** The view and the run it starts, without the table, which redraws between two clicks. */
+    const renderView = () =>
+      renderHook(() => {
+        const { execute, status } = useExecuteEvaluation();
+        const { targets, evaluators, results, activeDatasetId } = useEvaluationsV3Store();
+        return useResultsView({
+          targets,
+          evaluators,
+          results,
+          rowCount: MANY,
+          displayRowCount: MANY + 1,
+          activeDatasetId,
+          execute,
+          isExecutionRunning: status === "running",
+        });
+      });
+
+    /** target-b fails rows that target-a passes, so the rerun is two runs and one waits. */
+    const seedTwoRuns = ({ failedCount }: { failedCount: number }) => {
+      bigSeed({ failedCount });
+      const { results } = useEvaluationsV3Store.getState();
+      const ofTargetB = Array.from({ length: MANY }, (_, i) => ({
+        status: "processed",
+        passed: i < MANY - failedCount,
+      }));
+      useEvaluationsV3Store.setState({
+        results: {
+          ...results,
+          evaluatorResults: {
+            ...results.evaluatorResults,
+            "target-b": { "evaluator-1": ofTargetB },
+          },
+        },
+      });
+    };
+
+    /** @scenario "Confirming twice starts one rerun" */
+    it("runs each part once when the same confirm is called twice before a redraw", async () => {
+      seedTwoRuns({ failedCount: 13 });
+      const { result } = renderView();
+      act(() => result.current.rerunFailed({}));
+      const { confirmRerun } = result.current;
+
+      act(() => {
+        confirmRerun();
+        confirmRerun();
+      });
+
+      await waitFor(() => expect(sse.requests).toHaveLength(2));
+      await runEnded();
+      expect(sse.requests).toHaveLength(2);
+      // The first run has already cleared its cells, which must not read as a changed plan.
+      expect(result.current.pendingRerun).toBeUndefined();
+    });
+
+    /** @scenario "Confirming twice starts one rerun" */
+    it("runs each part once when a small rerun is asked for twice before a redraw", async () => {
+      seedTwoRuns({ failedCount: 5 });
+      const { result } = renderView();
+      const { rerunFailed } = result.current;
+
+      act(() => {
+        rerunFailed({});
+        rerunFailed({});
+      });
+
+      await waitFor(() => expect(sse.requests).toHaveLength(2));
+      await runEnded();
+      expect(sse.requests).toHaveLength(2);
     });
 
     /** @scenario "A switch of experiment closes the question" */
