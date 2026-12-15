@@ -764,10 +764,10 @@ export class EventingClickHouseEventRepository implements EventRepository {
             )
           )
           ${afterClause}`;
-    // Ordered past the sort key, the LIMIT stopped no read: every part streamed the rest of the
-    // history, EventPayload included. The page's last key, read from keys alone in sort-key
-    // order where the LIMIT does stop the read, bounds the page to its own rows. One parts
-    // snapshot for both reads, so a row stored mid-read cannot lower that key under the page.
+    // Ordered past the sort key, the LIMIT alone does not stop the read: every part would stream
+    // the rest of the history, EventPayload included. So the page's last key, found from keys
+    // alone in sort-key order where the LIMIT does stop the read, bounds the page to its own
+    // rows. One parts snapshot for both reads, so a row stored mid-read cannot lower that key.
     return {
       query: `
         SELECT

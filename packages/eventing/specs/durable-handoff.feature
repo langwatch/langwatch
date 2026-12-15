@@ -72,7 +72,7 @@ Feature: Durable hand-off from an append to its lanes
     And the upper bound on arrival time only filters
     And the applied set it stores still holds the newest events by arrival
 
-  # Ordered past the sort key, a page read every later event of the aggregate before its LIMIT.
+  # Ordered past the sort key, the LIMIT alone does not stop a page's read; its own last key does.
   @integration
   Scenario: A history page reads only its own events however long the history grows
     Given an aggregate's history in the ClickHouse event log, spread over several parts
