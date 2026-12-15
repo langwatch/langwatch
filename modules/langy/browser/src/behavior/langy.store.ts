@@ -467,8 +467,11 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   /** The first send's ids arrived after a page left it: noted as sent, never opened here. */
   noteLeftFirstSend: (args: { conversationId: string; turnId: string }) => void;
   /** A left first send's turn whose Stop was pressed before its ids arrived, still to stop. */
-  leftTurnToStop: { conversationId: string; turnId: string } | null;
+  leftTurnToStop: LangyLeftTurnStop | null;
+  /** That Stop went out, so nothing is kept for it any more. */
   leftTurnStopSent: () => void;
+  /** That Stop did not land: kept for the next Stop press, never resent on its own. */
+  leftTurnStopFailed: (turn: { conversationId: string; turnId: string }) => void;
   /** A page starts its own private chat, leaving a waiting first send to its own chat. */
   startPageChat: () => void;
 
@@ -485,6 +488,13 @@ export type LangyAwaitingFirstSend = Readonly<{
   leftForPage: boolean;
   /** Stop was pressed for it; kept here too, as the chat on screen may reset its turn phase. */
   stopPending: boolean;
+}>;
+
+/** A left first send's turn still to stop; `failed` once its Stop was sent and did not land. */
+export type LangyLeftTurnStop = Readonly<{
+  conversationId: string;
+  turnId: string;
+  failed?: boolean;
 }>;
 
 /** A started chat, with the conversation that was open when it started, if any. */
@@ -1140,6 +1150,8 @@ export const useLangyStore = defineSlice<LangyState>({
       set((s) => withFirstSendLeft({ state: s, conversationId, turnId })),
     leftTurnToStop: null,
     leftTurnStopSent: () => set({ leftTurnToStop: null }),
+    leftTurnStopFailed: ({ conversationId, turnId }) =>
+      set({ leftTurnToStop: { conversationId, turnId, failed: true } }),
     startPageChat: () => set(draftChatStarted),
     historyLoadConversationId: null,
     pendingConversationId: null,

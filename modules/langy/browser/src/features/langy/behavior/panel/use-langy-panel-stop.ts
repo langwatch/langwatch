@@ -5,7 +5,10 @@ import { useCallback, useEffect } from "react";
 import { api } from "../../../../behavior/langy-api.ts";
 import { useLangyLocalControlStore } from "../../../../behavior/langy-local-control.store.ts";
 import { useLangyStore } from "../../../../behavior/langy.store.ts";
-import { resolveLangyStopTarget } from "../../../../model/langy-stop-target.ts";
+import {
+  type LangyStopTarget,
+  resolveLangyStopTarget,
+} from "../../../../model/langy-stop-target.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
 
 type StopTarget = { projectId: string; conversationId: string; turnId: string };
@@ -22,7 +25,83 @@ function announceNothingToStop(): void {
   });
 }
 
-/** A Stop pressed during a first send a page then left goes out once its ids land (ADR-232). */
+type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
+type MessagesScope = { projectId: string; conversationId: string };
+
+/**
+ * The answer comes only once the stopped terminal is recorded, so it settles the turn here: a
+ * tab that hears no update signal is never left on Stopping.
+ */
+function settleStoppedTurn({
+  target,
+  invalidateMessages,
+}: {
+  target: StopRequest;
+  invalidateMessages: (scope: MessagesScope) => void;
+}): void {
+  // Scoped to the stopped turn, so it holds even when the tab has moved on.
+  useLangyLocalControlStore.getState().cancelTurnWaits({
+    conversationId: target.conversationId,
+    turnId: target.turnId,
+  });
+  const store = useLangyStore.getState();
+  // Another conversation, or a newer turn (even one still unnamed after
+  // beginSend), keeps its own live lines.
+  const tabMovedOn =
+    store.activeConversationId !== target.conversationId ||
+    isSendUnanswered(store) ||
+    (store.activeTurnId !== null && store.activeTurnId !== target.turnId);
+  if (!tabMovedOn) {
+    store.resetTurnSignals();
+    store.settleTurn(target.turnId);
+  }
+  invalidateMessages({ projectId: target.projectId, conversationId: target.conversationId });
+}
+
+/** A stop request that did not land hands the control back. */
+function handBackFailedStop(target: StopRequest): void {
+  const store = useLangyStore.getState();
+  // A left send's Stop is not the open chat's, whose own Stopping stays as it is.
+  if (target.streamsHere === false) store.leftTurnStopFailed(target);
+  else store.abandonStop();
+}
+
+/** A Stop press: sends the stop when the turn is named, otherwise keeps it until it is. */
+function routeStopPress({
+  store,
+  target,
+  retryLeftStop,
+  dispatchStop,
+}: {
+  /** Read before the press changed anything. */
+  store: LangyStoreState;
+  target: LangyStopTarget;
+  retryLeftStop: (args: { unlessTurnId: string | null }) => void;
+  dispatchStop: (request: StopRequest) => void;
+}): void {
+  retryLeftStop({ unlessTurnId: target.kind === "dispatch" ? target.turnId : null });
+  if (target.kind === "dispatch") {
+    store.requestStop({ dispatched: true });
+    dispatchStop(target);
+    return;
+  }
+  // Tape the ask that could not go out yet: the inspector shows what this client TRIED.
+  useLangyDevLog.getState().recordOutbound("stop", `stop turn ${store.activeTurnId ?? "?"}`, {
+    conversationId: store.activeConversationId,
+    turnId: store.activeTurnId,
+    resolution: target.reason,
+  });
+  if (store.turnPhase === "idle") {
+    announceNothingToStop();
+    return;
+  }
+  store.requestStop({ dispatched: false });
+}
+
+/**
+ * A Stop pressed during a first send a page then left goes out once its ids land (ADR-232). One
+ * that did not land goes out again with the next Stop press; returns that retry.
+ */
 function useStopLeftFirstSend({
   projectId,
   dispatchStop,
@@ -30,13 +109,30 @@ function useStopLeftFirstSend({
   projectId: string | undefined;
   dispatchStop: (request: StopRequest) => void;
 }) {
+  const send = useCallback(
+    ({ conversationId, turnId }: { conversationId: string; turnId: string }) => {
+      if (!projectId) return;
+      useLangyStore.getState().leftTurnStopSent();
+      // The open chat's stream is its own: the left send never streamed here.
+      dispatchStop({ projectId, conversationId, turnId, streamsHere: false });
+    },
+    [projectId, dispatchStop],
+  );
   const left = useLangyStore((s) => s.leftTurnToStop);
   useEffect(() => {
-    if (!left || !projectId) return;
-    useLangyStore.getState().leftTurnStopSent();
-    // The open chat's stream is its own: the left send never streamed here.
-    dispatchStop({ projectId, ...left, streamsHere: false });
-  }, [left, projectId, dispatchStop]);
+    // A failed one waits for a press, so a server refusing it is not asked again in a loop.
+    if (left && !left.failed) send(left);
+  }, [left, send]);
+  return useCallback(
+    ({ unlessTurnId }: { unlessTurnId: string | null }) => {
+      const kept = useLangyStore.getState().leftTurnToStop;
+      if (!kept?.failed) return;
+      // The open chat's own Stop already names that turn.
+      if (kept.turnId === unlessTurnId) useLangyStore.getState().leftTurnStopSent();
+      else send(kept);
+    },
+    [send],
+  );
 }
 
 /**
@@ -81,9 +177,6 @@ export function useLangyPanelStop({
         turnId: target.turnId,
         resolution: "dispatch",
       });
-      // The answer comes only once the stopped terminal is recorded, so it settles the turn here:
-      // a tab that hears no update signal is never left on Stopping. A request that did not
-      // land hands the control back.
       void stopTurn
         .mutateAsync({
           projectId: target.projectId,
@@ -91,54 +184,16 @@ export function useLangyPanelStop({
           turnId: target.turnId,
         })
         .then(
-          () => {
-            // Scoped to the stopped turn, so it holds even when the tab has moved on.
-            useLangyLocalControlStore.getState().cancelTurnWaits({
-              conversationId: target.conversationId,
-              turnId: target.turnId,
-            });
-            const store = useLangyStore.getState();
-            // Another conversation, or a newer turn (even one still unnamed after
-            // beginSend), keeps its own live lines.
-            const tabMovedOn =
-              store.activeConversationId !== target.conversationId ||
-              isSendUnanswered(store) ||
-              (store.activeTurnId !== null && store.activeTurnId !== target.turnId);
-            if (!tabMovedOn) {
-              store.resetTurnSignals();
-              store.settleTurn(target.turnId);
-            }
-            void utils.langy.messages.invalidate({
-              projectId: target.projectId,
-              conversationId: target.conversationId,
-            });
-          },
-          () => useLangyStore.getState().abandonStop(),
+          () =>
+            settleStoppedTurn({
+              target,
+              invalidateMessages: (scope) => void utils.langy.messages.invalidate(scope),
+            }),
+          () => handBackFailedStop(target),
         );
     },
     [stop, stopTurn, utils],
   );
-
-  const handleStop = useCallback(() => {
-    const store = useLangyStore.getState();
-    const target = resolveStopTarget();
-    if (target.kind === "dispatch") {
-      store.requestStop({ dispatched: true });
-      dispatchStop(target);
-      return;
-    }
-    // Tape the ask that could not go out yet: the inspector shows what this client TRIED.
-    useLangyDevLog.getState().recordOutbound("stop", `stop turn ${store.activeTurnId ?? "?"}`, {
-      conversationId: store.activeConversationId,
-      turnId: store.activeTurnId,
-      resolution: target.reason,
-    });
-    if (store.turnPhase === "idle") {
-      announceNothingToStop();
-      return;
-    }
-    store.requestStop({ dispatched: false });
-  }, [resolveStopTarget, dispatchStop]);
 
   const stopPending = useLangyStore((s) => s.stopPending);
   const localTurnId = useLangyStore((s) => s.activeTurnId);
@@ -149,7 +204,14 @@ export function useLangyPanelStop({
     useLangyStore.getState().stopDispatched();
     dispatchStop(target);
   }, [stopPending, localTurnId, resolveStopTarget, dispatchStop]);
-  useStopLeftFirstSend({ projectId, dispatchStop });
+
+  const retryLeftStop = useStopLeftFirstSend({ projectId, dispatchStop });
+
+  const handleStop = useCallback(() => {
+    const store = useLangyStore.getState();
+    const target = resolveStopTarget();
+    routeStopPress({ store, target, retryLeftStop, dispatchStop });
+  }, [resolveStopTarget, dispatchStop, retryLeftStop]);
 
   return handleStop;
 }
