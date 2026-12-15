@@ -33,7 +33,7 @@ const RESENT = 300;
 const RACED = 16;
 const RACED_PAGE = 8;
 /** ClickHouse waits this long before each parts snapshot a read takes (a debug setting). */
-const SNAPSHOT_DELAY_MS = 2_000;
+const SNAPSHOT_DELAY_MS = 5_000;
 const MIB = 1024 * 1024;
 const BASE_MS = Date.UTC(2026, 10, 2);
 
@@ -236,6 +236,8 @@ describe("a paged history read over the ClickHouse event log", () => {
 
       expect(before.page).toHaveLength(PAGE);
       expect(after.page).toHaveLength(PAGE);
+      expect(before.peakBytes).toBeGreaterThan(0);
+      expect(after.peakBytes).toBeGreaterThan(0);
       expect(after.peakBytes - before.peakBytes).toBeLessThan(16 * MIB);
     });
   });
