@@ -394,6 +394,29 @@ Feature: Team and private Langy conversations
       When their click on the card arrives as their next message fourteen minutes after they sent it
       Then the click counts
 
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: The starter cannot answer a card of a teammate's turn in place
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn
+      When the starter of the conversation answers the card in the panel
+      Then they are answered as for a missing conversation
+      And no answer is recorded
+
+    # Assumed in ADR-232, decision 9 (card click by the turn's sender): waits for the product owner's sign-off.
+    @unit @pending-signoff
+    Scenario: A team member answers a card of a turn they sent in place
+      Given a team member who did not start a team conversation sent a message in it
+      And Langy showed a card in that turn
+      When that team member answers the card in the panel
+      Then their answer is recorded
+
+    @unit
+    Scenario: The owner of a private conversation answers its card in place
+      Given Langy showed a card in a private conversation
+      When its owner answers the card in the panel
+      Then their answer is recorded
+
   Rule: A team member holds every permission the team key holds, asked live
 
     @unit

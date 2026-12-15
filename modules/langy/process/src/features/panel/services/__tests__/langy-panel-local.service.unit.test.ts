@@ -7,6 +7,7 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConnectedWorkspace } from "../../../../repositories/langy-local-presence.repository.ts";
+import type { StoredUserWait } from "../../../../rules/langy-local-user-wait-record.rules.ts";
 import { LocalSkipPolicyService } from "../../../local-control/services/langy-local-skip-policy.service.ts";
 import { LangyPanelAccessService } from "../langy-panel-access.service.ts";
 import {
@@ -49,9 +50,27 @@ const connected: ConnectedWorkspace = {
 
 const owned: LangyConversationDetail = { ...sharedByAnother, isOwn: true, isShared: false };
 
+/** A question card Langy raised in `conv_1`, on the turn `turn_1`. */
+const card: StoredUserWait = {
+  waitId: "wait_1",
+  projectId,
+  conversationId,
+  turnId: "turn_1",
+  kind: "question",
+  state: "pending",
+  createdAt: 0,
+  expiresAt: 600_000,
+  lastKeepaliveAt: 0,
+};
+
 function service({
   conversation = sharedByAnother,
-}: { conversation?: LangyConversationDetail } = {}) {
+  turnSender = null,
+}: {
+  conversation?: LangyConversationDetail;
+  /** Who sent `turn_1`, as the turn's sender record holds it. */
+  turnSender?: string | null;
+} = {}) {
   const touched = vi.fn();
   const requested = vi.fn(async () => {});
   const created = vi.fn(async () => ({
@@ -83,7 +102,10 @@ function service({
       revokeConversationBindings: touched,
       create: created,
     }),
-    waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({ answer: touched }),
+    waits: createApiFixture<LangyPanelLocalMembers["runtime"]["waits"]>({
+      answer: touched,
+      getWait: async () => card,
+    }),
     workspace,
     skipPolicy: LocalSkipPolicyService.create({ presence, workspace }),
   });
@@ -119,8 +141,20 @@ function service({
       }),
     }),
     baseHost: "https://app.test",
+    turnAccess: { findTurnSender: async () => turnSender },
   });
   return { instance, touched, requested, created };
+}
+
+/** The panel answering `card` in place, as `userId`. */
+function answerCardAs(instance: LangyPanelLocalService, userId: string) {
+  return instance.answerLocalQuestion({
+    caller: { userId, name: userId, email: null },
+    projectId,
+    conversationId,
+    waitId: card.waitId,
+    answers: [{ question: "Delete it?", selected: ["Yes, delete"] }],
+  });
 }
 
 describe("a teammate reading a shared conversation", () => {
@@ -212,5 +246,51 @@ describe("asking for the folder again", () => {
         expect.objectContaining({ conversationId, requestId: "request_2", userId: "teammate" }),
       );
     });
+  });
+});
+
+describe("answering a card in place in a team conversation", () => {
+  const team: LangyConversationDetail = { ...sharedByAnother, visibility: "team" };
+
+  describe("given the card is on a turn a teammate sent", () => {
+    describe("when the conversation's starter answers it", () => {
+      /** @scenario "The starter cannot answer a card of a teammate's turn in place" */
+      it("answers not found and records no answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: true },
+          turnSender: caller.userId,
+        });
+
+        await expect(answerCardAs(instance, "owner")).rejects.toMatchObject({
+          code: "langy_conversation_not_found",
+        });
+        expect(touched).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when that teammate answers it", () => {
+      /** @scenario "A team member answers a card of a turn they sent in place" */
+      it("records their answer", async () => {
+        const { instance, touched } = service({
+          conversation: { ...team, isOwn: false },
+          turnSender: caller.userId,
+        });
+
+        await expect(answerCardAs(instance, caller.userId)).resolves.toEqual({ answered: true });
+        expect(touched).toHaveBeenCalledWith(
+          expect.objectContaining({ waitId: card.waitId, userId: caller.userId }),
+        );
+      });
+    });
+  });
+});
+
+describe("answering a card in place in my own private conversation", () => {
+  /** @scenario "The owner of a private conversation answers its card in place" */
+  it("records my answer without asking who sent the turn", async () => {
+    const { instance, touched } = service({ conversation: owned });
+
+    await expect(answerCardAs(instance, caller.userId)).resolves.toEqual({ answered: true });
+    expect(touched).toHaveBeenCalledWith(expect.objectContaining({ waitId: card.waitId }));
   });
 });

@@ -577,6 +577,7 @@ export class LangyModule implements LangyApiContract {
         workspace,
         projects: setup.dependencies.projects,
         baseHost: setup.config.publicBaseUrl,
+        turnAccess: setup.repositories.turnAccess,
       }),
       panelEgress: LangyPanelEgressService.create({ access, langy }),
       conversationCommands: commands,
