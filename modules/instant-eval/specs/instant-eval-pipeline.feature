@@ -306,6 +306,20 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the step does not throw, so the run never waits on a delivery that will not come
 
   @unit
+  Scenario: A step over its own ClickHouse memory cap records the page's failure on that attempt
+    Given a page step whose query fails with "query_memory_exceeded" because the statement passed its per-query memory limit
+    When it fails on an attempt before the last
+    Then the page's failure is recorded with "query_memory_exceeded"
+    And the step does not throw, so the outbox does not run the same query into the same cap again
+
+  @unit
+  Scenario: A step stopped by ClickHouse's server-wide memory limit is still retried
+    Given a page step whose query fails with "query_memory_exceeded" because the server as a whole ran out of memory
+    When it fails on an attempt before the last
+    Then the step rethrows so the outbox delivers it again
+    And it records no page failure on that attempt
+
+  @unit
   Scenario: A finish whose outcome cannot be recorded is retried while attempts remain
     Given a finish step whose outcome write fails on an attempt before the last
     When the step runs
