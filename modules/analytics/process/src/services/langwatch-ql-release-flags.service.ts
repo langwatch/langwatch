@@ -10,7 +10,6 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { keyedFloorFlagsNamed } from "../rules/lwql-dedup-floor.rules.ts";
 import {
   type LangWatchQLKeyedFloorFlag,
-  LWQL_KEYED_FLOOR_FLAG,
   LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
 } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.service.ts";
@@ -18,7 +17,7 @@ import type { LangWatchQLViewDefinition } from "./langwatch-ql-catalog-shapes.se
 const defaultLogger = createLogger("langwatch:analytics:lwql");
 
 /** The release flags a LangWatchQL run reads. */
-export { LWQL_KEYED_FLOOR_FLAG, LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG };
+export { LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG };
 export const LWQL_REQUIRE_TIME_BOUND_FLAG = "release_lwql_require_time_bound";
 export type LangWatchQLReleaseFlag =
   | LangWatchQLKeyedFloorFlag
@@ -99,7 +98,7 @@ export class LangWatchQLReleaseFlagsService {
 
   /**
    * The keyed-floor flags on for every one of `projectIds`, asking only the flags of the
-   * keyed-floor views the statement names, so other runs never wait on the store.
+   * flagged keyed-floor views the statement names, so other runs never wait on the store.
    */
   async isKeyedFloorOn({
     sql,

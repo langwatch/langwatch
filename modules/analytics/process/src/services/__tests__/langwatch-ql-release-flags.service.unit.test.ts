@@ -11,12 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
   LangWatchQLReleaseFlagsService,
-  LWQL_KEYED_FLOOR_FLAG,
   LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
   type LangWatchQLReleaseFlag,
 } from "../langwatch-ql-release-flags.service.ts";
 
-const FLAG = "release_lwql_keyed_floor";
+const FLAG = LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG;
 
 const onFor = (on: string[]) =>
   LangWatchQLReleaseFlagsService.create({
@@ -24,22 +23,22 @@ const onFor = (on: string[]) =>
   });
 
 describe("given a release flag lookup", () => {
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is on when on for every project", async () => {
     expect(await onFor(["a", "b"]).isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(true);
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is off when off for any project", async () => {
     expect(await onFor(["a"]).isOnForEvery({ flag: FLAG, projectIds: ["a", "b"] })).toBe(false);
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is off for no project", async () => {
     expect(await onFor(["a"]).isOnForEvery({ flag: FLAG, projectIds: [] })).toBe(false);
   });
 
-  /** @scenario "The keyed floor follows release_lwql_keyed_floor for every project a run reads" */
+  /** @scenario "release_lwql_keyed_floor_more_views follows every project a run reads" */
   it("is off with no lookup", async () => {
     const flags = LangWatchQLReleaseFlagsService.create({});
 
@@ -145,15 +144,15 @@ describe("given a run that reads keyed-floor views", () => {
     return { asked, keyedFloor };
   };
 
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("asks only release_lwql_keyed_floor for a traces read", async () => {
-    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_FLAG]);
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
+  it("asks no flag for a traces read, whose keyed floor needs none", async () => {
+    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
 
-    expect([...(await keyedFloor("SELECT count() FROM traces"))]).toEqual([LWQL_KEYED_FLOOR_FLAG]);
-    expect(asked).toEqual([LWQL_KEYED_FLOOR_FLAG]);
+    expect([...(await keyedFloor("SELECT count() FROM traces"))]).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
-  /** @scenario "Each keyed floor follows its own release flag" */
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
   it("asks only the more-views flag for an evaluations, simulations or coding_sessions read", async () => {
     const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
 
@@ -163,23 +162,20 @@ describe("given a run that reads keyed-floor views", () => {
     expect(asked).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
   });
 
-  /** @scenario "Each keyed floor follows its own release flag" */
-  it("answers each flag on its own for a read of traces and evaluations", async () => {
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
+  it("asks only the more-views flag for a read of traces and evaluations", async () => {
     const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
     const on = await keyedFloor(
       "SELECT count() FROM traces AS t INNER JOIN evaluations AS e ON e.TraceId = t.TraceId",
     );
 
     expect([...on]).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
-    expect(asked.toSorted()).toEqual([LWQL_KEYED_FLOOR_FLAG, LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
+    expect(asked).toEqual([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
   });
 
-  /** @scenario "Each keyed floor follows its own release flag" */
+  /** @scenario "Only the keyed floors of evaluations, simulations and coding_sessions follow a release flag" */
   it("asks no flag for a read of no keyed-floor view", async () => {
-    const { asked, keyedFloor } = flagsOn([
-      LWQL_KEYED_FLOOR_FLAG,
-      LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG,
-    ]);
+    const { asked, keyedFloor } = flagsOn([LWQL_KEYED_FLOOR_MORE_VIEWS_FLAG]);
 
     expect([...(await keyedFloor("SELECT count() FROM spans"))]).toEqual([]);
     expect(asked).toEqual([]);

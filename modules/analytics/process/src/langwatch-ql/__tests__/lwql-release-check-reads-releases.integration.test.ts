@@ -38,6 +38,11 @@ function stock(label: string): string {
   return sql;
 }
 
+const CHECKS_BOUND =
+  "\n    AND e.OccurredAt >= subtractDays({dashboard_context_period_start:DateTime}, 7)";
+// The checks query in its pre-bound form, kept to prove the constant bound changes no row.
+const PRE_BOUND_CHECKS = stock("ship-rollout/checks").replace(CHECKS_BOUND, "");
+
 const TENANT = "project_release_check";
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -77,6 +82,26 @@ function traceMetricsRow(seed: Seed): Record<string, unknown> {
     TotalDurationMs: 1000,
     HasError: false,
   };
+}
+
+/**
+ * A trace's checks: one at its own time, every third failed, and one each before and after the
+ * period start minus 7 days, which no before window of the Release check reaches.
+ */
+function evaluationRows(seed: Seed, index: number): Record<string, unknown>[] {
+  const check = (id: string, time: number, passed: boolean) => ({
+    TenantId: TENANT,
+    EvaluationId: `${id}_${seed.trace}`,
+    TraceId: seed.trace,
+    OccurredAt: at(time),
+    Passed: passed,
+    Source: "application",
+  });
+  return [
+    check("own", PERIOD_START + seed.hour * HOUR, index % 3 !== 0),
+    check("long_before", PERIOD_START - 10 * DAY, true),
+    check("just_before", PERIOD_START - 3 * DAY, false),
+  ];
 }
 
 /** One application trace a day on `version` from `fromHour` for `days` days. */
@@ -121,20 +146,23 @@ describe.skipIf(!url)("given application traces that name their release", () => 
   let admin: ClickHouseClient;
   let client: ClickHouseClient;
 
-  async function rowsOf({
-    label,
+  async function rowsOfSql({
+    sql,
     list,
   }: {
-    label: string;
+    sql: string;
     list: readonly string[];
   }): Promise<Record<string, unknown>[]> {
     const result = await client.query({
-      query: stock(label),
+      query: sql,
       query_params: { ...PARAMETERS, dashboard_context_sources: list },
       format: "JSONEachRow",
     });
     return result.json<Record<string, unknown>>();
   }
+
+  const rowsOf = ({ label, list }: { label: string; list: readonly string[] }) =>
+    rowsOfSql({ sql: stock(label), list });
 
   async function seed(seeds: readonly Seed[]): Promise<void> {
     await client.command({ query: `TRUNCATE TABLE ${DATABASE}.trace_metrics` });
@@ -221,6 +249,32 @@ describe.skipIf(!url)("given application traces that name their release", () => 
       // After v14.1: its 6 daily traces. Before, the 7 days before it: v13.2's last 2 and v14's 4.
       expect(Number(side(1)?.traces)).toBe(6);
       expect(Number(side(0)?.traces)).toBe(6);
+    });
+  });
+
+  describe("when the checks query runs over checks before, around and after its window", () => {
+    beforeEach(async () => {
+      await seed(RELEASES);
+      await client.command({ query: `TRUNCATE TABLE ${DATABASE}.evaluation_metrics` });
+      await client.insert({
+        table: `${DATABASE}.evaluation_metrics`,
+        values: RELEASES.flatMap(evaluationRows),
+        format: "JSONEachRow",
+        clickhouse_settings: { input_format_skip_unknown_fields: 1 },
+      });
+    });
+
+    /** @scenario "The Release check's constant bound on its checks changes none of their rows" */
+    it("returns the same rows with the period-start bound as without it", async () => {
+      const sorted = (rows: Record<string, unknown>[]) =>
+        rows.map((row) => JSON.stringify(row)).toSorted();
+      const bounded = await rowsOf({ label: "ship-rollout/checks", list: ["application"] });
+      const unbounded = await rowsOfSql({ sql: PRE_BOUND_CHECKS, list: ["application"] });
+
+      expect(PRE_BOUND_CHECKS).not.toBe(stock("ship-rollout/checks"));
+      expect(Number(bounded[0]?.before_checks)).toBeGreaterThan(0);
+      expect(Number(bounded[0]?.after_checks)).toBeGreaterThan(0);
+      expect(sorted(bounded)).toEqual(sorted(unbounded));
     });
   });
 
