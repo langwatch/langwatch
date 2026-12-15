@@ -278,35 +278,39 @@ describe("MonitorErrorRateService", () => {
     }
 
     /** @scenario "Trace system instructions that change on every trace get no cache marker" */
-    it("answers no the first time, yes within the hour, and no again after it", async () => {
+    it("answers yes only within the hour after the block was recorded as sent", async () => {
       vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00.000Z") });
       const service = serviceOver(MemoryMonitorErrorRateRepository.create());
 
       const first = await service.stableBlockRepeats(block);
+      const unrecorded = await service.stableBlockRepeats(block);
+      await service.stableBlockSent(block);
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
       const again = await service.stableBlockRepeats(block);
       const other = await service.stableBlockRepeats({ ...block, digest: "def" });
       await vi.advanceTimersByTimeAsync(61 * 60 * 1000);
       const later = await service.stableBlockRepeats(block);
 
-      expect({ first, again, other, later }).toEqual({
+      expect({ first, unrecorded, again, other, later }).toEqual({
         first: false,
+        unrecorded: false,
         again: true,
         other: false,
         later: false,
       });
     });
 
-    it("answers no when the store refuses", async () => {
+    it("answers no, and records without throwing, when the store refuses", async () => {
       const service = serviceOver(MemoryMonitorErrorRateRepository.create({ refuse: true }));
 
+      await expect(service.stableBlockSent(block)).resolves.toBeUndefined();
       await expect(service.stableBlockRepeats(block)).resolves.toBe(false);
     });
 
     it("answers no when the store never answers", async () => {
       vi.useFakeTimers();
       const counts = MemoryMonitorErrorRateRepository.create();
-      counts.recordStableBlock = () => new Promise<boolean>(() => {});
+      counts.hasStableBlock = () => new Promise<boolean>(() => {});
 
       const read = serviceOver(counts).stableBlockRepeats(block);
       await vi.advanceTimersByTimeAsync(500);

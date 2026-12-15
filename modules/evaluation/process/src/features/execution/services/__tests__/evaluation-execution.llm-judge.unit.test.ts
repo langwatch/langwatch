@@ -497,6 +497,33 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
     });
   });
 
+  describe("given a first call the provider refuses", () => {
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("records nothing, so the next call with the same block still sends no marker", async () => {
+      const stableBlocks = stableBlockMemory();
+      const monitor = {
+        ...monitorWith(PASS_FAIL),
+        promptCache: { stableVariables: ["output"], ttl: "1h" as const },
+      };
+      const failing = buildService({
+        stableBlocks,
+        answer: async () => {
+          throw new Error("unreachable");
+        },
+      });
+      const { service, calls } = buildService({ stableBlocks });
+
+      await failing.service.execute({ ...judgeRun, monitor }).catch(() => undefined);
+      await service.execute({ ...judgeRun, monitor });
+      await service.execute({ ...judgeRun, monitor });
+
+      expect(calls.map((call) => call.promptCache)).toEqual([
+        { key: "proj-1:monitor-1" },
+        { key: "proj-1:monitor-1", ttl: "1h" },
+      ]);
+    });
+  });
+
   describe("given traces whose system instructions change on every trace", () => {
     const spanWith = (instructions: string) => ({
       span_id: "span-1",

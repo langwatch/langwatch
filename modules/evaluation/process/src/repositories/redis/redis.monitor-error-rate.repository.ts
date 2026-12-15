@@ -27,6 +27,10 @@ function keysOf({ projectId, monitorId, monitorRevision }: MonitorRevisionKey) {
   };
 }
 
+function stableBlockKeyOf(input: { projectId: string; monitorId: string; digest: string }) {
+  return `${KEY_PREFIX}:{${input.projectId}:${input.monitorId}}:stable:${input.digest}`;
+}
+
 function sumOf(values: (string | null)[]): number {
   return values.reduce((sum, value) => sum + (value ? Number.parseInt(value, 10) || 0 : 0), 0);
 }
@@ -105,15 +109,22 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     await this.redis.del(keysOf(input).report);
   }
 
-  async recordStableBlock(input: {
+  async hasStableBlock(input: {
     projectId: string;
     monitorId: string;
     digest: string;
     now: number;
   }): Promise<boolean> {
-    const key = `${KEY_PREFIX}:{${input.projectId}:${input.monitorId}}:stable:${input.digest}`;
-    const before = await this.redis.set(key, String(input.now), "PX", STABLE_BLOCK_TTL_MS, "GET");
-    return before !== null;
+    return (await this.redis.exists(stableBlockKeyOf(input))) === 1;
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void> {
+    await this.redis.set(stableBlockKeyOf(input), String(input.now), "PX", STABLE_BLOCK_TTL_MS);
   }
 
   private async tally({ key, message }: { key: string; message: string }): Promise<void> {

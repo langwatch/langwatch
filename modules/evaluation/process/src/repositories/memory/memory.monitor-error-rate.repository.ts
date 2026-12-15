@@ -86,17 +86,25 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     this.#state(input).reported = false;
   }
 
-  async recordStableBlock(input: {
+  async hasStableBlock(input: {
     projectId: string;
     monitorId: string;
     digest: string;
     now: number;
   }): Promise<boolean> {
     if (this.refuse) throw new Error("monitor error-rate store is unreachable");
-    const key = `${input.projectId}:${input.monitorId}:${input.digest}`;
-    const before = this.#stableBlocks.get(key);
-    this.#stableBlocks.set(key, input.now);
-    return before !== undefined && input.now - before < MONITOR_ERROR_RATE_WINDOW_MS;
+    const sentAt = this.#stableBlocks.get(`${input.projectId}:${input.monitorId}:${input.digest}`);
+    return sentAt !== undefined && input.now - sentAt < MONITOR_ERROR_RATE_WINDOW_MS;
+  }
+
+  async recordStableBlock(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+    now: number;
+  }): Promise<void> {
+    if (this.refuse) throw new Error("monitor error-rate store is unreachable");
+    this.#stableBlocks.set(`${input.projectId}:${input.monitorId}:${input.digest}`, input.now);
   }
 
   #state(input: MonitorRevisionKey): RevisionState {

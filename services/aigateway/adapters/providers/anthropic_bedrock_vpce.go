@@ -129,7 +129,7 @@ func converseInputFromResponsesRequest(
 	}
 
 	restoreResponsesCacheControl(bfReq, chatReq)
-	policy := converseCacheFor(bedrockModelID(model, cred))
+	policy := converseCacheFor(model, bedrockModelID(model, cred))
 	system, messages, err := mapBedrockMessages(chatReq.Input, policy)
 	if err != nil {
 		return nil, err

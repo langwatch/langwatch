@@ -277,7 +277,7 @@ func (r *BifrostRouter) buildConverseInput(
 	dropped := paramsDroppedFrom(dispatchCtx)
 	stampParamsDropped(ctx, dropped)
 
-	policy := converseCacheFor(bedrockModelID(model, cred))
+	policy := converseCacheFor(model, bedrockModelID(model, cred))
 	system, messages, err := mapBedrockMessages(bfReq.Input, policy)
 	if err != nil {
 		return nil, nil, err

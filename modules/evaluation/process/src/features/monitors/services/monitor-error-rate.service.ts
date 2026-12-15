@@ -77,9 +77,8 @@ export class MonitorErrorRateService {
   }
 
   /**
-   * Records the stable block a judge is about to send and answers whether the monitor sent the
-   * same block in the last hour, so a marker goes only on text that repeats (ADR-249). Never
-   * throws; an unreadable or slow store answers false.
+   * Whether the monitor sent this stable block in the last hour, so a marker goes only on text
+   * that repeats (ADR-249). Never throws; an unreadable or slow store answers false.
    */
   async stableBlockRepeats(input: {
     projectId: string;
@@ -90,6 +89,21 @@ export class MonitorErrorRateService {
       key: { projectId: input.projectId, monitorId: input.monitorId },
       fallback: false,
       what: "the monitor's stable block",
+      read: () =>
+        this.deps.counts.hasStableBlock({ ...input, now: nowInstant().epochMilliseconds }),
+    });
+  }
+
+  /** Records a stable block a judge call sent. Never throws; a lost record costs one marker. */
+  async stableBlockSent(input: {
+    projectId: string;
+    monitorId: string;
+    digest: string;
+  }): Promise<void> {
+    await this.readInTime({
+      key: { projectId: input.projectId, monitorId: input.monitorId },
+      fallback: undefined,
+      what: "the monitor's sent stable block",
       read: () =>
         this.deps.counts.recordStableBlock({ ...input, now: nowInstant().epochMilliseconds }),
     });

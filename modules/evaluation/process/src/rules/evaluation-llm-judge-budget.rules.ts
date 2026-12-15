@@ -202,7 +202,7 @@ export function llmJudgeFittedStableOf<Section extends { text: string }>({
   sections: readonly Section[];
   budget: number;
   reservedTexts: readonly string[];
-  /** False when the run has no per-trace content: the stable block takes the whole room. */
+  /** False when the run has no per-trace content: a block too large to keep may take the room. */
   perTraceContent?: boolean;
 }): Section[] {
   if (sections.length === 0) return [];
@@ -210,8 +210,14 @@ export function llmJudgeFittedStableOf<Section extends { text: string }>({
   const room = (budget - reserved - STABLE_OVERHEAD_TOKENS) * (1 - TOKEN_COUNT_SLACK);
   // The per-trace content keeps half the room, and never less than its minimum.
   const contentFloor = Math.ceil(MIN_CONTENT_TOKENS / (1 - TOKEN_COUNT_SLACK));
-  const stableRoom = perTraceContent ? Math.min(room / 2, room - contentFloor) : room;
-  const share = Math.floor(stableRoom / sections.length) - FIELD_OVERHEAD_TOKENS;
+  const shareOf = (stableRoom: number) =>
+    Math.floor(stableRoom / sections.length) - FIELD_OVERHEAD_TOKENS;
+  const traceIndependent = shareOf(Math.min(room / 2, room - contentFloor));
+  // Only a stable-only run that would otherwise lose the block takes the whole room.
+  const share =
+    traceIndependent < MIN_STABLE_SECTION_TOKENS && !perTraceContent
+      ? shareOf(room)
+      : traceIndependent;
   // Too little room for a useful stable block: the run judges as if nothing were stable.
   if (share < MIN_STABLE_SECTION_TOKENS) return [];
   return sections.map((section) =>

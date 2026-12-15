@@ -173,6 +173,28 @@ func TestChat_BedrockVPCE_ModelWithoutPromptCachingGetsNoCachePoints(t *testing.
 	}
 }
 
+// @scenario "Per-message cache markers on the chat dialect reach the provider instead of the default"
+func TestChat_BedrockVPCE_InferenceProfileARNKeepsTheModelsCachePoints(t *testing.T) {
+	rec := newConverseRecorder(t, vpceCachedConverseAnswer)
+	model := "claude-sonnet-4-5"
+	req := &domain.Request{
+		Type:  domain.RequestTypeChat,
+		Model: model,
+		Body: []byte(`{"model":"m","messages":[` +
+			`{"role":"system","content":"rubric","cache_control":{"type":"ephemeral","ttl":"1h"}},` +
+			`{"role":"user","content":"trace to grade"}]}`),
+	}
+	cred := vpceBedrockCred(rec.server.URL)
+	cred.DeploymentMap = map[string]string{
+		model: "arn:aws:bedrock:eu-central-1:123456789012:application-inference-profile/abc",
+	}
+	_, err := (&BifrostRouter{}).dispatchBedrockVPCE(context.Background(), req, mapProvider(cred), model, cred, rec.server.URL)
+	require.NoError(t, err)
+
+	sent := rec.sent()
+	assert.Equal(t, "1h", sent.Get("system.1.cachePoint.ttl").String(), "%s", sent.Get("system").Raw)
+}
+
 // @scenario "The fresh input-token count excludes cached tokens"
 func TestBedrockUsage_StreamChunkRoundTripKeepsCacheCounts(t *testing.T) {
 	usage := &brtypes.TokenUsage{

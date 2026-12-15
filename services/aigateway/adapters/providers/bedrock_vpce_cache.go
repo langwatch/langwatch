@@ -47,12 +47,16 @@ type converseCache struct {
 	hour   bool
 }
 
-// converseCacheFor reads the cache a Bedrock model id takes.
-func converseCacheFor(modelID string) converseCache {
-	return converseCache{
-		points: bfschemas.BedrockModelSupportsCachePoints(modelID),
-		hour:   bedrockModelTakesHourCache(modelID),
+// converseCacheFor reads the cache a model takes from the names it goes by: the
+// requested model and the id it dispatches as. A deployment map can turn the
+// model into an opaque inference profile ARN, so the ARN alone names nothing.
+func converseCacheFor(names ...string) converseCache {
+	var policy converseCache
+	for _, name := range names {
+		policy.points = policy.points || bfschemas.BedrockModelSupportsCachePoints(name)
+		policy.hour = policy.hour || bedrockModelTakesHourCache(name)
 	}
+	return policy
 }
 
 // bedrockCachePoint maps a cache marker onto a Converse cache point, with the

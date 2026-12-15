@@ -49,7 +49,7 @@ type EvaluationLlmJudgeDeps = Readonly<{
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
   evaluators: Pick<EvaluatorApi, "augmentResult">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
-  stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats">;
+  stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
 }>;
 
 /** The run judged here, or handed on to the path it took before ADR-238. */
@@ -58,6 +58,9 @@ export type LlmJudgeHere =
   | { kind: "elsewhere" };
 
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
+
+/** A monitor's stable block, by the digest of its text as sent (ADR-249). */
+type StableBlock = { projectId: string; monitorId: string; digest: string };
 
 /** The mapped data of a run: built-in evaluators read `default`, workflows `custom`. */
 type LlmJudgeRunData = { type: string; data: Record<string, unknown> };
@@ -138,29 +141,33 @@ export class EvaluationLlmJudgeService {
     };
   }
 
+  /** The monitor's stable block by digest; none for a draft run or a request with no block. */
+  private stableBlockOf({
+    projectId,
+    monitorId,
+    stableText,
+  }: {
+    projectId: string;
+    monitorId: string | undefined;
+    stableText: string;
+  }): StableBlock | undefined {
+    if (!stableText || monitorId === undefined) return undefined;
+    return { projectId, monitorId, digest: createHash("sha256").update(stableText).digest("hex") };
+  }
+
   /**
    * The marker's lifetime: the rate's pick, kept only when the monitor sent this same stable block
    * in the last hour, so a block that differs on every trace never pays the write premium.
    */
   private async cacheTtlOf({
-    projectId,
-    monitorId,
+    block,
     ttl,
-    stableText,
   }: {
-    projectId: string;
-    monitorId: string | undefined;
+    block: StableBlock | undefined;
     ttl: EvaluationMonitorPromptCache["ttl"];
-    stableText: string;
   }): Promise<EvaluationMonitorPromptCache["ttl"]> {
-    if (!ttl || !stableText || monitorId === undefined || !this.deps.stableBlocks) return undefined;
-    const digest = createHash("sha256").update(stableText).digest("hex");
-    const repeats = await this.deps.stableBlocks.stableBlockRepeats({
-      projectId,
-      monitorId,
-      digest,
-    });
-    return repeats ? ttl : undefined;
+    if (!ttl || !block || !this.deps.stableBlocks) return undefined;
+    return (await this.deps.stableBlocks.stableBlockRepeats(block)) ? ttl : undefined;
   }
 
   /**
@@ -200,12 +207,8 @@ export class EvaluationLlmJudgeService {
     });
     if (request.kind === "skip") return { status: "skipped", details: request.details };
     signal?.throwIfAborted();
-    const ttl = await this.cacheTtlOf({
-      projectId,
-      monitorId,
-      ttl: promptCache?.ttl,
-      stableText: request.stableText,
-    });
+    const block = this.stableBlockOf({ projectId, monitorId, stableText: request.stableText });
+    const ttl = await this.cacheTtlOf({ block, ttl: promptCache?.ttl });
 
     let answered: { object: LlmJudgeVerdict; usage: JudgeUsage; costUsd: number | null };
     try {
@@ -234,6 +237,8 @@ export class EvaluationLlmJudgeService {
       const details = `The judge model call failed (reference ${reference}).`;
       return { status: "error", error_type: "JudgeCallFailed", details, traceback: [] };
     }
+    // Only a block the provider answered counts as sent; a refused call leaves no record.
+    if (block && promptCache?.ttl) await this.deps.stableBlocks?.stableBlockSent(block);
 
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType,

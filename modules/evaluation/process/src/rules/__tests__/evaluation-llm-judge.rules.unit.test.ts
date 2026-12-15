@@ -530,5 +530,20 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
 
       expect(stableA).toEqual(stableB);
     });
+
+    /** @scenario A stable value too large for the budget is cut, and the judge still asks */
+    it("cuts it the same way for a trace whose input and output are empty", () => {
+      const [withContent] = partsOf(askOf(oversizedFor("Refund done")));
+      const stableOnly = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings: small,
+          data: { system_prompt: huge, input: "", output: "" },
+          stableVariables: ["system_prompt"],
+        }),
+      );
+
+      expect(partsOf(stableOnly)[0]).toEqual(withContent);
+    });
   });
 });

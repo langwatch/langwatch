@@ -69,10 +69,12 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    manual run's. Those never get a marker, and the count is not read for them.
 
    The marker goes only on a stable block the monitor already sent in the last hour. The judge
-   records the SHA-256 digest of the block as sent in Redis (`SET ... PX 3600000 GET`, one round
-   trip, the same 500 ms deadline, failure reads as not sent). An agent whose system instructions
-   change on every trace, with the user's name or the date in them, therefore never pays the
-   write premium for a cache it cannot read. A repeating block costs one unmarked run per hour.
+   looks up the SHA-256 digest of the block in Redis before the call (`EXISTS`, the same 500 ms
+   deadline, failure reads as not sent), and records it (`SET ... PX 3600000`) only after the
+   provider answered, so a call refused before it reached the provider records nothing. An agent
+   whose system instructions change on every trace, with the user's name or the date in them,
+   therefore never pays the write premium for a cache it cannot read. A repeating block costs one
+   unmarked run per hour.
    Under the provider minimum, Anthropic ignores the marker at no cost.
 
 4. **The contract.** `judgeStructured` takes `promptCache: { key, ttl? }` and a `cacheBreakpoint`
@@ -86,7 +88,8 @@ Caching is automatic. There is no setting, and nothing to mark in the mapping.
    lanes alike. A call without a `ttl`, and any other model, stays on the chat route. The Converse
    lane sends cache points only to models Bedrock caches for (Claude and Nova, as bifrost's
    `BedrockModelSupportsCachePoints` decides); markers aimed at gpt-oss, Llama or Mistral are
-   dropped there, as bifrost's own Bedrock lane does.
+   dropped there, as bifrost's own Bedrock lane does. The check reads both the requested model
+   and the id it dispatches as, since a deployment map can turn it into an inference profile ARN.
 6. **OpenAI.** The chat route sends `prompt_cache_key` with the key, and OpenAI caches the prefix
    on its own. A key over 64 characters is sent as its SHA-256 digest.
 7. **Cost.** The Anthropic SDK reports cache writes. `judgeUsageOf` splits uncached input, cache
@@ -131,7 +134,8 @@ which is correct, only less cached.
   those tokens with no cache to offset them. The editor's cost estimate does not count them yet.
 - A monitor's first runs after an edit start a new count, so they run without a marker until the
   rate builds up again. The edit changes the prefix anyway.
-- Each marked judge run makes one more Redis round trip, to record its stable block.
+- A judge run whose rate earns a marker makes two more Redis round trips: the lookup of its
+  stable block before the call and the record after it.
 - Clients of the gateway chat route that put markers on messages now get them honoured, and no
   longer get the gateway's top-level default beside them.
 
