@@ -83,6 +83,8 @@ export interface LangyChatTransportDeps {
    * panel moved somewhere else while the send was in flight: the turn is not streamed here.
    */
   onIds: (ids: { conversationId: string; turnId: string; projectId: string }) => boolean;
+  /** The send failed before its ids; `true` means the panel took the failure, so none shows. */
+  onSendFailed?: () => boolean;
   /** Push a status/progress/milestone signal (drives StreamingStatusLine via the store). */
   onSignal: (signal: LangyTurnSignalEntry) => void;
   /**
@@ -137,12 +139,14 @@ export function createLangyChatTransport(deps: LangyChatTransportDeps): ChatTran
       deps.onSendStart();
       const ctx = deps.getContext();
       const idempotencyKey = turnIdempotencyKey({ options, regenerations });
-      const { conversationId, turnId } = await startTurn({
-        client: deps.client,
-        ctx,
-        options,
-        idempotencyKey,
-      });
+      let ids: StartTurnResponse;
+      try {
+        ids = await startTurn({ client: deps.client, ctx, options, idempotencyKey });
+      } catch (error) {
+        if (deps.onSendFailed?.()) return emptyTurnStream();
+        throw error;
+      }
+      const { conversationId, turnId } = ids;
       const adopted = deps.onIds({ conversationId, turnId, projectId: ctx.projectId });
       if (!adopted) return emptyTurnStream();
 

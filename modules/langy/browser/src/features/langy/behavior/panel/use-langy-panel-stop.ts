@@ -27,6 +27,24 @@ function announceNothingToStop(): void {
 
 type LangyStoreState = ReturnType<typeof useLangyStore.getState>;
 type MessagesScope = { projectId: string; conversationId: string };
+/** What the open conversation's record says runs in it; `conversationId` null until it is read. */
+type FoldRead = {
+  conversationId: string | null;
+  isTurnInFlight: boolean;
+  inFlightTurnId: string | null;
+};
+
+/** The record of the kept Stop's conversation runs that turn no longer. */
+function keptTurnEnded({
+  kept,
+  fold,
+}: {
+  kept: { conversationId: string; turnId: string } | null;
+  fold?: FoldRead;
+}): boolean {
+  if (!kept || !fold || kept.conversationId !== fold.conversationId) return false;
+  return !fold.isTurnInFlight || (!!fold.inFlightTurnId && fold.inFlightTurnId !== kept.turnId);
+}
 
 /**
  * The answer comes only once the stopped terminal is recorded, so it settles the turn here: a
@@ -100,14 +118,17 @@ function routeStopPress({
 
 /**
  * A Stop pressed during a first send a page then left goes out once its ids land (ADR-232). One
- * that did not land goes out again with the next Stop press; returns that retry.
+ * that did not land goes out again with the next Stop press, until its turn ends; returns that
+ * retry.
  */
 function useStopLeftFirstSend({
   projectId,
   dispatchStop,
+  fold,
 }: {
   projectId: string | undefined;
   dispatchStop: (request: StopRequest) => void;
+  fold?: FoldRead;
 }) {
   const send = useCallback(
     ({ conversationId, turnId }: { conversationId: string; turnId: string }) => {
@@ -123,6 +144,10 @@ function useStopLeftFirstSend({
     // A failed one waits for a press, so a server refusing it is not asked again in a loop.
     if (left && !left.failed) send(left);
   }, [left, send]);
+  const ended = keptTurnEnded({ kept: left, fold });
+  useEffect(() => {
+    if (ended) useLangyStore.getState().leftTurnStopSent();
+  }, [ended]);
   return useCallback(
     ({ unlessTurnId }: { unlessTurnId: string | null }) => {
       const kept = useLangyStore.getState().leftTurnToStop;
@@ -143,10 +168,13 @@ function useStopLeftFirstSend({
 export function useLangyPanelStop({
   projectId,
   foldInFlightTurnId,
+  fold,
   stop,
 }: {
   projectId: string | undefined;
   foldInFlightTurnId: string | null | undefined;
+  /** The open conversation's record; a kept left-send Stop whose turn it ends is dropped. */
+  fold?: FoldRead;
   /** Aborts this browser's own subscription. */
   stop: () => Promise<void>;
 }) {
@@ -205,7 +233,7 @@ export function useLangyPanelStop({
     dispatchStop(target);
   }, [stopPending, localTurnId, resolveStopTarget, dispatchStop]);
 
-  const retryLeftStop = useStopLeftFirstSend({ projectId, dispatchStop });
+  const retryLeftStop = useStopLeftFirstSend({ projectId, dispatchStop, fold });
 
   const handleStop = useCallback(() => {
     const store = useLangyStore.getState();

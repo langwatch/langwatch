@@ -144,7 +144,10 @@ Each decision carries one label, or none:
     A Stop pressed before a page draft left that first message still stops its turn on its id.
     The page's chat keeps offering Stop for it until then; a Stop pressed there does the same,
     even if a page question, another opened chat or a new chat replaces the page's chat first.
-    Messages queued behind it wait in its conversation for Send now; if it fails, in the page's.
+    A Stop for it that fails goes again with the next Stop press, until its conversation's record
+    shows the turn ended.
+    Messages queued behind it wait in its conversation for Send now; if it fails, in the page's,
+    held with its own words, and the page's chat shows no failure for it.
 
     **Assumed interface defaults:** the panel ships seven small choices no product owner has
     ruled on. They await the product owner's sign-off under langwatch/tasks#1422, and the

@@ -468,7 +468,7 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   noteLeftFirstSend: (args: { conversationId: string; turnId: string }) => void;
   /** A left first send's turn whose Stop was pressed before its ids arrived, still to stop. */
   leftTurnToStop: LangyLeftTurnStop | null;
-  /** That Stop went out, so nothing is kept for it any more. */
+  /** Nothing is kept for that Stop any more: it went out, or its turn has ended. */
   leftTurnStopSent: () => void;
   /** That Stop did not land: kept for the next Stop press, never resent on its own. */
   leftTurnStopFailed: (turn: { conversationId: string; turnId: string }) => void;
@@ -482,7 +482,7 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
 }
 
 /** A new chat's first send whose ids have not arrived. */
-export type LangyAwaitingFirstSend = Readonly<{
+type LangyAwaitingFirstSend = Readonly<{
   visibility: LangyConversationVisibility | undefined;
   /** A page started its own chat since, so the late ids are not opened here. */
   leftForPage: boolean;
@@ -491,7 +491,7 @@ export type LangyAwaitingFirstSend = Readonly<{
 }>;
 
 /** A left first send's turn still to stop; `failed` once its Stop was sent and did not land. */
-export type LangyLeftTurnStop = Readonly<{
+type LangyLeftTurnStop = Readonly<{
   conversationId: string;
   turnId: string;
   failed?: boolean;
@@ -571,14 +571,11 @@ function pageChatStarted(state: LangyState): Partial<LangyState> {
  */
 function draftChatStarted(state: LangyState): Partial<LangyState> {
   const { turnPhase, activeTurnId, settledTurnId, backendSawTurnInFlight, stopPending } = state;
-  const waiting = state.awaitingFirstSend;
+  const pageChat = pageChatStarted(state);
+  const left = pageChat.awaitingFirstSend;
   return {
-    ...pageChatStarted(state),
-    awaitingFirstSend: waiting && {
-      ...waiting,
-      leftForPage: true,
-      stopPending: waiting.stopPending || stopPending,
-    },
+    ...pageChat,
+    awaitingFirstSend: left && { ...left, stopPending: left.stopPending || stopPending },
     turnPhase,
     activeTurnId,
     settledTurnId,

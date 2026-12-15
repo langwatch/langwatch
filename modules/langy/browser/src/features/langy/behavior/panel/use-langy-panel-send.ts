@@ -94,9 +94,17 @@ function sendPartsFor({
   return followUp;
 }
 
-/** A failed send whose words can't go back in the composer waits in the queue for Send now. */
-function holdUnsent({ text }: { text: string }): void {
-  const conversationId = useLangyStore.getState().activeConversationId;
+/**
+ * A failed send whose words can't go back in the composer waits in the queue for Send now, in
+ * `conversationId` (the open conversation unless named).
+ */
+export function holdUnsent({
+  text,
+  conversationId = useLangyStore.getState().activeConversationId,
+}: {
+  text: string;
+  conversationId?: string | null;
+}): void {
   const queue = useLangyMessageQueue.getState();
   queue.enqueue({
     id: generate("langy").toString(),

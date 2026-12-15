@@ -31,6 +31,7 @@ import {
 } from "../logic/langy-chat-transport.ts";
 import { isInternalHref } from "../logic/spa-link.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
+import { holdUnsent } from "./use-langy-panel-send.ts";
 
 type ApiUtils = ReturnType<typeof api.useUtils>;
 type Router = ReturnType<typeof useRouter>;
@@ -266,6 +267,20 @@ function idsLandElsewhere({
   return true;
 }
 
+/**
+ * A first send a page left failed: nothing fails on the page's chat, and its words wait held in
+ * the new chat's queue, where the words queued behind it come back too (ADR-232 d10).
+ */
+function failedAfterPageLeft(lastSentTextRef: RefObject<string | null>): boolean {
+  const store = useLangyStore.getState();
+  if (!store.awaitingFirstSend?.leftForPage) return false;
+  const text = lastSentTextRef.current;
+  lastSentTextRef.current = null;
+  if (text) holdUnsent({ text, conversationId: null });
+  store.abandonSend();
+  return true;
+}
+
 /** The page's own chat shows none of the first send it left; that chat keeps it (ADR-232 d10). */
 function clearsWhenPageLeavesFirstSend(strand: () => void): () => void {
   return useLangyStore.subscribe((state, previous) => {
@@ -380,6 +395,7 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
+        onSendFailed: () => failedAfterPageLeft(lastSentTextRef),
         getResumeTarget: () => currentResumeTarget(turnContextRef.current?.projectId),
         onNavigate: (entry) =>
           followNavigateInstruction({
