@@ -1,6 +1,6 @@
+/// <reference types="@vitest/browser-playwright" />
 /**
- * The collapsed sidebar with a real keyboard and pointer: tab order, which focus counts as
- * the keyboard's, and where the page sits, none of which jsdom can answer.
+ * The collapsed sidebar with a real keyboard, pointer and layout, which jsdom cannot answer.
  * Spec: modules/navigation/specs/product-sidebars.feature
  */
 
@@ -135,11 +135,14 @@ describe("the collapsed sidebar", () => {
   });
 
   describe("when something opens beside the menu", () => {
-    /** @scenario What opens beside the collapsed sidebar closes with it */
-    it("keeps the Support menu while it is pointed at, then closes both", async () => {
+    beforeEach(async () => {
       useSidebarWidthStore.getState().toggleCollapsed();
       renderShell();
       await pointAtThePage();
+    });
+
+    /** @scenario What opens beside the collapsed sidebar closes with it */
+    it("keeps the Support menu while it is pointed at, then closes both", async () => {
       const supportTop = button("Support").getBoundingClientRect().top;
 
       await userEvent.hover(button("Support"));
@@ -157,13 +160,9 @@ describe("the collapsed sidebar", () => {
 
     /** @scenario What opens beside the collapsed sidebar closes with it */
     it("draws the button's hint clear of the menu and closes it with the menu", async () => {
-      useSidebarWidthStore.getState().toggleCollapsed();
-      renderShell();
-      await pointAtThePage();
-
       await userEvent.hover(button("Expand menu"));
       const hint = await screen.findByRole("tooltip");
-      await waitFor(() => expect(hint).toHaveTextContent(/^Keep the menu open/));
+      await waitFor(() => expect(hint.textContent).toContain("Keep the menu open"));
       await waitFor(() => expect(hint.getBoundingClientRect().left).toBeGreaterThan(190));
 
       await pointAtThePage();
@@ -207,6 +206,10 @@ describe("the collapsed sidebar", () => {
       expect(focusedName()).toBe("Support");
       expect(screen.getByText("Trace Explorer")).toBeVisible();
       expect(pageLeft()).toBe(56);
+      await userEvent.keyboard("{Tab}");
+      expect(document.activeElement).toHaveAttribute("name", "theme");
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(focusedName()).toBe("Support");
 
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(drawnWidth()).toBe(56));
@@ -217,6 +220,24 @@ describe("the collapsed sidebar", () => {
       await userEvent.keyboard("{Tab}{Tab}");
       expect(focusedName()).toBe("Page button");
       await waitFor(() => expect(drawnWidth()).toBe(56));
+    });
+
+    /** @scenario The collapsed sidebar works from the keyboard */
+    it("collapses at once after it was opened with the keyboard still inside", async () => {
+      useSidebarWidthStore.getState().toggleCollapsed();
+      renderShell();
+      await pointAtThePage();
+      button("Page button").focus();
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(focusedName()).toBe("Expand menu");
+      await waitFor(() => expect(drawnWidth()).toBe(212));
+
+      await userEvent.keyboard("{Enter}");
+      await waitFor(() => expect(pageLeft()).toBe(212));
+      await userEvent.keyboard("{Enter}");
+
+      await waitFor(() => expect(drawnWidth()).toBe(56));
+      expect(focusedName()).toBe("Expand menu");
     });
   });
 
@@ -262,6 +283,24 @@ describe("the collapsed sidebar", () => {
 
       await waitFor(() => expect(drawnWidth()).toBe(56));
       expect(focusedName()).toBe("Trace Explorer");
+    });
+
+    /** @scenario Pointing at the collapsed sidebar brings the whole menu out over the page */
+    it("goes back to the icons once the pointer leaves after picking a theme", async () => {
+      useSidebarWidthStore.getState().toggleCollapsed();
+      renderShell();
+      await pointAtThePage();
+      await userEvent.hover(button("Support"));
+      await waitFor(() => expect(drawnWidth()).toBe(212));
+
+      const dark = screen.getByRole("radio", { name: "Set theme to dark" });
+      await userEvent.click(dark);
+      await waitFor(() => expect(dark).toBeChecked());
+      await pointAtThePage();
+
+      await waitFor(() => expect(drawnWidth()).toBe(56));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(drawnWidth()).toBe(56);
     });
   });
 });

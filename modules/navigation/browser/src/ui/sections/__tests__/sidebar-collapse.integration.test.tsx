@@ -72,7 +72,6 @@ function renderShell({
         <input aria-label="Page field" />
         <textarea aria-label="Page text" />
         <div aria-label="Page rich text" contentEditable suppressContentEditableWarning />
-        <div aria-label="Page code" role="textbox" />
         <input type="checkbox" aria-label="Page box" />
         <button type="button">Page editor</button>
       </NavigationShell>
@@ -132,6 +131,7 @@ describe("the collapsible sidebar", () => {
       // One control with one name: the visible words are not a second thing to read.
       expect(collapseButton()).toHaveTextContent(/^Collapse menu$/);
       expect(collapseButton()).toHaveAccessibleDescription("");
+      expect(collapseButton()).toHaveAttribute("aria-keyshortcuts", "Meta+b Control+b");
       expect(screen.getByTestId("sidebar-bottom-block")).toContainElement(collapseButton());
 
       await user.click(collapseButton());
@@ -250,11 +250,18 @@ describe("the collapsible sidebar", () => {
         stubPlatform(platform);
         renderShell();
 
-        fireEvent.keyDown(document.body, { key: "b", ...other });
-        fireEvent.keyDown(document.body, { key: "B", shiftKey: true, ...held });
-        fireEvent.keyDown(document.body, { key: "b", altKey: true, ...held });
-        fireEvent.keyDown(document.body, { key: "b" });
-        expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
+        const otherKeys = [
+          { key: "b" },
+          { key: "k", ...held },
+          { key: "b", ...other },
+          { key: "b", ...other, ...held },
+          { key: "B", shiftKey: true, ...held },
+          { key: "b", altKey: true, ...held },
+        ];
+        for (const keys of otherKeys) {
+          fireEvent.keyDown(document.body, keys);
+          expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
+        }
 
         const isLeftToTheBrowser = fireEvent.keyDown(document.body, { key: "b", ...held });
         expect(isLeftToTheBrowser).toBe(false);
@@ -280,7 +287,7 @@ describe("the collapsible sidebar", () => {
     });
 
     /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
-    it.each(["Page field", "Page text", "Page rich text", "Page code"])(
+    it.each(["Page field", "Page text", "Page rich text"])(
       "leaves the sidebar and the keys alone while the reader types in the %s",
       (name) => {
         renderShell();
@@ -294,6 +301,19 @@ describe("the collapsible sidebar", () => {
         expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
       },
     );
+
+    /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
+    it("leaves the sidebar alone while the reader types in a code editor", () => {
+      renderShell();
+      // Monaco draws its own text field: a plain element that only its role names as one.
+      const codeEditor = document.createElement("div");
+      codeEditor.setAttribute("role", "textbox");
+      screen.getByRole("button", { name: "Page editor" }).after(codeEditor);
+
+      fireEvent.keyDown(codeEditor, { key: "b", ctrlKey: true });
+
+      expect(sidebar()).toHaveStyle({ width: SHELL_SIDEBAR_WIDTH_EXPANDED });
+    });
 
     /** @scenario "Cmd/Ctrl+B collapses and opens the sidebar" */
     it("still works from a control that takes no text", () => {
