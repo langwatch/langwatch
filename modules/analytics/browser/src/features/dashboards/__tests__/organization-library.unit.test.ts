@@ -97,12 +97,10 @@ describe("boardMenuActions", () => {
         on: { ...handlers, move },
       });
 
-    /** @scenario "Move an Organization board to Gateway" */
     it("offers Move on a board the member may edit", () => {
       expect(withMove({ mayEditInOwner: true }).move).toEqual({ onMove: move });
     });
 
-    /** @scenario "Move needs edit rights in the owning project" */
     it("shows Move disabled, saying why, on a board the member may only view", () => {
       expect(withMove({ mayEditInOwner: false }).move).toEqual({
         refusal: "You can view this dashboard but not change it.",

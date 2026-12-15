@@ -6,6 +6,7 @@
  */
 
 import type { DashboardProject, DashboardSidebar } from "@langwatch/dashboard-contract";
+import { useState } from "react";
 
 import { analyticsApi } from "../../../behavior/analytics-api.ts";
 import { type AnalyticsHostProject, useAnalyticsHost } from "../../../model/analytics-host.ts";
@@ -15,11 +16,11 @@ import {
 } from "../../../model/analytics-personal-project.ts";
 import type { LibraryBoard } from "../model/organization-library.ts";
 import {
-  type AllSidebarPlacements,
   isOnSidebar,
   placementsOn,
   type StarOnArea,
   starOnAreas,
+  starredOnProjects,
 } from "../model/sidebar-placements.ts";
 import { useLibraryStars } from "./use-library-stars.ts";
 import { useSidebarPlacements } from "./use-sidebar-placements.ts";
@@ -53,25 +54,14 @@ function isPersonalIn({
 }
 
 /**
- * The projects whose LLM Ops sidebar the member added the board to. The scope graph names every
- * project the member may open, a superset of the projects the server accepts a star on; a
- * project the member can no longer open is not listed.
+ * The projects starred on since the submenu opened: an untick keeps its row, so it can be ticked
+ * back. The submenu unmounts on close (`BoardMenu`'s `unmountOnExit`), which forgets them.
  */
-function starredOnProjects({
-  boardId,
-  all,
-  graph,
-}: {
-  boardId: string;
-  all: AllSidebarPlacements;
-  graph: AnalyticsScopeGraph;
-}): DashboardProject[] {
-  const projects = graph.flatMap(({ teams }) => teams.flatMap((team) => team.projects));
-  return all.sidebars.flatMap(({ sidebar, addedIds }) => {
-    if (sidebar.area !== "llm-ops" || !addedIds.includes(boardId)) return [];
-    const found = projects.find((project) => project.id === sidebar.projectId);
-    return found ? [{ id: found.id, slug: found.slug, name: found.name }] : [];
-  });
+function useListedWhileOpen(projects: readonly DashboardProject[]): readonly DashboardProject[] {
+  const [listed, setListed] = useState<readonly DashboardProject[]>([]);
+  const added = projects.filter(({ id }) => !listed.some((project) => project.id === id));
+  if (added.length > 0) setListed([...listed, ...added]);
+  return [...listed, ...added];
 }
 
 export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTarget[] {
@@ -81,14 +71,18 @@ export function useStarOn({ board }: { board: LibraryBoard }): readonly StarOnTa
   const placing = useSidebarPlacements();
   const star = useLibraryStars().starOf(board);
   // The host reads the same graph for the project in view, so this asks nothing new.
-  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data ?? [];
+  const graph = analyticsApi.organization.getScopeGraph.useQuery({}, { enabled }).data;
   const inView = host.project();
   const userId = host.userId();
+  const starredOn = useListedWhileOpen(
+    graph ? starredOnProjects({ boardId: board.id, all: placing.all, graph }) : [],
+  );
   const areas = starOnAreas({
     board,
     inView: inView && { id: inView.id, slug: inView.slug, name: inView.name },
-    starredOn: starredOnProjects({ boardId: board.id, all: placing.all, graph }),
-    isPersonal: (projectId) => isPersonalIn({ inView, graph, projectId }),
+    starredOn,
+    // Until the graph answers, any project may be another member's personal one: offer none.
+    isPersonal: (projectId) => !graph || isPersonalIn({ inView, graph, projectId }),
     mayOpen: (area) => host.hasPermission(AREA_PERMISSIONS[area]),
   });
 

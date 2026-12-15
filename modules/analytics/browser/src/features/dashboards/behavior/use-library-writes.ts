@@ -160,6 +160,7 @@ export function useLibraryDuplicate() {
   return { duplicateBoard };
 }
 
+/** Deletes a board from the library, freeing a plan allowance; shows why when refused. */
 export function useLibraryDelete() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();
@@ -197,6 +198,7 @@ export function useLibraryDelete() {
 /** Long enough to read the toast and reach Open; the toast holds while hovered. */
 const MOVED_TOAST_MS = 8_000;
 
+/** Gives a library board another home product (ADR-003, R11), then offers to open it. */
 export function useLibraryMove() {
   const host = useAnalyticsHost();
   const utils = analyticsApi.useUtils();

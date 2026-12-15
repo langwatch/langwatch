@@ -16,6 +16,7 @@ import {
   placementsOn,
   sidebarLabel,
   starOnAreas,
+  starredOnProjects,
   withPlacementsOn,
 } from "../model/sidebar-placements.ts";
 
@@ -366,6 +367,42 @@ describe('"Star on…"', () => {
     expect(placementsOn({ all, sidebar: { area: "me" } })).toEqual(NONE);
     expect(sidebarLabel({ sidebar: shop, projectName: "Shop" })).toBe("Shop");
     expect(sidebarLabel({ sidebar: { area: "me" }, projectName: "Shop" })).toBe("Coding agents");
+  });
+
+  describe("given my placements, when it names the projects I starred a board on", () => {
+    // The graph says more about a project than "Star on…" needs.
+    const inGraph = { ...BILLING, apiKeyCount: 2 };
+    const graph = [{ teams: [{ isPersonal: false, projects: [SHOP, inGraph] }] }];
+    const starredOn = (
+      sidebar: Parameters<typeof placementsOn>[0]["sidebar"],
+      addedIds = [TEAM_SPEND.id],
+    ) =>
+      starredOnProjects({
+        boardId: TEAM_SPEND.id,
+        all: { sidebars: [{ sidebar, addedIds, removedIds: [] }] },
+        graph,
+      });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("adds no project for a placement outside LLM Ops", () => {
+      expect(starredOn({ area: "me" })).toEqual([]);
+      expect(starredOn({ area: "gateway" })).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("leaves out a project whose sidebar I added other boards to only", () => {
+      expect(starredOn({ area: "llm-ops", projectId: BILLING.id }, [AGENT_HEALTH.id])).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("leaves out a project the scope graph does not name", () => {
+      expect(starredOn({ area: "llm-ops", projectId: OPS.id })).toEqual([]);
+    });
+
+    /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+    it("names a project the scope graph holds by its id, slug and name", () => {
+      expect(starredOn({ area: "llm-ops", projectId: BILLING.id })).toEqual([BILLING]);
+    });
   });
 });
 

@@ -150,7 +150,8 @@ The product owner answered the open questions on 9 Dec 2026. These win over the 
   no menu changes it; it still decides which area's sidebar lists the board by default.
   Storage is an open choice for the build: keep `DashboardFavourite` for Dashboards stars beside
   `DashboardSidebarPlacement` (user, organisation, area, board; added or removed), or fold stars
-  into placements with a migration of existing favourites. Either is expand-only.
+  into placements with a migration of existing favourites. Either is expand-only. (Amended by
+  R11.)
 - **R9. Data from is the outer limit.** Each widget can narrow inside it and never reads past it.
   If narrowing proves too hard, the fallback is that a widget naming data outside Data from shows
   an error.

@@ -20,6 +20,8 @@ const SHOP = { id: "proj-shop", slug: "shop-abc123", name: "Shop" };
 const OPS = { id: "proj-ops", slug: "ops-abc123", name: "Ops" };
 /** A project I may only view, in no store or library list. */
 const BILLING = { id: "proj-billing", slug: "billing-abc123", name: "Billing" };
+/** Another member's personal project, which an admin reads. */
+const THEIRS = { id: "proj-theirs", slug: "personal-bea-abc123", name: "Bea's project" };
 const ACME = "org-1";
 const ME = "user-1";
 
@@ -104,7 +106,8 @@ const holding = (gate: Gate | undefined, kind: "reads" | "writes", answer: () =>
 
 /**
  * Every sidebar, and a server that stores my placements and stars, each Dashboards star after
- * the others. `refuse` names the writes it refuses; `gate` holds answers back.
+ * the others. `refuse` names the writes it refuses; `gate` holds answers back; a `pending` scope
+ * graph is never answered.
  */
 function render({
   listed = [TEAM_SPEND, AGENT_HEALTH],
@@ -165,7 +168,7 @@ function render({
       case "boards.listStarred":
         return Promise.resolve([]);
       case "organization.getScopeGraph":
-        return Promise.resolve(scopeGraph);
+        return scopeGraph === "pending" ? new Promise(() => {}) : Promise.resolve(scopeGraph);
       case "boards.sidebarPlacements": {
         const dashboards = {
           sidebar: { area: "dashboards" },
@@ -695,7 +698,10 @@ describe('"Star on…"', () => {
 
     const ticks = await starOn(user, "Team spend");
 
-    expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents", "Shop"]);
+    // Projects join once the scope graph answers.
+    await waitFor(() =>
+      expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents", "Shop"]),
+    );
   });
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
@@ -724,12 +730,18 @@ describe('"Star on…"', () => {
   });
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
-  it("lists ticked a project I starred it on that no store or library list names", async () => {
+  it("lists a project I starred it on, ticked, and lets me untick it", async () => {
     const { user, calls } = render({
       placements: [
         {
           sidebar: { area: "llm-ops", projectId: BILLING.id },
           addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+        // Ops holds another board only, so Team spend's menu leaves it out.
+        {
+          sidebar: { area: "llm-ops", projectId: OPS.id },
+          addedIds: [AGENT_HEALTH.id],
           removedIds: [],
         },
       ],
@@ -758,6 +770,52 @@ describe('"Star on…"', () => {
         },
       ]),
     );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("keeps a project I untick listed, unticked, so it can be ticked again", async () => {
+    const { user, calls } = render({
+      placements: [
+        {
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          addedIds: [TEAM_SPEND.id],
+          removedIds: [],
+        },
+      ],
+      scopeGraph: [{ id: ACME, teams: [{ isPersonal: false, projects: [SHOP, OPS, BILLING] }] }],
+    });
+    const ticks = await starOn(user, "Team spend");
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", true]));
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() => expect(inputsTo(calls, "boards.removeFromSidebar")).toHaveLength(1));
+    await waitFor(() => expect(ticks()).toContainEqual(["Billing", false]));
+
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "Billing" }));
+    await waitFor(() =>
+      expect(inputsTo(calls, "boards.addToSidebar")).toEqual([
+        {
+          organizationId: ACME,
+          sidebar: { area: "llm-ops", projectId: BILLING.id },
+          dashboardIds: [TEAM_SPEND.id],
+        },
+      ]),
+    );
+  });
+
+  /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */
+  it("lists no project while the scope graph that names the personal ones is unanswered", async () => {
+    const theirs = board({
+      id: "board-theirs",
+      name: "Bea's spend",
+      homeProduct: "me",
+      project: THEIRS,
+    });
+    const { user } = render({ listed: [theirs], scopeGraph: "pending" });
+
+    const ticks = await starOn(user, "Bea's spend");
+
+    expect(ticks().map(([label]) => label)).toEqual(["Dashboards", "Coding agents"]);
   });
 
   /** @scenario '"Star on…" places a board on the areas that matter to it, for me only' */

@@ -13,6 +13,7 @@ import type {
   DashboardSidebarPlacements,
 } from "@langwatch/dashboard-contract";
 
+import type { AnalyticsScopeGraph } from "../../../model/analytics-personal-project.ts";
 import {
   filterLibraryBoards,
   type LibrarySort,
@@ -229,6 +230,28 @@ export function starOnAreas({
       sidebar: { area: "llm-ops" as const, projectId: project.id },
     }));
   return [...products, ...inProjects];
+}
+
+/**
+ * The projects whose LLM Ops sidebar the member added the board to. The scope graph names every
+ * project the member may open, a superset of the projects the server accepts a star on; a
+ * project the member can no longer open is not listed.
+ */
+export function starredOnProjects({
+  boardId,
+  all,
+  graph,
+}: {
+  boardId: string;
+  all: AllSidebarPlacements;
+  graph: AnalyticsScopeGraph;
+}): DashboardProject[] {
+  const projects = graph.flatMap(({ teams }) => teams.flatMap((team) => team.projects));
+  return all.sidebars.flatMap(({ sidebar, addedIds }) => {
+    if (sidebar.area !== "llm-ops" || !addedIds.includes(boardId)) return [];
+    const found = projects.find((project) => project.id === sidebar.projectId);
+    return found ? [{ id: found.id, slug: found.slug, name: found.name }] : [];
+  });
 }
 
 /** Rows the Add existing table shows a page at a time. */

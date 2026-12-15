@@ -9,6 +9,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ProductDashboardsSection } from "../ui/sections/product-dashboards-section.tsx";
+import { SavedDashboardsSection } from "../ui/sections/saved-dashboards-section.tsx";
 import { inputsTo, renderLibrary, row, SHOP } from "./dashboards-library.test-helpers.tsx";
 
 afterEach(() => {
@@ -18,14 +19,17 @@ afterEach(() => {
 /** The Project-to-Only-me warning, for any product. */
 const LOSES_PROJECT = /has no projects, so only you will see it until you share it\./;
 
+/** Opens a library row's move; `inside` narrows to the library where a sidebar lists it too. */
 const openMoveDialog = async ({
   user,
   name,
+  inside = screen,
 }: {
   user: ReturnType<typeof renderLibrary>["user"];
   name: string;
+  inside?: Pick<typeof screen, "findByRole">;
 }) => {
-  await user.click(await screen.findByRole("button", { name: `Actions for ${name}` }));
+  await user.click(await inside.findByRole("button", { name: `Actions for ${name}` }));
   await user.click(await screen.findByRole("menuitem", { name: "Move to product…" }));
   return within(await screen.findByRole("dialog"));
 };
@@ -67,24 +71,39 @@ describe("the Dashboards library's move", () => {
     });
 
     /** @scenario "Move an Organization board to Gateway" */
-    it("lists it in the Gateway sidebar at once, as the library shows it", async () => {
-      const { user } = renderLibrary({
+    it("lists it in the Gateway sidebar at once and takes it out of LLM Ops", async () => {
+      const { user, calls } = renderLibrary({
         listed: [SHARED],
         besides: (
-          <div data-testid="Gateway sidebar">
-            <ProductDashboardsSection product="gateway" />
-          </div>
+          <>
+            <div data-testid="Gateway sidebar">
+              <ProductDashboardsSection product="gateway" />
+            </div>
+            <div data-testid="LLM Ops sidebar">
+              <ProductDashboardsSection product="llm-ops" />
+            </div>
+            <SavedDashboardsSection openPath={void 0} />
+          </>
         ),
       });
       const gateway = within(screen.getByTestId("Gateway sidebar"));
-      await screen.findByRole("link", { name: "Shared board" });
+      const llmOps = within(screen.getByTestId("LLM Ops sidebar"));
+      expect(await llmOps.findByRole("link", { name: "Shared board" })).toBeVisible();
       expect(gateway.queryByRole("link", { name: "Shared board" })).toBeNull();
+      const readsBefore = calls.length;
 
-      const dialog = await openMoveDialog({ user, name: "Shared board" });
+      const library = within(await screen.findByRole("table"));
+      const dialog = await openMoveDialog({ user, name: "Shared board", inside: library });
       await user.click(dialog.getByRole("radio", { name: /Gateway/ }));
       await user.click(dialog.getByRole("button", { name: "Move" }));
 
       expect(await gateway.findByRole("link", { name: "Shared board" })).toBeVisible();
+      await waitFor(() => expect(llmOps.queryByRole("link", { name: "Shared board" })).toBeNull());
+      // The Dashboards sidebar's lists carry the home, so each is asked again, not kept stale.
+      const rereads = () => calls.slice(readsBefore).map((call) => call.path);
+      await waitFor(() =>
+        expect(rereads()).toEqual(expect.arrayContaining(["boards.getAll", "boards.listStarred"])),
+      );
     });
 
     /** @scenario "A failed read or write says so, and never reads as deleted" */
@@ -135,12 +154,14 @@ describe("the Dashboards library's move", () => {
       const dialog = await openMoveDialog({ user, name: "Team board" });
 
       expect(dialog.getByRole("radio", { name: /LLM Ops/ })).toBeEnabled();
+      const authorOnly = "Only its author can move a Project board out of LLM Ops.";
       for (const product of [/Coding agents/, /Gateway/, /Governance/]) {
         expect(dialog.getByRole("radio", { name: product })).toBeDisabled();
       }
-      expect(
-        dialog.getByText("Only its author can move a Project board out of LLM Ops."),
-      ).toBeVisible();
+      expect(dialog.getByText(authorOnly)).toBeVisible();
+      // The hover shows the title of the product's row, which holds the disabled radio.
+      const gatewayRow = dialog.getByRole("radio", { name: /Gateway/ }).closest("[title]");
+      expect(gatewayRow).toHaveAttribute("title", authorOnly);
       expect(dialog.queryByText(/shared with the organization/)).toBeNull();
       expect(dialog.getByRole("button", { name: "Move" })).toBeDisabled();
     });

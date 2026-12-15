@@ -15,7 +15,8 @@ Feature: Dashboards v4: where a board shows, what it reads, and a new chat for a
   # a Dashboards star is a Dashboards placement. A placement is mine alone (ADR-003): it changes
   # no board, home product, scope or other member's sidebar.
   # "Star on…" sits beside "Move to product…" on a library row (ADR-003, Revisions R11); a sidebar
-  # row offers "Star on…" alone. dashboards-organization-area.feature owns the move.
+  # row offers "Star on…" and no "Move to product…". dashboards-organization-area.feature owns
+  # the move.
   # Scenarios in other files about what a board reads describe a board whose Data from was never
   # picked. Every scenario names its evidence; UI screenshots are taken in light and dark.
 
