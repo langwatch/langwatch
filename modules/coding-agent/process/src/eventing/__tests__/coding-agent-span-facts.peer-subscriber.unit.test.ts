@@ -6,14 +6,16 @@ import {
   contributeSpanFactsCommandDataSchema,
 } from "@langwatch/coding-agent-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
+import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
+  BLANK_TRACE_ID_SKIPPED,
   type CanonicalizeSpanAttributesInput,
   SPAN_RECEIVED_EVENT_TYPE,
   type SpanReceivedEventData,
   type TraceApi,
 } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildTestCodingAgentProcessingPipeline,
@@ -21,6 +23,16 @@ import {
 } from "../../__tests__/fixtures/coding-agent-processing.fixture.ts";
 import type { CodingAgentCommandDispatcherService } from "../../services/coding-agent-command-dispatcher.service.ts";
 import { CodingAgentReceivedFactsService } from "../../services/coding-agent-received-facts.service.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 const SPAN_LANE = "coding_agent_processing.codingAgentSpanFactsDispatch";
 const MODEL = "claude-sonnet-4-5";
@@ -170,6 +182,10 @@ describe("coding-agent's peer subscriber on trace's span-received fact", () => {
   });
 
   describe("when a coding-agent span's trace id addresses no trace", () => {
+    beforeEach(() => {
+      logged.lines.length = 0;
+    });
+
     /** @scenario "Coding-agent span facts skip a span whose trace id addresses no trace" */
     it.each([
       ["an empty id", ""],
@@ -188,6 +204,9 @@ describe("coding-agent's peer subscriber on trace's span-received fact", () => {
       );
 
       expect(contributed).toEqual([]);
+      expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+        expect.objectContaining({ consumer: SPAN_LANE, traceIdLength: traceId.length }),
+      ]);
     });
   });
 

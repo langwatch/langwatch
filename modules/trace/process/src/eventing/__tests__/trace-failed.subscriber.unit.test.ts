@@ -4,9 +4,10 @@
  * @see specs/trace-processing/blank-trace-id-consumers.feature
  */
 import { createTenantId } from "@langwatch/eventing";
+import type * as Observability from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
-import { describe, expect, it } from "vitest";
+import { BLANK_TRACE_ID_SKIPPED, type TraceSummaryData } from "@langwatch/trace-contract";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import {
@@ -29,6 +30,16 @@ import {
   createTestRuntime,
   type TestSpanReceivedEventOptions,
 } from "./trace-summary-test.fixtures.ts";
+
+const logged = await vi.hoisted(async () => {
+  const { createTestLogger } = await import("@langwatch/test-harness");
+  return createTestLogger();
+});
+
+vi.mock("@langwatch/observability", async (importActual) => {
+  const actual = await importActual<typeof Observability>();
+  return { ...actual, createLogger: () => logged.logger };
+});
 
 const NOW = Date.UTC(2026, 10, 20, 12);
 const TRACE_ID = "aaaa0000000000000000000000000001";
@@ -149,6 +160,10 @@ describe("createTraceFailedHandler()", () => {
 });
 
 describe("createTraceFailedHandler() on a trace whose id addresses no trace", () => {
+  beforeEach(() => {
+    logged.lines.length = 0;
+  });
+
   /** @scenario "A failed span on a trace whose id addresses no trace records no trace_failed" */
   it.each([
     ["an empty id", ""],
@@ -173,6 +188,12 @@ describe("createTraceFailedHandler() on a trace whose id addresses no trace", ()
     });
 
     expect(recorded).toEqual([]);
+    expect(logged.lines.filter((line) => line.msg === BLANK_TRACE_ID_SKIPPED)).toEqual([
+      expect.objectContaining({
+        consumer: "trace_processing.traceFailed",
+        traceIdLength: traceId.length,
+      }),
+    ]);
   });
 });
 

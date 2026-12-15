@@ -34,33 +34,39 @@ Feature: A trace event whose trace id addresses no trace is skipped, never retri
     Given a failed span whose trace id is empty
     When trace's failed-trace subscriber handles it
     Then it records no trace_failed and completes
+    And it logs one warning naming trace_processing.traceFailed
 
   @unit
   Scenario: Automation's trace trigger matching skips a trace whose id addresses no trace
-    Given a span event whose trace id is empty
+    Given a span event or an origin resolution whose trace id is empty
     When automation's trace trigger matching handles it
     Then it reads no summary, records no match and completes
+    And it logs one warning naming its lane, traceSpanTriggerMatch or traceOriginTriggerMatch
 
   @unit
   Scenario: Evaluation's trace trigger skips a trace whose id addresses no trace
-    Given a span event whose trace id is empty
+    Given a span event or an origin resolution whose trace id is empty
     When evaluation's trace trigger handles it
     Then it reads no summary, queues no evaluation and completes without a retry
+    And it logs one warning naming its lane, traceEvaluationTrigger or traceOriginEvaluationTrigger
 
   @unit
   Scenario: Scenario's span metrics sync skips a trace whose id addresses no trace
     Given a span event whose trace id is empty
     When scenario's span metrics sync handles it
     Then it reads no summary, sends no computeRunMetrics and completes
+    And it logs one warning naming simulation_processing.traceSpanMetricsSync
 
   @unit
   Scenario: Experiment's span metrics sync skips a trace whose id addresses no trace
     Given an experiment span event whose trace id is empty
     When experiment's span metrics sync handles it
     Then it reads no summary, sends no computeExperimentRunMetrics and completes
+    And it logs one warning naming experiment_run_processing.traceSpanMetricsSync
 
   @unit
   Scenario: Coding-agent span facts skip a span whose trace id addresses no trace
     Given a coding-agent span whose trace id is empty
     When coding-agent's span facts dispatch handles it
     Then it contributes no span facts and completes
+    And it logs one warning naming coding_agent_processing.codingAgentSpanFactsDispatch
