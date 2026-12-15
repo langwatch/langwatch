@@ -81,7 +81,11 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),
       flags,

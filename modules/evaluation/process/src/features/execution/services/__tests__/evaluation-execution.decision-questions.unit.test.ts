@@ -113,7 +113,11 @@ function buildService({
     },
     judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
     decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
-    judgeRouting: { isRouted: async () => false, isHostedOff: async () => false },
+    judgeRouting: {
+      isRouted: async () => false,
+      isInstantRouted: async () => false,
+      isHostedOff: async () => false,
+    },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({ results, flags }),
     projects,
     installEnvironment: {},

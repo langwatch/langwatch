@@ -73,9 +73,9 @@ export type EvaluationJudgeRouting = Readonly<{
   isRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
   /**
    * The routed Instant flag (ADR-190 decision 14): yes or no questions on LangWatch Instant
-   * (preview) send the search route. Absent reads as off.
+   * (preview) send the search route.
    */
-  isInstantRouted?: (input: EvaluationFlagTarget) => Promise<boolean>;
+  isInstantRouted: (input: EvaluationFlagTarget) => Promise<boolean>;
   /** Whether LangWatch switched its hosted model off for the organization, whatever its plan. */
   isHostedOff: (input: EvaluationFlagTarget) => Promise<boolean>;
 }>;
@@ -358,7 +358,6 @@ export class EvaluationJudgingService {
     questions: readonly InstantEvalQuestion[];
   }): Promise<InstantEvalJudgeRouteRequest | undefined> {
     const { judgeRouting, judges } = this.deps;
-    if (!judgeRouting.isInstantRouted) return undefined;
     try {
       // The lookup is inside the try: with the flag off a failing one must not fail the judge.
       const organizationId = await organizationOf();

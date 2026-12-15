@@ -67,7 +67,11 @@ function traceOf({
 export function buildInstantEvalMonitor({
   judge,
   monitorJudgments = notKeptMonitorJudgments(),
-  judgeRouting = { isRouted: async () => false, isHostedOff: async () => false },
+  judgeRouting = {
+    isRouted: async () => false,
+    isInstantRouted: async () => false,
+    isHostedOff: async () => false,
+  },
   projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
   traceId = "trace-evaluation-test",
   level = "trace",
