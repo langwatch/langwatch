@@ -3,7 +3,7 @@
  * @see modules/instant-eval/specs/instant-eval-billing.feature
  */
 
-/** The three models the judge holds the allowance for (ADR-174 decision 8); PII never draws on it. */
+/** The models the judge holds the allowance for (ADR-174 decision 8); PII never draws on it. */
 export const FREE_ALLOWANCE_LABEL = "Free for Instant, Evals and Judge";
 
 /**
