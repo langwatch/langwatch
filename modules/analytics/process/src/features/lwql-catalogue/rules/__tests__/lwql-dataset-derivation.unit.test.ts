@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ColumnsManifest } from "../../../../rules/lwql-columns-manifest.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../../../rules/lwql-view-catalog.rules.ts";
-import { defaultColumnGates, defineDatasetFromTable } from "../lwql-dataset-derivation.rules.ts";
+import {
+  defaultColumnGates,
+  defineCatalogTable,
+  defineDatasetFromTable,
+} from "../lwql-dataset-derivation.rules.ts";
 
 const FAKE_MANIFEST: ColumnsManifest = {
   tables: [
@@ -128,6 +132,30 @@ describe("given a manifest table", () => {
         }),
       ).toThrow(/not a column of the table/);
     });
+  });
+});
+
+describe("given a table whose sort key holds a Date column", () => {
+  const manifest: ColumnsManifest = {
+    tables: [
+      {
+        name: "daily_costs",
+        engine: "ReplacingMergeTree",
+        sortingKey: "TenantId, Day",
+        columns: [
+          { name: "TenantId", type: "String", comment: "" },
+          { name: "Day", type: "Date", comment: "" },
+          { name: "UpdatedAt", type: "DateTime64(3)", comment: "" },
+        ],
+      },
+    ],
+  };
+
+  it("defaults the time column to that Date column", () => {
+    const override = { dedup: { versionColumn: "UpdatedAt" } };
+    const view = defineCatalogTable("daily_costs", override, manifest);
+
+    expect(view.timeColumn).toBe("Day");
   });
 });
 

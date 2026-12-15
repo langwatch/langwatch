@@ -244,7 +244,10 @@ export const experimentsTrpc = defineTrpcContract("experiments")
   .withInput(projectScopeSchema)
   .withOutput(z.array(experimentSchema))
 
-  .query("getAllForEvaluationsList")
+  // A run that starts or completes changes a row's latest run; a result in between does not.
+  .query("getAllForEvaluationsList", {
+    invalidatedBy: ["lw.experiment_run.started", "lw.experiment_run.completed"],
+  })
   .withInput(experimentEvaluationsListInputSchema)
   .withOutput(experimentEvaluationsListPageSchema)
 

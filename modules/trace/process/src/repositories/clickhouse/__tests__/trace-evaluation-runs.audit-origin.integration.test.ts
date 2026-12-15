@@ -66,6 +66,7 @@ beforeAll(async () => {
       evaluationRun({ evaluationId: "eval-online", origin: "online" }),
       evaluationRun({ evaluationId: "eval-audit", origin: "audit" }),
       evaluationRun({ evaluationId: "eval-no-origin", origin: null }),
+      evaluationRun({ evaluationId: "eval-evaluate", origin: "evaluate" }),
     ],
     format: "JSONEachRow",
     clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
@@ -90,7 +91,21 @@ describe.skipIf(!clickHouseConfigured)("evaluation summaries of a trace with an 
         since: at - 60_000,
       });
 
+      const shown = summaries.map((summary) => summary.evaluationId);
+      expect(shown).toEqual(expect.arrayContaining(["eval-no-origin", "eval-online"]));
+      expect(shown).not.toContain("eval-audit");
+    });
+
+    /** @scenario Trace views show a plain evaluate call's run */
+    it("shows the run of a plain evaluate call", async () => {
+      const summaries = await repo.findSummariesByTraceIds({
+        authorization: ownProof({ projectId: tenantId }),
+        traceIds: [traceId],
+        since: at - 60_000,
+      });
+
       expect(summaries.map((summary) => summary.evaluationId).toSorted()).toEqual([
+        "eval-evaluate",
         "eval-no-origin",
         "eval-online",
       ]);

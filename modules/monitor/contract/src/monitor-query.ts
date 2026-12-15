@@ -102,8 +102,8 @@ export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
 /** The most an online evaluation may spend in a UTC day; null spends without a cap. */
 export const monitorDailyCapUsdSchema = z
   .number()
-  .positive("A daily cap is above zero; send null for no cap.")
-  .max(100_000);
+  .positive("A daily cap is more than 0 USD. Clear it, or send null, for no cap.")
+  .max(100_000, "A daily cap is at most 100,000 USD.");
 
 /** What a condition needs read to be decided. */
 export const MONITOR_MATCH_READS = [
@@ -262,7 +262,14 @@ export type MonitorQueryIssue = z.infer<typeof monitorQueryIssueSchema>;
 
 /** A draft's plan, or why it has none. */
 const monitorQueryDescriptionSchemaDefinition = z.discriminatedUnion("valid", [
-  z.object({ valid: z.literal(true), matchPlan: monitorMatchPlanSchema }).strict(),
+  z
+    .object({
+      valid: z.literal(true),
+      matchPlan: monitorMatchPlanSchema,
+      /** What a deterministic check (ADR-247) would refuse on top, such as no TraceId output. */
+      deterministicIssues: z.array(monitorQueryIssueSchema).optional(),
+    })
+    .strict(),
   z.object({ valid: z.literal(false), issues: z.array(monitorQueryIssueSchema).min(1) }).strict(),
 ]);
 export interface MonitorQueryDescriptionSchema extends Named<

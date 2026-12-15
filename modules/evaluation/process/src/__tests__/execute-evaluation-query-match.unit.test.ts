@@ -288,6 +288,29 @@ describe("a trace-level monitor with a stored match plan", () => {
       });
     });
 
+    /** @scenario "A readable trace with a literal token budget is judged on arrival" */
+    it("judges the arriving trace and hands the evaluator the digest's budget", async () => {
+      const harness = matchHarness();
+      const plan = planOf(
+        [CHANNEL_WEB],
+        [
+          {
+            text: "llm_readable_trace(TraceId, 8000) AS trace",
+            alias: "trace",
+            appFunction: "llm_readable_trace",
+          },
+        ],
+      );
+
+      expect(plan.mode).toBe("streaming");
+      const { deps } = await prepare({ monitor: queryMonitor({ plan }), harness });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(deps.evaluations.executeForTrace.mock.calls[0]?.[0]).toMatchObject({
+        mappings: { mapping: { trace: { source: "formatted_trace", maxTokens: 8000 } } },
+      });
+    });
+
     /** @scenario "A plan without variables keeps the evaluator's own mappings" */
     it("keeps the monitor's own mappings when the query names no variable", async () => {
       const harness = matchHarness();

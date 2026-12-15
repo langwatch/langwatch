@@ -16,6 +16,7 @@ export type CodeStepId =
   | "billing:fill-seat-change-organizations"
   | "coding-agent:reprice-long-context-session-costs"
   | "coding-agent:reprice-long-context-call-costs"
+  | "coding-agent:fill-session-declarations"
   | "coding-agent:fill-id-indexes"
   | "dashboard:mark-my-dashboards"
   | "data-retention:keep-control-plane-events-forever"

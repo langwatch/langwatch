@@ -78,6 +78,7 @@ type decisionsSetup struct {
 	vendor *decisionsVendor
 	creds  []domain.Credential
 	budget app.Option
+	extra  []app.Option
 	allow  []string
 }
 
@@ -107,6 +108,7 @@ func newDecisionsGateway(t *testing.T, setup decisionsSetup) *decisionsGateway {
 		app.WithTraces(gw.spans),
 		app.WithLogger(zap.NewNop()),
 	}
+	opts = append(opts, setup.extra...)
 	if setup.budget != nil {
 		opts = append(opts, setup.budget)
 	}

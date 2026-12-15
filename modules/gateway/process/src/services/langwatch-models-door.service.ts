@@ -1,13 +1,14 @@
 /**
  * The control-plane end of a LangWatch models call, `/api/internal/gateway/models/<op>`: System
- * One on the metered judge, PII on data-privacy.
- * Spec: specs/ai-gateway/systemone-langwatch-models.feature.
+ * One and Decisions on the metered judge, PII on data-privacy.
+ * Specs: specs/ai-gateway/systemone-langwatch-models and decisions-endpoint (.feature).
  */
 import type { DataPrivacyApi, PiiCallInput } from "@langwatch/data-privacy-contract";
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { HandledError } from "@langwatch/handled-error";
 import {
   type InstantEvalJudgeApi,
+  type InstantEvalJudgement,
   type InstantEvalJudgeRefusalCode,
   InstantEvalJudgeStoppedError,
   type InstantEvalQuestion,
@@ -21,8 +22,14 @@ import {
 } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
+import {
+  checkDecisionsWire,
+  decisionsAnswersOf,
+  judgeQuestionsOfDecisions,
+} from "../rules/langwatch-models-decisions-wire.rules.ts";
+
 /** The hosted operations the gateway posts to this door (ruling 1). */
-const LANGWATCH_MODELS_OPERATIONS = ["systemone", "pii-detect", "pii-redact"] as const;
+const LANGWATCH_MODELS_OPERATIONS = ["systemone", "decisions", "pii-detect", "pii-redact"] as const;
 export type LangwatchModelsOperation = (typeof LANGWATCH_MODELS_OPERATIONS)[number];
 
 type LangwatchModelsDoorCollaborators = Readonly<{
@@ -227,6 +234,8 @@ export class LangwatchModelsDoorService {
       switch (operation) {
         case "systemone":
           return await this.systemOne(envelope.data);
+        case "decisions":
+          return await this.decisions(envelope.data);
         case "pii-detect":
         case "pii-redact":
           return await this.pii({ operation, envelope: envelope.data });
@@ -247,20 +256,91 @@ export class LangwatchModelsDoorService {
     const checked = checkSystemOne(envelope.payload);
     if (checked.outcome === "refused") return checked.answer;
     const { model, text, questions } = checked;
+    const judged = await this.judgeOnce({
+      operation: "systemone",
+      envelope,
+      model,
+      text,
+      questions: questions.map(judgeQuestionOf),
+    });
+    if (judged.outcome === "refused") return judged.answer;
+    return {
+      status: 200,
+      headers: { "x-langwatch-route": routeHeaderOf(model) },
+      body: {
+        model: model.id,
+        verdicts: judged.judgement.verdicts.map(verdictWireOf),
+        usage: judged.usage,
+      },
+    };
+  }
+
+  /** An OpenAI Decisions call on Instant or Evals, answered on the Decisions wire. */
+  private async decisions(envelope: Envelope): Promise<LangwatchModelsDoorAnswer> {
+    const checked = checkDecisionsWire(envelope.payload);
+    if (checked.outcome === "refused") {
+      return refusal(400, checked.refusal.code, checked.refusal.message);
+    }
+    const { input, questions } = checked;
+    const model = findQuestionModel(checked.model);
+    if (!model)
+      return refusal(400, "model_not_allowed", `${checked.model} does not answer Decisions`);
+    if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
+      return refusal(
+        400,
+        "invalid_request",
+        `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`,
+      );
+    }
+    const judged = await this.judgeOnce({
+      operation: "decisions",
+      envelope,
+      model,
+      text: input,
+      questions: judgeQuestionsOfDecisions(questions),
+    });
+    if (judged.outcome === "refused") return judged.answer;
+    return {
+      status: 200,
+      headers: { "x-langwatch-route": routeHeaderOf(model) },
+      body: {
+        model: model.id,
+        answers: decisionsAnswersOf({ questions, verdicts: judged.judgement.verdicts }),
+        usage: judged.usage,
+      },
+    };
+  }
+
+  /** One metered judgement: its verdicts and usage, or the answer a refusal or a stop earns. */
+  private async judgeOnce({
+    operation,
+    envelope,
+    model,
+    text,
+    questions,
+  }: {
+    operation: "systemone" | "decisions";
+    envelope: Envelope;
+    model: QuestionModel;
+    text: string;
+    questions: InstantEvalQuestion[];
+  }): Promise<JudgedOnce> {
     let answered: Awaited<ReturnType<InstantEvalJudgeApi["judge"]>>;
     try {
       answered = await this.collaborators.judge.judge({
         projectId: envelope.project_id,
         text,
-        questions: questions.map(judgeQuestionOf),
-        requestKey: getRequestKey({ operation: "systemone", envelope }),
+        questions,
+        requestKey: getRequestKey({ operation, envelope }),
         signal: AbortSignal.timeout(LANGWATCH_MODELS_DOOR_DEADLINE_MS),
         ...(model.job === "evals" ? { route: { job: "llm_judge" } } : {}),
       });
     } catch (error) {
-      return stoppedAnswer(error);
+      return { outcome: "refused", answer: stoppedAnswer(error) };
     }
-    if (answered.outcome === "refused") return publicRefusal(JUDGE_REFUSALS[answered.code]);
+    if (answered.outcome === "refused") {
+      return { outcome: "refused", answer: publicRefusal(JUDGE_REFUSALS[answered.code]) };
+    }
     const { judgement, priceUsd } = answered;
     const usage: SystemOneUsage = {
       input_tokens: judgement.inputTokens,
@@ -269,18 +349,11 @@ export class LangwatchModelsDoorService {
     };
     if (judgement.skippedReason) {
       // A routed step the judge paid for is charged even when no answer came back; say so.
-      if (priceUsd > 0) return incompleteAnswer(usage);
-      return publicRefusal(unchargedSkipRefusal(judgement.skippedReason));
+      if (priceUsd > 0) return { outcome: "refused", answer: incompleteAnswer(usage) };
+      const skipped = unchargedSkipRefusal(judgement.skippedReason);
+      return { outcome: "refused", answer: publicRefusal(skipped) };
     }
-    return {
-      status: 200,
-      headers: { "x-langwatch-route": model.job === "instant" ? "decision" : "llm" },
-      body: {
-        model: model.id,
-        verdicts: judgement.verdicts.map(verdictWireOf),
-        usage,
-      },
-    };
+    return { outcome: "judged", judgement, usage };
   }
 
   private async pii({
@@ -325,11 +398,29 @@ export class LangwatchModelsDoorService {
   }
 }
 
+/** A LangWatch model that answers questions about a text on the gateway: Instant or Evals. */
+type QuestionModel = LangWatchHostedModel & { job: "instant" | "evals" };
+
+function findQuestionModel(requested: string): QuestionModel | undefined {
+  const model = findLangWatchHostedModel(requested);
+  if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals"))
+    return undefined;
+  return { ...model, job: model.job };
+}
+
+function routeHeaderOf(model: QuestionModel): string {
+  return model.job === "instant" ? "decision" : "llm";
+}
+
+type JudgedOnce =
+  | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
+  | Readonly<{ outcome: "judged"; judgement: InstantEvalJudgement; usage: SystemOneUsage }>;
+
 type CheckedSystemOne =
   | Readonly<{ outcome: "refused"; answer: LangwatchModelsDoorAnswer }>
   | Readonly<{
       outcome: "valid";
-      model: LangWatchHostedModel & { job: "instant" | "evals" };
+      model: QuestionModel;
       text: string;
       questions: readonly SystemOneQuestion[];
     }>;
@@ -368,17 +459,15 @@ function checkSystemOne(payload: unknown): CheckedSystemOne {
     return invalid("invalid_request", "a System One call needs a text and its questions");
   const { model: requested, text, questions, stream } = parsed.data;
   if (stream) return invalid("operation_unsupported", "System One does not stream");
-  const model = findLangWatchHostedModel(requested);
-  if (!model?.offeredOnGateway || (model.job !== "instant" && model.job !== "evals")) {
-    return invalid("model_not_allowed", `${requested} does not answer System One`);
-  }
+  const model = findQuestionModel(requested);
+  if (!model) return invalid("model_not_allowed", `${requested} does not answer System One`);
   if (model.job === "evals" && questions.length > EVALS_MAX_QUESTIONS) {
     return invalid("invalid_request", `Evals answers at most ${EVALS_MAX_QUESTIONS} questions`);
   }
   if (questions.some((question) => question.kind === "score" && question.min >= question.max)) {
     return invalid("invalid_request", "a score question's min must be below its max");
   }
-  return { outcome: "valid", model: { ...model, job: model.job }, text, questions };
+  return { outcome: "valid", model, text, questions };
 }
 
 /**

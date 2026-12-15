@@ -74,8 +74,12 @@ export class FakeMonitorEvaluators {
   /** The workflow each evaluator holds at a deploy label, as `labelledWorkflows[id][label]`. */
   readonly labelledWorkflows: Record<string, Record<string, string>> = {};
 
+  /** Each version read asked for, as `[evaluatorId, label]`. */
+  readonly versionReads: [string, string | null][] = [];
+
   async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     const { label } = input;
+    this.versionReads.push([input.evaluator.id, label]);
     const config = label === null ? undefined : this.labelled[input.evaluator.id]?.[label];
     const workflowId =
       label === null ? undefined : this.labelledWorkflows[input.evaluator.id]?.[label];

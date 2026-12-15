@@ -110,6 +110,8 @@ const resultTotalsSchema = z.object({
   passed: z.number().int().nonnegative(),
   /** Runs that answered pass or fail. */
   passCount: z.number().int().nonnegative(),
+  /** Runs labelled Matched, counted before labels are grouped: a deterministic match (ADR-247). */
+  matched: z.number().int().nonnegative(),
   passRate: z.number().min(0).max(1).nullable(),
   scoreCount: z.number().int().nonnegative(),
   meanScore: z.number().nullable(),

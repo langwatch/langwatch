@@ -64,6 +64,41 @@ Feature: Cost strip for a draft online evaluation
       And traces with no conversation id are not counted
 
     @unit
+    Scenario: A conversation call is sized as every turn of the conversation
+      Given the draft runs at conversation level with an LLM judge
+      And its matched conversations hold 3 traces each on average
+      When the viewer asks for the estimate
+      Then one call is sized as 3 times the sampled trace's text
+      And a trace-level draft or a code check counts no turns
+
+    @unit
+    Scenario: A failed turns read sizes a conversation call as one trace
+      Given the draft runs at conversation level with an LLM judge
+      And counting the turns of its matched conversations fails
+      When the viewer asks for the estimate
+      Then one call is sized as the sampled trace alone
+
+    @unit
+    Scenario: A rate limit hit while counting the turns answers as an issue
+      Given the draft runs at conversation level with an LLM judge
+      And the project's LangWatchQL rate limit refuses the turns count
+      When the viewer asks for the estimate
+      Then the answer is an issue on the query that names the rate limit
+
+    @unit
+    Scenario: A second ask reuses the counted turns
+      Given the turns of a conversation-level draft's matches were counted
+      When the viewer asks for the same estimate again
+      Then the turns come from the cache and are not counted again
+
+    @unit
+    Scenario: A conversation call whose turns count saturates is left unpriced
+      Given the draft runs at conversation level with an LLM judge
+      And the turns of its matched conversations reach the count limit
+      When the viewer asks for the estimate
+      Then the call has no price rather than a price from a partial count
+
+    @unit
     Scenario: A line comment in a condition does not swallow the window
       Given a draft condition ends a line with a -- comment
       When its count statement is built
@@ -102,6 +137,20 @@ Feature: Cost strip for a draft online evaluation
     Scenario: An LLM judge on an unknown model is not priced
       Given the draft is judged by an LLM judge on a model with no known price
       When the viewer asks for the estimate
+      Then the cost reads as unpriced
+      And the matches and calls are still counted
+
+    @unit
+    Scenario: An LLM judge is priced at the project's cost rule for its model
+      Given the project has a cost rule for the judge's model
+      When the viewer asks for the estimate
+      Then each call is priced at the project's rule, not the catalogue rate
+      And a model only the project's rule names is priced, at 0 when the rule says 0
+
+    @unit
+    Scenario: Cost rules that cannot be read leave an LLM judge unpriced
+      Given the project's cost rules cannot be read
+      When the viewer asks for an LLM judge estimate
       Then the cost reads as unpriced
       And the matches and calls are still counted
 
@@ -234,6 +283,14 @@ Feature: Cost strip for a draft online evaluation
       Given the cache never answers
       When the viewer asks for the estimate
       Then the estimate is answered after a short wait
+
+    @unit
+    Scenario: A rate limit hit while sizing the call answers as an issue
+      Given the project's LangWatchQL rate limit runs out after the counts
+      When the viewer asks for an LLM judge estimate
+      Then the estimate is not valid
+      And it carries the rate-limit refusal as a query issue
+      And the call is not sized from the default text size
 
     @unit
     Scenario: A failed sample read prices at the default size

@@ -8,6 +8,7 @@ import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
 import {
+  MATCHED_RESULT_LABEL,
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
@@ -35,6 +36,7 @@ const LATE_COLUMNS = {
 } as const;
 
 /**
+ * Only `online` and `backfill` count: `audit` and `evaluate` (a plain evaluate call) never do.
  * A run without an origin predates the column. Under a monitor id it is the online runtime's,
  * unless it is a guardrail: the legacy evaluate route also files a guardrail under the monitor id.
  */
@@ -118,6 +120,7 @@ const bucketsSql = ({
     countIf(Status = 'skipped') AS Skipped,
     countIf(Status = 'processed' AND Passed = 1) AS PassedRuns,
     countIf(Status = 'processed' AND Passed IS NOT NULL) AS PassCount,
+    countIf(Status = 'processed' AND Label = {matchedLabel:String}) AS MatchedRuns,
     sumIf(ifNull(Score, 0), Status = 'processed') AS ScoreSum,
     countIf(Status = 'processed' AND Score IS NOT NULL) AS ScoreCount,
     sumMapIf([ifNull(Label, '')], [toUInt64(1)], Status = 'processed') AS LabelCounts,
@@ -161,6 +164,7 @@ type ClickHouseBucketRow = {
   Skipped: number | string;
   PassedRuns: number | string;
   PassCount: number | string;
+  MatchedRuns: number | string;
   ScoreSum: number;
   ScoreCount: number | string;
   /** sumMap's answer: the labels seen and, in step, how often each was seen. */
@@ -227,6 +231,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         start: clickHouseMomentOf(input.startMs),
         end: clickHouseMomentOf(input.endMs),
         timeZone: input.timeZone,
+        matchedLabel: MATCHED_RESULT_LABEL,
       },
     });
     return rows.map((row): OnlineEvaluationResultBucket => ({
@@ -238,6 +243,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
       skipped: Number(row.Skipped),
       passed: Number(row.PassedRuns),
       passCount: Number(row.PassCount),
+      matched: Number(row.MatchedRuns),
       scoreSum: Number(row.ScoreSum),
       scoreCount: Number(row.ScoreCount),
       labelCounts: toLabelCounts(row.LabelCounts),

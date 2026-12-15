@@ -1105,7 +1105,7 @@ Contract `../contract/src/batch-record.trpc.ts:25`, router `src/transport/batch-
 
 ```typescript
 // batchRecord.getAllByexperimentIdGroup
-// Input: datasetApiProjectInputSchema, ../../dataset/contract/src/dataset.schemas.ts:69
+// Input: datasetApiProjectInputSchema, ../../dataset/contract/src/dataset.schemas.ts:70
 interface Input {
   projectId: string;
 }
@@ -1267,10 +1267,10 @@ type Output = z.infer<typeof experimentEvaluationsListPageSchema>; // ../contrac
 
 // experiments.getLastExperiment
 type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:37
-// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:254)
+// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:257)
 
 // experiments.deleteExperiment
-// Input: inline, ../contract/src/experiment.trpc.ts:262
+// Input: inline, ../contract/src/experiment.trpc.ts:265
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1291,15 +1291,15 @@ interface Input {
 type Output = z.infer<typeof experimentCopiedSchema>; // ../contract/src/experiment.responses.ts:178
 
 // experiments.getExperimentDSPyRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:272
+// Input: inline, ../contract/src/experiment.trpc.ts:275
 interface Input {
   projectId: string;
   experimentSlug: string;
 }
-// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:273)
+// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:276)
 
 // experiments.getExperimentDSPyStep
-// Input: inline, ../contract/src/experiment.trpc.ts:277
+// Input: inline, ../contract/src/experiment.trpc.ts:280
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1309,7 +1309,7 @@ interface Input {
 type Output = z.infer<typeof dSPyStepSchema>; // ../contract/src/experiment-legacy.ts:88
 
 // experiments.getExperimentBatchEvaluationRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:290
+// Input: inline, ../contract/src/experiment.trpc.ts:293
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1317,13 +1317,13 @@ interface Input {
 type Output = z.infer<typeof experimentRunListSchema>; // ../contract/src/experiment.responses.ts:159
 
 // experiments.getExperimentBatchEvaluationRun
-// Input: inline, ../contract/src/experiment.trpc.ts:301
+// Input: inline, ../contract/src/experiment.trpc.ts:304
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:302)
+// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:305)
 
 // experiments.listResultFeedback
 // Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:464
@@ -1355,7 +1355,7 @@ interface Input {
   experimentId: string;
   id: string;
 }
-// Output: inline, ../contract/src/experiment.trpc.ts:318
+// Output: inline, ../contract/src/experiment.trpc.ts:321
 interface Output {
   success: true;
 }
