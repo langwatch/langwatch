@@ -1,11 +1,15 @@
 /**
  * Counts every LangWatchQL run by caller and outcome, records its time and the rows it read, and
- * logs a refused or failed one at its fault's level. Metric labels are the caller and the outcome
- * only, never a project, dashboard or widget id, so the series stay few.
+ * logs a refused or failed one at its fault's level. Metric labels are the caller, the outcome and
+ * a stock widget's id, never a project, dashboard or placed widget id, so the series stay few.
  * @see modules/dashboard/specs/dashboards-telemetry.feature
  */
 
-import type { LangWatchQLRunTelemetry } from "@langwatch/analytics-contract";
+import {
+  LWQL_TELEMETRY_CALLERS,
+  type LangWatchQLRunTelemetry,
+  type QueryMemoryExceededError,
+} from "@langwatch/analytics-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -21,20 +25,31 @@ import {
   langWatchQLFailureReads,
   langWatchQLTelemetryCaller,
   langWatchQLTelemetryFields,
+  langWatchQLWidgetFailureLabels,
+  LWQL_CUSTOM_WIDGET_TEMPLATE,
+  LWQL_STOCK_WIDGET_IDS,
+  LWQL_UNNAMED_CALLER,
   type LangWatchQLRunOutcome,
 } from "../rules/langwatch-ql-run-telemetry.rules.ts";
 
 const logger = createLogger("langwatch:analytics:lwql");
 
+/** The outcome a run over its memory limit is counted under: the alert reads its series. */
+const MEMORY_LIMIT_OUTCOME: QueryMemoryExceededError["code"] = "query_memory_exceeded";
+
 /** The LangWatchQL run counter, histograms and failure log line; one instance per app. */
 export class LangWatchQLRunTelemetryService {
-  /** Declares the three instruments; their series are written on first use. */
+  /** Declares the four instruments; each caller's and stock widget's memory-limit series is 0. */
   static create({ queryHashKey }: { queryHashKey: Uint8Array }): LangWatchQLRunTelemetryService {
     return new LangWatchQLRunTelemetryService({
       queryHashKey,
       runs: counter({
         name: "lwql_queries_total",
         description: "LangWatchQL runs by caller and outcome (ok, empty, or the error code)",
+        zeroSeries: [...LWQL_TELEMETRY_CALLERS, LWQL_UNNAMED_CALLER].map((caller) => ({
+          caller,
+          outcome: MEMORY_LIMIT_OUTCOME,
+        })),
       }),
       duration: histogram({
         name: "lwql_query_duration_seconds",
@@ -44,6 +59,14 @@ export class LangWatchQLRunTelemetryService {
         name: "lwql_rows_read",
         description: "Rows the database read for one LangWatchQL run, by caller",
       }),
+      widgetFailures: counter({
+        name: "lwql_dashboard_widget_failures_total",
+        description: "Failed dashboard widget runs by stock widget (or custom) and outcome",
+        zeroSeries: [...LWQL_STOCK_WIDGET_IDS, LWQL_CUSTOM_WIDGET_TEMPLATE].map((template) => ({
+          template,
+          outcome: MEMORY_LIMIT_OUTCOME,
+        })),
+      }),
     });
   }
 
@@ -51,17 +74,20 @@ export class LangWatchQLRunTelemetryService {
   private readonly runs: CounterHandle;
   private readonly duration: HistogramHandle;
   private readonly rowsRead: HistogramHandle;
+  private readonly widgetFailures: CounterHandle;
 
   private constructor(parts: {
     queryHashKey: Uint8Array;
     runs: CounterHandle;
     duration: HistogramHandle;
     rowsRead: HistogramHandle;
+    widgetFailures: CounterHandle;
   }) {
     this.queryHashKey = parts.queryHashKey;
     this.runs = parts.runs;
     this.duration = parts.duration;
     this.rowsRead = parts.rowsRead;
+    this.widgetFailures = parts.widgetFailures;
   }
 
   /** A run that answered: counted as ok or empty, with its time and the rows it read. */
@@ -96,8 +122,8 @@ export class LangWatchQLRunTelemetryService {
   }
 
   /**
-   * A run refused or failed anywhere on its way: counted under its error code, and logged at its
-   * fault's level with the projects it ran over, so a failing customer can be found by project.
+   * A run refused or failed anywhere on its way: counted under its error code, a widget's also by
+   * its stock widget, and logged at its fault's level with the projects it ran over.
    */
   recordFailed({
     telemetry,
@@ -112,6 +138,8 @@ export class LangWatchQLRunTelemetryService {
   }): void {
     const outcome = langWatchQLFailureOutcome(error);
     this.runs.inc({ caller: langWatchQLTelemetryCaller(telemetry), outcome });
+    const widgetFailure = langWatchQLWidgetFailureLabels({ telemetry, outcome });
+    if (widgetFailure.kind === "widget_failure") this.widgetFailures.inc(widgetFailure.labels);
     const fields = langWatchQLTelemetryFields({
       telemetry,
       sql,

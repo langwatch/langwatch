@@ -234,6 +234,48 @@ Feature: Dashboards telemetry: product events and query telemetry
     And lwql_query_duration_seconds and lwql_rows_read record it by caller
     And no metric label carries a project, dashboard or widget id
 
+  @unit
+  Scenario: Telemetry: each caller's memory-limit count starts at zero
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_queries_total has a query_memory_exceeded series at 0 for every caller and for unnamed
+    And the first query over its memory limit raises that series to 1
+
+  # langwatch/tasks#1187 AC10: a daily count of failed widget runs by widget, without searching logs.
+  @unit
+  Scenario: Telemetry: a dashboard widget's failed runs are counted by stock widget and outcome
+    Given a dashboard widget built from a stock catalogue widget
+    When its LangWatchQL run is refused or fails
+    Then lwql_dashboard_widget_failures_total counts it with template set to the stock widget's id and outcome set to the error code
+    And its labels are template and outcome only
+    And the card's dashboardId and widgetId stay on its "LangWatchQL failed" line, for drill-down
+
+  @unit
+  Scenario: Telemetry: a widget not built from a stock widget counts its failures as custom
+    Given a dashboard widget with no templateId, or a templateId the catalogue does not know
+    When its LangWatchQL run fails
+    Then lwql_dashboard_widget_failures_total counts it with template "custom"
+    And no text the browser sent becomes a label value unless it is a stock widget's id
+
+  @unit
+  Scenario: Telemetry: a cancelled widget run, or another caller's failure, is no widget failure
+    When a dashboard widget's run is cancelled because the reader left
+    And a run from the workbench, the REST API, Langy or any other caller fails
+    Then lwql_dashboard_widget_failures_total does not count it
+    And lwql_queries_total still counts it under its caller and outcome
+
+  @unit
+  Scenario: Telemetry: each stock widget's memory-limit failure series starts at 0
+    Given a process that has run no LangWatchQL query yet
+    When its query telemetry starts
+    Then lwql_dashboard_widget_failures_total has a query_memory_exceeded series at 0 for every stock widget and for custom
+    And it writes no other widget-failure series
+
+  @unit
+  Scenario: Telemetry: the server's stock widget ids match the catalogue
+    Given the copy of the stock widget ids the analytics server labels widget failures by
+    Then it equals the catalogue's widgets that have code, in catalogue order
+
   @integration
   Scenario: Telemetry: a From LangWatch board's widgets count as dashboard widgets
     Given a member opens a From LangWatch board

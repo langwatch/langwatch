@@ -111,6 +111,13 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     When the widget's period starts before the floor
     Then the widget shows "Span data from" and the floor's day
 
+  @integration
+  Scenario: The span data notice sits in the card footer, below a chart body that clips
+    Given a widget that reads span_metrics and a recorded span floor
+    When the widget's period starts before the floor
+    Then the "Span data from" notice is in the card's footer row, after the chart's body
+    And the chart's body clips a chart taller than its room, so the chart never covers the notice
+
   @unit @integration
   Scenario: A span widget whose period starts after the floor shows no notice
     Given a widget that reads span_metrics and a recorded span floor
@@ -146,3 +153,69 @@ Feature: The stock widgets that ran out of memory read no map and no FINAL
     Then they count the trace by its first row inside the window, so it counts in the period
     And every other rewritten query returns main's rows, but for the stock cost queries of tasks#1125
     And those date it by its first row, in the period before, so it is out of the period
+
+  @integration
+  Scenario: up-loops returns the gathered form's rows (before ADR-009)
+    Given loops, retries, two calls, a failed last call, unpriced spans, a Langy trace and a loop across midnight
+    And a failed call whose later call has another parent, and another tenant's loops
+    When up-loops daily and steps run in the gathered form, frozen before ADR-009, and in the shipped form under each source list
+    Then both return the same rows
+    And a tie at rank 3 is broken by step name in both, and an empty week returns no rows from either
+    And neither counts the call under another parent as a retry, nor shows the other tenant's loops
+
+  @integration
+  Scenario: up-loops counts a trace that both loops and retries once in the share
+    Given the same seed, where some traces both loop and retry and one loops on two days
+    And an application trace rooted before the week that loops in it, and one with no trace row that loops
+    When up-loops repeated runs over the seeded week under each source list
+    Then it counts once each trace that looped or retried and is among the period's traces, fewer than daily's looped and retried summed
+    And it leaves out the trace rooted before the week and the one with no trace row, so never more than the period's traces
+
+  @integration
+  Scenario: up-loops peaks well below the gathered form (before ADR-009) at a scaled cap
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When up-loops daily and steps run 5 times in the gathered form and 5 times in the shipped form
+    And up-loops repeated, which has no gathered form, runs 5 times in the shipped form
+    Then the shipped form answers every run below the cap, each run's peak under it
+    And the gathered form stops at the memory limit on every run
+    And daily's and steps' median peak is at most 0.85 of the gathered form's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: up-loops in the shipped form returns the rows the seed expects
+    Given 100,000 traces of 20 retries and a loop each, 30% from another source, under a 512 MiB cap
+    When up-loops daily, steps and repeated run in the shipped form
+    Then they return a row a day, the top 3 steps and repeated's one count
+    And repeated's count is above 0, as every seeded trace loops
+
+  @unit
+  Scenario: The spend comparison and rollout checks keep exact counts in a shape that bounds their memory
+    Given ck-kpis/spend and cost-verdict/spend, which count conversations in both periods
+    And ship-rollout/checks, which counts checks on the traces before and after the newest change
+    Then neither counts with uniq, uniqExact or any other distinct-count state
+    And the spend comparison groups by the conversation key, each trace by its first row, then counts the groups of each period
+    And the checks' evaluation read is bounded below by the period's start less 7 days, beside before_start
+
+  @integration
+  Scenario: The spend comparison and rollout checks return main's rows
+    Given a conversation with a trace in each period, one with two traces and a Langy trace, a trace whose anchor moved and one before both periods
+    And a release with checks in both windows, a trace with a row in each, a check with no trace row and one before before_start
+    And a release an hour into its week, with a check just after before_start and one just before it
+    When the spend comparison and the rollout checks run in main's form, frozen before the rewrite, and in the shipped form under each source list
+    Then both return the same row over each week, an empty one included
+    And a conversation counts once in each period it has a trace in, and a trace with two rows counts its check on each, as main's join did
+
+  @integration
+  Scenario: The spend comparison and rollout checks peak well below their earlier form at production's cap
+    Given 2.5M conversations in each period and a release with 3M evaluations months before it, under production's 1 GB cap
+    When ck-kpis/spend and ship-rollout/checks run 5 times in main's form and 5 times in the shipped form
+    Then the shipped form answers every run below the cap
+    And the checks' evaluation read goes to its floored twin, which main's never reached
+    And each of main's runs answers or stops at the memory limit
+    And each query's median peak is at most 0.85 of main's, a run stopped at the memory limit counted at the cap
+
+  @integration
+  Scenario: The spend comparison and rollout checks in the shipped form return the seed's exact counts
+    Given the same seed
+    When ck-kpis/spend and ship-rollout/checks run in the shipped form
+    Then the spend comparison counts each period's 2.5M conversations and its priced cost exactly
+    And the rollout checks count each week's scored checks around the release, three in four passed

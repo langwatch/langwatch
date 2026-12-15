@@ -185,6 +185,7 @@ export const reads = {
   ],
   "@langwatch/analytics-catalogue": [
     "modules/analytics/process/src/langwatch-ql/__tests__/fixtures/stock-widget-queries.json",
+    "modules/analytics/process/src/rules/lwql-stock-widget-ids.generated.json",
   ],
   "@langwatch/dashboard-process": ["docs/features/dashboards.mdx"],
   "@langwatch/webhook-verify": ["specs/webhooks/signature-vectors.json"],

@@ -78,6 +78,7 @@ PR 9439 (goose 00126) gave `trace_analytics` nine metadata columns and moved 15 
    reads unfloored (ADR-005). Each returns the rows the previous form returned on an 8 GB user
    (main's `up-loops` without its cap), 3 runs at 30 and 60 days on the proof dataset, ClickHouse
    26.8.36.3.
+   `up-loops` no longer gathers loops and retries before the union; see ADR-009.
 
 9. The 14 stock cost queries that read `trace_metrics` before tasks#1117 summed every row of a
    trace, so a trace whose anchor moved added its cost twice (tasks#1125). Each now reads its

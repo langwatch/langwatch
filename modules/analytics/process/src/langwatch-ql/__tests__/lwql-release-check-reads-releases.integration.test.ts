@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { createClient, type ClickHouseClient } from "@clickhouse/client";
+import { createClient, type ClickHouseClient, type ClickHouseSettings } from "@clickhouse/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
@@ -117,6 +117,21 @@ const LANGY: Seed[] = [
   { trace: "langy_2", hour: 19 * 24, origin: "langy", version: "langy-9.9", model: "gemini/x" },
 ];
 
+const ORGANIZATION = "organization_release_check";
+type PromptSeed = { id: string; handle: string; version: number };
+
+/**
+ * Handles as storage keeps them: behind the project's or organization's id and a "/"
+ * (prisma.prompt.repository.ts). One the customer wrote holds a "/"; one predates the prefix.
+ */
+const PROMPTS: PromptSeed[] = [
+  { id: "prompt_project", handle: `${TENANT}/support-triage`, version: 2 },
+  { id: "prompt_org", handle: `${ORGANIZATION}/shared/router`, version: 3 },
+  { id: "prompt_plain", handle: "billing/refunds", version: 1 },
+];
+/** What each reads as, sorted. */
+const PROMPT_NAMES = ["billing/refunds v1", "shared/router v3", "support-triage v2"];
+
 describe.skipIf(!url)("given application traces that name their release", () => {
   let admin: ClickHouseClient;
   let client: ClickHouseClient;
@@ -143,6 +158,36 @@ describe.skipIf(!url)("given application traces that name their release", () => 
       values: seeds.map(traceMetricsRow),
       format: "JSONEachRow",
       clickhouse_settings: { input_format_skip_unknown_fields: 1 },
+    });
+  }
+
+  async function seedPrompts(prompts: readonly PromptSeed[]): Promise<void> {
+    for (const table of ["prompts", "prompt_versions"]) {
+      await client.command({ query: `TRUNCATE TABLE ${DATABASE}.${table}` });
+    }
+    const settings: ClickHouseSettings = { input_format_skip_unknown_fields: 1 };
+    await client.insert({
+      table: `${DATABASE}.prompts`,
+      values: prompts.map(({ id, handle }) => ({
+        TenantId: TENANT,
+        OrganizationId: ORGANIZATION,
+        PromptId: id,
+        PromptHandle: handle,
+      })),
+      format: "JSONEachRow",
+      clickhouse_settings: settings,
+    });
+    await client.insert({
+      table: `${DATABASE}.prompt_versions`,
+      values: prompts.map(({ id, version }, n) => ({
+        TenantId: TENANT,
+        PromptVersionId: `${id}_v${version}`,
+        PromptId: id,
+        VersionNumber: version,
+        CreatedAt: at(PERIOD_START + (3 + n) * DAY),
+      })),
+      format: "JSONEachRow",
+      clickhouse_settings: settings,
     });
   }
 
@@ -238,6 +283,30 @@ describe.skipIf(!url)("given application traces that name their release", () => 
 
       expect(releaseLabels(rows)).toEqual([]);
       expect(rows.map((row) => row.label)).toContain("Model: gpt-6-luna");
+    });
+  });
+
+  describe("when prompt versions are saved in the period under prefixed handles", () => {
+    beforeEach(async () => {
+      await seed(RELEASES);
+      await seedPrompts(PROMPTS);
+    });
+
+    /** @scenario "A saved prompt version is named by the handle the customer wrote, without its storage prefix" */
+    it("marks each version by the handle as the customer wrote it", async () => {
+      const rows = await rowsOf({ label: "ship-rollout/changes", list: ["application"] });
+      const prompts = rows
+        .map((row) => String(row.label))
+        .filter((label) => label.startsWith("Prompt "));
+
+      expect(prompts.toSorted()).toEqual(PROMPT_NAMES.map((name) => `Prompt ${name}`));
+    });
+
+    /** @scenario "A saved prompt version is named by the handle the customer wrote, without its storage prefix" */
+    it("names each version by the handle as the customer wrote it", async () => {
+      const rows = await rowsOf({ label: "ck-trend/versions", list: ["application"] });
+
+      expect(rows.map((row) => String(row.name)).toSorted()).toEqual(PROMPT_NAMES);
     });
   });
 });
