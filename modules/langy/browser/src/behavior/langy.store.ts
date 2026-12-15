@@ -456,8 +456,8 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   scopeAnnounced: boolean;
 
   /**
-   * Bumped whenever the panel starts over: a new chat, an `askLangy` handoff, or a
-   * scope change.
+   * Bumped whenever the panel starts over: a new chat or a scope change. An `askLangy`
+   * question does not bump it.
    */
   conversationEpoch: number;
 

@@ -138,3 +138,21 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Given a virtual key with a TypeSafe provider
     When the client POSTs /v1/systemone with model "typesafe/jev-1.14.0" and the header "Idempotency-Key"
     Then the TypeSafe provider answers the call
+
+  # Regression for #10598: the control plane's door judged the gateway's own call, which names no
+  # person, and refused it whenever mail was configured. ADR-220 decision 11.
+  @integration
+  Scenario: With mail configured, a LangWatch models call is served when the project's organization holds a confirmed member
+    Given the installation sends email
+    And the organization holding the key's project has a member with a confirmed address
+    When the client POSTs /v1/systemone
+    Then the call is answered
+    And the door asked about the organization of the project the gateway signed, not about the gateway
+
+  @integration
+  Scenario: With mail configured, a LangWatch models call is refused when the project's organization holds no confirmed member
+    Given the installation sends email
+    And the organization holding the key's project has no member with a confirmed address
+    When the client POSTs /v1/systemone
+    Then the call is refused with code "email_confirmation_required"
+    And nothing is charged

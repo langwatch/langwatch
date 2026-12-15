@@ -59,7 +59,7 @@ function judging({ fails = false }: { fails?: boolean } = {}) {
 function finishOver(spend: InstantEvalJudgedSpendService): InstantEvalFinishService {
   return InstantEvalFinishService.create({
     spend,
-    budget: { release: async () => undefined },
+    budget: { release: async () => undefined, forgetSpent: async () => undefined },
     pricing: INSTANT_EVAL_PRICING,
     now: () => AT,
   });
@@ -79,7 +79,11 @@ async function judgeQuery(spend: InstantEvalJudgedSpendService): Promise<void> {
     rows: InstantEvalJudgeRowsService.create({
       judge: DeterministicInstantEvalJudgeChannel.create(),
     }),
-    budget: { reserve: async () => undefined, release: async () => undefined },
+    budget: {
+      reserve: async () => undefined,
+      release: async () => undefined,
+      forgetSpent: async () => undefined,
+    },
     gatewayBudget: { assertWithinGatewayBudget: async () => undefined },
     spend,
     holdPricing: async () => INSTANT_EVAL_PRICING,
@@ -135,6 +139,8 @@ describe("given a run that judged two thousand input tokens over forty rows", ()
           inputTokens: 2_000,
           requests: 40,
           runId: RUN_ID,
+          // The run's hold, which the judge's spend row releases once it counts the run.
+          holdId: RUN_ID,
           occurredAt: AT.epochMilliseconds,
         },
       ]);

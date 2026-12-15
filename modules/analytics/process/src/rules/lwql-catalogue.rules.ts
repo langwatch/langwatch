@@ -18,6 +18,10 @@ import type { PrismaManifest } from "../features/lwql-catalogue/rules/lwql-prism
 import type { LwqlClickHouseRows } from "./lwql-columns-manifest.generated.ts";
 import type { ColumnsManifest } from "./lwql-columns-manifest.rules.ts";
 import type { LwqlPrismaRows } from "./lwql-prisma-manifest.generated.ts";
+import {
+  type LangWatchQLHistoryExemption,
+  LWQL_HISTORY_DEBT_ISSUE,
+} from "./lwql-view-dedup-shape.rules.ts";
 
 type Permissions = readonly [AuthzPermission, ...AuthzPermission[]];
 
@@ -315,6 +319,18 @@ function definedOnly<T extends object>(value: T): Partial<T> {
   ) as Partial<T>;
 }
 
+/**
+ * Eventing keys an event's time as UInt64 epoch milliseconds, not a date, so no floor parameter
+ * can be typed from it and a bounded read of its table reads the whole history.
+ */
+const EVENT_TABLE_HISTORY_DEBT: LangWatchQLHistoryExemption = {
+  kind: "debt",
+  reason: "eventing's time column is UInt64 epoch milliseconds, so no floor can be typed from it",
+  issue: LWQL_HISTORY_DEBT_ISSUE,
+  waives: "all",
+  excuses: [{ clause: "time-column-type", reason: "UInt64 epoch milliseconds, not a date" }],
+};
+
 /** Eventing's ClickHouse tables: catalogue entries, overrides by source, join keys by view. */
 export const LWQL_CLICKHOUSE_EVENT_TABLES = {
   tables: eventTableViews({ store: "clickhouse" }),
@@ -328,7 +344,10 @@ export const LWQL_CLICKHOUSE_EVENT_TABLES = {
         dedup:
           table.dedupVersionColumn === undefined
             ? undefined
-            : { versionColumn: table.dedupVersionColumn },
+            : {
+                versionColumn: table.dedupVersionColumn,
+                historyExemption: EVENT_TABLE_HISTORY_DEBT,
+              },
       }),
     ]),
   ) satisfies Record<string, Partial<DatasetOverride>>,
