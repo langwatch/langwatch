@@ -7,6 +7,7 @@ import "@testing-library/jest-dom/vitest";
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import { SetupWithAgentButtonToken } from "@langwatch/trace-client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -46,6 +47,9 @@ vi.mock("../../../../ui/elements/experiments/create-experiment-button.tsx", () =
 }));
 vi.mock("../../../../behavior/experiment-api.ts", () => ({
   experimentApi: {
+    useUtils: () => ({
+      experiments: { getAllForEvaluationsList: { invalidate: vi.fn(), fetch: vi.fn() } },
+    }),
     experiments: {
       getAllForEvaluationsList: {
         useQuery: () => ({
@@ -62,6 +66,16 @@ vi.mock("../../../../behavior/experiment-api.ts", () => ({
 }));
 
 import { ExperimentsPage } from "../experiments.screen.tsx";
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const Page = () => {
+  "use no memo";
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ExperimentsPage />
+    </QueryClientProvider>
+  );
+};
 
 const traceLends = uiDeclarations([
   {
@@ -92,7 +106,7 @@ describe("given a project with no experiments", () => {
     /** @scenario Every empty surface offers its own skill */
     it("offers trace's set-up-with-AI control for experiments", async () => {
       declarations.current = traceLends;
-      renderWithDesignSystem(<ExperimentsPage />);
+      renderWithDesignSystem(<Page />);
 
       expect(screen.getByRole("heading", { name: "No experiments yet" })).toBeInTheDocument();
       expect(

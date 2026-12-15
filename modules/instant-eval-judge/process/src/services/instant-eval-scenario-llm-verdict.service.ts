@@ -6,6 +6,9 @@
 
 import {
   INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
+  type InstantEvalJudgeCostCeiling,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteTable,
   type InstantEvalScenarioJudgeCall,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -16,6 +19,10 @@ import type {
   InstantEvalLlmJudgeChannel,
   InstantEvalLlmToolCallRequest,
 } from "../channels/instant-eval-llm-judge.channel.ts";
+import {
+  instantEvalJudgeCallCostOf,
+  instantEvalJudgeLlmCallWorstCaseNanoUsd,
+} from "../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeLlmCallPermitOf } from "../rules/instant-eval-judge-route.rules.ts";
 import {
   findInstantEvalScenarioVerdictReading,
@@ -39,6 +46,10 @@ type ScenarioLlmVerdictInput = Readonly<{
   llmCall: InstantEvalScenarioJudgeCall["llmCall"];
   signal: AbortSignal | undefined;
   logger: Pick<Logger, "error">;
+  /** A free organization's hold: the shared send holds its worst case first, or is not sent. */
+  costCeiling?: InstantEvalJudgeCostCeiling | undefined;
+  table: InstantEvalJudgeRouteTable;
+  pricing: InstantEvalJudgeRoutePricing;
 }>;
 
 export class InstantEvalScenarioLlmVerdictService {
@@ -89,13 +100,24 @@ export class InstantEvalScenarioLlmVerdictService {
     const { system, user } = llmCall;
     const tools = llmCall.tools.filter((tool) => tool.name === INSTANT_EVAL_SCENARIO_VERDICT_TOOL);
     if (tools.length === 0) return { outcome: "failed", reason: "classifier_failed" };
+    const { costCeiling, table, pricing } = this.input;
+    const heldNanoUsd = costCeiling
+      ? instantEvalJudgeLlmCallWorstCaseNanoUsd({ backend, table, pricing, system, user, tools })
+      : 0;
+    if (costCeiling && !(await costCeiling.hold(heldNanoUsd, signal))) {
+      return { outcome: "failed", reason: "query_cost_ceiling" };
+    }
+    let costNanoUsd = 0;
     try {
       await limiter.acquire(instantEvalJudgeLlmCallPermitOf({ projectId, system, user }), signal);
       const answer = await llmJudge.call(
         { ...call, system, user, tools, forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL },
         ...(signal ? [signal] : []),
       );
-      paid({ inputTokens: answer.inputTokens, outputTokens: answer.outputTokens });
+      const { inputTokens, outputTokens } = answer;
+      paid({ inputTokens, outputTokens });
+      const cost = instantEvalJudgeCallCostOf({ backend, pricing, inputTokens, outputTokens });
+      costNanoUsd = cost.outcome === "priced" ? cost.costNanoUsd : heldNanoUsd;
       if (answer.outcome !== "answered") return { outcome: "failed", reason: answer.reason };
       const reading = findInstantEvalScenarioVerdictReading(answer.input);
       if (!reading) return { outcome: "failed", reason: "classifier_failed" };
@@ -108,6 +130,8 @@ export class InstantEvalScenarioLlmVerdictService {
         "Instant Evals scenario verdict call threw",
       );
       return { outcome: "failed", reason: "classifier_failed" };
+    } finally {
+      costCeiling?.settle({ heldNanoUsd, costNanoUsd });
     }
   }
 }
