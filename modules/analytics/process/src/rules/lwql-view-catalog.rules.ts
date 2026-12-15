@@ -6,9 +6,17 @@
  * @see specs/lwql/api.feature
  */
 
+import {
+  CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  SESSION_DECLARATIONS_FILLED_MARKER,
+} from "@langwatch/clickhouse-markers";
+
 import { CLICKHOUSE_OVERRIDES } from "../features/lwql-catalogue/rules/lwql-clickhouse-overrides.rules.ts";
 import { CODING_TOOL_RESULTS } from "../features/lwql-catalogue/rules/lwql-coding-overrides.rules.ts";
-import { defineCatalogTable } from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
+import {
+  AGGREGATING_ROLLUP_EXEMPTION,
+  defineCatalogTable,
+} from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
 import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
@@ -35,6 +43,7 @@ import {
   withCatalogueGates,
 } from "./lwql-gate.rules.ts";
 import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE, LWQL_KEYED_FLOOR_DEBT } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * How long after a write a row can be missing from these views. The projections are folded by
@@ -66,6 +75,7 @@ const TRACES: UngatedViewDefinition = {
     tieBreakColumns: ["Version"],
     floorColumn: "OccurredAt",
     floorKind: "keyed",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -286,6 +296,9 @@ const SPANS: UngatedViewDefinition = {
     // `StartTime` is what the engine itself collapses on. Deduplicating on a
     // different column than the engine does would disagree with a merged part.
     versionColumn: "StartTime",
+    // The floor is the version, so the survivor is never below a version FINAL drops for being
+    // below the bound (analytics ADR-005, amendment 2026-12-14).
+    floorColumn: "StartTime",
   },
   columns: [
     {
@@ -566,6 +579,7 @@ const EVALUATIONS: UngatedViewDefinition = {
     floorColumn: "ScheduledAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -753,6 +767,7 @@ const SIMULATIONS: UngatedViewDefinition = {
     floorColumn: "StartedAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -1224,6 +1239,7 @@ const TRACE_METRICS_BY_MINUTE: UngatedViewDefinition = {
     // rendered as a `GROUP BY` over the grain rather than with `FINAL`.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1348,6 +1364,7 @@ const MODEL_USAGE_BY_MINUTE: UngatedViewDefinition = {
     // `AggregatingMergeTree` merges on.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1629,6 +1646,7 @@ const EVALUATION_METRICS_BY_MINUTE: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "BucketStart", "EvaluatorType", "Status"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -2008,6 +2026,7 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
     floorColumn: "StartedAt",
     floorKind: "keyed",
     floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -2576,13 +2595,21 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 /**
  * Per session, when each declared set takes effect (`TimeUnixMs`) and the sets (`Attributes`); a
  * prompt hook's set starts at the newest prompt within 30 s, if no earlier declaration followed it.
- * Given a floored twin's bound: only sessions with a row from it, over all their history (ADR-005).
+ * Read from `from`; given a floored twin's bound, only `sessions`' sessions with a row from it.
  */
-function attributeDeclarationsSql(table: string, floor?: string): string {
+function declarationsOf({
+  from,
+  sessions,
+  floor,
+}: {
+  from: string;
+  sessions: string;
+  floor: string | undefined;
+}): string {
   const windowSessions =
     floor === undefined
       ? ""
-      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${table} WHERE TimeUnixMs >= ${floor})`;
+      : `\n    AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
   return `SELECT TenantId, SessionId,
   arrayMap(
     (declared, i) -> if(
@@ -2598,10 +2625,31 @@ FROM (
     arraySort(groupArrayIf(TimeUnixMs, EventKind = 'user_prompt')) AS Prompts,
     arraySort(declared -> declared.1, groupArrayIf(
       (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
-  FROM ${table}
+  FROM ${from}
   WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
   GROUP BY TenantId, SessionId
 )`;
+}
+
+/** The declarations as the session events hold them: every partition a session's events are in. */
+function attributeDeclarationsSql({ table, floor }: { table: string; floor?: string }): string {
+  return declarationsOf({ from: table, sessions: table, floor });
+}
+
+/**
+ * The same from coding-agent's copy, whose sort key prunes the read to the window's sessions; the
+ * window still comes from the view's own source, which its partitions bound (ADR-005).
+ */
+function copiedDeclarationsSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  return declarationsOf({ from: `${table} FINAL`, sessions: source, floor });
 }
 
 /**
@@ -2622,6 +2670,15 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
     floorColumn: "TimeUnixMs",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the declarations copy is unpartitioned and ordered by hashed session, so the window's " +
+        "sessions sit in nearly every granule: its join reads and groups the copy whole until " +
+        "the copy far outnumbers them, so its reads and memory grow with history",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsReadAndMemory",
+    },
   },
   join: {
     table: "coding_agent_session_events",
@@ -2633,6 +2690,22 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\``,
     onSourceColumns: { primary: ["TenantId", "SessionId"] },
     sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
+    filled: {
+      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+      markColumn: "SessionId",
+      markValue: SESSION_DECLARATIONS_FILLED_MARKER,
+      select: copiedDeclarationsSql,
+      // FINAL reads the sort key and the version too.
+      sourceColumns: [
+        "TenantId",
+        "SessionId",
+        "TimeUnixMs",
+        "RecordId",
+        "EventKind",
+        "Attributes",
+        "UpdatedAt",
+      ],
+    },
   },
   columns: [
     {
@@ -3013,6 +3086,8 @@ const JUDGMENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "RunId", "TraceId", "SpanId", "QuestionId"],
     versionColumn: "UpdatedAt",
+    // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
+    historyExemption: { kind: "bounded", reason: "FINAL: the caller's bound reaches the read" },
   },
   columns: [
     {

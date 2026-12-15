@@ -87,3 +87,37 @@ Feature: Custom session attributes on coding agent cost
     When coding_session_events is read bounded below on TimeUnixMs to the window
     Then the executor sends it to coding_session_events__floor from that bound
     And it reads fewer rows than the older sessions hold
+
+  # coding-agent copies the prompts and declarations into the unpartitioned
+  # coding_agent_session_declarations (modules/coding-agent/specs/session-declarations.feature),
+  # and marks each ClickHouse server filled once its older rows are in.
+
+  @unit
+  Scenario: coding_session_events keeps reading the session events until the copy is marked filled
+    Given a ClickHouse server whose declarations copy carries no filled mark
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from coding_agent_session_events
+    And the reader is granted and policed on the copy all the same
+
+  @unit
+  Scenario: A copy's mark that cannot be read keeps coding_session_events on the session events
+    Given a ClickHouse server whose declarations copy mark cannot be read
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from coding_agent_session_events, as before the copy
+    And the run warns and still converges, so a later pass reads the mark again
+
+  @unit @integration
+  Scenario: coding_session_events reads the declarations copy once coding-agent marks it filled
+    Given the server's declarations copy carries the filled mark
+    When LangWatchQL provisions coding_session_events and its floored twin
+    Then both join the declarations from the copy, read FINAL
+    And the floored twin reads only the copy's sessions with a session event from its bound
+    And every row carries the set it carried before the switch
+    And no other view changes
+
+  @unit
+  Scenario: The next reconvergence switches coding_session_events once the copy is marked
+    Given coding_session_events was provisioned before the server's copy was marked
+    When the reconvergence check reads the mark
+    Then it replaces coding_session_events and its twin, whichever still read the session events
+    And a view reading a copy with no mark goes back to the session events

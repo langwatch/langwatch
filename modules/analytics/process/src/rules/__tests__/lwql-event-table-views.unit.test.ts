@@ -63,10 +63,24 @@ describe("given eventing's event-table declarations", () => {
   describe("when the composed views are published", () => {
     /** @scenario "The event-table views publish the same definitions as before the move" */
     it("publishes each event-table view as it was before the move", () => {
-      const published = LWQL_VIEW_CATALOG.filter(({ name }) => name in before);
+      // The history exemption is analytics' own, added after the move; it is checked below.
+      const published = LWQL_VIEW_CATALOG.filter(({ name }) => name in before).map((view) => {
+        const { historyExemption: _exemption, ...dedup } = view.dedup;
+        return { ...view, dedup };
+      });
       expect(
         JSON.parse(JSON.stringify(Object.fromEntries(published.map((v) => [v.name, v])))),
       ).toEqual(before);
+    });
+
+    /** @scenario "The event log's history debt names the one clause it is let off" */
+    it("exempts legacy_event_log, excusing only its UInt64 time column", () => {
+      const exemption = LWQL_VIEW_CATALOG.find(({ name }) => name === "legacy_event_log")?.dedup
+        .historyExemption;
+
+      expect(exemption?.kind === "debt" ? exemption.excuses : undefined).toEqual([
+        { clause: "time-column-type", reason: "UInt64 epoch milliseconds, not a date" },
+      ]);
     });
 
     /** @scenario "The event-table views publish the same definitions as before the move" */
