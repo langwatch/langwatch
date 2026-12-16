@@ -28,7 +28,8 @@
      minutes, which a first install spends on the same upgrade plus a boot, so
      this default sits just under it. */}}
 {{- $deadline := dig "migrations" "preRollTimeoutSeconds" 2100 .Values.app }}
-{{- $resources := dig "migrations" "resources" (dict) .Values.app }}
+{{- /* The same default as values.yaml, for an upgrade with --reuse-values from a release before the key existed. */}}
+{{- $resources := dig "migrations" "resources" (dict "requests" (dict "cpu" "250m" "memory" "2Gi") "limits" (dict "cpu" "1000m" "memory" "4Gi")) .Values.app }}
 apiVersion: batch/v1
 kind: Job
 metadata:
