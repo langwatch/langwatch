@@ -94,8 +94,8 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
      per question; a decision leg its request tokens. The answer's basis is `routed_judge_price`
      and the strip says it is priced as the LangWatch Judge would charge it. This route takes any
      kind of question, so a score, category or reason draft is priced too, over yes or no stand-ins
-     for the questions the estimate does not carry. An escalation runs only on an unsure answer and
-     is not counted, so a call that escalates is charged more; the real charge also follows the
+     for the questions the estimate does not carry. A further look runs only on an unsure answer and
+     is not counted, so a call the judge looks at again is charged more; the real charge also follows the
      tokens a backend reports. A judge that says unrouted, or cannot be read, keeps the decision rate.
    - **The editor says what is asked.** The draft's engine carries `isYesNoOnly`, since the estimate
      gets a question count and not the questions. Absent, the call is priced as not routed.
