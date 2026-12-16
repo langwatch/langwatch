@@ -70,10 +70,10 @@ async function service({
     projects: new Map(readable.map((id) => [id, true])),
     organizationRole: null,
   }));
-  const isEnabled = vi.fn(async () => isReleased);
+  const isEnabled = async (flag: string, scope: { kind: string; organizationId?: string }) =>
+    isReleased && flag === "release_ui_models_enabled" && scope.organizationId === ORG;
   return {
     canBatchByIds,
-    isEnabled,
     service: GatewayLangWatchModelsSpendService.create({
       repository: MemoryGatewayLangWatchModelsSpendRepository.create(spendEvents),
       projects: createApiFixture<ProjectApi>({
@@ -186,19 +186,27 @@ describe("GatewayLangWatchModelsSpendService", () => {
     });
   });
 
+  describe("given a disabled seat in an organization without projects", () => {
+    /** @scenario A disabled seat is refused in an organization without projects */
+    it.each(["ADMIN", "MEMBER"] as const)(
+      "refuses a disabled %s rather than an empty read",
+      async (role) => {
+        const { service: subject } = await service({ role, isDisabled: true, projectIds: [] });
+
+        await expect(read(subject)).rejects.toBeInstanceOf(PermissionDeniedError);
+      },
+    );
+  });
+
   describe("given the Models release flag is off for the organization", () => {
     /** @scenario With the release flag off the read answers not found */
     it.each([
       ["an administrator", { role: "ADMIN" as const }],
       ["a member who may view a project", { role: "MEMBER" as const, readable: [ids.projectA] }],
     ])("answers not found to %s", async (_, who) => {
-      const { service: subject, isEnabled } = await service({ ...who, isReleased: false });
+      const { service: subject } = await service({ ...who, isReleased: false });
 
       await expect(read(subject)).rejects.toMatchObject({ code: "not_found" });
-      expect(isEnabled).toHaveBeenCalledWith("release_ui_models_enabled", {
-        kind: "organization",
-        organizationId: ORG,
-      });
     });
 
     /** @scenario With the release flag off the read answers not found */
