@@ -131,18 +131,11 @@ export class DataPrivacySnapshotService {
     organizationName: string | null;
   }): Promise<DataPrivacySnapshot> {
     const { userId, projectId, organizationId, organizationName } = input;
-    const [
-      directory,
-      rows,
-      canManageOrganization,
-      piiRedactionModelAccepted,
-      piiStrictFreeAllowance,
-    ] = await Promise.all([
+    const [directory, rows, canManageOrganization, piiRedactionModelAccepted] = await Promise.all([
       this.directory.findOrganizationDirectory({ organizationId }),
       this.policies.listOrganizationRules({ organizationId }),
       this.permissions.canManageOrganization({ userId, organizationId }),
       this.acceptance.isAccepted({ organizationId }),
-      this.allowance.shownAllowanceOf({ organizationId }),
     ]);
 
     const [teamManage, projectManage] = await Promise.all([
@@ -185,7 +178,6 @@ export class DataPrivacySnapshotService {
       ...available.teams.map((team) => team.id),
       ...available.projects.map((candidate) => candidate.teamId),
     ]);
-
     return {
       projectId,
       effective: input.effective ?? baselines.effectiveOrganization,
@@ -214,7 +206,7 @@ export class DataPrivacySnapshotService {
         canAddApiKeys: canManageOrganization,
       },
       piiRedactionModelAccepted,
-      piiStrictFreeAllowance,
+      piiStrictFreeAllowance: await this.allowance.shownAllowanceOf({ organizationId }),
     };
   }
 

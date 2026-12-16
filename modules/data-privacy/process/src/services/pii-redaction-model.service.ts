@@ -102,7 +102,6 @@ export class PiiRedactionModelService {
     /** Self-hosted, the model comes with the Enterprise license; Cloud prices it. */
     selfHosted: boolean;
     entitlements: Pick<EntitlementApi, "getActivePlan">;
-    /** Whether a free organization's priced Strict may still run (ADR 002). */
     allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
     spend: PiiRedactionSpendService;
     metrics: PiiModelMetrics;
