@@ -119,7 +119,8 @@ describe("LangyTurnHandoffRedisRepository", () => {
     });
 
     /** @scenario "A checkpoint outlasts a late liveness check" */
-    it("keeps its longer lifetime when a revived worker's heartbeat refreshes it", async () => {
+    it("gets its full lifetime back when a revived worker's heartbeat refreshes it late", async () => {
+      vi.advanceTimersByTime(16 * 60 * 1000);
       await repository.refresh(ids);
       vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS + 10 * 60) * 1000);
 
