@@ -77,7 +77,14 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
     And nothing is charged
 
   @unit
-  Scenario: Every PII call runs and is charged once, whatever its Idempotency-Key
-    When the client POSTs the same /v1/pii/redact call twice with the same Idempotency-Key
+  Scenario: A PII call carrying an Idempotency-Key is refused before it runs
+    When the client POSTs /v1/pii/detect or /v1/pii/redact with the header "Idempotency-Key"
+    Then the response is 400 with code "operation_unsupported"
+    And the message names Idempotency-Key and says replay is not supported yet
+    And the PII model is not called and nothing is charged
+
+  @unit
+  Scenario: The same PII call sent twice without an Idempotency-Key runs and is charged twice
+    When the client POSTs the same /v1/pii/redact call twice without an Idempotency-Key
     Then the model answers both calls
     And two priced facts are recorded
