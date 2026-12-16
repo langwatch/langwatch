@@ -74,6 +74,7 @@ import {
 } from "../../../../behavior/use-dataset-editor-store.ts";
 import { useColumnVisibility } from "../../../../behavior/use-hidden-dataset-columns.ts";
 import { useTableKeyboardNavigation } from "../../../../behavior/use-table-keyboard-navigation.ts";
+import { serializeEditorRecord } from "../../../../model/convert-record-values.ts";
 import { cellOf, type ColumnFilter } from "../../../../model/dataset-column-filters.ts";
 import {
   formatSearchRecordCount,
@@ -959,10 +960,23 @@ export function DatasetEditorTable({
   // ── Autosave sync (saved mode) ────────────────────────────────────
 
   const resolveFullRecord = useCallback(
-    (_dbDatasetId: string, recordId: string) =>
-      store.getState().records.find((r) => r.id === recordId) ??
-      store.getState().detachedRecords.find((r) => r.id === recordId),
-    [store],
+    (dbDatasetId: string, recordId: string) => {
+      const {
+        columns,
+        records,
+        detachedRecords,
+        dbDatasetId: residentDatasetId,
+      } = store.getState();
+      if (dbDatasetId !== residentDatasetId) return undefined;
+      const record =
+        records.find((row) => row.id === recordId) ??
+        detachedRecords.find((row) => row.id === recordId);
+      if (!record) return undefined;
+      const original = databaseDataset.data?.datasetRecords?.find((row) => row.id === recordId)
+        ?.entry as Record<string, unknown> | undefined;
+      return serializeEditorRecord(record, columns, original);
+    },
+    [databaseDataset.data, store],
   );
   const resolveColumns = useCallback(
     () => store.getState().columns.map((column) => column.name),
@@ -977,6 +991,8 @@ export function DatasetEditorTable({
     pendingSavedChanges,
     resolveFullRecord,
     resolveColumns,
+    getPendingChange: (dbDatasetId, recordId) =>
+      store.getState().pendingSavedChanges[dbDatasetId]?.[recordId],
     clearPendingChange,
     onStatus,
     // After a deletion settles, refresh the server total so the pager reflects
