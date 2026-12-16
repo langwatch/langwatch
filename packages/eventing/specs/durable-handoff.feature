@@ -87,6 +87,14 @@ Feature: Durable hand-off from an append to its lanes
     Then the page still holds as many events as were asked for
     And so the walk through the history does not end early
 
+  @integration
+  Scenario: A long aggregate rebuilds under a per-query memory cap, and a retry ends the same
+    Given an order-insensitive fold whose aggregate has a long history in the ClickHouse event log
+    And each ClickHouse read is capped well below what the whole history's payloads take
+    When the fold rebuilds the aggregate for a missed hand-off, and the job then runs again
+    Then both runs fold every event in the history once
+    And the second run stores the same state and applied set as the first
+
   @unit
   Scenario: A paged rebuild retries a history that lags behind what the fold applied
     Given a fold that does not depend on event order and can read its history in pages

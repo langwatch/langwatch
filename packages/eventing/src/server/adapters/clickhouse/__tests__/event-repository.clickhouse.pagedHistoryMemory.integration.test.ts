@@ -11,15 +11,23 @@ import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createTenantId } from "../../../../domain/tenantId.ts";
+import type { Event } from "../../../../domain/types.ts";
+import { UndeletableMemoryFoldStore } from "../../../../projections/__tests__/memoryFoldStore.fixture.ts";
+import { wireFoldEventLoaders } from "../../../../projections/eventLogLoaders.ts";
+import type { FoldProjectionDefinition } from "../../../../projections/foldProjection.types.ts";
+import { FoldProjectionExecutor } from "../../../../projections/foldProjectionExecutor.ts";
 import {
   compareEventLogPagePositions,
   type EventLogPageCursor,
 } from "../../../../stores/event-log-page-order.ts";
+import { recordToEvent } from "../../../../stores/eventStoreUtils.ts";
 import type { EventRecord } from "../../../../stores/repositories/eventRepository.types.ts";
 import { clickHouseHttpDriver } from "../../../__tests__/support/clickhouse-http-driver.ts";
 import type { EventingClickHouseClientResolver } from "../../../clickhouse-client-resolver.ts";
 import { createEventingRetentionConfiguration } from "../../../eventing-server-runtime.ts";
 import { EventingClickHouseEventRepository } from "../event-repository.clickhouse.ts";
+import { EventingClickHouseEventStore } from "../event-store.clickhouse.ts";
 
 const tenantId = `${randomUUID()}-paged-history`;
 const AGGREGATE_TYPE = "coding_agent_session";
@@ -35,6 +43,8 @@ const RACED_PAGE = 8;
 /** ClickHouse waits this long before each parts snapshot a read takes (a debug setting). */
 const SNAPSHOT_DELAY_MS = 5_000;
 const MIB = 1024 * 1024;
+/** Each read's memory cap in the rebuild case: well under what the long history's payloads take. */
+const REBUILD_CAP_BYTES = 64 * MIB;
 const BASE_MS = Date.UTC(2026, 10, 2);
 
 let driver: QueryDriver;
@@ -119,6 +129,46 @@ async function peakMemoryOf(tags: string[]): Promise<number> {
     params: { tags },
   });
   return Number(rows[0]?.peak);
+}
+
+interface Counted {
+  count: number;
+  LastEventOccurredAt: number;
+}
+
+/** An order-insensitive counting fold, its history read through the ClickHouse event store. */
+function countingFoldOverEventLog({
+  settings,
+  tags,
+}: {
+  settings: Record<string, number>;
+  tags: string[];
+}) {
+  const store = new UndeletableMemoryFoldStore<Counted>();
+  const fold: FoldProjectionDefinition<Counted, Event> = {
+    name: "eventCount",
+    version: "2026-12-16",
+    eventTypes: ["lw.coding_agent.span_facts_contributed"],
+    LastEventOccurredAtKey: "LastEventOccurredAt",
+    init: () => ({ count: 0, LastEventOccurredAt: 0 }),
+    apply: (state, event) => ({
+      count: state.count + 1,
+      LastEventOccurredAt: Math.max(state.LastEventOccurredAt, event.occurredAt),
+    }),
+    store,
+    options: { refoldOnOutOfOrder: false },
+  };
+  wireFoldEventLoaders({
+    fold,
+    log: {
+      aggregateType: AGGREGATE_TYPE,
+      eventStore: EventingClickHouseEventStore.create({
+        repository: repositoryTagging({ settings, tags }),
+        retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
+      }),
+    },
+  });
+  return { fold, store };
 }
 
 /** Stores an aggregate's history as `PARTS` inserts, then re-sends `resent` of its keys. */
@@ -310,5 +360,36 @@ describe("a paged history read over the ClickHouse event log", () => {
         (await reading).map(positionOf),
       );
     }, 30_000);
+  });
+
+  describe("when a long aggregate is rebuilt for a missed hand-off under a per-query memory cap", () => {
+    const aggregateId = `${tenantId}-rebuilt`;
+
+    beforeAll(async () => {
+      await storeHistory({ aggregateId, events: LONG });
+    }, 180_000);
+
+    /** @scenario "A long aggregate rebuilds under a per-query memory cap, and a retry ends the same" */
+    it("folds every event once, and a second run stores the same state and applied set", async () => {
+      const reads: string[] = [];
+      const { fold, store } = countingFoldOverEventLog({
+        settings: { max_memory_usage: REBUILD_CAP_BYTES },
+        tags: reads,
+      });
+      const missed = recordToEvent<Event>(recordOf({ aggregateId, index: LONG - 1 }), aggregateId);
+      const context = { tenantId: createTenantId(tenantId), aggregateId };
+      const executor = new FoldProjectionExecutor();
+
+      const first = await executor.rebuild(fold, missed, context);
+      const second = await executor.rebuild(fold, missed, context);
+
+      expect(first.count).toBe(LONG);
+      expect(second).toEqual(first);
+      const rows = store.versionsOf(context);
+      expect(rows).toHaveLength(2);
+      expect(rows[1]).toEqual(rows[0]);
+      // Read a page at a time, not in one read the cap happens to allow.
+      expect(reads.length).toBeGreaterThanOrEqual((2 * LONG) / PAGE);
+    }, 180_000);
   });
 });
