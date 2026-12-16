@@ -16,13 +16,13 @@ function composeRecordingProcess(dataCapture?: "output") {
       ...(dataCapture && { dataCapture }),
     },
   });
-  const outputOf = async (name: string) => {
+  const recorded = async (name: string) => {
     await processor.forceFlush();
-    return exporter.getFinishedSpans().find((span) => span.name === name)?.attributes[
-      "langwatch.output"
-    ];
+    const attributes = exporter.getFinishedSpans().find((span) => span.name === name)?.attributes;
+    expect(attributes).toBeDefined();
+    return { input: attributes?.["langwatch.input"], output: attributes?.["langwatch.output"] };
   };
-  return { observability, outputOf };
+  return { observability, recorded };
 }
 
 describe("given a process composed over the real SDK", () => {
@@ -35,25 +35,36 @@ describe("given a process composed over the real SDK", () => {
 
   describe("when one of its spans returns a value", () => {
     /** @scenario "A process's spans record no input or output on their own" */
-    it("records no output for it", async () => {
+    it("records neither its input nor its output", async () => {
       const composed = composeRecordingProcess();
       observability = composed.observability;
 
-      await observability.tracer.withActiveSpan("Lookup", async () => ({ customer: "row" }));
+      await observability.tracer.withActiveSpan(
+        "Lookup",
+        async (_span, customerId: string) => ({ customer: customerId }),
+        "customer-1",
+      );
 
-      expect(await composed.outputOf("Lookup")).toBeUndefined();
+      expect(await composed.recorded("Lookup")).toEqual({ input: undefined, output: undefined });
     });
   });
 
   describe("when the process configuration sets dataCapture to output", () => {
     /** @scenario "A process configuration can choose what its spans record" */
-    it("records the returned value as the output", async () => {
+    it("records the returned value as the output and leaves out the input", async () => {
       const composed = composeRecordingProcess("output");
       observability = composed.observability;
 
-      await observability.tracer.withActiveSpan("Lookup", async () => "found");
+      await observability.tracer.withActiveSpan(
+        "Lookup",
+        async (_span, customerId: string) => `found ${customerId}`,
+        "customer-1",
+      );
 
-      expect(await composed.outputOf("Lookup")).toBe('{"type":"text","value":"found"}');
+      expect(await composed.recorded("Lookup")).toEqual({
+        input: undefined,
+        output: '{"type":"text","value":"found customer-1"}',
+      });
     });
   });
 });
