@@ -4,6 +4,7 @@
  */
 import { parseEvaluationResult } from "@langwatch/evaluator-contract";
 
+import { isRowInReview, type ReviewScope } from "./results-view-review.ts";
 import { rowVerdict } from "./results-view-verdict.ts";
 import {
   DEFAULT_RESULTS_VIEW,
@@ -54,11 +55,14 @@ export const visibleRowIndices = ({
   view,
   rowCount,
   displayRowCount,
+  feedback,
   ...context
 }: ResultsContext & {
   view: ResultsView;
   rowCount: number;
   displayRowCount: number;
+  /** What people said, for a review filter; without it no row is held back by one. */
+  feedback?: ReviewScope;
 }): number[] => {
   if (!isResultsViewActive(view)) return rangeOf(displayRowCount);
   const scope = { targetId: view.targetId, evaluatorId: view.evaluatorId };
@@ -66,7 +70,9 @@ export const visibleRowIndices = ({
     rangeOf(rowCount).map((rowIndex) => [rowIndex, rowVerdict({ ...context, ...scope, rowIndex })]),
   );
   const kept = rangeOf(rowCount).filter(
-    (rowIndex) => view.status === "all" || verdicts.get(rowIndex) === view.status,
+    (rowIndex) =>
+      (view.status === "all" || verdicts.get(rowIndex) === view.status) &&
+      isRowInReview({ scope: feedback, rowIndex, targetId: view.targetId, ...context }),
   );
   return sortedRows({ view, kept, verdicts, context });
 };
