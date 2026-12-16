@@ -340,6 +340,25 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     expect(resumed).toMatchObject({ status: "on", inFlightAttemptId: null, pausedAt: null });
   });
 
+  it("sweeps a fresh pause while its confirm email is unsent, and not once it is sent", async () => {
+    const org = orgFor("mail");
+    const { agreement: on } = await agreements.recordAgreement(agreement("mail", undefined, org));
+    const ids = { organizationId: org, agreementId: on.id, attemptId: `attempt_mail_${suffix}` };
+    await claim({ org, agreementId: on.id, id: ids.attemptId });
+    expect(await agreements.startAttempt(ids)).toBe("started");
+    const pausedAt = at("2026-12-15T20:00:00Z");
+    const pause = { ...ids, failureCode: "authentication_required", at: pausedAt };
+    expect(await agreements.pauseForConfirmation(pause)).toBe(true);
+    const swept = async () =>
+      (await agreements.findNeedingSweep({ pausedBefore: pausedAt, afterId: null, limit: 10_000 }))
+        .map((row) => row.id)
+        .includes(on.id);
+
+    expect(await swept()).toBe(true);
+    expect(await agreements.confirmMailSent(ids)).toBe(true);
+    expect(await swept()).toBe(false);
+  });
+
   it("claims the monthly limit email once a month, and again once released", async () => {
     const org = orgFor("limit");
     const { agreement: on } = await agreements.recordAgreement(agreement("limit", undefined, org));

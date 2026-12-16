@@ -8379,7 +8379,7 @@ model CreditAutoTopUpAgreement {
   /// The UTC month ("2026-12") the "monthly limit reached" email went out for.
   limitNoticeMonth        String?
   endedAt                 DateTime?
-  /// "turned_off", "declined", "not_confirmed", "disputed", "refunded" or "replaced".
+  /// "turned_off", "declined", "not_confirmed", "not_chargeable", "disputed", "refunded" or "replaced".
   endReason               String?
   endedByUserId           String?
   createdAt               DateTime  @default(now())

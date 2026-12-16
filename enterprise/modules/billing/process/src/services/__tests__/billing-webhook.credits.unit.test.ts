@@ -874,10 +874,12 @@ describe("given the Stripe callback with credits composed", () => {
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
     });
 
-    it("orders consent by Stripe's paid time, so a late older checkout stays off", async () => {
+    it("keeps Stripe's paid time and the wording shown, so a late older checkout stays off", async () => {
       const topUps = world();
       autoTopUpService = topUps.service;
-      const paid = ({ id, at, cents }: { id: string; at: Instant; cents: number }) => {
+      const shown = "Charge my card 50 USD whenever credits fall below 5 USD.";
+      type Paid = { id: string; at: Instant; cents: number; terms?: string };
+      const paid = ({ id, at, cents, terms }: Paid) => {
         const paymentIntentId = `pi_${id}`;
         const card = { paymentMethodId: `pm_${id}`, brand: "visa", last4: "4242" };
         topUps.payments.saveCard({ paymentIntentId, card });
@@ -894,14 +896,18 @@ describe("given the Stripe callback with credits composed", () => {
             termsVersion: AUTO_TOP_UP_TERMS_VERSION,
           },
         });
-        const session = { id, currency: "usd", amount_subtotal: cents, metadata };
+        const shownText = { submit: { message: terms } } as Stripe.Checkout.Session.CustomText;
+        const custom_text = terms ? shownText : undefined;
+        const session = { id, currency: "usd", amount_subtotal: cents, metadata, custom_text };
         return checkoutEvent({
           paidAt: at,
           session: { ...session, payment_intent: paymentIntentId, invoice: `in_${id}` },
         });
       };
 
-      await webhook().handleEvent(paid({ id: "cs_newer", at: STRIPE_PAID_AT, cents: 5000 }));
+      await webhook().handleEvent(
+        paid({ id: "cs_newer", at: STRIPE_PAID_AT, cents: 5000, terms: shown }),
+      );
       const older = STRIPE_PAID_AT.subtract({ minutes: 5 });
       await webhook().handleEvent(paid({ id: "cs_older", at: older, cents: 2500 }));
 
@@ -914,6 +920,7 @@ describe("given the Stripe callback with credits composed", () => {
         { session: "cs_newer", status: "on", agreedAt: STRIPE_PAID_AT.toString() },
         { session: "cs_older", status: "ended", agreedAt: older.toString() },
       ]);
+      expect(topUps.store.autoTopUpAgreements[0]?.termsText).toBe(shown);
     });
 
     it("turns auto top-up on from a paid checkout", async () => {
