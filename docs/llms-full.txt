@@ -89931,6 +89931,22 @@ Hand over the link instead of narrating what the run is doing. Every run answer 
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
 
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read it with `langwatch dataset get <idOrSlug> --format json` and look at the columns and a sample of rows before deciding anything.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
+
 ### Fields and evaluators on a test suite
 
 A test suite reads like a dataset. It declares **fields** (typed columns beyond the situation and the criteria) and every scenario in it carries one value per field. **Evaluators** attach to the suite with **mappings** from each evaluator input to a source: the conversation, the scenario (situation, criteria, a field) or the trace (a tool call's input or output, the retrieved contexts). After a scenario run finishes, the platform runs the evaluators and stores one result per evaluator on the run. A **required** pass/fail evaluator that fails fails the scenario. A score-only evaluator reports beside the verdict and never gates.
@@ -93493,6 +93509,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read it with `langwatch dataset get <idOrSlug> --format json` and look at the columns and a sample of rows before deciding anything.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
@@ -97592,6 +97624,22 @@ langwatch simulation-run get <scenarioRunId> --format json      # messages, verd
 Hand over the link instead of narrating what the run is doing. Every run answer carries `platformUrl`, the page of the plan the run belongs to. Use that value rather than assembling a path by hand.
 
 If you are an in-product assistant, do not paste URLs into prose. Run the command whose result carries the link and let the product render it as a navigable action.
+
+### Scenarios from a trace, a dataset or annotations
+
+The product has buttons that open you with a source attached as context: "Create scenario from trace" (a `trace` chip), "Create scenarios" on a dataset page (a `dataset` chip) and "Create scenario from annotations" (an `annotation` or `trace` chip). Read the source by its id first; never write a scenario from the chip label alone.
+
+**From a trace.** Read it with `langwatch trace get <traceId> --format json`. Write one scenario whose situation replays what the user wanted in that trace, in the user's own terms, and whose criteria say what a good answer does. When the trace went wrong, or an annotation says what was wrong, the criteria check for the correct behaviour, not for the mistake. Then follow the flow above: pick the test suite, create, ask whether to run it.
+
+**From annotations.** Read the annotated traces and the annotation comments. Each distinct problem the reviewers point out becomes one scenario; problems that repeat across traces share a scenario.
+
+**From a dataset.** Read it with `langwatch dataset get <idOrSlug> --format json` and look at the columns and a sample of rows before deciding anything.
+
+- **Classification or input/output rows** (a label, a score, an expected output per input, one turn per row): scenarios are the wrong tool. Say in two or three sentences why an experiment fits better: it runs every row against the same evaluators and gives one comparable score per row, while a scenario simulates a whole conversation and judges it. Offer to create the experiment and wait for the user's yes. On yes, create it with `langwatch experiment create --name "<dataset name>" --format json`, wire the dataset in through `langwatch experiment get-state` / `set-state` (`langwatch experiment --help` for the flags), and open it with `langwatch navigate open <experiment id>`. Do not create scenarios in this case unless the user insists after reading the reason.
+- **Conversation examples** (multi-turn chats, user goals, support tickets, transcripts): propose a set of scenarios that covers the distinct cases in the data. The number follows the data, not a fixed count: group rows that test the same behaviour into one scenario, and give rare but important cases (escalations, refusals, edge inputs) their own. List each proposed scenario with a one-line situation and its criteria. In the same message, name the test suite: an existing one whose name and scenarios fit (`langwatch test-suite list --format json`, `test-suite get <id>`), or, when none fits, a new one named after the dataset. Create the suite and the scenarios once the user confirms the proposal; their confirmation is their agreement to the suite name.
+- **Mixed or unclear rows**: say what you see and ask which of the two the user wants.
+
+The scenario runner has no dataset input: a scenario's situation is written text, so copy what matters from the row into it rather than pointing at the dataset.
 
 ### Fields and evaluators on a test suite
 
