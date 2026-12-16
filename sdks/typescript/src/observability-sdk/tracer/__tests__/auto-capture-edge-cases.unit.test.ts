@@ -156,6 +156,31 @@ describe("withActiveSpan() automatic capture at the edges", () => {
       });
     });
 
+    it("records no output for a result that is an iterator or a stream", async () => {
+      function* numbers() {
+        yield 1;
+      }
+      async function* moreNumbers() {
+        yield 1;
+      }
+      tracer().withActiveSpan("Generator", () => numbers());
+      tracer().withActiveSpan("AsyncGenerator", () => moreNumbers());
+      tracer().withActiveSpan("Stream", () => new ReadableStream());
+      tracer().withActiveSpan("Response", () => new Response("body"));
+
+      for (const name of ["Generator", "AsyncGenerator", "Stream", "Response"]) {
+        expect((await finishedSpan(name)).attributes[ATTR_LANGWATCH_OUTPUT], name).toBeUndefined();
+      }
+    });
+
+    it("still records an array and a string, which are iterable too", async () => {
+      tracer().withActiveSpan("Array", () => [1, 2]);
+      tracer().withActiveSpan("Text", () => "plain");
+
+      expect(outputOf(await finishedSpan("Array"))).toMatchObject({ type: "list" });
+      expect(outputOf(await finishedSpan("Text"))).toEqual({ type: "text", value: "plain" });
+    });
+
     it("runs the callback when one of several arguments cannot even be turned into text", async () => {
       const unprintable = Object.assign(() => undefined, {
         toString: () => {
