@@ -8,7 +8,8 @@ import { userEvent } from "vitest/browser";
 
 const { updateTeam } = vi.hoisted(() => ({ updateTeam: vi.fn() }));
 
-vi.mock("../../../../behavior/organization-api.ts", () => {
+vi.mock("../../../../behavior/organization-api.ts", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
   const team = {
     id: "team-1",
     name: "Local Dev Team",
@@ -30,6 +31,7 @@ vi.mock("../../../../behavior/organization-api.ts", () => {
   const refresh = { invalidate: () => Promise.resolve(), refetch: () => Promise.resolve() };
 
   return {
+    ...actual,
     api: {
       useUtils: () => ({
         organization: { getAll: refresh, getScopeGraph: refresh },

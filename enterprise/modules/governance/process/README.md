@@ -2585,7 +2585,7 @@ type Output = {
 interface Input {
   organizationId: string;
 }
-// Output: personaResolutionSchema, ../contract/src/features/personal/persona-home.ts:56
+// Output: personaResolutionSchema, ../contract/src/features/personal/persona-home.ts:60
 interface Output {
   persona: "personal_only" | "mixed" | "project_only" | "governance_admin";
   destination: string;

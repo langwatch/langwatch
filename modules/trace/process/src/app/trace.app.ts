@@ -544,6 +544,7 @@ import {
   type CollectorSpanIngestInput,
   type CollectorSpanIngestResult,
 } from "../features/ingestion/services/trace-collector-dispatch.service.ts";
+import { TraceIdAdmissionService } from "../features/ingestion/services/trace-id-admission.service.ts";
 import { TraceSharedReadService } from "../features/read/services/trace-shared-read.service.ts";
 import { TraceTranscriptReadService } from "../features/read/services/trace-transcript-read.service.ts";
 import {
@@ -1567,6 +1568,7 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   #processing: TraceProcessingRuntimeAdapter | null = null;
+  readonly #traceIdAdmission = TraceIdAdmissionService.create();
   #removal: TraceRemovalComposition | null = null;
   #milestones: TraceProjectMilestonesService | null = null;
   #traceMonthIds: TraceMonthIdsMigrationService | null = null;
@@ -2090,6 +2092,11 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async recordCapturedSpan(input: RecordCapturedSpanInput): Promise<void> {
     const parsed = recordCapturedSpanInputSchema.parse(input);
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: parsed.span.trace_id,
+      entry: "module_api",
+      projectId: parsed.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -2107,6 +2114,11 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   async recordSpan(input: RecordSpanCommandData): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.span.traceId,
+      entry: "module_api",
+      projectId: input.tenantId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -4354,6 +4366,11 @@ export class TraceModule implements TraceApi, CollectorApp {
     traceId: string;
     metadata: TraceMetadataUpdate;
   }): Promise<void> {
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: input.traceId,
+      entry: "metadata",
+      projectId: input.projectId,
+    });
     const ingest = this.#dependencies.spanIngest;
     if (!ingest) {
       throw new TraceIngestionUnavailableError();
@@ -4790,6 +4807,13 @@ export class TraceModule implements TraceApi, CollectorApp {
       throw new TrackedEventInvalidError("Bad request");
     }
     const body = this.#validTrackedEvent({ rawBody, projectId: input.projectId });
+    this.#traceIdAdmission.assertNamesATrace({
+      traceId: body.trace_id,
+      entry: "tracked_event",
+      projectId: input.projectId,
+      subject: "trace_id",
+      refuse: (message) => new TrackedEventInvalidError(message),
+    });
     const eventId = body.event_id ?? this.generateEventId();
     try {
       await this.recordTrackedEvent({ project: { id: input.projectId }, body, eventId });
