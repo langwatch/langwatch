@@ -16,7 +16,7 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type * as Observability from "@langwatch/observability";
-import { resetIngestDoorRefusalLog } from "@langwatch/otlp";
+import { otlpProtobufRoot, resetIngestDoorRefusalLog } from "@langwatch/otlp";
 import { LocalFeatureApis, type FeatureTransportDescriptor } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { ShareApi } from "@langwatch/share-contract";
@@ -287,11 +287,84 @@ function deployment(
     return new Response(null, { status: 404 });
   };
 
-  return { post, postStream, recordedSpans, markedUsed };
+  /** Raw bytes under their own content type, as a protobuf exporter posts them. */
+  const postBytes = async (path: string, bytes: Uint8Array, contentType: string) => {
+    for (const family of mounted) {
+      return family.request(path, {
+        method: "POST",
+        headers: { "Content-Type": contentType, "X-Auth-Token": TOKEN },
+        body: bytes,
+      });
+    }
+
+    return new Response(null, { status: 404 });
+  };
+
+  return { post, postBytes, postStream, recordedSpans, markedUsed };
 }
 
 const NOW = Date.now();
 const NANOS = "000000";
+
+const GOOD_TRACE_ID = "b2ca0e1d9f4a4d2ab1c0d3e4f5061728";
+
+/** One span per trace id, in the JSON shape an OTLP exporter posts them. */
+function otlpBodyWithTraceIds(traceIds: readonly string[]) {
+  return {
+    resourceSpans: [
+      {
+        resource: { attributes: [] },
+        scopeSpans: [
+          {
+            scope: { name: "langwatch-exporter" },
+            spans: traceIds.map((traceId, index) => ({
+              traceId,
+              spanId: `c1d2e3f4a5b6070${index}`,
+              name: `span ${index}`,
+              kind: 1,
+              startTimeUnixNano: `${NOW - 1000}${NANOS}`,
+              endTimeUnixNano: `${NOW}${NANOS}`,
+            })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** The same body as protobuf, trace ids as raw bytes. */
+function otlpProtobufWithTraceIds(traceIds: readonly Uint8Array[]): Uint8Array {
+  const traceRequestType =
+    otlpProtobufRoot.opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest;
+  return traceRequestType
+    .encode({
+      resourceSpans: [
+        {
+          scopeSpans: [
+            {
+              scope: { name: "langwatch-exporter" },
+              spans: traceIds.map((traceId, index) => ({
+                traceId,
+                spanId: Buffer.from(`d1e2f3a4b5c6070${index}`, "hex"),
+                name: `span ${index}`,
+                kind: 1,
+                startTimeUnixNano: `${NOW - 1000}${NANOS}`,
+                endTimeUnixNano: `${NOW}${NANOS}`,
+                attributes: [],
+                droppedAttributesCount: 0,
+                events: [],
+                droppedEventsCount: 0,
+                links: [],
+                droppedLinksCount: 0,
+                status: { code: 0 },
+              })),
+            },
+          ],
+        },
+      ],
+    })
+    .finish();
+}
 
 /** `count` spans, in the JSON shape an OTLP exporter posts them. */
 function otlpTraceBody(count = 1) {
@@ -697,6 +770,54 @@ describe("given the trace module as a process composes it", () => {
 
       expect(response.status).toBe(200);
       expect(recordedSpans).toHaveLength(1);
+    });
+  });
+  describe("when an OTLP/JSON batch carries spans whose trace id names no trace", () => {
+    /** @scenario "An OTLP/JSON span whose trace id is empty, blank or holds a NUL byte is refused while its neighbours are recorded" */
+    it("answers 200, reports each bad span as rejected and records only the good one", async () => {
+      const { post, recordedSpans } = deployment();
+
+      const response = await post(
+        "/api/otel/v1/traces",
+        otlpBodyWithTraceIds([GOOD_TRACE_ID, "", "   ", "\u0000\u0000", "ab\u0000cd"]),
+      );
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        partialSuccess: { rejectedSpans: number; errorMessage: string };
+      };
+      expect(body.partialSuccess.rejectedSpans).toBe(4);
+      expect(body.partialSuccess.errorMessage).toBe(
+        "span trace id is empty or only whitespace (2 spans); span trace id holds a NUL byte (2 spans)",
+      );
+      expect(recordedSpans.map((recorded) => recorded.span.traceId)).toEqual([GOOD_TRACE_ID]);
+    });
+  });
+
+  describe("when an OTLP/protobuf batch carries spans whose trace id is empty or all zeros", () => {
+    /** @scenario "An OTLP/protobuf span whose trace id is empty or all zeros is refused while its neighbours are recorded" */
+    it("answers 200, reports both bad spans as rejected and records only the good one", async () => {
+      const { postBytes, recordedSpans } = deployment();
+
+      const response = await postBytes(
+        "/api/otel/v1/traces",
+        otlpProtobufWithTraceIds([
+          Buffer.from(GOOD_TRACE_ID, "hex"),
+          new Uint8Array(0),
+          new Uint8Array(16),
+        ]),
+        "application/x-protobuf",
+      );
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        partialSuccess: { rejectedSpans: number; errorMessage: string };
+      };
+      expect(body.partialSuccess.rejectedSpans).toBe(2);
+      expect(body.partialSuccess.errorMessage).toBe(
+        "span trace id is empty or only whitespace; span trace id is all zeros, which OpenTelemetry defines as invalid",
+      );
+      expect(recordedSpans.map((recorded) => recorded.span.traceId)).toEqual([GOOD_TRACE_ID]);
     });
   });
 });
