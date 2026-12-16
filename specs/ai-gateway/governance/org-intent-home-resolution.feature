@@ -25,11 +25,22 @@ Feature: Organization primary intent decides the "/" landing
   Rule: when the organization has an intent, it decides the landing — pin and stickiness are not consulted
 
     @unit
-    Scenario: Agent-governance organization lands on the personal usage page
+    Scenario: Agent-governance organization lands a Developer seat on the personal usage page
       Given the user's organization has the agent-governance intent
+      And the user holds the Developer seat
       When the home resolver runs
       Then the destination is the personal usage page
       And persona inference did not run
+
+    # The personal usage page (Coding agents) is the home of the paid Developer seat only.
+    @unit
+    Scenario: Agent-governance organization lands its other members on governance or their project
+      Given the user's organization has the agent-governance intent
+      And the user holds no Developer seat
+      When the home resolver runs for an organization administrator
+      Then the destination is "/governance"
+      When the home resolver runs for a member of at least one project
+      Then the destination is a project home
 
     @unit
     Scenario: LLMOps organization lands on the project home
@@ -68,6 +79,8 @@ Feature: Organization primary intent decides the "/" landing
   # No intent — the legacy path, bit-identical
   # ============================================================================
 
+  # The personal-only and mixed personas land on the personal usage page only with the
+  # Developer seat (persona-home-resolver.feature).
   Rule: organizations without an intent keep today's resolver behavior exactly
 
     @unit
@@ -101,6 +114,7 @@ Feature: Organization primary intent decides the "/" landing
     @unit
     Scenario: Each organization routes by its own intent
       Given the user belongs to an agent-governance organization and an LLMOps organization
+      And the user holds the Developer seat in the agent-governance organization
       When the user lands on "/" with the agent-governance organization selected
       Then the destination is the personal usage page
       When the user lands on "/" with the LLMOps organization selected
