@@ -114,6 +114,7 @@ export const expectedUiRouteTranscript: readonly string[] = [
   "route /onboarding/product -> pages/onboarding/product/index",
   "route /onboarding/welcome -> pages/onboarding/welcome",
   "route /cli/auth -> pages/cli/auth",
+  "route /waiting-for-access -> pages/waiting-for-access",
   "route /authorize -> pages/authorize",
   "route /mcp/authorize -> pages/mcp/authorize",
   "route /connect/docs -> pages/connect/docs",

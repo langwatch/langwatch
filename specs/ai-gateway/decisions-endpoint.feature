@@ -167,11 +167,23 @@ Feature: Gateway Decisions endpoint, OpenAI Decisions API through a virtual key
       Then the door waits two seconds for it, then answers the call unrouted
 
     @unit
+    Scenario: A decisions call on a LangWatch model carrying an Idempotency-Key is refused before it runs
+      When the client POSTs /v1/decisions on a LangWatch model with the header "Idempotency-Key"
+      Then the response is 400 with code "operation_unsupported"
+      And the message names Idempotency-Key
+      And LangWatch is not called and nothing is charged
+
+    @unit
     Scenario: A virtual key cannot call a LangWatch model on the Decisions route
       Given a virtual key that is not a LangWatch API key
       When the client POSTs /v1/decisions with model "langwatch/instant-preview"
       Then the call is refused with code "model_not_allowed"
       And neither LangWatch nor OpenAI is called
+
+    @unit
+    Scenario: A decisions call's spend row names the public model the client called
+      When a decisions call on Instant, on its old id "langwatch/instant-evals", or on Evals is answered
+      Then the judge is asked to record its spend under "langwatch/instant-preview", "langwatch/instant-preview" or "langwatch/evals-preview"
 
     @unit
     Scenario: A LangWatch model that answers no Decisions questions is refused

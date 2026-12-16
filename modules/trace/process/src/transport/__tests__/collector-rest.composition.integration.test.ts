@@ -369,4 +369,55 @@ describe("given the trace module as a process composes it", () => {
       expect(recordedSpans).toHaveLength(1);
     });
   });
+  describe("when the trace id names no trace", () => {
+    /** @scenario "A collector request whose trace id is blank or holds a NUL byte is refused" */
+    it.each([["   "], ["trace\u0000abc"], ["\u0000"]])(
+      "refuses trace id %j with 400 naming why, and records nothing",
+      async (traceId) => {
+        const { post, recordedSpans } = deployment();
+
+        const response = await post(
+          "/api/collector",
+          sdkBody({
+            trace_id: traceId,
+            spans: [{ ...sdkBody().spans[0], trace_id: traceId }],
+          }),
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+          message: expect.stringMatching(/^Trace ID /),
+        });
+        expect(recordedSpans).toHaveLength(0);
+      },
+    );
+  });
+
+  describe("when the body names no trace id and one span's own trace id is empty", () => {
+    /** @scenario "A collector request with one span whose own trace id is empty is refused" */
+    it("refuses the request with 400 and records neither span", async () => {
+      const { post, recordedSpans } = deployment();
+      const [first] = sdkBody().spans;
+
+      const response = await post("/api/collector", {
+        spans: [first, { ...first, span_id: "span-2", trace_id: "" }],
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ message: "Trace ID is empty or only whitespace" });
+      expect(recordedSpans).toHaveLength(0);
+    });
+  });
+
+  describe("when the body names no trace id and the first span's trace id is a number", () => {
+    it("answers the span's schema refusal with 400, as before the trace id rule", async () => {
+      const { post, recordedSpans } = deployment();
+      const [first] = sdkBody().spans;
+
+      const response = await post("/api/collector", { spans: [{ ...first, trace_id: 123 }] });
+
+      expect(response.status).toBe(400);
+      expect(recordedSpans).toHaveLength(0);
+    });
+  });
 });
