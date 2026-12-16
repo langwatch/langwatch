@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * metric_points read as the service sends it under the shipped 1 GB cap, for tenants whose history
- * grows behind the same week: a read's memory and rows follow the window, not the history.
+ * metric_points read as the service sends it under the shipped 1 GB cap: a week behind one and
+ * eight weeks of points, a read with no time bound, and a week retried and replayed before a merge.
  * @see modules/analytics/specs/lwql-metric-points-memory.feature
  */
 import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
@@ -50,12 +50,15 @@ const tenantOf = ({ name, weeks }: { name: string; weeks: number }): Tenant => {
   return { name, weeks, tenantId, keyHash };
 };
 
-/** The same last week of points, behind none, three and seven older weeks. */
-const GROWTH = [1, 4, 8].map((weeks) => tenantOf({ name: `${weeks}w`, weeks }));
-const [SHORTEST, , LONGEST] = GROWTH as [Tenant, Tenant, Tenant];
-/** One week, its points written again as a retry and as a replay. */
+/** One week of points written once, the clean answer a retried week must equal. */
+const WRITTEN_ONCE = tenantOf({ name: "1w", weeks: 1 });
+/** Eight weeks, about four million points: past what a whole-history IN holds under 1 GB. */
+const LONGEST = tenantOf({ name: "8w", weeks: 8 });
+/** The same last week of points, behind none and seven older weeks. */
+const GROWTH = [WRITTEN_ONCE, LONGEST];
+/** One week, some points accepted again later (values shifted) and some replayed. */
 const RETRIED = tenantOf({ name: "retried", weeks: 1 });
-const TENANTS = [...GROWTH, RETRIED];
+const TENANTS = [WRITTEN_ONCE, LONGEST, RETRIED];
 
 const at = (time: number) => new Date(time).toISOString().slice(0, 23).replace("T", " ");
 
@@ -161,7 +164,7 @@ const PARAMETERS = {
 
 type Measured = Run & { rows: Record<string, unknown>[] };
 
-describe("given tenants whose metric history grows behind the same week", () => {
+describe("given tenants exporting fifty metric series a point a minute", () => {
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   const runs = new Map<string, Promise<Measured>>();
@@ -282,7 +285,7 @@ describe("given tenants whose metric history grows behind the same week", () => 
 
     /** @scenario "A dashboard's week of metric points is read within the memory cap however long the history" */
     it("peaks less than twice as high behind eight times the history", async () => {
-      const shortest = await measured({ tenant: SHORTEST, query: "usage" });
+      const shortest = await measured({ tenant: WRITTEN_ONCE, query: "usage" });
       const longest = await measured({ tenant: LONGEST, query: "usage" });
       const context = `peaks ${mib(shortest.peakBytes)} / ${mib(longest.peakBytes)} MiB, code ${longest.exceptionCode}`;
 
@@ -316,7 +319,7 @@ describe("given tenants whose metric history grows behind the same week", () => 
     it.each<Query>(["usage", "histograms"])(
       "answers its week of %s as if each point were written once",
       async (query) => {
-        const once = await measured({ tenant: SHORTEST, query });
+        const once = await measured({ tenant: WRITTEN_ONCE, query });
         const retried = await measured({ tenant: RETRIED, query });
 
         expect(once.exceptionCode).toBe(0);

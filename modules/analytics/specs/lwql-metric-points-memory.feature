@@ -1,13 +1,20 @@
-Feature: A metric_points read costs what its window holds, not the tenant's history
+Feature: A metric_points read keeps each point once without grouping the tenant's history
   `metric_points` kept one row per point with an in-tuple dedup whose subquery grouped every point
-  the tenant ever wrote, on every read, whatever window the read asked for. A dashboard's week of
-  metric points then peaked with the history and was refused at the 1 GB cap from about four
-  million points. The view now reads its source with FINAL, which collapses on the same key and
-  version (ADR-082, amendment 2026-12-15), so a read costs the window it reads.
+  the tenant ever wrote. A bounded read now goes to the floored twin (analytics ADR-005), which
+  groups only its window; a read with no time bound still grouped the whole history and was refused
+  at the 1 GB cap from about four million points, and a point replayed with the same version
+  counted twice until a merge. The view now reads its source with FINAL, which collapses on the
+  same key and version, and its twin floors before the merge (ADR-082, amendment 2026-12-15).
 
   Background:
     Given tenants exporting fifty OpenTelemetry metric series a point a minute: sums, a gauge and a histogram
-    And each holding the same last week behind none, three or seven older weeks
+    And one holding one week of points and one holding eight
+
+  @unit
+  Scenario: metric_points reads FINAL, and its floored twin floors before the merge
+    When the metric_points view and its floored twin are provisioned
+    Then the view reads metric_data_points with FINAL and no IN subquery
+    And the twin filters TimeUnixMs on its bound in PREWHERE, before FINAL merges the versions
 
   @integration
   Scenario: A dashboard's week of metric points is read within the memory cap however long the history
@@ -24,6 +31,7 @@ Feature: A metric_points read costs what its window holds, not the tenant's hist
 
   @integration
   Scenario: A retried or replayed metric point is counted once
-    Given a tenant whose week holds every seventh point retried a minute later with other values, and every eleventh replayed unchanged, before any merge
+    Given a tenant whose week holds every seventh point accepted again a minute later at a lower version, its values shifted so a wrong survivor would show
+    And every eleventh point replayed unchanged at the same version, both before any merge
     When its dashboard reads its week of usage and of histograms from metric_points
     Then both answers equal those of a tenant whose week holds each point once
