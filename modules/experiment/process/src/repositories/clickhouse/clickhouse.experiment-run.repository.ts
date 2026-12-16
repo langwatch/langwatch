@@ -432,6 +432,7 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
               format: "JSONEachRow",
               idBound: { fallback: "unbounded" },
             }),
+            // Paged by run, not by row: an unmerged duplicate row never takes a page slot.
             client.query({
               query: `
               SELECT *
@@ -440,16 +441,25 @@ export class ClickHouseExperimentRunRepository extends ExperimentRunRepository {
                 AND t.ExperimentId = {experimentId:String}
                 {{idBound:experiment_runs.ExperimentId:experimentId:t}}
                 AND (t.TenantId, t.RunId, t.ExperimentId, t.UpdatedAt) IN (
-                  SELECT TenantId, RunId, ExperimentId, max(UpdatedAt)
-                  FROM experiment_runs
-                  WHERE TenantId = {tenantId:String}
-                    AND ExperimentId = {experimentId:String}
-                    {{idBound:experiment_runs.ExperimentId:experimentId}}
-                  GROUP BY TenantId, RunId, ExperimentId
+                  SELECT TenantId, RunId, ExperimentId, latest
+                  FROM (
+                    SELECT
+                      TenantId,
+                      RunId,
+                      ExperimentId,
+                      max(UpdatedAt) AS latest,
+                      argMax(CreatedAt, UpdatedAt) AS created
+                    FROM experiment_runs
+                    WHERE TenantId = {tenantId:String}
+                      AND ExperimentId = {experimentId:String}
+                      {{idBound:experiment_runs.ExperimentId:experimentId}}
+                    GROUP BY TenantId, RunId, ExperimentId
+                    ORDER BY created DESC, RunId DESC
+                    LIMIT {pageSize:UInt32}
+                    OFFSET {offset:UInt32}
+                  )
                 )
               ORDER BY t.CreatedAt DESC, t.RunId DESC
-              LIMIT {pageSize:UInt32}
-              OFFSET {offset:UInt32}
             `,
               query_params: {
                 tenantId: input.projectId,

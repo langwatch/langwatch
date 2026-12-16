@@ -69,6 +69,12 @@ Feature: Composing durable experiment-run processing
     When ClickHouse has not merged the two rows yet
     Then the run list returns the run once
 
+  @integration
+  Scenario: A run with an unmerged duplicate row takes one slot on the paged run list
+    Given three runs of one experiment, one of them with its summary row written twice
+    When ClickHouse has not merged the two rows and the run list is read one run per page
+    Then each page holds one run, no run shows on two pages, and the total counts three runs
+
   @unit
   Scenario: Both graphs cache the run-state fold under one keyspace
     Given durable experiment-run processing composed by a background worker
