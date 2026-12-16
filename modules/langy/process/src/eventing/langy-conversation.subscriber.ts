@@ -193,18 +193,10 @@ export function createAgentTurnLivenessSubscriber(
       const stalledMs =
         turn.lastActivityAtMs === null ? MAX_STALL_MS + 1 : now - turn.lastActivityAtMs;
       const [handoff] = await findMatchingHandoff({ deps, turn });
-      // A checkpoint is revived past the stall window, since a pod restart can
-      // take longer; before its handoff lapses it moves to the conversation.
       if (handoff?.resumeToken) {
-        const parkedForMs = now - (handoff.resumeParkedAt ?? now);
-        if (parkedForMs > PARKED_REVIVE_WINDOW_MS) {
-          // A revived turn keeps its checkpoint in the handoff; a worker holding it took it.
-          const { projectId, conversationId, turnId } = turn;
-          const state = await deps.turnHolder.turnState({ projectId, conversationId, turnId });
-          if (state === "held") throw stillHeld(turn);
-          await keepCheckpointForNextMessage({ deps, turn, token: handoff.resumeToken });
-          return;
-        }
+        const parkedAt = handoff.resumeParkedAt ?? now;
+        const token = handoff.resumeToken;
+        if (await settleLapsingCheckpoint({ deps, turn, token, parkedAt, now })) return;
       } else if (stalledMs > MAX_STALL_MS) {
         await settleStalledTurn({ deps, turn, stalledMs });
         return;
@@ -341,6 +333,32 @@ async function failStalledTurn({
   );
   await deps.buffer.markError({ conversationId, turnId, error }).catch(() => undefined);
   await deps.failTurn.failTurn({ projectId, conversationId, turnId, error });
+}
+
+/**
+ * A checkpoint is revived past the stall window, since a pod restart can take longer; once its
+ * revival window passes it moves to the conversation. A revived turn keeps its checkpoint in the
+ * handoff, so a worker still holding the turn took it and the check re-arms. True when settled.
+ */
+async function settleLapsingCheckpoint({
+  deps,
+  turn,
+  token,
+  parkedAt,
+  now,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  token: string;
+  parkedAt: number;
+  now: number;
+}): Promise<boolean> {
+  if (now - parkedAt <= PARKED_REVIVE_WINDOW_MS) return false;
+  const { projectId, conversationId, turnId } = turn;
+  const state = await deps.turnHolder.turnState({ projectId, conversationId, turnId });
+  if (state === "held") throw stillHeld(turn);
+  await keepCheckpointForNextMessage({ deps, turn, token });
+  return true;
 }
 
 /** No worker took the checkpoint in time: it waits on the conversation for the next message. */
