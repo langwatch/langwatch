@@ -593,6 +593,13 @@ Feature: Workflow service boundary
     And no agent is asked
 
   @unit
+  Scenario: The standalone-workflow answer reads the agent links once per project
+    Given a project with many live workflows that agents run
+    When the menu asks whether the project has a standalone workflow
+    Then Agent is asked once for every workflow its live agents run in that project
+    And the answer is no
+
+  @unit
   Scenario: The standalone-workflow answer goes stale on every write that can change it
     Given the menu has read whether the project has a standalone workflow
     When a workflow in that project is created, copied in, archived, restored, or flagged as an evaluator or not, or an agent in that project changes or is archived

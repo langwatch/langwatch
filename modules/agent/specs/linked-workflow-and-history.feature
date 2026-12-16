@@ -86,6 +86,14 @@ Feature: Agent coordinates linked workflows and history through their owners
     And the Agent repository refuses a mismatched association
     And Workflow imports no Agent repository or generated Agent delegate
 
+  @unit @agents
+  Scenario: Workflow reads every workflow a project's agents run in one call
+    Given live agents in a project run workflows, some sharing one graph
+    And an archived agent and an agent in another project run other workflows
+    When Workflow asks AgentApi for the project's linked workflow ids
+    Then it gets each workflow a live agent in that project runs, once
+    And the archived agent's and the other project's workflows are left out
+
   @unit @architecture @composition
   Scenario: Missing peer implementations fail boot
     Given Agent declares WorkflowApi and AuditLogApi as dependencies

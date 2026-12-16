@@ -265,4 +265,44 @@ describe.skipIf(!databaseUrl)("Prisma Agent registration", () => {
       updated,
     );
   });
+
+  /** @scenario "Workflow reads every workflow a project's agents run in one call" */
+  it("lists each workflow a live agent in the project runs, once", async () => {
+    const shared = `${namespace}-linked-shared`;
+    const lone = `${namespace}-linked-lone`;
+    const archived = `${namespace}-linked-archived`;
+    const foreign = `${namespace}-linked-foreign`;
+    for (const [id, owner] of [
+      [shared, projectId],
+      [lone, projectId],
+      [archived, projectId],
+      [foreign, otherProjectId],
+    ] as const) {
+      await connection.client.workflow.create({
+        data: { id, projectId: owner, name: id, icon: "x", description: "test" },
+      });
+    }
+    const row = (id: string, workflowId: string, owner = projectId) => ({
+      id: `${namespace}-${id}`,
+      projectId: owner,
+      workflowId,
+      name: id,
+      type: "workflow",
+      config: {},
+    });
+    await connection.client.agent.createMany({
+      data: [
+        row("linked-1", shared),
+        row("linked-2", shared),
+        row("linked-3", lone),
+        { ...row("linked-archived", archived), archivedAt: new Date() },
+        row("linked-foreign", foreign, otherProjectId),
+      ],
+    });
+
+    const ids = await repository.findLinkedWorkflowIds({ projectId });
+    expect(ids.filter((id) => id.startsWith(`${namespace}-linked-`)).toSorted()).toEqual(
+      [lone, shared].toSorted(),
+    );
+  });
 });

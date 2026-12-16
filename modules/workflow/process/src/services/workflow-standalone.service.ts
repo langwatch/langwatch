@@ -4,7 +4,7 @@ import type { WorkflowService } from "./workflow.service.ts";
 
 type WorkflowStandaloneServiceOptions = {
   workflows: Pick<WorkflowService, "list">;
-  agents: Pick<AgentApi, "listWorkflowConfigs">;
+  agents: Pick<AgentApi, "listLinkedWorkflowIds">;
 };
 
 /**
@@ -20,15 +20,11 @@ export class WorkflowStandaloneService {
   private constructor(private readonly options: WorkflowStandaloneServiceOptions) {}
 
   async hasStandalone({ projectId }: { projectId: string }): Promise<boolean> {
-    const workflows = await this.options.workflows.list({ projectId });
-    for (const workflow of workflows) {
-      if (workflow.isEvaluator) continue;
-      const agents = await this.options.agents.listWorkflowConfigs({
-        projectId,
-        workflowId: workflow.id,
-      });
-      if (agents.length === 0) return true;
-    }
-    return false;
+    const candidates = (await this.options.workflows.list({ projectId })).filter(
+      (workflow) => !workflow.isEvaluator,
+    );
+    if (candidates.length === 0) return false;
+    const agentRun = new Set(await this.options.agents.listLinkedWorkflowIds({ projectId }));
+    return candidates.some((workflow) => !agentRun.has(workflow.id));
   }
 }

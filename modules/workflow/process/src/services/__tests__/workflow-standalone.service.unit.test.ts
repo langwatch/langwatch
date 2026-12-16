@@ -42,13 +42,11 @@ function serviceOver({
   const service = WorkflowStandaloneService.create({
     workflows: { list: async () => workflows } satisfies Pick<WorkflowService, "list">,
     agents: {
-      listWorkflowConfigs: async ({ workflowId }) => {
-        asked.push(workflowId);
-        return agentWorkflowIds.includes(workflowId)
-          ? [{ id: `agent_${workflowId}`, config: {} }]
-          : [];
+      listLinkedWorkflowIds: async ({ projectId }) => {
+        asked.push(projectId);
+        return agentWorkflowIds;
       },
-    } satisfies Pick<AgentApi, "listWorkflowConfigs">,
+    } satisfies Pick<AgentApi, "listLinkedWorkflowIds">,
   });
   return { service, asked };
 }
@@ -72,14 +70,27 @@ describe("whether a project holds a standalone workflow", () => {
 
   describe("when every live workflow backs an agent or an evaluator", () => {
     /** @scenario "A project whose workflows all back agents or evaluators has no standalone workflow" */
-    it("answers no, never asking agent about an evaluator's graph", async () => {
-      const { service, asked } = serviceOver({
+    it("answers no", async () => {
+      const { service } = serviceOver({
         workflows: [workflow({ id: "agent_graph" }), workflow({ id: "judge", isEvaluator: true })],
         agentWorkflowIds: ["agent_graph"],
       });
 
       expect(await service.hasStandalone({ projectId: "project_1" })).toBe(false);
-      expect(asked).toEqual(["agent_graph"]);
+    });
+  });
+
+  describe("when many live workflows back agents", () => {
+    /** @scenario "The standalone-workflow answer reads the agent links once per project" */
+    it("asks agent once for the whole project", async () => {
+      const ids = Array.from({ length: 50 }, (_, index) => `agent_graph_${index}`);
+      const { service, asked } = serviceOver({
+        workflows: ids.map((id) => workflow({ id })),
+        agentWorkflowIds: ids,
+      });
+
+      expect(await service.hasStandalone({ projectId: "project_1" })).toBe(false);
+      expect(asked).toEqual(["project_1"]);
     });
   });
 

@@ -59,6 +59,10 @@ export class AgentService {
     return this.#repository.findWorkflowConfigs(input);
   }
 
+  listLinkedWorkflowIds(input: AgentProjectInput): Promise<string[]> {
+    return this.#repository.findLinkedWorkflowIds(input);
+  }
+
   updateWorkflowConfig(input: UpdateAgentWorkflowConfigInput): Promise<void> {
     return this.#repository.updateWorkflowConfig(input);
   }
