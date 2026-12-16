@@ -71618,7 +71618,7 @@ A worker with no activity for longer than `LANGY_WORKER_IDLE_MS` (default 600000
 
 One turn may run for up to `LANGY_MAX_TURN_MS` (default 4 hours), so a long evaluation run fits several times. A turn that sends only heartbeats for `LANGY_TURN_IDLE_MS` (default 20 minutes) with no tool call open is stopped. An open tool call pauses that idle check, but the turn limit still applies. A turn stopped by either limit ends with a timeout error.
 
-`LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, so with the 4 hour default a worker is replaced between turns after 2 hours.
+`LANGY_MAX_TURN_MS` may be at most 4 hours. The agent retires workers early enough that a full turn still ends inside the 6 hour session key, counting the time before the worker is ready, so with the defaults a worker is replaced between turns after about 1 hour 55 minutes.
 
 ### Per-session LangWatch API key
 

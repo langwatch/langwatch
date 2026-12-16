@@ -51,8 +51,9 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.WorkerIdle() != 10*time.Minute {
 		t.Errorf("WorkerIdle default = %s, want 10m", cfg.WorkerIdle())
 	}
-	if cfg.WorkerMaxAge() != 2*time.Hour {
-		t.Errorf("WorkerMaxAge default = %s, want 2h (6h key minus the 4h turn)", cfg.WorkerMaxAge())
+	wantAge := 2*time.Hour - 5*time.Minute - 15*time.Second
+	if cfg.WorkerMaxAge() != wantAge {
+		t.Errorf("WorkerMaxAge default = %s, want %s (6h key minus the time before readiness and the 4h turn)", cfg.WorkerMaxAge(), wantAge)
 	}
 	if cfg.ReaperInterval() != 30*time.Second {
 		t.Errorf("ReaperInterval default = %s, want 30s", cfg.ReaperInterval())
@@ -60,7 +61,7 @@ func TestLoadConfig_DefaultsWhenOnlySecretSet(t *testing.T) {
 	if cfg.MaxTurn() != 4*time.Hour {
 		t.Errorf("MaxTurn default = %s, want 4h", cfg.MaxTurn())
 	}
-	if cfg.MaxTurn()+cfg.WorkerMaxAge() > 6*time.Hour {
+	if 5*time.Minute+cfg.ReadinessTimeout()+cfg.WorkerMaxAge()+cfg.MaxTurn() > 6*time.Hour {
 		t.Errorf("a %s turn on a %s old worker outlives the 6h session key", cfg.MaxTurn(), cfg.WorkerMaxAge())
 	}
 	if cfg.TurnIdle() != 20*time.Minute {
@@ -348,12 +349,26 @@ func TestLoadConfig_RefusesATurnLimitAboveTheAdmissionWindow(t *testing.T) {
 func TestConfig_WorkerMaxAgeKeepsAConfiguredAgeThatFits(t *testing.T) {
 	clearLangyEnv(t)
 	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
-	t.Setenv("LANGY_MAX_TURN_MS", "3600000")
+	t.Setenv("LANGY_MAX_TURN_MS", "1800000")
 	cfg, err := LoadConfig(context.Background())
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
 	}
 	if cfg.WorkerMaxAge() != 5*time.Hour {
 		t.Errorf("WorkerMaxAge = %s, want the configured 5h", cfg.WorkerMaxAge())
+	}
+}
+
+func TestConfig_WorkerMaxAgeReservesASlowReadiness(t *testing.T) {
+	clearLangyEnv(t)
+	t.Setenv("LANGY_INTERNAL_SECRET", "secret")
+	t.Setenv("LANGY_READINESS_TIMEOUT_MS", "600000")
+	cfg, err := LoadConfig(context.Background())
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	keyUsedBy := 5*time.Minute + cfg.ReadinessTimeout() + cfg.WorkerMaxAge() + cfg.MaxTurn()
+	if keyUsedBy > 6*time.Hour {
+		t.Errorf("a full turn on the oldest reused worker ends %s after the mint, past the 6h key", keyUsedBy)
 	}
 }

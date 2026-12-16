@@ -321,15 +321,20 @@ func (c Config) WorkerIdle() time.Duration {
 }
 
 // sessionKeyLifetime mirrors the Langy session key lifetime the control plane
-// mints for each worker.
-const sessionKeyLifetime = 6 * time.Hour
+// mints for each worker; mintToSpawnSlack covers the dispatch between the
+// mint and the spawn, before the readiness wait starts.
+const (
+	sessionKeyLifetime = 6 * time.Hour
+	mintToSpawnSlack   = 5 * time.Minute
+)
 
 // WorkerMaxAge is the age after which a worker is retired between turns,
 // shortened so a full-length turn started just before it still ends inside
-// the worker's session key.
+// the worker's session key, counting the key's time spent before readiness.
 func (c Config) WorkerMaxAge() time.Duration {
 	configured := time.Duration(c.WorkerMaxAgeMS) * time.Millisecond
-	return min(configured, sessionKeyLifetime-c.MaxTurn())
+	beforeReady := mintToSpawnSlack + c.ReadinessTimeout()
+	return min(configured, sessionKeyLifetime-beforeReady-c.MaxTurn())
 }
 
 // MaxTurn bounds one turn end to end.
