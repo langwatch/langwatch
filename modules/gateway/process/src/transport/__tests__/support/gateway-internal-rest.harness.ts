@@ -84,6 +84,8 @@ export function mountGatewayInternalRest(
     audit?: RestAuditSink;
     modelsDoor?: LangwatchModelsDoorService;
     sealing?: { publicKey: string; strict?: boolean };
+    /** The door's account checks; every caller passes them when absent. */
+    authorization?: ReturnType<typeof restTestAuthorization>;
   } = {},
 ) {
   const secret = options.secret ?? GATEWAY_INTERNAL_TEST_SECRET;
@@ -116,7 +118,7 @@ export function mountGatewayInternalRest(
     "GatewayInternalDoorApi",
   );
   const runtime = createRestRuntime({
-    authorization: restTestAuthorization(),
+    authorization: options.authorization ?? restTestAuthorization(),
     identity: GatewayInternalIdentityService.create({
       secret,
       nonces: MemoryGatewayInternalNonceRepository.create(),

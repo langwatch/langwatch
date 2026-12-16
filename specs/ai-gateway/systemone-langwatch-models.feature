@@ -5,8 +5,8 @@ Feature: The gateway's System One endpoint answers questions about a text with L
   And so each call is charged as an Instant Evals judgement is today
 
   # The call goes to the metered judge (InstantEvalJudgeApi.judge), never classify.
-  # Idempotency-Key is not honoured yet: replays need a stored answer (follow-up), so
-  # every call runs and is charged once. x-langwatch-route is set by the door from the model: "decision" for Instant,
+  # Idempotency-Key is refused (400 operation_unsupported) until replays have a stored
+  # answer (follow-up), so no caller believes a retry is safe. x-langwatch-route is set by the door from the model: "decision" for Instant,
   # the judge router's route for Evals. New gateway error code: operation_unsupported.
   # Instant answers on the classifier; Evals goes through the judge router.
 
@@ -26,6 +26,21 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     When the client POSTs /v1/systemone with model "langwatch/evals-preview", a text and a score question
     Then the judge router answers the question
     And the response holds the score and its usage cost
+
+  @unit
+  Scenario: With routed Instant on, a yes or no System One call on Instant sends the search route
+    Given the routed Instant flag is on for the key's project within its organization
+    And the judge says the call routes: every question yes or no, at most 20, a table that reaches an LLM
+    When a System One call on Instant asks only yes or no questions
+    Then the metered judge is asked once with the "search" route
+    And the response has the same fields, model id and route header as an unrouted one
+    And a score or category question, a mix, or the flag off, is asked with no route
+
+  @unit
+  Scenario: A System One call on Instant that the judge could not finish is charged what it names
+    Given the routed Instant flag is on and the judge charged a routed call that gave no answer
+    When the call is answered
+    Then it is refused with 422 and usage names the charge, as for an unrouted call
 
   @unit
   Scenario: The old Instant id is answered as Instant
@@ -121,7 +136,38 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     And nothing is charged
 
   @unit
-  Scenario: Every System One call runs and is charged once, whatever its Idempotency-Key
-    When the client POSTs the same System One call twice with the same Idempotency-Key
+  Scenario: A System One call carrying an Idempotency-Key is refused before it runs
+    When the client POSTs /v1/systemone with a LangWatch key and the header "Idempotency-Key"
+    Then the response is 400 with code "operation_unsupported"
+    And the message names Idempotency-Key and says replay is not supported yet
+    And LangWatch is not called and nothing is charged
+
+  @unit
+  Scenario: The same System One call sent twice without an Idempotency-Key runs and is charged twice
+    When the client POSTs the same System One call twice without an Idempotency-Key
     Then the model answers both calls
     And two priced facts are recorded
+
+  @unit
+  Scenario: A virtual key's System One call on a provider model keeps working with an Idempotency-Key
+    Given a virtual key with a TypeSafe provider
+    When the client POSTs /v1/systemone with model "typesafe/jev-1.14.0" and the header "Idempotency-Key"
+    Then the TypeSafe provider answers the call
+
+  # Regression for #10598: the control plane's door judged the gateway's own call, which names no
+  # person, and refused it whenever mail was configured. ADR-220 decision 11.
+  @integration
+  Scenario: With mail configured, a LangWatch models call is served when the project's organization holds a confirmed member
+    Given the installation sends email
+    And the organization holding the key's project has a member with a confirmed address
+    When the client POSTs /v1/systemone
+    Then the call is answered
+    And the door asked about the organization of the project the gateway signed, not about the gateway
+
+  @integration
+  Scenario: With mail configured, a LangWatch models call is refused when the project's organization holds no confirmed member
+    Given the installation sends email
+    And the organization holding the key's project has no member with a confirmed address
+    When the client POSTs /v1/systemone
+    Then the call is refused with code "email_confirmation_required"
+    And nothing is charged

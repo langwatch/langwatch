@@ -7,6 +7,7 @@ from typing import Any, TypeVar, cast
 from attrs import define as _attrs_define
 from dateutil.parser import isoparse
 
+from ..models.update_organization_response_200_directory_seat import UpdateOrganizationResponse200DirectorySeat
 from ..models.update_organization_response_200_primary_intent_type_0 import (
     UpdateOrganizationResponse200PrimaryIntentType0,
 )
@@ -25,6 +26,7 @@ class UpdateOrganizationResponse200:
         presence_enabled (bool):
         trace_sharing_enabled (bool):
         primary_intent (None | UpdateOrganizationResponse200PrimaryIntentType0):
+        directory_seat (UpdateOrganizationResponse200DirectorySeat):
         s_3_endpoint (None | str):
         s_3_access_key_id (None | str):
         s_3_bucket (None | str):
@@ -39,6 +41,7 @@ class UpdateOrganizationResponse200:
     presence_enabled: bool
     trace_sharing_enabled: bool
     primary_intent: None | UpdateOrganizationResponse200PrimaryIntentType0
+    directory_seat: UpdateOrganizationResponse200DirectorySeat
     s_3_endpoint: None | str
     s_3_access_key_id: None | str
     s_3_bucket: None | str
@@ -65,6 +68,8 @@ class UpdateOrganizationResponse200:
         else:
             primary_intent = self.primary_intent
 
+        directory_seat = self.directory_seat.value
+
         s_3_endpoint: None | str
         s_3_endpoint = self.s_3_endpoint
 
@@ -89,6 +94,7 @@ class UpdateOrganizationResponse200:
                 "presenceEnabled": presence_enabled,
                 "traceSharingEnabled": trace_sharing_enabled,
                 "primaryIntent": primary_intent,
+                "directorySeat": directory_seat,
                 "s3Endpoint": s_3_endpoint,
                 "s3AccessKeyId": s_3_access_key_id,
                 "s3Bucket": s_3_bucket,
@@ -134,6 +140,8 @@ class UpdateOrganizationResponse200:
 
         primary_intent = _parse_primary_intent(d.pop("primaryIntent"))
 
+        directory_seat = UpdateOrganizationResponse200DirectorySeat(d.pop("directorySeat"))
+
         def _parse_s_3_endpoint(data: object) -> None | str:
             if data is None:
                 return data
@@ -167,6 +175,7 @@ class UpdateOrganizationResponse200:
             presence_enabled=presence_enabled,
             trace_sharing_enabled=trace_sharing_enabled,
             primary_intent=primary_intent,
+            directory_seat=directory_seat,
             s_3_endpoint=s_3_endpoint,
             s_3_access_key_id=s_3_access_key_id,
             s_3_bucket=s_3_bucket,
