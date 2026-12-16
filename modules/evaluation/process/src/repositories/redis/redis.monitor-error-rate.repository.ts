@@ -15,6 +15,11 @@ const KEY_PREFIX = "evaluation:monitor_error_rate";
 const TTL_SECONDS = (2 * MONITOR_ERROR_RATE_WINDOW_MS) / 1000;
 /** How long a sent stable block counts as seen: the window the cache lifetime is picked over. */
 const STABLE_BLOCK_TTL_MS = MONITOR_ERROR_RATE_WINDOW_MS;
+// A write Redis runs late never replaces a newer send time another worker stored.
+const KEEP_NEWEST_SEND_TIME =
+  "local sent = tonumber(redis.call('GET', KEYS[1])) " +
+  "if sent and sent >= tonumber(ARGV[1]) then return 0 end " +
+  "redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]) return 1";
 /** Distinct messages kept per bucket; a new message past this is not tallied. */
 const MAX_DISTINCT_MESSAGES = 20;
 
@@ -125,7 +130,13 @@ export class RedisMonitorErrorRateRepository implements MonitorErrorRateReposito
     digest: string;
     now: number;
   }): Promise<void> {
-    await this.redis.set(stableBlockKeyOf(input), String(input.now), "PX", STABLE_BLOCK_TTL_MS);
+    await this.redis.eval(
+      KEEP_NEWEST_SEND_TIME,
+      1,
+      stableBlockKeyOf(input),
+      String(input.now),
+      String(STABLE_BLOCK_TTL_MS),
+    );
   }
 
   private async tally({ key, message }: { key: string; message: string }): Promise<void> {

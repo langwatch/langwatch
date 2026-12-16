@@ -154,5 +154,21 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
         `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`,
       );
     });
+
+    /** @scenario Trace system instructions that change on every trace get no cache marker */
+    it("keeps the newer send time when an older write lands after it", async () => {
+      const workerA = RedisMonitorErrorRateRepository.create({ redis });
+      const workerB = RedisMonitorErrorRateRepository.create({ redis });
+      const block = { projectId: KEY.projectId, monitorId: "monitor-stable-race", digest: "d1" };
+
+      await workerB.recordStableBlock({ ...block, now: NOW + 65 * 60 * 1000 });
+      await workerA.recordStableBlock({ ...block, now: NOW });
+      const sent = await workerB.hasStableBlock({ ...block, now: NOW + 67 * 60 * 1000 });
+
+      expect(sent).toBe(true);
+      await redis.del(
+        `evaluation:monitor_error_rate:{${block.projectId}:${block.monitorId}}:stable:d1`,
+      );
+    });
   });
 });

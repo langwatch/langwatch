@@ -104,7 +104,8 @@ export class MemoryMonitorErrorRateRepository implements MonitorErrorRateReposit
     now: number;
   }): Promise<void> {
     if (this.refuse) throw new Error("monitor error-rate store is unreachable");
-    this.#stableBlocks.set(`${input.projectId}:${input.monitorId}:${input.digest}`, input.now);
+    const key = `${input.projectId}:${input.monitorId}:${input.digest}`;
+    this.#stableBlocks.set(key, Math.max(this.#stableBlocks.get(key) ?? input.now, input.now));
   }
 
   #state(input: MonitorRevisionKey): RevisionState {
