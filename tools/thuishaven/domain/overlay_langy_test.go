@@ -53,9 +53,12 @@ func TestOverlayLangyWorkerOverrides(t *testing.T) {
 				t.Fatalf("LANGY_WORKER_CALLBACK_URL = %q, want the API port on 127.0.0.1", got)
 			}
 		})
-		t.Run("emits no worker gateway override (the worker uses the portless gateway URL)", func(t *testing.T) {
+		t.Run("leaves the worker on the gateway's loopback port, with no container override", func(t *testing.T) {
 			if keyPresent(env, "LANGY_WORKER_GATEWAY_URL") {
 				t.Fatal("host tier must not emit the container gateway override")
+			}
+			if got := valueOf(env, "LW_GATEWAY_INTERNAL_URL"); got != "http://127.0.0.1:45000" {
+				t.Fatalf("LW_GATEWAY_INTERNAL_URL = %q, want the gateway port on 127.0.0.1", got)
 			}
 		})
 	})

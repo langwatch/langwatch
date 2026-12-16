@@ -56,29 +56,24 @@ func TestQueryFallsBackToThePostgresSuperuserOnAMissingRole(t *testing.T) {
 	bin, calls := fakePsql(t)
 	s := &Server{port: 5432, psql: bin}
 
-	t.Run("given a server with no role for the OS user", func(t *testing.T) {
-		dbs, err := s.Databases(context.Background())
-		if err != nil {
-			t.Fatalf("Databases: %v", err)
-		}
-		if len(dbs) != 1 || dbs[0] != "lw_one" {
-			t.Fatalf("Databases = %v, want [lw_one] read as postgres", dbs)
-		}
-	})
-
-	t.Run("when a later call runs, it connects as postgres at once", func(t *testing.T) {
-		if err := s.DropDatabase(context.Background(), "lw_one"); err != nil {
-			t.Fatalf("DropDatabase: %v", err)
-		}
-		raw, _ := os.ReadFile(calls)
-		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		if len(lines) != 3 {
-			t.Fatalf("psql ran %d times, want 3 (one refusal, then postgres twice): %q", len(lines), lines)
-		}
-		if !strings.Contains(lines[2], "-U postgres") {
-			t.Errorf("last call %q, want -U postgres", lines[2])
-		}
-	})
+	dbs, err := s.Databases(context.Background())
+	if err != nil {
+		t.Fatalf("Databases: %v", err)
+	}
+	if len(dbs) != 1 || dbs[0] != "lw_one" {
+		t.Fatalf("Databases = %v, want [lw_one] read as postgres", dbs)
+	}
+	if err := s.DropDatabase(context.Background(), "lw_one"); err != nil {
+		t.Fatalf("DropDatabase: %v", err)
+	}
+	raw, _ := os.ReadFile(calls)
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("psql ran %d times, want 3 (one refusal, then postgres twice): %q", len(lines), lines)
+	}
+	if !strings.Contains(lines[2], "-U postgres") {
+		t.Errorf("the later call %q did not connect as postgres at once", lines[2])
+	}
 }
 
 // @scenario "haven adopts a Postgres that already answers without brew"

@@ -219,7 +219,7 @@ Feature: The local development topology
     Given a stack whose Langy runs on the host tier
     When haven writes the stack's overlay
     Then the worker callback URL is the API's port on 127.0.0.1
-    And the worker gateway keeps the portless gateway URL
+    And the worker reaches the gateway on its loopback port, with no container override
     And a container tier still calls back through host.docker.internal
 
   # Bound by tools/thuishaven/adapters/postgresbrew/server_test.go.
