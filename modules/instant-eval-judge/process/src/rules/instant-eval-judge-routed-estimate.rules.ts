@@ -23,13 +23,15 @@ import {
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
 import {
-  INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION,
   instantEvalJudgeSpendAfterCall,
   type InstantEvalJudgeSpend,
 } from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "./instant-eval-judge-route.rules.ts";
 import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
+
+/** An LLM leg's answer is written, so it is priced; a decision leg reports no output tokens. */
+const LLM_OUTPUT_ALLOWANCE_TOKENS = 256;
 
 const UNROUTED: InstantEvalRoutedJudgeEstimate = { outcome: "unrouted" };
 
@@ -49,10 +51,8 @@ export function instantEvalJudgeRoutedEstimateOf({
   questions: readonly InstantEvalQuestion[];
 }): InstantEvalRoutedJudgeEstimate {
   if (!isCloud) return UNROUTED;
-  if (questions.length === 0 || questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) {
-    return UNROUTED;
-  }
-  // A kind the table does not route sends the whole call down the single classifier call.
+  if (questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) return UNROUTED;
+  // No questions, or a kind the table does not route, take the single classifier call.
   const groups = instantEvalJudgeKindGroupsOf({ questions, table });
   if (groups.length === 0) return UNROUTED;
   const sends: Send[] = groups.flatMap(({ kind, questions: ofKind }) =>
@@ -141,7 +141,7 @@ function sendsOf({
       return {
         backend,
         inputTokens: estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) }),
-        outputTokens: INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION,
+        outputTokens: LLM_OUTPUT_ALLOWANCE_TOKENS,
       };
     });
   }
@@ -149,6 +149,6 @@ function sendsOf({
   return asks.map((asked) => ({
     backend,
     inputTokens: estimateInstantEvalRequestTokens({ text: plan.text, questions: asked }),
-    outputTokens: asked.length * INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION,
+    outputTokens: 0,
   }));
 }
