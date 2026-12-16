@@ -189,9 +189,9 @@ describe("GatewayLangWatchModelsSpendService", () => {
   describe("given the Models release flag is off for the organization", () => {
     /** @scenario With the release flag off the read answers not found */
     it.each([
-      ["an administrator", { role: "ADMIN" }],
-      ["a member who may view a project", { role: "MEMBER", readable: [ids.projectA] }],
-    ] as const)("answers not found to %s", async (_, who) => {
+      ["an administrator", { role: "ADMIN" as const }],
+      ["a member who may view a project", { role: "MEMBER" as const, readable: [ids.projectA] }],
+    ])("answers not found to %s", async (_, who) => {
       const { service: subject, isEnabled } = await service({ ...who, isReleased: false });
 
       await expect(read(subject)).rejects.toMatchObject({ code: "not_found" });
