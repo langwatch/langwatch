@@ -106,6 +106,21 @@ Feature: haven CLI surface
     When the agent runs "haven browser record export flow.json --playwright flow.spec.ts"
     Then the spec imports "expect" and "test" from "../test.ts" and asserts each step's path
 
+  # Bound by browser-observe.test.ts.
+  Scenario: A browser action waits for what it brings about after it acts
+    Given a lane runs "haven browser click 'Save' --wait-for 'text=Saved' --lane qa-1"
+    When the click lands
+    Then the lane waits for "text=Saved" after the click, never before it
+    And "open", "goto", "snapshot" and "screenshot" still wait before they run
+    And an action that navigated answers with the page the wait ended on
+
+  # Bound by browser-observe.test.ts.
+  Scenario: A browser action whose wait fails stays recorded and says it ran
+    Given a lane runs "haven browser click 'Save' --wait-for 'text=Saved' --lane qa-1"
+    When the click lands but "text=Saved" never appears
+    Then the command fails with an error that says the action ran, then the wait failed
+    And the click is still kept as a step of the walk and of a recording
+
   Rule: Agent mode is automatic
 
     @unit @unimplemented

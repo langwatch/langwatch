@@ -22,13 +22,18 @@ import {
   type AuthzLedgerBindingAttach,
   authzBindingIdentityKey,
   newAuthzGrantId,
+  permissionsConferred,
 } from "@langwatch/authz-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { ScimGrantBindingScope, ScimGrantRecord } from "../repositories/scim.repository.ts";
 
 /** The grant writes SCIM issues and the listings it reads its current slice from. */
 export type ScimGrantAuthority = AuthzGrantsService &
-  Pick<AuthzApi, "listUserBindings" | "listGroupBindings" | "listUserAndGroupBindings">;
+  Pick<
+    AuthzApi,
+    "listUserBindings" | "listGroupBindings" | "listUserAndGroupBindings" | "findRolePermissions"
+  >;
 
 /** What the directory says this principal should hold, minus the ids. */
 export type DesiredScimGrant = {
@@ -103,10 +108,16 @@ function keyOfDesired(grant: DesiredScimGrant): string {
  * push changed nothing.
  */
 export class ScimGrantsService {
-  private constructor(private readonly grants: ScimGrantAuthority) {}
+  private constructor(
+    private readonly grants: ScimGrantAuthority,
+    private readonly now: () => number,
+  ) {}
 
-  static create(options: { grants: ScimGrantAuthority }): ScimGrantsService {
-    return new ScimGrantsService(options.grants);
+  static create(options: { grants: ScimGrantAuthority; now?: () => number }): ScimGrantsService {
+    return new ScimGrantsService(
+      options.grants,
+      options.now ?? (() => nowInstant().epochMilliseconds),
+    );
   }
 
   /** The grants this IdP statement is authoritative for, as authz lists them. */
@@ -133,6 +144,43 @@ export class ScimGrantsService {
         role,
         customRoleId,
       }));
+  }
+
+  /**
+   * Every permission the group's live bindings confer on whoever joins it, custom roles
+   * included. An ended binding confers nothing, on the same boundary authz drops it.
+   */
+  async findGroupConferredPermissions({
+    organizationId,
+    groupId,
+  }: {
+    organizationId: string;
+    groupId: string;
+  }): Promise<Set<string>> {
+    const nowMs = this.now();
+    const bindings = (await this.grants.listGroupBindings({ organizationId, groupId })).filter(
+      (binding) =>
+        binding.organizationId === organizationId &&
+        (binding.expiresAt == null || binding.expiresAt.getTime() > nowMs),
+    );
+    const roleIds = [
+      ...new Set(
+        bindings.flatMap((binding) => (binding.customRoleId ? [binding.customRoleId] : [])),
+      ),
+    ];
+    const roles =
+      roleIds.length > 0 ? await this.grants.findRolePermissions({ organizationId, roleIds }) : [];
+    const permissionsByRoleId = new Map(roles.map((role) => [role.id, role.permissions]));
+
+    return new Set(
+      bindings.flatMap((binding) =>
+        permissionsConferred({
+          role: binding.role,
+          scopeType: binding.scopeType,
+          customPermissions: permissionsByRoleId.get(binding.customRoleId ?? "") ?? [],
+        }),
+      ),
+    );
   }
 
   /** The organization-scoped roles these SCIM-pushed groups of this person are mapped to. */
