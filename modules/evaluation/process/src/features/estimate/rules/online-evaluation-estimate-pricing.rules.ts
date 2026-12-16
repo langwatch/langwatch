@@ -159,6 +159,40 @@ export function estimatedDecisionCallOf({
   };
 }
 
+/**
+ * The same stand-ins with the kinds the check asks, for the judge's route plan: a kind the table
+ * does not route is charged as the single call, and a routed kind takes its own slot.
+ */
+export function estimatedJudgeCallOf(call: { engine: Engine; textBytes: number }): {
+  text: string;
+  questions: InstantEvalQuestion[];
+} {
+  const { text, questions } = estimatedDecisionCallOf(call);
+  const kinds = call.engine.questionKinds ?? [];
+  return {
+    text,
+    questions: questions.map((question, at): InstantEvalQuestion => {
+      const { id, instructions } = question;
+      switch (kinds[at]) {
+        case "score":
+          return { id, kind: "score", instructions, range: { min: 1, max: 5 } };
+        case "category":
+          return {
+            id,
+            kind: "category",
+            instructions,
+            options: [
+              { name: "a", description: "a" },
+              { name: "b", description: "b" },
+            ],
+          };
+        default:
+          return question;
+      }
+    }),
+  };
+}
+
 function priceDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {
   const inputTokens = estimateInstantEvalRequestTokens(estimatedDecisionCallOf(call));
   const costUsd = instantEvalCostUsd({ inputTokens });

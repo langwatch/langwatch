@@ -466,8 +466,8 @@ interface Input {
 type Output = Record<string, unknown> | null;
 
 // evaluations.estimateOnlineEvaluationCost
-type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:258
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:322
+type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:263
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:327
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:158

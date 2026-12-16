@@ -21,6 +21,8 @@ export type EstimatedEngine = Readonly<{
   questions?: number;
   /** Every question a decision model asks is yes or no. */
   isYesNoOnly?: boolean;
+  /** The kind of each question a decision model asks, verdict first. */
+  questionKinds?: ("boolean" | "score" | "category")[];
 }>;
 
 export type CostEstimate =

@@ -247,6 +247,11 @@ const onlineEvaluationEstimateInputSchemaDefinition = z
         questions: z.number().int().min(1).max(5).optional(),
         /** Every question a decision engine asks is yes or no; absent, it is not known to be. */
         isYesNoOnly: z.boolean().optional(),
+        /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
+        questionKinds: z
+          .array(z.enum(["boolean", "score", "category"]))
+          .max(5)
+          .optional(),
       })
       .strict(),
   })

@@ -82,21 +82,26 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
      ADR-190 decision 13 records, with the text counted once per question as a routed run counts
      it. The answer's basis is `routed_decision_average` and the strip says "average rate". Every
      other call, and a routing read that fails, keeps the decision rate.
-   - **A draft on the `llm_judge` route is priced as it is charged** (Sergio, 2026-12-16: the
-     estimate always shows values consistent with the charge). With `release_instant_evals_judge_router`
-     on, a draft on LangWatch Evals (preview) that runs on LangWatch's model goes to the `llm_judge`
-     route (ADR-190 decision 10), and a run is charged the summed cost of its legs at the markup
-     (ADR-190 decision 3). The estimate asks `InstantEvalJudgeApi.routedJudgeEstimate`, which plans
-     the call on the route table and prices the legs that are sent first (the gate, the primary and
-     its pair) from the table's prices, then sums and marks them up with the charge's own functions
-     (`instantEvalSpentCostUsd`, `instantEvalPriceUsd`), so the markup and the nano-USD rounding are
-     the charge's. An LLM leg counts its prompt per question and an output allowance of 256 tokens
-     per question; a decision leg its request tokens. The answer's basis is `routed_judge_price`
-     and the strip says it is priced as the LangWatch Judge would charge it. This route takes any
-     kind of question, so a score, category or reason draft is priced too, over yes or no stand-ins
-     for the questions the estimate does not carry. A further look runs only on an unsure answer and
-     is not counted, so a call the judge looks at again is charged more; the real charge also follows the
-     tokens a backend reports. A judge that says unrouted, or cannot be read, keeps the decision rate.
+   - **A draft on the `llm_judge` route is priced from the judge's own legs** (Sergio, 2026-12-16:
+     the estimate shows values consistent with the charge). With `release_instant_evals_judge_router`
+     on, a draft on LangWatch Instant (preview) (the written model id, which the judge router also
+     takes) that runs on LangWatch's model goes to the `llm_judge` route (ADR-190 decision 10), and
+     a run is charged the summed cost of its legs at the markup (ADR-190 decision 3). The estimate
+     asks `InstantEvalJudgeApi.routedJudgeEstimate`, which plans the call on the route table and
+     prices the legs sent first (the gate, the primary and its pair) at the table's prices. It
+     sums and marks them up with the charge's own functions (`instantEvalSpentCostUsd`,
+     `instantEvalPriceUsd`), so the markup and the nano-USD rounding are the charge's. The basis is
+     `routed_judge_price` and the strip says "priced at the expected charge on LangWatch Instant
+     (preview)".
+   - **Each question goes with its kind.** The editor sends `questionKinds`, and the judge plans
+     each kind as the charge does. A kind the table does not route sends the whole call down the
+     single classifier call (ADR-190 decision 5), so the estimate keeps the decision rate for it.
+   - **What the price leaves out.** An LLM leg counts its prompt and an output allowance of 256
+     tokens a question; ADR-190 records reasoning legs writing 508 tokens at p90 and up to the
+     1,100-token cap, so an LLM first leg can be priced low. The estimate also leaves out an
+     escalation and a gated plan's hard branch, which the judge sends to a dearer backend instead
+     of the primary. A call the judge finds hard is charged more than shown. Closing this gap by an
+     expected share from the route pricing measurement is open for the product owner.
    - **The editor says what is asked.** The draft's engine carries `isYesNoOnly`, since the estimate
      gets a question count and not the questions. Absent, the call is priced as not routed.
    - **No price is cached.** The cache holds counts and sizes, and the route is read on every ask,

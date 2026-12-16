@@ -13,7 +13,9 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  rating,
   syntheticRouteTable,
+  SYNTHETIC_KINDS,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import { instantEvalJudgeRoutedEstimateOf } from "../instant-eval-judge-routed-estimate.rules.ts";
@@ -37,15 +39,17 @@ function estimateOf({
   questions = [Q],
   isCloud = true,
   pricing = PRICING,
+  table = syntheticRouteTable(),
 }: {
   mode?: "instant" | "balanced" | "accurate";
   questions?: readonly InstantEvalQuestion[];
   isCloud?: boolean;
   pricing?: InstantEvalJudgeRoutePricing;
+  table?: ReturnType<typeof syntheticRouteTable>;
 } = {}) {
   return instantEvalJudgeRoutedEstimateOf({
     route: { job: "llm_judge", ...(mode ? { mode } : {}) },
-    table: syntheticRouteTable(),
+    table,
     pricing,
     isCloud,
     text: TEXT,
@@ -88,5 +92,32 @@ describe("the routed judge call's expected price", () => {
   /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
   it("is unrouted off LangWatch Cloud", () => {
     expect(estimateOf({ isCloud: false })).toEqual({ outcome: "unrouted" });
+  });
+
+  /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
+  it("is unrouted for a kind the table does not route, which is charged as the single call", () => {
+    expect(estimateOf({ questions: [rating("s", "how polite")] })).toEqual({ outcome: "unrouted" });
+    expect(estimateOf({ questions: [Q, rating("s", "how polite")] })).toEqual({
+      outcome: "unrouted",
+    });
+  });
+
+  /** @scenario "A routed LLM judge call is estimated at the price it would be charged" */
+  it("plans a kind the table routes on that kind's slot, one plan per kind", () => {
+    const table = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+    const score = rating("s", "how polite");
+    const scoreTokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [score] });
+    const yesNoTokens = estimateInstantEvalRequestTokens({ text: TEXT, questions: [Q] });
+
+    const estimate = estimateOf({ table, questions: [score] });
+
+    // The score kind's default balanced slot sends decision-a first, as a decision leg.
+    expect(estimate).toMatchObject({ outcome: "estimated", judgedTokens: scoreTokens });
+    expect(priceOf(estimate)).toBeCloseTo(
+      (Math.round(scoreTokens * 0.1 * 1_000) * MARKUP) / 1e9,
+      12,
+    );
+    const mixed = estimateOf({ table, questions: [Q, score] });
+    expect(mixed).toMatchObject({ outcome: "estimated", judgedTokens: yesNoTokens + scoreTokens });
   });
 });

@@ -18,6 +18,7 @@ import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispat
 import type { EvaluationJudgeRouteChoiceService } from "../../execution/services/evaluation-judge-route-choice.service.ts";
 import {
   estimatedDecisionCallOf,
+  estimatedJudgeCallOf,
   priceEstimateCall,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 
@@ -95,7 +96,10 @@ export class OnlineEvaluationEstimatePricingService {
         ...call,
       });
       if (route?.job === "llm_judge") {
-        const estimate = await this.deps.judges.routedJudgeEstimate({ route, ...call });
+        const estimate = await this.deps.judges.routedJudgeEstimate({
+          route,
+          ...estimatedJudgeCallOf({ engine, textBytes }),
+        });
         return {
           job: "llm_judge",
           estimate: estimate.outcome === "estimated" ? estimate : undefined,

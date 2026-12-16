@@ -213,6 +213,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And a score or category check, a score or category question or a reason says it does not
 
   @unit
+  Scenario: The estimate is told the kind of each question a save asks
+    Given a Decision model draft
+    When the estimate is asked for it
+    Then it is told the kind of the verdict, of each written question and of a reason, in order
+
+  @unit
   Scenario: The estimate counts the questions a save keeps
     Given a Decision model draft with a blank extra question
     When the estimate is asked for it

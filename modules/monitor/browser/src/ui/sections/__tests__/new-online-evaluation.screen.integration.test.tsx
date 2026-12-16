@@ -629,7 +629,7 @@ describe("given a project with the editor on", () => {
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
-            "Estimated on the last 7 days, priced as the LangWatch Judge would charge it",
+            "Estimated on the last 7 days, priced at the expected charge on LangWatch Instant (preview)",
           ),
         { timeout: 3000 },
       );

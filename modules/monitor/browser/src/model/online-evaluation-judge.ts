@@ -600,6 +600,16 @@ function isYesNoOnlyOf(judge: JudgeDraft): boolean {
   );
 }
 
+/** The kind of each question a save asks: the verdict, the written questions, then the reason. */
+function questionKindsOf(judge: JudgeDraft): ("boolean" | "score" | "category")[] {
+  const verdict = { pass_fail: "boolean", score: "score", category: "category" } as const;
+  return [
+    verdict[judge.resultType],
+    ...writtenQuestionsOf(judge).map((question) => question.kind),
+    ...(reasonsOf(judge) === undefined ? [] : (["category"] as const)),
+  ].slice(0, 5);
+}
+
 /** The extra questions a save keeps: those with text. */
 function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
   return judge.questions.filter((question) => question.instructions.trim().length > 0);
@@ -613,6 +623,7 @@ export function estimateEngineOf(judge: JudgeDraft):
       prompt?: string;
       questions?: number;
       isYesNoOnly?: boolean;
+      questionKinds?: ("boolean" | "score" | "category")[];
     }>
   | undefined {
   if (!judge.engine) return undefined;
@@ -625,6 +636,7 @@ export function estimateEngineOf(judge: JudgeDraft):
         prompt: judge.prompt,
         questions: Math.min(5, 1 + writtenQuestionsOf(judge).length + reasons),
         isYesNoOnly: isYesNoOnlyOf(judge),
+        questionKinds: questionKindsOf(judge),
       }
     : { kind: "llm_judge", model: judge.llmModel, prompt: judge.prompt };
 }

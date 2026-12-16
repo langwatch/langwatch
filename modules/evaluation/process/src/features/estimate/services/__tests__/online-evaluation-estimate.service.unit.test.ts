@@ -763,17 +763,28 @@ describe("OnlineEvaluationEstimateService", () => {
       });
 
       /** @scenario "A draft the judge router takes is priced at the judge's own expected charge" */
-      it("prices a score, category or reason draft the same way, over boolean stand-ins", async () => {
+      it("hands the judge each question's kind, so it prices the slot the charge takes", async () => {
         const { service, estimatedCalls } = serviceOf({ flagsOn });
         const estimate = validOf(
           await service.estimate(
-            inputOf({ engine: { ...engine, isYesNoOnly: false, questions: 2 } }),
+            inputOf({
+              engine: {
+                ...engine,
+                isYesNoOnly: false,
+                questions: 3,
+                questionKinds: ["score", "boolean", "category"],
+              },
+            }),
             BY,
           ),
         );
 
         expect(estimate.pricing.basis).toBe("routed_judge_price");
-        expect(estimatedCalls[0]?.questions).toEqual([question, { ...question, id: "q1" }]);
+        expect(estimatedCalls[0]?.questions.map(({ kind }) => kind)).toEqual([
+          "score",
+          "boolean",
+          "category",
+        ]);
       });
 
       const unreadable: {

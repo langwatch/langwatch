@@ -27,6 +27,7 @@ import {
   instantEvalJudgeSpendAfterCall,
   type InstantEvalJudgeSpend,
 } from "./instant-eval-judge-route-cost.rules.ts";
+import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import { instantEvalJudgeRoutePlanOf } from "./instant-eval-judge-route.rules.ts";
 import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
 
@@ -51,8 +52,49 @@ export function instantEvalJudgeRoutedEstimateOf({
   if (questions.length === 0 || questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) {
     return UNROUTED;
   }
-  const plan = instantEvalJudgeRoutePlanOf({ route, text, questions, table });
-  const sends: { backend: string; inputTokens: number; outputTokens: number }[] = [];
+  // A kind the table does not route sends the whole call down the single classifier call.
+  const groups = instantEvalJudgeKindGroupsOf({ questions, table });
+  if (groups.length === 0) return UNROUTED;
+  const sends: Send[] = groups.flatMap(({ kind, questions: ofKind }) =>
+    sendsOfKind({
+      plan: instantEvalJudgeRoutePlanOf({ route, text, questions: ofKind, table, kind }),
+      table,
+      text,
+      questions: ofKind,
+    }),
+  );
+  const spend = sends.reduce<InstantEvalJudgeSpend>(
+    (sofar, send) => instantEvalJudgeSpendAfterCall({ spend: sofar, pricing, ...send }).spend,
+    { inputTokens: 0, costNanoUsd: 0 },
+  );
+  // The charge's own steps: every routed token is covered by the summed cost, then the markup.
+  const costUsd = instantEvalSpentCostUsd({
+    inputTokens: spend.inputTokens,
+    costNanoUsd: spend.costNanoUsd,
+    routedInputTokens: spend.inputTokens,
+  });
+  return {
+    outcome: "estimated",
+    judgedTokens: spend.inputTokens,
+    priceUsd: instantEvalPriceUsd({ costUsd }),
+  };
+}
+
+type Send = { backend: string; inputTokens: number; outputTokens: number };
+
+/** One kind's first legs: its gate per question, then its primary and its pair. */
+function sendsOfKind({
+  plan,
+  table,
+  text,
+  questions,
+}: {
+  plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
+  table: InstantEvalJudgeRouteTable;
+  text: string;
+  questions: readonly InstantEvalQuestion[];
+}): Send[] {
+  const sends: Send[] = [];
   if (plan.gate) {
     const { gate } = plan;
     for (const question of questions) {
@@ -73,21 +115,7 @@ export function instantEvalJudgeRoutedEstimateOf({
     if (backend === undefined) continue;
     sends.push(...sendsOf({ backend, plan, table, questions }));
   }
-  const spend = sends.reduce<InstantEvalJudgeSpend>(
-    (sofar, send) => instantEvalJudgeSpendAfterCall({ spend: sofar, pricing, ...send }).spend,
-    { inputTokens: 0, costNanoUsd: 0 },
-  );
-  // The charge's own steps: every routed token is covered by the summed cost, then the markup.
-  const costUsd = instantEvalSpentCostUsd({
-    inputTokens: spend.inputTokens,
-    costNanoUsd: spend.costNanoUsd,
-    routedInputTokens: spend.inputTokens,
-  });
-  return {
-    outcome: "estimated",
-    judgedTokens: spend.inputTokens,
-    priceUsd: instantEvalPriceUsd({ costUsd }),
-  };
+  return sends;
 }
 
 /** One backend's sends: an LLM per question, Jev once for all, Decisions per question. */
@@ -101,7 +129,7 @@ function sendsOf({
   plan: ReturnType<typeof instantEvalJudgeRoutePlanOf>;
   table: InstantEvalJudgeRouteTable;
   questions: readonly InstantEvalQuestion[];
-}): { backend: string; inputTokens: number; outputTokens: number }[] {
+}): Send[] {
   const kind = table.backends[backend]?.kind;
   if (kind !== undefined && isInstantEvalJudgeLlmKind(kind)) {
     return questions.map((question) => {
