@@ -1,7 +1,13 @@
 import type { CanonicalLogRecord } from "@langwatch/log-contract";
 import type { CanonicalMetricDataPoint } from "@langwatch/metric-contract";
 import { createLogger } from "@langwatch/observability";
-import type { NormalizedSpan, SpanReceivedEventData, TraceApi } from "@langwatch/trace-contract";
+import {
+  BLANK_TRACE_ID_SKIPPED,
+  traceAddressingOf,
+  type NormalizedSpan,
+  type SpanReceivedEventData,
+  type TraceApi,
+} from "@langwatch/trace-contract";
 import { decodeOtlpSpan } from "@langwatch/trace-contract/otlp-decoding";
 
 import { liftLogContribution } from "../rules/coding-agent-log-facts.rules.ts";
@@ -47,6 +53,15 @@ export class CodingAgentReceivedFactsService {
         { tenantId, traceId: String(data.span.traceId), error },
         "codingAgentSpanFactsDispatch: span failed decoding; completing without contributing",
       );
+      return;
+    }
+    const addressing = traceAddressingOf({
+      traceId: span.traceId,
+      tenantId,
+      consumer: "coding_agent_processing.codingAgentSpanFactsDispatch",
+    });
+    if (!addressing.addresses) {
+      logger.warn(addressing.skip, BLANK_TRACE_ID_SKIPPED);
       return;
     }
     const lifted = liftSpanContribution({ tenantId, occurredAt, span });

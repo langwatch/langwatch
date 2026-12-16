@@ -38,6 +38,7 @@ import { stampStderr } from "./browser-log.ts";
 import {
   consoleLine,
   diffSnapshots,
+  finishAction,
   netLine,
   pickConsole,
   pickNet,
@@ -45,6 +46,8 @@ import {
   redactBody,
   shortUrl,
   summariseTrace,
+  waitAfterAction,
+  waitForStage,
   type ConsoleEntry,
   type NetEntry,
   type TraceEvent,
@@ -1002,7 +1005,7 @@ async function perform({
   timeout: number;
   observe?: boolean;
 }) {
-  const act = actions[verb];
+  const act = Object.hasOwn(actions, verb) ? actions[verb] : undefined;
   if (!act) throw new Error(`unknown verb ${verb}`);
   const walking = !observe;
   if (walking) settleWalk({ walk: lane.walk, url: pagePath({ page: lane.page }) });
@@ -1012,14 +1015,46 @@ async function perform({
   const before = diffed ? await ariaText({ lane, timeout }) : "";
   const blank = lane.page.url() === "about:blank";
   const url = body.url || (blank ? "/" : "");
-  await visit({ lane, url, waitFor: body.waitFor ?? "", timeout });
+  const waitsAfter = waitForStage({ verb }) === "after";
+  await visit({ lane, url, waitFor: waitsAfter ? "" : (body.waitFor ?? ""), timeout });
   const describing = { page: lane.page, app: lane.stack.app, verb, body, url };
   const step = await stepOf({ lane, describing, walking });
-  const result = await act({ lane, page: lane.page, body, timeout });
-  if (observe || lane.recording) await quiet({ lane, timeout });
-  if (step) keepStep({ lane, step, walking });
+  const acted = await act({ lane, page: lane.page, body, timeout });
+  const result = await finishAction({
+    settle: () => settleAfter({ lane, body, timeout, acted, waitsAfter }),
+    quiet: async () => {
+      if (observe || lane.recording) await quiet({ lane, timeout });
+    },
+    keep: () => {
+      if (step) keepStep({ lane, step, walking });
+    },
+  });
   if (!diffed) return result;
   return { ...result, ...(await changesSince({ lane, before, marks, timeout })) };
+}
+
+/** The post-action --wait-for, when this verb waits after it acts (waitAfterAction). */
+async function settleAfter({
+  lane,
+  body,
+  timeout,
+  acted,
+  waitsAfter,
+}: {
+  lane: Lane;
+  body: Request;
+  timeout: number;
+  acted: Record<string, unknown>;
+  waitsAfter: boolean;
+}): Promise<{ result: Record<string, unknown>; failure?: Error }> {
+  const waitFor = body.waitFor;
+  if (!waitsAfter || !waitFor) return { result: acted };
+  return waitAfterAction({
+    waitFor,
+    acted,
+    wait: () => settle({ page: lane.page, waitFor, timeout }),
+    landed: async () => ({ url: lane.page.url(), title: await lane.page.title() }),
+  });
 }
 
 /** The step an action stands for: required while recording, best effort for the walk. */

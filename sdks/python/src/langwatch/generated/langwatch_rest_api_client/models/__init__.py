@@ -813,6 +813,10 @@ from .delete_api_v1_projects_by_project_id_analytics_dashboard_widgets_by_widget
 from .delete_api_webhooks_v1_endpoints_by_id_response_200 import DeleteApiWebhooksV1EndpointsByIdResponse200
 from .delete_api_webhooks_v1_endpoints_by_id_response_200_data import DeleteApiWebhooksV1EndpointsByIdResponse200Data
 from .delete_api_workflows_by_id_response_200 import DeleteApiWorkflowsByIdResponse200
+from .delete_data_privacy_rule_body import DeleteDataPrivacyRuleBody
+from .delete_data_privacy_rule_body_scope import DeleteDataPrivacyRuleBodyScope
+from .delete_data_privacy_rule_body_scope_scope_type import DeleteDataPrivacyRuleBodyScopeScopeType
+from .delete_data_privacy_rule_response_200 import DeleteDataPrivacyRuleResponse200
 from .delete_role_binding_response_200 import DeleteRoleBindingResponse200
 from .delete_role_response_200 import DeleteRoleResponse200
 from .delete_stored_object_body import DeleteStoredObjectBody
@@ -4323,6 +4327,61 @@ from .get_api_webhooks_v1_events_response_200_data_item import GetApiWebhooksV1E
 from .get_api_webhooks_v1_events_response_200_data_item_data import GetApiWebhooksV1EventsResponse200DataItemData
 from .get_api_workflows_by_id_response_200 import GetApiWorkflowsByIdResponse200
 from .get_api_workflows_response_200_item import GetApiWorkflowsResponse200Item
+from .get_data_privacy_effective_policy_response_200 import GetDataPrivacyEffectivePolicyResponse200
+from .get_data_privacy_effective_policy_response_200_categories import (
+    GetDataPrivacyEffectivePolicyResponse200Categories,
+)
+from .get_data_privacy_effective_policy_response_200_categories_input import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesInput,
+)
+from .get_data_privacy_effective_policy_response_200_categories_input_audience import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesInputAudience,
+)
+from .get_data_privacy_effective_policy_response_200_categories_input_disposition import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesInputDisposition,
+)
+from .get_data_privacy_effective_policy_response_200_categories_output import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesOutput,
+)
+from .get_data_privacy_effective_policy_response_200_categories_output_audience import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesOutputAudience,
+)
+from .get_data_privacy_effective_policy_response_200_categories_output_disposition import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesOutputDisposition,
+)
+from .get_data_privacy_effective_policy_response_200_categories_system import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesSystem,
+)
+from .get_data_privacy_effective_policy_response_200_categories_system_audience import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesSystemAudience,
+)
+from .get_data_privacy_effective_policy_response_200_categories_system_disposition import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesSystemDisposition,
+)
+from .get_data_privacy_effective_policy_response_200_categories_tools import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesTools,
+)
+from .get_data_privacy_effective_policy_response_200_categories_tools_audience import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesToolsAudience,
+)
+from .get_data_privacy_effective_policy_response_200_categories_tools_disposition import (
+    GetDataPrivacyEffectivePolicyResponse200CategoriesToolsDisposition,
+)
+from .get_data_privacy_effective_policy_response_200_custom_attributes_item import (
+    GetDataPrivacyEffectivePolicyResponse200CustomAttributesItem,
+)
+from .get_data_privacy_effective_policy_response_200_custom_attributes_item_audience import (
+    GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemAudience,
+)
+from .get_data_privacy_effective_policy_response_200_custom_attributes_item_disposition import (
+    GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemDisposition,
+)
+from .get_data_privacy_effective_policy_response_200_pii import GetDataPrivacyEffectivePolicyResponse200Pii
+from .get_data_privacy_effective_policy_response_200_pii_level import GetDataPrivacyEffectivePolicyResponse200PiiLevel
+from .get_data_privacy_effective_policy_response_200_pii_skip_categories_item import (
+    GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem,
+)
+from .get_data_privacy_effective_policy_response_200_secrets import GetDataPrivacyEffectivePolicyResponse200Secrets
 from .get_grant_response_200 import GetGrantResponse200
 from .get_grant_response_200_principal import GetGrantResponse200Principal
 from .get_grant_response_200_principal_type import GetGrantResponse200PrincipalType
@@ -4359,6 +4418,7 @@ from .get_organization_member_response_200_teams_item import GetOrganizationMemb
 from .get_organization_member_response_200_teams_item_role import GetOrganizationMemberResponse200TeamsItemRole
 from .get_organization_member_response_200_user import GetOrganizationMemberResponse200User
 from .get_organization_response_200 import GetOrganizationResponse200
+from .get_organization_response_200_directory_seat import GetOrganizationResponse200DirectorySeat
 from .get_organization_response_200_primary_intent_type_0 import GetOrganizationResponse200PrimaryIntentType0
 from .get_platform_health_response_200 import GetPlatformHealthResponse200
 from .get_platform_health_response_200_checks_item import GetPlatformHealthResponse200ChecksItem
@@ -4581,6 +4641,72 @@ from .list_cli_ingestion_templates_response_404 import ListCliIngestionTemplates
 from .list_cli_ingestion_templates_response_409 import ListCliIngestionTemplatesResponse409
 from .list_cli_ingestion_templates_response_412 import ListCliIngestionTemplatesResponse412
 from .list_cli_ingestion_templates_response_500 import ListCliIngestionTemplatesResponse500
+from .list_data_privacy_rules_response_200 import ListDataPrivacyRulesResponse200
+from .list_data_privacy_rules_response_200_rules_item import ListDataPrivacyRulesResponse200RulesItem
+from .list_data_privacy_rules_response_200_rules_item_config import ListDataPrivacyRulesResponse200RulesItemConfig
+from .list_data_privacy_rules_response_200_rules_item_config_categories import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategories,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_input import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInput,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_input_audience import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInputAudience,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_input_disposition import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInputDisposition,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_output import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutput,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_output_audience import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutputAudience,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_output_disposition import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutputDisposition,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_system import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystem,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_system_audience import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystemAudience,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_system_disposition import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystemDisposition,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_tools import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesTools,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_tools_audience import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesToolsAudience,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_categories_tools_disposition import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCategoriesToolsDisposition,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_custom_attributes_item import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItem,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_custom_attributes_item_audience import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemAudience,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_custom_attributes_item_disposition import (
+    ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemDisposition,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPii,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_level import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_pii_skip_categories_item import (
+    ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem,
+)
+from .list_data_privacy_rules_response_200_rules_item_config_secrets import (
+    ListDataPrivacyRulesResponse200RulesItemConfigSecrets,
+)
+from .list_data_privacy_rules_response_200_rules_item_scope_type import (
+    ListDataPrivacyRulesResponse200RulesItemScopeType,
+)
 from .list_grants_order import ListGrantsOrder
 from .list_grants_principal_type import ListGrantsPrincipalType
 from .list_grants_response_200 import ListGrantsResponse200
@@ -11016,6 +11142,107 @@ from .put_api_v1_projects_by_project_id_analytics_charts_by_chart_id_placement_r
 from .put_api_v1_projects_by_project_id_analytics_charts_by_chart_id_placement_response_500_trace import (
     PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse500Trace,
 )
+from .put_data_privacy_rule_body import PutDataPrivacyRuleBody
+from .put_data_privacy_rule_body_config import PutDataPrivacyRuleBodyConfig
+from .put_data_privacy_rule_body_config_categories import PutDataPrivacyRuleBodyConfigCategories
+from .put_data_privacy_rule_body_config_categories_input import PutDataPrivacyRuleBodyConfigCategoriesInput
+from .put_data_privacy_rule_body_config_categories_input_audience import (
+    PutDataPrivacyRuleBodyConfigCategoriesInputAudience,
+)
+from .put_data_privacy_rule_body_config_categories_input_disposition import (
+    PutDataPrivacyRuleBodyConfigCategoriesInputDisposition,
+)
+from .put_data_privacy_rule_body_config_categories_output import PutDataPrivacyRuleBodyConfigCategoriesOutput
+from .put_data_privacy_rule_body_config_categories_output_audience import (
+    PutDataPrivacyRuleBodyConfigCategoriesOutputAudience,
+)
+from .put_data_privacy_rule_body_config_categories_output_disposition import (
+    PutDataPrivacyRuleBodyConfigCategoriesOutputDisposition,
+)
+from .put_data_privacy_rule_body_config_categories_system import PutDataPrivacyRuleBodyConfigCategoriesSystem
+from .put_data_privacy_rule_body_config_categories_system_audience import (
+    PutDataPrivacyRuleBodyConfigCategoriesSystemAudience,
+)
+from .put_data_privacy_rule_body_config_categories_system_disposition import (
+    PutDataPrivacyRuleBodyConfigCategoriesSystemDisposition,
+)
+from .put_data_privacy_rule_body_config_categories_tools import PutDataPrivacyRuleBodyConfigCategoriesTools
+from .put_data_privacy_rule_body_config_categories_tools_audience import (
+    PutDataPrivacyRuleBodyConfigCategoriesToolsAudience,
+)
+from .put_data_privacy_rule_body_config_categories_tools_disposition import (
+    PutDataPrivacyRuleBodyConfigCategoriesToolsDisposition,
+)
+from .put_data_privacy_rule_body_config_custom_attributes_item import PutDataPrivacyRuleBodyConfigCustomAttributesItem
+from .put_data_privacy_rule_body_config_custom_attributes_item_audience import (
+    PutDataPrivacyRuleBodyConfigCustomAttributesItemAudience,
+)
+from .put_data_privacy_rule_body_config_custom_attributes_item_disposition import (
+    PutDataPrivacyRuleBodyConfigCustomAttributesItemDisposition,
+)
+from .put_data_privacy_rule_body_config_pii import PutDataPrivacyRuleBodyConfigPii
+from .put_data_privacy_rule_body_config_pii_level import PutDataPrivacyRuleBodyConfigPiiLevel
+from .put_data_privacy_rule_body_config_pii_skip_categories_item import (
+    PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem,
+)
+from .put_data_privacy_rule_body_config_secrets import PutDataPrivacyRuleBodyConfigSecrets
+from .put_data_privacy_rule_body_scope import PutDataPrivacyRuleBodyScope
+from .put_data_privacy_rule_body_scope_scope_type import PutDataPrivacyRuleBodyScopeScopeType
+from .put_data_privacy_rule_response_200 import PutDataPrivacyRuleResponse200
+from .put_data_privacy_rule_response_200_config import PutDataPrivacyRuleResponse200Config
+from .put_data_privacy_rule_response_200_config_categories import PutDataPrivacyRuleResponse200ConfigCategories
+from .put_data_privacy_rule_response_200_config_categories_input import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesInput,
+)
+from .put_data_privacy_rule_response_200_config_categories_input_audience import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesInputAudience,
+)
+from .put_data_privacy_rule_response_200_config_categories_input_disposition import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesInputDisposition,
+)
+from .put_data_privacy_rule_response_200_config_categories_output import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesOutput,
+)
+from .put_data_privacy_rule_response_200_config_categories_output_audience import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesOutputAudience,
+)
+from .put_data_privacy_rule_response_200_config_categories_output_disposition import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesOutputDisposition,
+)
+from .put_data_privacy_rule_response_200_config_categories_system import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesSystem,
+)
+from .put_data_privacy_rule_response_200_config_categories_system_audience import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesSystemAudience,
+)
+from .put_data_privacy_rule_response_200_config_categories_system_disposition import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesSystemDisposition,
+)
+from .put_data_privacy_rule_response_200_config_categories_tools import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesTools,
+)
+from .put_data_privacy_rule_response_200_config_categories_tools_audience import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesToolsAudience,
+)
+from .put_data_privacy_rule_response_200_config_categories_tools_disposition import (
+    PutDataPrivacyRuleResponse200ConfigCategoriesToolsDisposition,
+)
+from .put_data_privacy_rule_response_200_config_custom_attributes_item import (
+    PutDataPrivacyRuleResponse200ConfigCustomAttributesItem,
+)
+from .put_data_privacy_rule_response_200_config_custom_attributes_item_audience import (
+    PutDataPrivacyRuleResponse200ConfigCustomAttributesItemAudience,
+)
+from .put_data_privacy_rule_response_200_config_custom_attributes_item_disposition import (
+    PutDataPrivacyRuleResponse200ConfigCustomAttributesItemDisposition,
+)
+from .put_data_privacy_rule_response_200_config_pii import PutDataPrivacyRuleResponse200ConfigPii
+from .put_data_privacy_rule_response_200_config_pii_level import PutDataPrivacyRuleResponse200ConfigPiiLevel
+from .put_data_privacy_rule_response_200_config_pii_skip_categories_item import (
+    PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem,
+)
+from .put_data_privacy_rule_response_200_config_secrets import PutDataPrivacyRuleResponse200ConfigSecrets
+from .put_data_privacy_rule_response_200_scope_type import PutDataPrivacyRuleResponse200ScopeType
 from .read_cli_bootstrap_response_200 import ReadCliBootstrapResponse200
 from .read_cli_bootstrap_response_200_budget import ReadCliBootstrapResponse200Budget
 from .read_cli_bootstrap_response_200_providers_item import ReadCliBootstrapResponse200ProvidersItem
@@ -11881,6 +12108,7 @@ from .update_grant_response_200_scope import UpdateGrantResponse200Scope
 from .update_grant_response_200_scope_type import UpdateGrantResponse200ScopeType
 from .update_grant_response_200_status import UpdateGrantResponse200Status
 from .update_organization_body import UpdateOrganizationBody
+from .update_organization_body_directory_seat import UpdateOrganizationBodyDirectorySeat
 from .update_organization_body_primary_intent_type_0 import UpdateOrganizationBodyPrimaryIntentType0
 from .update_organization_member_body import UpdateOrganizationMemberBody
 from .update_organization_member_body_role import UpdateOrganizationMemberBodyRole
@@ -11891,6 +12119,7 @@ from .update_organization_member_response_200_teams_left_without_admin_item impo
 )
 from .update_organization_member_response_200_user import UpdateOrganizationMemberResponse200User
 from .update_organization_response_200 import UpdateOrganizationResponse200
+from .update_organization_response_200_directory_seat import UpdateOrganizationResponse200DirectorySeat
 from .update_organization_response_200_primary_intent_type_0 import UpdateOrganizationResponse200PrimaryIntentType0
 from .update_project_body import UpdateProjectBody
 from .update_project_body_pii_redaction_level import UpdateProjectBodyPiiRedactionLevel
@@ -12479,6 +12708,10 @@ __all__ = (
     "DeleteApiWebhooksV1EndpointsByIdResponse200",
     "DeleteApiWebhooksV1EndpointsByIdResponse200Data",
     "DeleteApiWorkflowsByIdResponse200",
+    "DeleteDataPrivacyRuleBody",
+    "DeleteDataPrivacyRuleBodyScope",
+    "DeleteDataPrivacyRuleBodyScopeScopeType",
+    "DeleteDataPrivacyRuleResponse200",
     "DeleteRoleBindingResponse200",
     "DeleteRoleResponse200",
     "DeleteStoredObjectBody",
@@ -14235,6 +14468,27 @@ __all__ = (
     "GetApiWebhooksV1EventTypesResponse200DataItem",
     "GetApiWorkflowsByIdResponse200",
     "GetApiWorkflowsResponse200Item",
+    "GetDataPrivacyEffectivePolicyResponse200",
+    "GetDataPrivacyEffectivePolicyResponse200Categories",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesInput",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesInputAudience",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesInputDisposition",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesOutput",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesOutputAudience",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesOutputDisposition",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesSystem",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesSystemAudience",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesSystemDisposition",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesTools",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesToolsAudience",
+    "GetDataPrivacyEffectivePolicyResponse200CategoriesToolsDisposition",
+    "GetDataPrivacyEffectivePolicyResponse200CustomAttributesItem",
+    "GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemAudience",
+    "GetDataPrivacyEffectivePolicyResponse200CustomAttributesItemDisposition",
+    "GetDataPrivacyEffectivePolicyResponse200Pii",
+    "GetDataPrivacyEffectivePolicyResponse200PiiLevel",
+    "GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem",
+    "GetDataPrivacyEffectivePolicyResponse200Secrets",
     "GetGrantResponse200",
     "GetGrantResponse200Principal",
     "GetGrantResponse200PrincipalType",
@@ -14263,6 +14517,7 @@ __all__ = (
     "GetOrganizationMemberResponse200TeamsItemRole",
     "GetOrganizationMemberResponse200User",
     "GetOrganizationResponse200",
+    "GetOrganizationResponse200DirectorySeat",
     "GetOrganizationResponse200PrimaryIntentType0",
     "GetPlatformHealthResponse200",
     "GetPlatformHealthResponse200ChecksItem",
@@ -14443,6 +14698,30 @@ __all__ = (
     "ListCliIngestionTemplatesResponse409",
     "ListCliIngestionTemplatesResponse412",
     "ListCliIngestionTemplatesResponse500",
+    "ListDataPrivacyRulesResponse200",
+    "ListDataPrivacyRulesResponse200RulesItem",
+    "ListDataPrivacyRulesResponse200RulesItemConfig",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategories",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInput",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInputAudience",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesInputDisposition",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutput",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutputAudience",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesOutputDisposition",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystem",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystemAudience",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesSystemDisposition",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesTools",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesToolsAudience",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCategoriesToolsDisposition",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItem",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemAudience",
+    "ListDataPrivacyRulesResponse200RulesItemConfigCustomAttributesItemDisposition",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPii",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel",
+    "ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem",
+    "ListDataPrivacyRulesResponse200RulesItemConfigSecrets",
+    "ListDataPrivacyRulesResponse200RulesItemScopeType",
     "ListGrantsOrder",
     "ListGrantsPrincipalType",
     "ListGrantsResponse200",
@@ -17486,6 +17765,53 @@ __all__ = (
     "PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse500Fault",
     "PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse500Meta",
     "PutApiV1ProjectsByProjectIdAnalyticsChartsByChartIdPlacementResponse500Trace",
+    "PutDataPrivacyRuleBody",
+    "PutDataPrivacyRuleBodyConfig",
+    "PutDataPrivacyRuleBodyConfigCategories",
+    "PutDataPrivacyRuleBodyConfigCategoriesInput",
+    "PutDataPrivacyRuleBodyConfigCategoriesInputAudience",
+    "PutDataPrivacyRuleBodyConfigCategoriesInputDisposition",
+    "PutDataPrivacyRuleBodyConfigCategoriesOutput",
+    "PutDataPrivacyRuleBodyConfigCategoriesOutputAudience",
+    "PutDataPrivacyRuleBodyConfigCategoriesOutputDisposition",
+    "PutDataPrivacyRuleBodyConfigCategoriesSystem",
+    "PutDataPrivacyRuleBodyConfigCategoriesSystemAudience",
+    "PutDataPrivacyRuleBodyConfigCategoriesSystemDisposition",
+    "PutDataPrivacyRuleBodyConfigCategoriesTools",
+    "PutDataPrivacyRuleBodyConfigCategoriesToolsAudience",
+    "PutDataPrivacyRuleBodyConfigCategoriesToolsDisposition",
+    "PutDataPrivacyRuleBodyConfigCustomAttributesItem",
+    "PutDataPrivacyRuleBodyConfigCustomAttributesItemAudience",
+    "PutDataPrivacyRuleBodyConfigCustomAttributesItemDisposition",
+    "PutDataPrivacyRuleBodyConfigPii",
+    "PutDataPrivacyRuleBodyConfigPiiLevel",
+    "PutDataPrivacyRuleBodyConfigPiiSkipCategoriesItem",
+    "PutDataPrivacyRuleBodyConfigSecrets",
+    "PutDataPrivacyRuleBodyScope",
+    "PutDataPrivacyRuleBodyScopeScopeType",
+    "PutDataPrivacyRuleResponse200",
+    "PutDataPrivacyRuleResponse200Config",
+    "PutDataPrivacyRuleResponse200ConfigCategories",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesInput",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesInputAudience",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesInputDisposition",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesOutput",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesOutputAudience",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesOutputDisposition",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesSystem",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesSystemAudience",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesSystemDisposition",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesTools",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesToolsAudience",
+    "PutDataPrivacyRuleResponse200ConfigCategoriesToolsDisposition",
+    "PutDataPrivacyRuleResponse200ConfigCustomAttributesItem",
+    "PutDataPrivacyRuleResponse200ConfigCustomAttributesItemAudience",
+    "PutDataPrivacyRuleResponse200ConfigCustomAttributesItemDisposition",
+    "PutDataPrivacyRuleResponse200ConfigPii",
+    "PutDataPrivacyRuleResponse200ConfigPiiLevel",
+    "PutDataPrivacyRuleResponse200ConfigPiiSkipCategoriesItem",
+    "PutDataPrivacyRuleResponse200ConfigSecrets",
+    "PutDataPrivacyRuleResponse200ScopeType",
     "ReadCliBootstrapResponse200",
     "ReadCliBootstrapResponse200Budget",
     "ReadCliBootstrapResponse200ProvidersItem",
@@ -18083,6 +18409,7 @@ __all__ = (
     "UpdateGrantResponse200ScopeType",
     "UpdateGrantResponse200Status",
     "UpdateOrganizationBody",
+    "UpdateOrganizationBodyDirectorySeat",
     "UpdateOrganizationBodyPrimaryIntentType0",
     "UpdateOrganizationMemberBody",
     "UpdateOrganizationMemberBodyRole",
@@ -18091,6 +18418,7 @@ __all__ = (
     "UpdateOrganizationMemberResponse200TeamsLeftWithoutAdminItem",
     "UpdateOrganizationMemberResponse200User",
     "UpdateOrganizationResponse200",
+    "UpdateOrganizationResponse200DirectorySeat",
     "UpdateOrganizationResponse200PrimaryIntentType0",
     "UpdateProjectBody",
     "UpdateProjectBodyPiiRedactionLevel",

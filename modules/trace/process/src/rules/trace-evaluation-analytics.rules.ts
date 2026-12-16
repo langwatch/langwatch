@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  addressesATrace,
   EVALUATION_OUTCOME_OCCURRED_AT_MAX_MS,
   EVALUATION_OUTCOME_TEXT_MAX_LENGTH,
   type EvaluationOutcomeRecordedEventData,
@@ -53,9 +54,8 @@ const ALL_ZERO_TRACE_ID = /^0+(-0+)*$/;
 export type EvaluatedTraceWait = "none" | "once" | "ladder";
 
 export function evaluatedTraceWaitOf(traceId: string | null | undefined): EvaluatedTraceWait {
-  const trimmed = traceId?.trim() ?? "";
-  if (trimmed.length === 0) return "none";
-  return ALL_ZERO_TRACE_ID.test(trimmed) ? "once" : "ladder";
+  if (!traceId || !addressesATrace(traceId)) return "none";
+  return ALL_ZERO_TRACE_ID.test(traceId.trim()) ? "once" : "ladder";
 }
 
 /** Evaluator clocks may run ahead of ours; a time further ahead is a bad or hostile clock. */
