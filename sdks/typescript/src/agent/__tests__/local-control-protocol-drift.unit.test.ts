@@ -21,12 +21,12 @@ import {
   TERMINAL_PERMISSION_DECISIONS,
 } from "../local-control-protocol";
 
-const PLATFORM_DIR = resolve(
-  __dirname,
-  "../../../../../platform/app/src/server/langy-local-control",
-);
-const PLATFORM_PROTOCOL = resolve(PLATFORM_DIR, "protocol.ts");
-const PLATFORM_CONSTANTS = resolve(PLATFORM_DIR, "constants.ts");
+const MONOREPO_ROOT = resolve(__dirname, "../../../../..");
+const PLATFORM_DIR = resolve(MONOREPO_ROOT, "modules/langy/contract/src/features/local-control");
+const PLATFORM_PROTOCOL = resolve(PLATFORM_DIR, "langy.local-control-protocol.ts");
+const PLATFORM_CONSTANTS = resolve(PLATFORM_DIR, "langy.local-control-budgets.ts");
+/** Present only in the monorepo; a published SDK checkout skips the drift check. */
+const IN_MONOREPO = existsSync(resolve(MONOREPO_ROOT, "modules/catalogue.json"));
 const CLI_PROTOCOL = resolve(__dirname, "../local-control-protocol.ts");
 
 /** The text between one brace and the brace that closes it, braces excluded. */
@@ -47,7 +47,8 @@ function bracedBody({ source, from }: { source: string; from: number }): string 
 
 /** The top-level keys of one zod object literal in the platform source, by schema name. */
 function platformKeys({ source, schema }: { source: string; schema: string }): string[] {
-  const start = source.indexOf(`export const ${schema} =`);
+  const definition = source.indexOf(`const ${schema}Definition =`);
+  const start = definition === -1 ? source.indexOf(`export const ${schema} =`) : definition;
   if (start === -1) throw new Error(`platform protocol has no ${schema}`);
   const body = bracedBody({ source, from: start });
   const keys: string[] = [];
@@ -117,9 +118,14 @@ function platformNumber({ source, name }: { source: string; name: string }): num
 const readIfPresent = (file: string): string =>
   existsSync(file) ? readFileSync(file, "utf8") : "";
 
-describe.skipIf(!existsSync(PLATFORM_PROTOCOL))(
+describe.skipIf(!IN_MONOREPO)(
   "the CLI local control protocol, given the platform's contract module",
   () => {
+    it("finds the platform's contract files", () => {
+      expect(existsSync(PLATFORM_PROTOCOL), PLATFORM_PROTOCOL).toBe(true);
+      expect(existsSync(PLATFORM_CONSTANTS), PLATFORM_CONSTANTS).toBe(true);
+    });
+
     const platform = readIfPresent(PLATFORM_PROTOCOL);
     const constants = readIfPresent(PLATFORM_CONSTANTS);
     const cli = readIfPresent(CLI_PROTOCOL);

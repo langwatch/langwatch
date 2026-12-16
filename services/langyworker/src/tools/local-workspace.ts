@@ -114,8 +114,11 @@ const APP_RETRY_JITTER = 0.2;
 /** A wait the app names past this is not waited out: the call fails. */
 const APP_RETRY_MAX_NAMED_WAIT_MS = 60_000;
 
-/** The longest a single local call may wait for its answer. */
-const CALL_MAX_WAIT_MS = 20 * 60 * 1000;
+/**
+ * The longest a single local call may wait for its answer: the longest command
+ * (BASH_MAX_TIMEOUT_MS, 60 min), an unanswered permission card (10 min) and slack.
+ */
+export const CALL_MAX_WAIT_MS = 75 * 60 * 1000;
 
 /**
  * What the model reads when the folder is not there; names both ways on,

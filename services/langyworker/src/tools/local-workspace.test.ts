@@ -19,6 +19,7 @@ import {
   ranInFolder,
   readCodeAccess,
   renderWorkspaceFacts,
+  CALL_MAX_WAIT_MS,
 } from "./local-workspace.js";
 import { createTurnContext, type TurnContext } from "./turn-context.js";
 
@@ -954,5 +955,11 @@ describe("the local workspace tools", () => {
       expect(text).not.toContain("Say in one line");
       expect(text).toContain("would rather describe the agent");
     });
+  });
+});
+
+describe("a local call's own wait", () => {
+  it("outlasts the longest command a call may ask for plus an unanswered permission card", () => {
+    expect(CALL_MAX_WAIT_MS).toBeGreaterThan(60 * 60 * 1000 + 10 * 60 * 1000);
   });
 });
