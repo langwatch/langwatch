@@ -11,17 +11,12 @@ import {
  * Tests that the privacy rule drawer handles "Inherit" correctly: new rules
  * start with all fields inherited and show resolved values for inherited fields.
  */
-import { DesignSystemProvider } from "@langwatch/design-system/provider";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
-
-const wrapper = ({ children }: { children: React.ReactNode }) => (
-  <DesignSystemProvider forcedTheme="light">{children}</DesignSystemProvider>
-);
 
 const PROJECT_ID = "proj-1";
 
@@ -55,25 +50,36 @@ function baseline(
 function renderDrawer({
   editingRule = null,
   effectiveTeam = baseline(),
+  effectiveTeams,
+  effectiveProjects,
+  effectiveOrganization = baseline(),
+  projectId = PROJECT_ID,
+  drawerAvailable = available,
 }: {
   editingRule?: DataPrivacyRule | null;
   effectiveTeam?: ResolvedDataPrivacy;
+  effectiveTeams?: Record<string, ResolvedDataPrivacy>;
+  effectiveProjects?: Record<string, ResolvedDataPrivacy>;
+  effectiveOrganization?: ResolvedDataPrivacy;
+  projectId?: string | null;
+  drawerAvailable?: DataPrivacyScopeAvailable;
 } = {}) {
-  return render(
+  return renderWithDesignSystem(
     <PrivacyRuleDrawer
       open={true}
       editingRule={editingRule}
       onClose={vi.fn()}
-      available={available}
+      available={drawerAvailable}
       audienceOptions={{ groups: [], apiKeys: [], canAddApiKeys: false }}
       effectiveTeam={effectiveTeam}
-      effectiveOrganization={baseline()}
-      projectId={PROJECT_ID}
+      effectiveTeams={effectiveTeams}
+      effectiveProjects={effectiveProjects}
+      effectiveOrganization={effectiveOrganization}
+      projectId={projectId}
       isSaving={false}
       onSave={vi.fn()}
       scopePicker={() => <div data-testid="scope-picker" />}
     />,
-    { wrapper },
   );
 }
 
@@ -138,6 +144,62 @@ describe("PrivacyRuleDrawer inherit controls", () => {
       expect(screen.getAllByText("Inherits Captured")).toHaveLength(4);
       expect(screen.getByText("Inherits Essential")).toBeInTheDocument();
       expect(screen.getByText("Inherits On")).toBeInTheDocument();
+    });
+  });
+
+  describe("when a project rule is opened from the organization page", () => {
+    /** @scenario "A project rule picked on the organization page shows what that project inherits" */
+    it("shows the value the project inherits from its own team", () => {
+      renderDrawer({
+        projectId: null,
+        // The organization read's single team baseline is the organization's own.
+        effectiveTeam: baseline({ input: "restrict" }),
+        effectiveOrganization: baseline({ input: "restrict" }),
+        effectiveTeams: { support: baseline({ input: "capture" }) },
+        drawerAvailable: {
+          ...available,
+          teams: [{ id: "support", name: "Support" }],
+          projects: [{ id: "helpdesk", name: "Helpdesk", teamId: "support" }],
+        },
+        editingRule: {
+          scopeType: "PROJECT",
+          scopeId: "helpdesk",
+          personalOnly: false,
+          name: "Helpdesk",
+          config: {},
+        },
+      });
+
+      expect(screen.getAllByText("Inherits Captured")).toHaveLength(4);
+      expect(screen.queryByText("Inherits Restricted")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("when a project rule is opened for a project whose department captures input", () => {
+    /** @scenario "A project rule picked on the organization page inherits through the project's department" */
+    it("shows what the project inherits through its department, not its team", () => {
+      renderDrawer({
+        projectId: null,
+        effectiveTeam: baseline({ input: "restrict" }),
+        effectiveOrganization: baseline({ input: "restrict" }),
+        effectiveTeams: { platform: baseline({ input: "restrict" }) },
+        effectiveProjects: { "web-app": baseline({ input: "capture" }) },
+        drawerAvailable: {
+          ...available,
+          teams: [{ id: "platform", name: "Platform" }],
+          projects: [{ id: "web-app", name: "Web app", teamId: "platform" }],
+        },
+        editingRule: {
+          scopeType: "PROJECT",
+          scopeId: "web-app",
+          personalOnly: false,
+          name: "Web app",
+          config: {},
+        },
+      });
+
+      expect(screen.getAllByText("Inherits Captured")).toHaveLength(4);
+      expect(screen.queryByText("Inherits Restricted")).not.toBeInTheDocument();
     });
   });
 
