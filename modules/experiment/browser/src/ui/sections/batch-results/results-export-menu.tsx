@@ -134,8 +134,9 @@ export const ResultsExportMenu = ({
             onClick={async () => {
               if (!data || !exportedData) return;
               const { experimentId, runId } = exportedData;
-              const fresh = await readFeedback({ experimentId, runId });
-              // The rows a rating filter keeps follow the same ratings the CSV writes.
+              const read = await readFeedback({ experimentId, runId });
+              // Rows and rating columns follow one complete read; a partial one uses the table.
+              const fresh = read && !read.isTruncated ? read.index : undefined;
               const csvRows = fresh
                 ? exportedRowsOf({
                     data,

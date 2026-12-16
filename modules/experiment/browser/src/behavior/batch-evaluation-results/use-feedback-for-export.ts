@@ -11,7 +11,7 @@ import { experimentApi } from "../experiment-api.ts";
 export type ReadFeedbackForExport = (input: {
   experimentId: string;
   runId: string;
-}) => Promise<FeedbackIndex | undefined>;
+}) => Promise<{ index: FeedbackIndex; isTruncated: boolean } | undefined>;
 
 export function useFeedbackForExport({
   projectId,
@@ -22,8 +22,11 @@ export function useFeedbackForExport({
   return async ({ experimentId, runId }) => {
     if (!projectId) return undefined;
     try {
-      const { entries } = await list.fetch({ projectId, experimentId, runId }, { staleTime: 0 });
-      return indexFeedback({ entries, storedOnly: true });
+      const { entries, isTruncated } = await list.fetch(
+        { projectId, experimentId, runId },
+        { staleTime: 0 },
+      );
+      return { index: indexFeedback({ entries, storedOnly: true }), isTruncated };
     } catch (error) {
       showErrorToast({ error, fallbackTitle: "The export was made without the ratings" });
       return undefined;

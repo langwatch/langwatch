@@ -130,6 +130,7 @@ Feature: People sort, filter and export experiment results column by column
     When the reader downloads the CSV
     Then the rows and the rating columns both follow the ratings read when the download started
     And when those ratings cannot be read, the rows follow the table and the rating columns are left out
+    And when the read holds only the newest ratings, the rows follow the table and the rating columns are left out
 
   @integration
   Scenario: While comparing, the export takes the rows the comparison keeps

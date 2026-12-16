@@ -46,7 +46,9 @@ const deleteRecords = vi.fn(async (_input: { recordIds: string[] }) => {
 });
 const downloadCsv = vi.fn();
 /** The ratings the CSV download reads when it starts; undefined is a failed read. */
-const exportFeedback: { current: FeedbackIndex | undefined } = { current: undefined };
+const exportFeedback: { current: { index: FeedbackIndex; isTruncated: boolean } | undefined } = {
+  current: undefined,
+};
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawer: () => ({ openDrawer }),
@@ -402,12 +404,23 @@ describe("export follows the table", () => {
     /** @scenario "A CSV picks its rows by the same ratings it writes" */
     it("picks the rows by the ratings it writes", async () => {
       const fresh = indexFeedback({ entries: [verdict(2, "down")], storedOnly: true });
-      exportFeedback.current = fresh;
+      exportFeedback.current = { index: fresh, isTruncated: false };
 
       const [exported, , options] = await downloadUnderThumbsDown();
 
       expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["refund now"]);
       expect(options.feedback).toBe(fresh);
+    });
+
+    /** @scenario "A CSV picks its rows by the same ratings it writes" */
+    it("keeps the table's rows and leaves the ratings out when the read holds only the newest", async () => {
+      const partial = indexFeedback({ entries: [verdict(2, "down")], storedOnly: true });
+      exportFeedback.current = { index: partial, isTruncated: true };
+
+      const [exported, , options] = await downloadUnderThumbsDown();
+
+      expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual(["where is it"]);
+      expect(options.feedback).toBeUndefined();
     });
 
     /** @scenario "A CSV picks its rows by the same ratings it writes" */
