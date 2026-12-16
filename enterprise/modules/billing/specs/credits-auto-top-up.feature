@@ -101,6 +101,14 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When a checkout with auto top-up ticked paid at 10:05 is delivered after that
       Then its agreement is recorded ended and nothing is charged
 
+    @unit @integration
+    Scenario: A checkout delivered after a newer one that ended turns nothing back on
+      Given a checkout paid at 10:00 and a newer one paid at 11:00
+      And the 11:00 agreement ended after a declined top-up
+      When the 10:00 checkout is delivered late
+      Then its agreement is recorded ended and nothing is charged
+      And a checkout paid after that turns auto top-up on again
+
     @unit
     Scenario: A purchase reversed before its checkout is recorded turns nothing on
       Given Stripe already refunded the payment of a checkout with auto top-up ticked
@@ -242,6 +250,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Given a claim was started and its payment request sent
       When a drive that read it still claimed withdraws it
       Then the attempt stays charging and keeps the slot
+
+    @integration
+    Scenario: A withdrawal racing the start of its claim ends one way only
+      Given a claimed attempt
+      When a drive withdraws it while its check starts it
+      Then exactly one of the two lands and neither fails
 
     @unit
     Scenario: A new agreement charges nothing while the one it replaced has a charge unanswered
@@ -437,6 +451,13 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Given auto top-up is paused waiting on an invoice
       When an owner turns it off
       Then it is off, the waiting invoice is voided and the card is detached
+
+    @unit
+    Scenario: Turning off still detaches the card when the late-pause read fails
+      Given auto top-up is on
+      And the read for a pause written during the turn-off fails
+      When an owner turns it off
+      Then it is off and the card is detached
 
     @unit
     Scenario: Turning off fails while the waiting invoice cannot be voided, and can be retried

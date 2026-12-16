@@ -257,6 +257,25 @@ describe("late writes after the read they raced", () => {
     expect(invoices.autoTopUpCharges).toEqual([]);
   });
 
+  /** @scenario "A checkout delivered after a newer one that ended turns nothing back on" */
+  it("keeps an older checkout off after the newer consent ended on a decline", async () => {
+    const { service, turnOn, invoices, store, advance } = world();
+    await turnOn({}, "cs_newer", START.add({ hours: 1 }));
+    invoices.chargeNextAutoTopUp("declined");
+    await service.check({ organizationId: ORG });
+    advance({ hours: 2 });
+
+    await turnOn({}, "cs_older", START);
+    await service.check({ organizationId: ORG });
+
+    const states = () => store.autoTopUpAgreements.map((row) => row.status);
+    expect(states()).toEqual(["ended", "ended"]);
+    expect(invoices.autoTopUpCharges).toHaveLength(1);
+
+    await turnOn({}, "cs_fresh", START.add({ hours: 2 }));
+    expect(states()).toEqual(["ended", "ended", "on"]);
+  });
+
   /** @scenario "A pause paid while the sweep expires it stays on and mails nobody" */
   it("does not end a pause whose attempt was paid before its resume was written", async () => {
     const { service, turnOn, invoices, store, mails, advance, beforeOnce } = world();

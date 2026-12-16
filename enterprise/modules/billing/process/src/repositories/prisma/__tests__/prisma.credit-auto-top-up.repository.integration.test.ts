@@ -260,6 +260,99 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     expect(started).toBe("busy");
   });
 
+  /** @scenario "A checkout delivered after a newer one that ended turns nothing back on" */
+  it("keeps an older checkout off after newer consent ended, but not a later one", async () => {
+    const org = orgFor("ended");
+    const newer = await agreements.recordAgreement(
+      agreement("ended1", "2026-12-15T11:00:00Z", org),
+    );
+    await agreements.end({
+      organizationId: org,
+      agreementId: newer.agreement.id,
+      reason: "declined",
+      at: at("2026-12-15T11:30:00Z"),
+      byUserId: null,
+    });
+
+    const late = await agreements.recordAgreement(agreement("ended0", "2026-12-15T10:00:00Z", org));
+    const fresh = await agreements.recordAgreement(
+      agreement("ended2", "2026-12-15T12:00:00Z", org),
+    );
+
+    expect(late.superseded?.id).toBe(newer.agreement.id);
+    expect(late.agreement.status).toBe("ended");
+    expect(fresh.superseded).toBeNull();
+    expect(fresh.agreement.status).toBe("on");
+  });
+
+  /** @scenario "A withdrawal racing the start of its claim ends one way only" */
+  it("lets a withdrawal and a start of one claim race without a deadlock", async () => {
+    const org = orgFor("racing");
+    const { agreement: on } = await agreements.recordAgreement(agreement("racing", undefined, org));
+    for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const ids = { organizationId: org, agreementId: on.id, attemptId: `race_${n}_${suffix}` };
+      expect(await claim({ org, agreementId: on.id, id: ids.attemptId })).toBe(true);
+
+      const [started, withdrawn] = await Promise.all([
+        agreements.startAttempt(ids),
+        agreements.withdrawClaim({ ...ids, at: at("2026-12-15T19:00:00Z") }),
+      ]);
+
+      expect(withdrawn ? started : "started").toBe(withdrawn ? "lost" : started);
+      const [attempt] = await agreements.findAttempt({ organizationId: org, id: ids.attemptId });
+      expect(attempt?.status).toBe(withdrawn ? "voided" : "charging");
+      // Settled, so the next round's claim finds the slot free.
+      const patch = { status: "paid" as const };
+      if (!withdrawn)
+        await agreements.updateAttempt({ organizationId: org, id: ids.attemptId, patch });
+      await agreements.releaseClaim(ids);
+    }
+  });
+
+  it("frees, resumes and ends a paused agreement only for the attempt holding it", async () => {
+    const org = orgFor("holder");
+    const { agreement: on } = await agreements.recordAgreement(agreement("holder", undefined, org));
+    const id = `attempt_holder_${suffix}`;
+    const ids = { organizationId: org, agreementId: on.id, attemptId: id };
+    const other = { ...ids, attemptId: `attempt_other_${suffix}` };
+    await claim({ org, agreementId: on.id, id });
+    expect(await agreements.startAttempt(ids)).toBe("started");
+    const pause = {
+      ...ids,
+      failureCode: "authentication_required",
+      at: at("2026-12-15T20:00:00Z"),
+    };
+    expect(await agreements.pauseForConfirmation(pause)).toBe(true);
+    const [paused] = await agreements.findAgreements({ organizationId: org });
+    expect(paused).toMatchObject({ status: "paused", confirmMailPending: true });
+    expect(await agreements.confirmMailSent(other)).toBe(false);
+    expect(await agreements.confirmMailSent(ids)).toBe(true);
+
+    expect(await agreements.releaseClaim(other)).toBe(false);
+    expect(await agreements.resume(other)).toBe(false);
+    await agreements.updateAttempt({ organizationId: org, id, patch: { status: "paid" } });
+    const end = { ...ids, reason: "not_confirmed" as const, at: at("2026-12-22T20:00:00Z") };
+    expect(await agreements.end({ ...end, byUserId: null, pausedBy: id })).toBe(false);
+    expect(await agreements.resume(ids)).toBe(true);
+    expect(await agreements.end({ ...end, byUserId: null, pausedBy: id })).toBe(false);
+
+    const [resumed] = await agreements.findAgreements({ organizationId: org });
+    expect(resumed).toMatchObject({ status: "on", inFlightAttemptId: null, pausedAt: null });
+  });
+
+  it("claims the monthly limit email once a month, and again once released", async () => {
+    const org = orgFor("limit");
+    const { agreement: on } = await agreements.recordAgreement(agreement("limit", undefined, org));
+    const december = { organizationId: org, agreementId: on.id, month: "2026-12" };
+
+    const first = await Promise.all([1, 2, 3].map(() => agreements.claimLimitNotice(december)));
+    expect(first.filter(Boolean)).toHaveLength(1);
+    expect(await agreements.claimLimitNotice(december)).toBe(false);
+    await agreements.releaseLimitNotice(december);
+    expect(await agreements.claimLimitNotice(december)).toBe(true);
+    expect(await agreements.claimLimitNotice({ ...december, month: "2027-01" })).toBe(true);
+  });
+
   /** @scenario "The sweep reaches every due agreement, however many it holds" */
   it("pages the agreements the sweep needs by id, each page after the last", async () => {
     const due: string[] = [];

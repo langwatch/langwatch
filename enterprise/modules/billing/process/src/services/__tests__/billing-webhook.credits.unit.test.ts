@@ -1,3 +1,4 @@
+import { AUTO_TOP_UP_TERMS_VERSION } from "@langwatch/enterprise-billing-contract";
 /**
  * @vitest-environment node
  *
@@ -21,8 +22,10 @@ import { creditCheckoutMetadataOf } from "../../rules/credit-checkout.rules.ts";
 import type { BillingLifecycleAnnouncerService } from "../billing-lifecycle-announcer.service.ts";
 import { EEWebhookService } from "../billing-stripe-webhook.service.ts";
 import type { CreditsPaymentAlert } from "../billing-usage-notice.service.ts";
+import type { CreditAutoTopUpService } from "../credit-auto-top-up.service.ts";
 import type { CreditPaymentFailedNoticeService } from "../credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../credit-purchase-webhook.service.ts";
+import { world } from "./credit-auto-top-up.fixture.ts";
 
 const ORGANIZATION = "org_acme";
 const STRIPE_PAID_AT = Temporal.Instant.from("2026-12-14T10:00:00Z");
@@ -43,14 +46,16 @@ const creditsMetadata = creditCheckoutMetadataOf({
 function checkoutEvent({
   type = "checkout.session.completed",
   session = {},
+  paidAt = STRIPE_PAID_AT,
 }: {
   type?: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
   session?: Partial<Stripe.Checkout.Session>;
+  paidAt?: Instant;
 } = {}): Stripe.Event {
   return createApiFixture<Stripe.Event>({
-    id: `evt_${type}`,
+    id: `evt_${type}_${session.id ?? "cs_credits_1"}`,
     type,
-    created: Math.floor(STRIPE_PAID_AT.epochMilliseconds / 1000),
+    created: Math.floor(paidAt.epochMilliseconds / 1000),
     data: {
       object: createApiFixture<Stripe.Checkout.Session>({
         id: "cs_credits_1",
@@ -107,6 +112,8 @@ describe("given the Stripe callback with credits composed", () => {
   let failReversal: boolean;
   /** Runs while the agreement is written, as a refund delivered at that moment would. */
   let duringAgreement: (() => Promise<unknown>) | null;
+  /** The real auto top-up service, when a test needs the agreement it writes. */
+  let autoTopUpService: CreditAutoTopUpService | null;
   const autoTopUp = {
     agreementPaid: async ({ checkoutSessionId }: { checkoutSessionId: string }) => {
       autoTopUpAsked.agreementPaid.push(checkoutSessionId);
@@ -168,13 +175,14 @@ describe("given the Stripe callback with credits composed", () => {
         },
       },
       now: () => clock,
-      autoTopUp: () => autoTopUp,
+      autoTopUp: () => autoTopUpService ?? autoTopUp,
     });
 
   beforeEach(() => {
     autoTopUpAsked = { agreementPaid: [], reversed: [] };
     failReversal = false;
     duringAgreement = null;
+    autoTopUpService = null;
     store = MemoryBillingStore.create();
     announced = [];
     failedNotices = [];
@@ -864,6 +872,48 @@ describe("given the Stripe callback with credits composed", () => {
 
       expect(autoTopUpAsked.agreementPaid).toEqual([]);
       expect(autoTopUpAsked.reversed).toEqual([{ keys: ["cs_credits_1"], reason: "refunded" }]);
+    });
+
+    it("orders consent by Stripe's paid time, so a late older checkout stays off", async () => {
+      const topUps = world();
+      autoTopUpService = topUps.service;
+      const paid = ({ id, at, cents }: { id: string; at: Instant; cents: number }) => {
+        const paymentIntentId = `pi_${id}`;
+        const card = { paymentMethodId: `pm_${id}`, brand: "visa", last4: "4242" };
+        topUps.payments.saveCard({ paymentIntentId, card });
+        const metadata = creditCheckoutMetadataOf({
+          organizationId: ORGANIZATION,
+          amountUsdCents: cents,
+          chargedAmountMinor: cents,
+          chargedCurrency: "USD",
+          returnTo: "billing",
+          purchasedByUserId: "user_ana",
+          autoTopUp: {
+            thresholdUsdCents: 500,
+            monthlyLimitUsdCents: 10_000,
+            termsVersion: AUTO_TOP_UP_TERMS_VERSION,
+          },
+        });
+        const session = { id, currency: "usd", amount_subtotal: cents, metadata };
+        return checkoutEvent({
+          paidAt: at,
+          session: { ...session, payment_intent: paymentIntentId, invoice: `in_${id}` },
+        });
+      };
+
+      await webhook().handleEvent(paid({ id: "cs_newer", at: STRIPE_PAID_AT, cents: 5000 }));
+      const older = STRIPE_PAID_AT.subtract({ minutes: 5 });
+      await webhook().handleEvent(paid({ id: "cs_older", at: older, cents: 2500 }));
+
+      const stored = topUps.store.autoTopUpAgreements.map((row) => ({
+        session: row.stripeCheckoutSessionId,
+        status: row.status,
+        agreedAt: row.agreedAt.toString(),
+      }));
+      expect(stored).toEqual([
+        { session: "cs_newer", status: "on", agreedAt: STRIPE_PAID_AT.toString() },
+        { session: "cs_older", status: "ended", agreedAt: older.toString() },
+      ]);
     });
 
     it("turns auto top-up on from a paid checkout", async () => {

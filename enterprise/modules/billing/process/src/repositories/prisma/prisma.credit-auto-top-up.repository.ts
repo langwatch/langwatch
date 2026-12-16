@@ -21,7 +21,7 @@ import {
   unlessRefused,
 } from "./prisma.credit-auto-top-up.mapper.ts";
 
-/** Auto top-up over its two tables; every state change is one conditional updateMany. */
+/** Auto top-up over its two tables; every state change is a conditional write under the org lock. */
 export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemptStore {
   private constructor(prisma: AutoTopUpDatabase) {
     super(prisma);
@@ -48,11 +48,18 @@ export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemp
           where: { organizationId, status: { in: OPEN_STATUSES } },
         });
         const agreedAt = toDate(input.agreedAt);
-        // A checkout delivered late never replaces consent given, or withdrawn, after it.
+        // A checkout delivered late never replaces consent given after it, even ended, or a
+        // turn-off after it; a turned-off agreement counts from its turn-off only.
         const newer =
           open.find((row) => row.agreedAt.getTime() > agreedAt.getTime()) ??
           (await tx.creditAutoTopUpAgreement.findFirst({
-            where: { organizationId, endReason: "turned_off", endedAt: { gt: agreedAt } },
+            where: {
+              organizationId,
+              OR: [
+                { endReason: { not: "turned_off" }, agreedAt: { gt: agreedAt } },
+                { endReason: "turned_off", endedAt: { gt: agreedAt } },
+              ],
+            },
           }));
         const ended = { status: "ended", endReason: "replaced", endedAt: agreedAt };
         const row = await tx.creditAutoTopUpAgreement.create({
@@ -190,6 +197,7 @@ export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemp
       });
     }
     const write = this.prisma.$transaction(async (tx) => {
+      await lockOrganization({ tx, organizationId });
       const ended = await tx.creditAutoTopUpAgreement.updateMany({
         where: { id: agreementId, organizationId, status: "paused", inFlightAttemptId: pausedBy },
         data,
@@ -265,9 +273,13 @@ export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemp
     where,
     data,
   }: Parameters<AutoTopUpTables["creditAutoTopUpAgreement"]["updateMany"]>[0] & {
-    where: object;
+    where: { organizationId: string };
   }): Promise<boolean> {
-    const { count } = await this.prisma.creditAutoTopUpAgreement.updateMany({ where, data });
-    return count === 1;
+    // Prisma's updateMany reads, then writes by id: only the lock makes the condition hold.
+    return this.prisma.$transaction(async (tx) => {
+      await lockOrganization({ tx, organizationId: where.organizationId });
+      const { count } = await tx.creditAutoTopUpAgreement.updateMany({ where, data });
+      return count === 1;
+    });
   }
 }

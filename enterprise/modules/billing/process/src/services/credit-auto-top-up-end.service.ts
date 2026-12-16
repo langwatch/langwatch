@@ -141,10 +141,13 @@ export class CreditAutoTopUpEndService {
   /** A pause written after the read above ended with it: its invoice is voided too, best effort. */
   async #voidPausedSince({ agreement }: { agreement: AutoTopUpAgreementRecord }): Promise<void> {
     const { organizationId } = agreement;
-    const attempts = await this.options.agreements.findAttemptsCountingFrom({
-      organizationId,
-      monthStart: this.now(),
-    });
+    // Already ended: a failed read never keeps the card attached or anyone untold.
+    const attempts = await this.options.agreements
+      .findAttemptsCountingFrom({ organizationId, monthStart: this.now() })
+      .catch((error: unknown) => {
+        logger.error({ error, organizationId }, "Ended auto top-up's late pauses not read");
+        return [];
+      });
     const waiting = attempts.filter(
       (each) => each.agreementId === agreement.id && each.status === "needs_confirmation",
     );

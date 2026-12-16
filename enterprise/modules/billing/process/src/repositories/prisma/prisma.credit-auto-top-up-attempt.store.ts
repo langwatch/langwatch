@@ -121,6 +121,8 @@ export abstract class PrismaCreditAutoTopUpAttemptStore extends CreditAutoTopUpR
     at: Instant;
   }): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
+      // The start's lock order (organisation, agreement, attempt), so the two never deadlock.
+      await lockOrganization({ tx, organizationId });
       // Only while still claimed: a claim started meanwhile may have reached Stripe.
       const withdrawn = await tx.creditAutoTopUpAttempt.updateMany({
         where: { id: attemptId, organizationId, status: "claimed" },
@@ -149,6 +151,7 @@ export abstract class PrismaCreditAutoTopUpAttemptStore extends CreditAutoTopUpR
     at: Instant;
   }): Promise<boolean> {
     const write = this.prisma.$transaction(async (tx) => {
+      await lockOrganization({ tx, organizationId });
       const paused = await tx.creditAutoTopUpAgreement.updateMany({
         where: { id: agreementId, organizationId, status: "on", inFlightAttemptId: attemptId },
         data: { status: "paused", pausedAt: toDate(at), confirmMailPending: true },
@@ -209,12 +212,16 @@ export abstract class PrismaCreditAutoTopUpAttemptStore extends CreditAutoTopUpR
     patch: AutoTopUpAttemptPatch;
   }): Promise<void> {
     const { settledAt, ...rest } = patch;
-    await this.prisma.creditAutoTopUpAttempt.updateMany({
-      where: { organizationId, id },
-      data: {
-        ...rest,
-        ...(settledAt === undefined ? {} : { settledAt: settledAt ? toDate(settledAt) : null }),
-      },
+    // Under the lock, so it never lands between another write's read and its write.
+    await this.prisma.$transaction(async (tx) => {
+      await lockOrganization({ tx, organizationId });
+      await tx.creditAutoTopUpAttempt.updateMany({
+        where: { organizationId, id },
+        data: {
+          ...rest,
+          ...(settledAt === undefined ? {} : { settledAt: settledAt ? toDate(settledAt) : null }),
+        },
+      });
     });
   }
 

@@ -107,6 +107,19 @@ describe("turning it off", () => {
     expect(store.autoTopUpAttempts[0]?.status).toBe("voided");
   });
 
+  /** @scenario "Turning off still detaches the card when the late-pause read fails" */
+  it("detaches the card and reports off when the read for a late pause fails", async () => {
+    const { service, turnOn, payments, store, failOnce } = world();
+    await turnOn();
+    failOnce("findAttemptsCountingFrom");
+
+    const result = await service.turnOff({ organizationId: ORG, byUserId: "user_bo" });
+
+    expect(result).toEqual({ status: "off" });
+    expect(payments.detachedCards).toEqual(["pm_visa"]);
+    expect(store.autoTopUpAgreements[0]).toMatchObject({ status: "ended" });
+  });
+
   /** @scenario "A dispute of an auto top-up turns it off" */
   it("turns off when a top-up's payment is charged back", async () => {
     const { service, turnOn, store } = world();

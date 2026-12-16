@@ -39,8 +39,9 @@ export class MemoryCreditAutoTopUpRepository extends MemoryCreditAutoTopUpAttemp
       rows.find(
         (row) =>
           row.organizationId === input.organizationId &&
-          row.endReason === "turned_off" &&
-          after(row.endedAt),
+          (row.endReason === "turned_off"
+            ? after(row.endedAt)
+            : row.endReason !== null && after(row.agreedAt)),
       );
     const ended = {
       status: "ended",
