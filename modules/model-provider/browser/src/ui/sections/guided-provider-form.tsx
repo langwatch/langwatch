@@ -94,6 +94,7 @@ export function GuidedProviderForm({
         {header}
         <CodexSignIn
           guided
+          guidedConnected={guidedSave.connected}
           projectId={projectId}
           scopes={state.scopes}
           setAsCodingDefaults

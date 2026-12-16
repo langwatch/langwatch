@@ -4,11 +4,15 @@
  * `langyNeedsModel` gate over `api.modelProvider.getResolvedDefault`.
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { httpLink } from "@trpc/client";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { langyApi, type RouterOutputs } from "../../../../../behavior/langy-api.ts";
 import { GUIDED_MODEL_PROMPT_LINE } from "../panel/langy-panel-guided-model-prompt.tsx";
 
 const PROJECT_ID = "project-demo";
@@ -104,8 +108,6 @@ type ResolvedDefault = {
   data: { model: string | null } | undefined;
   isLoading: boolean;
   isError: boolean;
-  providersLoading?: boolean;
-  providerEnabled?: boolean;
 };
 
 /**
@@ -139,14 +141,16 @@ const resolvedDefaultRef = vi.hoisted(() => {
  * move between the two states without remounting - no page reload.
  */
 const refetchResolvedDefault = vi.fn(() => {
+  void queryClient.invalidateQueries();
   resolvedDefaultRef.current = { data: { model: "gpt-5-mini" }, isLoading: false, isError: false };
   return Promise.resolve({ data: resolvedDefaultRef.current.data });
 });
 
-vi.mock("../../../../../behavior/langy-api.ts", async () => {
+vi.mock("../../../../../behavior/langy-api.ts", async (importOriginal) => {
   const { createTrpcUtils, idleQuery, withFallback } =
     await import("../../../__tests__/support/langy-api-mock.ts");
 
+  const original = await importOriginal<{ langyApi: typeof langyApi }>();
   const trpcUtils = createTrpcUtils();
 
   const explicitApi: Record<string, unknown> = {
@@ -188,20 +192,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
           };
         },
       },
-      listAllForProjectForFrontend: {
-        useQuery: () => {
-          "use no memo";
-          useSyncExternalStore(resolvedDefaultRef.subscribe, resolvedDefaultRef.snapshot);
-          const { providersLoading, providerEnabled } = resolvedDefaultRef.current;
-          return {
-            data: providersLoading
-              ? void 0
-              : [{ provider: "openai", enabled: providerEnabled ?? true }],
-            isLoading: !!providersLoading,
-            isSuccess: !providersLoading,
-          };
-        },
-      },
+      listAllForProjectForFrontend: original.langyApi.modelProvider.listAllForProjectForFrontend,
       setRoleAssignmentForScope: { useMutation: () => ({ mutateAsync: () => Promise.resolve() }) },
       setFeatureOverrideForScope: {
         useMutation: () => ({ mutateAsync: () => Promise.resolve() }),
@@ -216,7 +207,7 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
     },
   };
 
-  return { api: withFallback(explicitApi) };
+  return { api: withFallback(explicitApi), langyApi: original.langyApi };
 });
 
 import { useLangyStore } from "../../../../../behavior/langy.store.ts";
@@ -272,12 +263,37 @@ class FakeLangyHost extends LangyHostApi {
   failed() {}
 }
 
+type ProviderRow = RouterOutputs["modelProvider"]["listAllForProjectForFrontend"][number];
+const listProviders = vi.fn<() => Promise<ProviderRow[]>>();
+const client = langyApi.createClient({
+  links: [
+    httpLink({
+      url: "http://localhost/trpc",
+      fetch: async (url) => {
+        if (!String(url).includes("modelProvider.listAllForProjectForFrontend")) {
+          throw new Error("Unexpected provider query");
+        }
+        return Response.json({ result: { data: await listProviders() } });
+      },
+    }),
+  ],
+});
+let queryClient: QueryClient;
+
+function providerRow(enabled: boolean) {
+  return { ...createApiFixture<ProviderRow>({ provider: "openai", enabled }) };
+}
+
 const Wrapper = ({ children }: { children: ReactNode }) => (
-  <DesignSystemProvider forcedTheme="light">
-    <LangyHostProvider value={new FakeLangyHost()}>
-      <LangyProvider>{children}</LangyProvider>
-    </LangyHostProvider>
-  </DesignSystemProvider>
+  <QueryClientProvider client={queryClient}>
+    <langyApi.Provider client={client} queryClient={queryClient}>
+      <DesignSystemProvider forcedTheme="light">
+        <LangyHostProvider value={new FakeLangyHost()}>
+          <LangyProvider>{children}</LangyProvider>
+        </LangyHostProvider>
+      </DesignSystemProvider>
+    </langyApi.Provider>
+  </QueryClientProvider>
 );
 
 function renderPanel() {
@@ -285,6 +301,10 @@ function renderPanel() {
 }
 
 beforeEach(() => {
+  queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  listProviders.mockReset().mockResolvedValue([providerRow(true)]);
   resolvedDefaultRef.current = { data: undefined, isLoading: false, isError: false };
   refetchResolvedDefault.mockClear();
   sendMessage.mockClear();
@@ -300,6 +320,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
 });
 
 describe("given a project with no model provider configured", () => {
@@ -538,14 +559,20 @@ describe("given a guided onboarding whose provider step was skipped", () => {
     /** @scenario "A disabled provider holds the guided kickoff until reconnection" */
     it("keeps the kickoff until the provider is connected again", async () => {
       const current = { data: { model: "openai/gpt-5-mini" }, isLoading: false, isError: false };
-      resolvedDefaultRef.current = { ...current, providersLoading: true };
+      let release!: (rows: ProviderRow[]) => void;
+      listProviders.mockReturnValueOnce(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      resolvedDefaultRef.current = current;
       renderPanel();
       queueKickoff();
       expect(sendMessage).not.toHaveBeenCalled();
 
-      act(() => {
-        resolvedDefaultRef.current = { ...current, providerEnabled: false };
-      });
+      await waitFor(() => expect(listProviders).toHaveBeenCalledOnce());
+      expect(sendMessage).not.toHaveBeenCalled();
+      release([providerRow(false)]);
       const prompt = await screen.findByTestId("langy-guided-model-prompt");
       expect(sendMessage).not.toHaveBeenCalled();
       await userEvent

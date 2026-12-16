@@ -18,12 +18,12 @@ const codex = {
 };
 
 vi.mock("../../../behavior/use-codex-device-sign-in.ts", () => ({
-  useCodexDeviceSignIn: () => ({
+  useCodexDeviceSignIn: ({ onConnected }: { onConnected: () => void }) => ({
     phase: codex.phase,
     connected: null,
     storedProviderId: null,
     disconnecting: false,
-    begin: codex.begin,
+    begin: () => codex.begin(onConnected),
     cancel: codex.cancel,
     disconnect: vi.fn(),
   }),
@@ -115,6 +115,29 @@ describe("the shared provider form in its guided presentation", () => {
   afterEach(() => cleanup());
 
   describe("when Codex is the selected provider", () => {
+    /** @scenario "Retrying after Codex sign-in completes the connection without another sign-in" */
+    it("retries the saved Codex selection without starting sign-in again", async () => {
+      const user = userEvent.setup();
+      const onSaved = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("assignment failed"))
+        .mockResolvedValueOnce(void 0);
+      codex.begin.mockImplementationOnce((onConnected: () => void) => onConnected());
+      const { onFailed } = renderGuided("openai_codex", onSaved);
+
+      await user.click(screen.getByRole("button", { name: "Sign in with ChatGPT" }));
+      const retry = await screen.findByRole("button", { name: "Connect" });
+      expect(onFailed).toHaveBeenCalledWith({ provider: "openai_codex", code: "save_failed" });
+      expect(screen.queryByText("Connected")).toBeNull();
+      await user.click(retry);
+
+      expect(await screen.findByText("Connected")).toBeVisible();
+      expect(onSaved).toHaveBeenCalledTimes(2);
+      expect(onSaved.mock.calls[1]?.[0]).toBe(onSaved.mock.calls[0]?.[0]);
+      expect(codex.begin).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button", { name: "Signed in" })).toBeDisabled();
+    });
+
     /** @scenario "The provider marks are one row with Codex first and preselected" */
     it("names Codex, offers Sign in with ChatGPT and asks no scope", () => {
       renderGuided("openai_codex");

@@ -477,3 +477,11 @@ Feature: Guided welcome flow and takeover screens
     And another administrator changes the organization model
     When the user retries the connection
     Then onboarding records the original selection without writing the model assignment again
+
+  @integration
+  Scenario: Retrying after Codex sign-in completes the connection without another sign-in
+    Given the user has signed in to Codex
+    When assigning the chosen model fails
+    Then the form offers Connect again
+    When the user presses Connect
+    Then the form reports Connected without asking the user to sign in again
