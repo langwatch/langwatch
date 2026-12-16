@@ -76,6 +76,14 @@ function makeHandoff(overrides: Partial<LangyTurnHandoff> = {}): LangyTurnHandof
   };
 }
 
+type LivenessDeps = Parameters<typeof createAgentTurnLivenessSubscriber>[0];
+
+/** A double typed by the dependency interface, keeping its mocks' own types for assertions. */
+function fixtureOf<Api extends object>() {
+  return <Mocks extends Partial<Api>>(mocks: Mocks): Api & Mocks =>
+    createApiFixture<Api>(mocks) as Api & Mocks;
+}
+
 function makeDeps(params?: {
   conversation?: LangyConversationLivenessRecord;
   liveness?: { present: boolean; stale: boolean; lastBeatAt: number | null };
@@ -83,10 +91,10 @@ function makeDeps(params?: {
   turnState?: "held" | "undelivered" | "unknown";
 }) {
   return {
-    conversations: createApiFixture({
+    conversations: fixtureOf<LivenessDeps["conversations"]>()({
       getById: vi.fn().mockResolvedValue(params?.conversation ?? makeRecord()),
     }),
-    buffer: createApiFixture({
+    buffer: fixtureOf<LivenessDeps["buffer"]>()({
       liveness: vi.fn().mockResolvedValue(
         params?.liveness ?? {
           present: false,
@@ -98,17 +106,23 @@ function makeDeps(params?: {
       markError: vi.fn().mockResolvedValue(undefined),
       markEnd: vi.fn().mockResolvedValue(undefined),
     }),
-    handoffStore: createApiFixture({
+    handoffStore: fixtureOf<LivenessDeps["handoffStore"]>()({
       read: vi
         .fn()
         .mockResolvedValue(
           params?.handoff ? { kind: "hit", handoff: params.handoff } : { kind: "miss" },
         ),
     }),
-    turnDispatch: createApiFixture({ dispatchTurn: vi.fn().mockResolvedValue(undefined) }),
-    recordHandoff: createApiFixture({ recordTurnHandoff: vi.fn().mockResolvedValue(undefined) }),
-    failTurn: createApiFixture({ failTurn: vi.fn().mockResolvedValue(undefined) }),
-    turnHolder: createApiFixture({
+    turnDispatch: fixtureOf<LivenessDeps["turnDispatch"]>()({
+      dispatchTurn: vi.fn().mockResolvedValue(undefined),
+    }),
+    recordHandoff: fixtureOf<LivenessDeps["recordHandoff"]>()({
+      recordTurnHandoff: vi.fn().mockResolvedValue(undefined),
+    }),
+    failTurn: fixtureOf<LivenessDeps["failTurn"]>()({
+      failTurn: vi.fn().mockResolvedValue(undefined),
+    }),
+    turnHolder: fixtureOf<LivenessDeps["turnHolder"]>()({
       turnState: vi.fn().mockResolvedValue(params?.turnState ?? "unknown"),
     }),
     clock: () => NOW,

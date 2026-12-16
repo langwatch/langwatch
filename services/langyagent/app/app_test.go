@@ -58,6 +58,7 @@ type fakeWorker struct {
 	claimOutcomes    []ClaimOutcome
 	claimed          int
 	released         int
+	pinned           int
 	touched          int
 	posted           int
 	postErr          error
@@ -95,7 +96,11 @@ func (w *fakeWorker) ClaimTurn(string) ClaimOutcome {
 	}
 	return ClaimBusy
 }
-func (w *fakeWorker) Release()            { w.released++ }
+func (w *fakeWorker) Release() { w.released++ }
+func (w *fakeWorker) PinForDelivery() func() {
+	w.pinned++
+	return func() { w.pinned-- }
+}
 func (w *fakeWorker) Touch()              { w.touched++ }
 func (w *fakeWorker) HasServedTurn() bool { return w.servedTurn }
 func (w *fakeWorker) Prewarmed() bool     { return w.prewarmed }
@@ -770,6 +775,7 @@ type fakeFinalizer struct {
 	err                error
 	calls              int
 	releasedAtFinalize int
+	pinnedAtFinalize   int
 	// during runs while the final is being delivered, after the worker exited.
 	during func()
 }
@@ -777,6 +783,7 @@ type fakeFinalizer struct {
 func (f *fakeFinalizer) Finalize(context.Context, string, string, TurnResult) error {
 	f.calls++
 	f.releasedAtFinalize = f.worker.released
+	f.pinnedAtFinalize = f.worker.pinned
 	if f.during != nil {
 		f.during()
 	}
@@ -795,7 +802,7 @@ func reqWithTurn() ChatRequest {
 // restarting) keeps its worker and sends heartbeats until the final lands.
 //
 // @scenario "A finished answer is delivered once LangWatch is back from a restart"
-func TestApp_Turn_HoldsTheWorkerAndBeatsWhileTheFinalIsDelivered(t *testing.T) {
+func TestApp_Turn_PinsTheWorkerAndBeatsWhileTheFinalIsDelivered(t *testing.T) {
 	worker := &fakeWorker{claimOK: true, streamWrites: true}
 	relay := &fakeRelay{}
 	fin := &fakeFinalizer{worker: worker, delay: 60 * time.Millisecond}
@@ -807,11 +814,14 @@ func TestApp_Turn_HoldsTheWorkerAndBeatsWhileTheFinalIsDelivered(t *testing.T) {
 	if fin.calls != 1 {
 		t.Fatalf("finalize calls = %d, want 1", fin.calls)
 	}
-	if fin.releasedAtFinalize != 0 {
-		t.Errorf("the worker was released before its final landed")
+	if fin.releasedAtFinalize != 1 {
+		t.Errorf("the claim must end before delivery so the next turn is taken, released = %d", fin.releasedAtFinalize)
 	}
-	if worker.released != 1 {
-		t.Errorf("the worker must be released once the final landed, got %d", worker.released)
+	if fin.pinnedAtFinalize != 1 {
+		t.Errorf("the worker must stay pinned in service while its final is delivered")
+	}
+	if worker.released != 1 || worker.pinned != 0 {
+		t.Errorf("released %d times, pinned %d after delivery; want 1 and 0", worker.released, worker.pinned)
 	}
 	if !has(frameTypes(relay.stream.emitted), "heartbeat") {
 		t.Errorf("a turn delivering its final must keep beating, got %v", frameTypes(relay.stream.emitted))

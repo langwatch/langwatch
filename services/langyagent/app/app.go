@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -346,7 +347,8 @@ func (a *App) StartTurn(ctx context.Context, req ChatRequest) (func(context.Cont
 // final. It owns the worker's Release and returns no value — every outcome is a
 // pushed frame and/or the durable final, never a value to a caller.
 func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
-	defer worker.Release()
+	release := releaseOnce(worker)
+	defer release()
 	ctx, endTurn := a.startTurn(ctx, req.ConversationID, req.TurnID, req.Intent)
 	defer endTurn()
 	turnSpan := trace.SpanFromContext(ctx)
@@ -542,7 +544,7 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		// of the relay's terminal frame — the path that survives the relay dropping
 		// or the control plane restarting. The turnId-idempotent ingest collapses
 		// the duplicate.
-		a.deliverFinal(ctx, req, sink, cutRelay)
+		a.deliverFinal(ctx, req, sink, cutRelay, worker, release)
 	}
 }
 
@@ -592,16 +594,21 @@ func emitError(ctx context.Context, sink *frameSink, message, code string) {
 	_ = sink.Emit(f)
 }
 
-// deliverFinal posts the accumulated final for a successful turn and holds the
-// turn, so its worker and session key, until the final lands or the
-// finalizer gives up. Heartbeats keep the turn live on the control plane
-// meanwhile; a final that never lands is remembered for TurnState.
-func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink, cutRelay context.CancelFunc) {
+// deliverFinal posts the accumulated final for a successful turn. The claim
+// ends first, so the next turn is not refused, while a pin keeps the worker
+// and its session key in service until the final lands or the finalizer gives
+// up. Heartbeats keep the turn live meanwhile; a final that never lands is
+// remembered for TurnState.
+func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink, cutRelay context.CancelFunc, worker Worker, release func()) {
 	if a.finalizer == nil || req.TurnID == "" {
 		return
 	}
 	a.delivering.record(req.TurnID)
 	defer a.delivering.forget(req.TurnID)
+	// The relay already carried the final, so the control plane may send the
+	// next turn: the claim ends now and the pin keeps the worker in service.
+	defer worker.PinForDelivery()()
+	release()
 	text, toolCalls := sink.result()
 	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalDeliveryBound)
 	defer cancel()
@@ -630,6 +637,13 @@ func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink
 		a.undelivered.record(req.TurnID)
 		clog.Get(detached).Error("finished turn's final result could not be delivered", zap.Error(err))
 	}
+}
+
+// releaseOnce wraps a worker's Release so the deferred call and an early one
+// release the turn's claim once, never a later turn's.
+func releaseOnce(worker Worker) func() {
+	var once sync.Once
+	return func() { once.Do(worker.Release) }
 }
 
 // relayLifetime is the context a reopened relay runs under: the drive's

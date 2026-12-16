@@ -530,3 +530,27 @@ func TestPool_KillWedgedTurn_LeavesAReplacementAlone(t *testing.T) {
 		}
 	})
 }
+
+// A worker delivering a finished turn's final takes the next turn, but is not
+// retired until the delivery settles.
+func TestWorker_PinnedForDeliveryTakesTheNextTurnButIsNotRetired(t *testing.T) {
+	w := &Worker{conversationID: "conv-pinned", lastSeen: time.Now().Add(-time.Hour)}
+	unpin := w.PinForDelivery()
+
+	if w.retireIfStale(time.Minute, 0) {
+		t.Fatalf("a worker delivering a final was retired")
+	}
+	if got := w.ClaimTurn("turn-2"); got != app.ClaimGranted {
+		t.Fatalf("the next turn on a delivering worker = %v, want granted", got)
+	}
+	w.Release()
+
+	unpin()
+	unpin()
+	w.mu.Lock()
+	w.lastSeen = time.Now().Add(-time.Hour)
+	w.mu.Unlock()
+	if !w.retireIfStale(time.Minute, 0) {
+		t.Fatalf("an idle worker whose delivery settled must be retirable")
+	}
+}

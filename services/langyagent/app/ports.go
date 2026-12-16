@@ -135,6 +135,9 @@ type Worker interface {
 	// Release returns the worker to idle and records the turn as recently-handled.
 	// Always paired with a granted ClaimTurn.
 	Release()
+	// PinForDelivery keeps the worker from being retired while a finished
+	// turn's final is delivered after Release; the returned func ends the pin.
+	PinForDelivery() func()
 	// HasServedTurn reports whether this worker has completed at least one turn —
 	// the cold/warm signal behind the pre-first-frame status copy.
 	HasServedTurn() bool

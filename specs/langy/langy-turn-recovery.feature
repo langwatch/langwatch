@@ -382,8 +382,8 @@ Feature: Langy recovers from a failed turn without making the user re-ask
   Scenario: A finished answer is delivered once LangWatch is back from a restart
     Given a turn that finished while LangWatch was restarting
     When the first attempts to deliver the answer fail
-    Then the worker keeps the turn and retries until the answer lands
-    And the worker is released only after the answer landed
+    Then the worker manager retries until the answer lands
+    And the worker stays in service, still taking the next message, until the answer landed
 
   @unit @integration
   Scenario: A silent turn its worker still holds is not failed

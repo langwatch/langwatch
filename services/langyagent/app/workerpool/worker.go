@@ -90,6 +90,10 @@ type Worker struct {
 	// the same /event stream and each terminate on the other's terminal event,
 	// splicing replies. ClaimTurn/Release wrap it.
 	inFlight bool
+	// delivering counts finished turns whose final is still being delivered.
+	// The worker takes new turns meanwhile, but is not retired, reaped or
+	// evicted until every such delivery settles.
+	delivering int
 	// currentTurnID is the turnId currently in flight (empty when idle, or when an
 	// older control plane sent none). It makes ClaimTurn turnId-idempotent: a
 	// re-dispatch of the SAME turn is a benign no-op, not a second run.
@@ -175,7 +179,7 @@ func (w *Worker) overAgeLocked(maxAge time.Duration) bool {
 }
 
 func (w *Worker) retireBetweenTurnsLocked(due bool) bool {
-	if !due || w.inFlight {
+	if !due || w.inFlight || w.delivering > 0 {
 		return false
 	}
 	w.retired = true
@@ -188,7 +192,24 @@ func (w *Worker) retireBetweenTurnsLocked(due bool) bool {
 func (w *Worker) idleSince() (idle bool, lastSeen time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return !w.inFlight, w.lastSeen
+	return !w.inFlight && w.delivering == 0, w.lastSeen
+}
+
+// PinForDelivery keeps the worker out of retirement while a finished turn's
+// final is delivered; the returned func ends the pin and may be called once.
+func (w *Worker) PinForDelivery() func() {
+	w.mu.Lock()
+	w.delivering++
+	w.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			w.mu.Lock()
+			w.delivering--
+			w.lastSeen = time.Now()
+			w.mu.Unlock()
+		})
+	}
 }
 
 // ClaimTurn takes turnId-idempotent ownership for one turn — the caller MUST call
