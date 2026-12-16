@@ -13,11 +13,11 @@ export function WorkflowCanvasControls({ marginLeft }: { marginLeft: string | nu
     <Panel position="bottom-left" style={{ marginLeft, marginBottom: "15px" }}>
       <HStack
         gap={0}
-        padding={1}
+        padding={0.5}
         bg="bg.panel"
         borderWidth="1px"
         borderColor="border"
-        borderRadius="lg"
+        borderRadius="md"
         boxShadow="sm"
       >
         <IconButton
@@ -27,7 +27,7 @@ export function WorkflowCanvasControls({ marginLeft }: { marginLeft: string | nu
           size="xs"
           onClick={() => void zoomIn()}
         >
-          <Plus size={16} />
+          <Plus size={12} />
         </IconButton>
         <IconButton
           aria-label="Zoom out"
@@ -36,7 +36,7 @@ export function WorkflowCanvasControls({ marginLeft }: { marginLeft: string | nu
           size="xs"
           onClick={() => void zoomOut()}
         >
-          <Minus size={16} />
+          <Minus size={12} />
         </IconButton>
         <IconButton
           aria-label="Fit view"
@@ -45,7 +45,7 @@ export function WorkflowCanvasControls({ marginLeft }: { marginLeft: string | nu
           size="xs"
           onClick={() => void fitView()}
         >
-          <Maximize size={16} />
+          <Maximize size={12} />
         </IconButton>
         <IconButton
           aria-label={interactive ? "Lock canvas" : "Unlock canvas"}
@@ -61,7 +61,7 @@ export function WorkflowCanvasControls({ marginLeft }: { marginLeft: string | nu
             })
           }
         >
-          {interactive ? <Unlock size={16} /> : <Lock size={16} />}
+          {interactive ? <Unlock size={12} /> : <Lock size={12} />}
         </IconButton>
       </HStack>
     </Panel>

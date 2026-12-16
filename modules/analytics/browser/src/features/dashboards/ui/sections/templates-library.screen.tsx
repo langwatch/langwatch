@@ -23,7 +23,7 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
   if (!trunk) {
     return (
       <VStack gap={1} textAlign="center">
-        <Heading as="h1" textStyle="pageTitle">
+        <Heading as="h1" textStyle="pageTitleCompact">
           Dashboard templates
         </Heading>
         <Text maxWidth="560px" textStyle="bodySm" color="fg.muted">
@@ -48,7 +48,7 @@ function FinderHeading({ trunk }: { trunk: Trunk | undefined }) {
         <Icon size={12} strokeWidth={2.2} aria-hidden />
         {trunk}
       </Text>
-      <Heading as="h1" textStyle="pageTitle">
+      <Heading as="h1" textStyle="pageTitleCompact">
         {TRUNK_QUESTIONS[trunk]}
       </Heading>
       <Text maxWidth="560px" textStyle="bodySm" color="fg.muted">

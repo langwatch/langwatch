@@ -114,7 +114,7 @@ export function WorkflowNodeSelectionPanel({
       borderColor="border"
       zIndex={100}
       height="calc(100vh - 49px)"
-      textStyle="body"
+      textStyle="bodySm"
       width="300px"
       minWidth="300px"
     >

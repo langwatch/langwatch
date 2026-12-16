@@ -565,7 +565,7 @@ export function Board() {
   // Above the board, so every Langy ask made on a new board stores it first.
   return (
     <UnsavedBoardProvider value={unsavedLangy(unsaved)}>
-      {/* Only the board the Analytics entry lands on points back to it (AC3i, AC3t). */}
+      {/* Only the board Dashboards lands on points back to it (AC3i, AC3t). */}
       {board.id === myDashboardId({ boards, userId: host.userId() }) && <OldAnalyticsBanner />}
       <OpenBoard
         key={isDraft || board.id === draft.savedId ? draft.key : board.id}

@@ -1,5 +1,5 @@
 /**
- * Points the member's My dashboard, where the Analytics entry lands, back to the legacy
+ * Points the member's My dashboard, where Dashboards lands, back to the legacy
  * Analytics pages (dashboards-v1.feature AC3i); no other board shows it (AC3t). The board
  * screen renders it past the gate and its refusals, so a refused member never sees it (AC21).
  */

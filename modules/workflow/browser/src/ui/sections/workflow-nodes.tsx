@@ -196,15 +196,9 @@ export function TypeLabel({ type }: { type: string }) {
   );
 }
 
-export function NodeSectionTitle({
-  fontSize,
-  children,
-}: {
-  fontSize?: string;
-  children: React.ReactNode;
-}) {
+export function NodeSectionTitle({ children }: { children: React.ReactNode }) {
   return (
-    <Text textStyle="xs" fontSize={fontSize} color="fg.muted" fontWeight="medium" paddingTop={1}>
+    <Text textStyle="eyebrow" color="fg.muted" fontWeight="semibold" paddingTop={1}>
       {children}
     </Text>
   );
@@ -313,7 +307,7 @@ export const ComponentNode = forwardRef(function ComponentNode(
       gap={2}
       align="start"
       color="fg.muted"
-      textStyle="xs"
+      textStyle="micro"
       minWidth={140 + 6.5 * Math.min(getNodeDisplayName(props).length, 24) + "px"}
       boxShadow={nodeShadow}
       border="1px solid"
@@ -374,7 +368,7 @@ export const ComponentNode = forwardRef(function ComponentNode(
           size="md"
         />
         <Text
-          textStyle="sm"
+          textStyle="caption"
           fontWeight="medium"
           minWidth="0"
           flexShrink={1}
@@ -413,7 +407,7 @@ export const ComponentNode = forwardRef(function ComponentNode(
           <React.Fragment key={llmParam.identifier}>
             <NodeSectionTitle>LLM</NodeSectionTitle>
             <HStack width="full">
-              <LLMModelDisplay model={(llmParam.value as LLMConfig).model} fontSize="xs" />
+              <LLMModelDisplay model={(llmParam.value as LLMConfig).model} fontSize="inherit" />
             </HStack>
           </React.Fragment>
         ))}

@@ -141,7 +141,7 @@ export const NodeDraggable = (props: {
             </HoverableBigText>
             <Spacer />
             <Box color="fg.subtle">
-              <LuGripVertical size={18} />
+              <LuGripVertical size={16} />
             </Box>
           </HStack>
         </Box>
