@@ -254,7 +254,12 @@ The `LangWatchTracer` extends the standard OpenTelemetry `Tracer` with additiona
 
   The 3.1 docs form `withActiveSpan(name, fn, { dataCapture })` still works from JavaScript: when
   the call has only those three arguments, the object is read as span options and is not passed to
-  `fn`. TypeScript rejects that form, so put the options before `fn`. See [Capturing Inputs &
+  `fn`. TypeScript rejects that form, so put the options before `fn`.
+
+  When `fn` declares an argument of that shape, TypeScript accepts the call, but a single trailing
+  plain object whose only key is a valid `dataCapture` is still read as options, and `fn` gets no
+  argument. To pass such an object to `fn`, give the options first:
+  `withActiveSpan(name, {}, fn, { dataCapture: "none" })`. See [Capturing Inputs &
   Outputs](/integration/typescript/tutorials/capturing-input-output).
 </ParamField>
 

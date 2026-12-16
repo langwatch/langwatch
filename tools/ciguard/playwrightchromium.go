@@ -28,7 +28,8 @@ var (
 	playwrightInstall      = regexp.MustCompile(`timeout (\d+) pnpm [^\n]*playwright install --with-deps chromium`)
 	playwrightRetry        = regexp.MustCompile(`install \|\| \{[^}]*sleep (\d+); install; \}`)
 	// A timed-out attempt can leave apt-get running; the retry's apt calls must wait for its lock.
-	playwrightLockWait = regexp.MustCompile(`DPkg::Lock::Timeout "\d+";[^\n]*/etc/apt/apt\.conf\.d/`)
+	// The line must run (not a comment) and wait a positive number of seconds.
+	playwrightLockWait = regexp.MustCompile(`(?m)^[^#\n]*DPkg::Lock::Timeout "0*[1-9]\d*";[^\n]*/etc/apt/apt\.conf\.d/`)
 )
 
 // playwrightBudget is the worst case of one install step, in seconds: two attempts and the pause.
