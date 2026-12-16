@@ -18,7 +18,8 @@ exclude-newer = "7 days"
 # published 2026-12-04T22:26Z) is inside the 7-day window above. It is admitted
 # up to a fixed date so the rest of the tree keeps the cooldown. Remove it after
 # 2026-12-11 (dev/docs/best_practices/dependency-age-gates.md).
-exclude-newer-package = { litellm = "2026-12-05T00:00:00Z" }
+# temporary security exception, remove after 2026-12-22
+exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", urllib3 = false }
 # soupsieve 4 (the security floor below) needs Python 3.11.5+, so the lock
 # resolves for that range only instead of forking an ancient beautifulsoup4
 # onto 3.11.0-3.11.4. Emscripten is left out: with environments set, uv needs
@@ -44,7 +45,7 @@ constraint-dependencies = [
   "soupsieve>=4.0.0", # security: soupsieve advisories (#2422, #2423), then selector DoS and recursion advisories covering <4.0.0 (#3446, #3456, #3466, #3467)
   "accelerate>=1.15.0", # security: accelerate advisory covers <=1.14.0 (#2787)
   "pyjwt>=2.15.0", # security: PyJWT advisories covering <=2.14.0 (#2788-#2798, #2802, #2806, #2819)
-  "urllib3>=2.8.0", # security: urllib3 advisories covering <2.8.0 (#2799-#2801)
+  "urllib3>=2.8.1", # security: urllib3 advisories covering <2.8.1 (GHSA-3964-798m-7ccq, GHSA-8qhf-47q9-4g2j, GHSA-rhw4-jf8v-p749, GHSA-c576-wqhc-7pm8); earlier <2.8.0 (#2799-#2801)
   "fsspec>=2026.6.0", # security: fsspec advisory covering <2026.6.0 (#2751)
   "langgraph-sdk>=0.4.6", # security: langgraph-sdk advisories covering <=0.4.3 (#2750) and 0.4.0-0.4.5 (#3305)
   "langgraph>=1.2.14", # security: LangGraph SDK v3 streaming identifiers advisory covering 1.2.3-1.2.13 (#3306)
