@@ -37,6 +37,8 @@ describe("KNOWN_LANGY_ERROR_KINDS", () => {
       // The worker stopped mid-reply and the control plane exhausted its recovery
       // — a FINAL state, not a client auto-retry.
       "langy_worker_stopped",
+      // The worker finished but its answer never reached the control plane.
+      "langy_turn_result_undelivered",
       // The agent itself reported the turn failed (its LLM call was rejected)
       // — the worker is fine, the reply failed. Terminal with a manual retry.
       "langy_agent_errored",

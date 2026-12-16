@@ -1301,6 +1301,11 @@ const registry = {
   langy_worker_restarting: {
     tips: ["An update interrupted this reply; resend the message"],
   },
+  langy_turn_result_undelivered: {
+    tips: [
+      "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",
+    ],
+  },
 
   // ---- billing ----
   seat_payment_unavailable: {

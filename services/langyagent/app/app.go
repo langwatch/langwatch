@@ -69,19 +69,44 @@ type App struct {
 	finalizer  TurnFinalizer
 	frameRelay FrameRelay
 	stopped    *stoppedTurns
-	maxTurn    time.Duration
-	turnIdle   time.Duration
+	// undelivered remembers finished turns whose final never landed.
+	undelivered  *stoppedTurns
+	deliveryBeat time.Duration
+	maxTurn      time.Duration
+	turnIdle     time.Duration
 }
 
-// finalizeTimeout bounds the durable final POST (across its internal retries).
-const finalizeTimeout = 15 * time.Second
+// deliveryBeatInterval spaces the heartbeats a finished turn sends while its
+// final is being delivered: well inside the control plane's 30s grace.
+const deliveryBeatInterval = 10 * time.Second
+
+// undeliveredTurnTTL is how long a final that never landed is remembered: the
+// control plane's liveness check asks within a minute of the give-up.
+const undeliveredTurnTTL = 30 * time.Minute
+
+// TurnState is what TurnState answers about one turn.
+type TurnState string
+
+// The three answers: a worker holds the turn, it finished but its final never
+// landed, or nothing here knows it.
+const (
+	TurnHeld        TurnState = "held"
+	TurnUndelivered TurnState = "undelivered"
+	TurnUnknown     TurnState = "unknown"
+)
 
 // Option configures an App.
 type Option func(*App)
 
 // New constructs an App with the given options.
 func New(opts ...Option) *App {
-	a := &App{stopped: newStoppedTurns(), maxTurn: DefaultMaxTurn, turnIdle: DefaultTurnIdle}
+	a := &App{
+		stopped:      newStoppedTurns(),
+		undelivered:  newTurnSet(undeliveredTurnTTL),
+		deliveryBeat: deliveryBeatInterval,
+		maxTurn:      DefaultMaxTurn,
+		turnIdle:     DefaultTurnIdle,
+	}
 	for _, o := range opts {
 		o(a)
 	}
@@ -341,8 +366,10 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// the turn still runs + finalizes, it just has no live edge. The sink owns the
 	// stream from here (including any replacement it reopens after a push failure),
 	// so the deferred Close goes through it.
+	// A reopen is detached from the drive's deadline: a finished turn still
+	// reconnects to send heartbeats while its final is being delivered.
 	sink := newFrameSink(a.openRelay(ctx, req), func() FrameStream {
-		return a.openRelay(ctx, req)
+		return a.openRelay(context.WithoutCancel(ctx), req)
 	})
 	defer sink.Close()
 	// A true status for the cold window: between the prompt POST and the first
@@ -496,11 +523,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		a.turnObserved(ctx, start, "stream-error", req.Intent)
 	default:
 		emitFinal(ctx, sink)
-		// Durable final: post the completed answer to langy-internal independently
-		// of the relay's terminal frame — the path that survives the relay dropping.
-		// The turnId-idempotent ingest collapses the duplicate.
-		a.finalizeCompletedTurn(ctx, req, sink)
 		a.turnObserved(ctx, start, "ok", req.Intent)
+		// Durable final: post the completed answer to langy-internal independently
+		// of the relay's terminal frame — the path that survives the relay dropping
+		// or the control plane restarting. The turnId-idempotent ingest collapses
+		// the duplicate.
+		a.deliverFinal(ctx, req, sink)
 	}
 }
 
@@ -550,30 +578,65 @@ func emitError(ctx context.Context, sink *frameSink, message, code string) {
 	_ = sink.Emit(f)
 }
 
-// finalizeCompletedTurn posts the accumulated final for a successful turn. It is
-// detached from the request ctx and fire-and-forget with a panic guard: a dropped
-// final is recoverable via the ingest's idempotency and the liveness subscriber
-// backstop, so it must never block or fail the turn.
-func (a *App) finalizeCompletedTurn(ctx context.Context, req ChatRequest, sink *frameSink) {
+// deliverFinal posts the accumulated final for a successful turn and holds the
+// turn, so its worker and session key, until the final lands or the
+// finalizer gives up. Heartbeats keep the turn live on the control plane
+// meanwhile; a final that never lands is remembered for TurnState.
+func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink) {
 	if a.finalizer == nil || req.TurnID == "" {
 		return
 	}
 	text, toolCalls := sink.result()
 	detached := context.WithoutCancel(ctx)
+	stopBeats := make(chan struct{})
+	beatsDone := make(chan struct{})
 	go func() {
+		defer close(beatsDone)
 		defer clog.HandlePanic(detached, false)
-		fctx, cancel := context.WithTimeout(detached, finalizeTimeout)
-		defer cancel()
-		if err := a.finalizer.Finalize(fctx, req.Credentials.LangwatchEndpoint, req.TurnID, TurnResult{
-			ProjectID:      req.ProjectID,
-			ConversationID: req.ConversationID,
-			Status:         "completed",
-			Text:           text,
-			ToolCalls:      toolCalls,
-		}); err != nil {
-			clog.Get(detached).Warn("durable turn finalize failed; liveness subscriber is the backstop", zap.Error(err))
-		}
+		beatUntil(stopBeats, sink, a.deliveryBeat)
 	}()
+	err := a.finalizer.Finalize(detached, req.Credentials.LangwatchEndpoint, req.TurnID, TurnResult{
+		ProjectID:      req.ProjectID,
+		ConversationID: req.ConversationID,
+		Status:         "completed",
+		Text:           text,
+		ToolCalls:      toolCalls,
+	})
+	close(stopBeats)
+	<-beatsDone
+	if err != nil {
+		a.undelivered.record(req.TurnID)
+		clog.Get(detached).Error("finished turn's final result could not be delivered", zap.Error(err))
+	}
+}
+
+// beatUntil emits a heartbeat every interval until stop closes.
+func beatUntil(stop <-chan struct{}, sink *frameSink, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			if f, err := frames.Heartbeat(); err == nil {
+				_ = sink.Emit(f)
+			}
+		}
+	}
+}
+
+// TurnState answers the control plane's liveness question about one turn:
+// whether a worker still holds it (running, or delivering its final), whether
+// it finished but its final could not be delivered, or neither.
+func (a *App) TurnState(conversationID, turnID string) TurnState {
+	if a.pool.HoldsTurn(conversationID, turnID) {
+		return TurnHeld
+	}
+	if a.undelivered.has(turnID) {
+		return TurnUndelivered
+	}
+	return TurnUnknown
 }
 
 // --- telemetry helpers: nil-safe so the app unit-tests without instruments ---

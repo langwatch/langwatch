@@ -95,6 +95,9 @@ const tips: Record<string, readonly string[]> = {
     "Retry — or ask for a narrower slice: a shorter time range or a single trace",
   ],
   langy_worker_restarting: ["An update interrupted this reply — resend the message"],
+  langy_turn_result_undelivered: [
+    "The agent finished but its answer could not be saved while LangWatch was unreachable; resend the message",
+  ],
   // UI-action channel errors (specs/langy/langy-ui-actions.feature). The
   // primary reader is the agent, which prints the envelope's `meta.tips` and
   // adapts its next step to them.

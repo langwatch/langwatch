@@ -698,6 +698,14 @@ func (p *Pool) CancelTurn(conversationID, turnID string) {
 	w.AbortTurn(p.baseCtx, turnID)
 }
 
+// HoldsTurn reports whether the conversation's worker has turnID in flight.
+func (p *Pool) HoldsTurn(conversationID, turnID string) bool {
+	p.mu.Lock()
+	w := p.workers[conversationID]
+	p.mu.Unlock()
+	return w != nil && w.holds(turnID)
+}
+
 // reserveUIDLocked finds a free UID for conversationID. Must be called with
 // p.mu held. The deterministic seed (workerUIDFor) is tried first so the same
 // conversation usually lands on the same UID across spawns; on collision we

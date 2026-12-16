@@ -143,6 +143,7 @@ function buildLangyConversationProducerPipeline(input: {
     // unavailable adapter is the honest seat: it answers "not reachable"
     // rather than inventing a dispatch outcome.
     worker: UnavailableLangyWorkerChannel.create(LangyWorkerMetricsNullService.create()),
+    turnHolder: UnavailableLangyWorkerChannel.create(LangyWorkerMetricsNullService.create()),
     titleGenerator,
     sessionKeys,
     localConnectTurn,

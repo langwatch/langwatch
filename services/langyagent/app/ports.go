@@ -64,6 +64,9 @@ type WorkerPool interface {
 	// stopped terminal is already recorded upstream, so a cancel is
 	// fire-and-forget by contract.
 	CancelTurn(conversationID, turnID string)
+	// HoldsTurn reports whether the conversation's worker is still holding the
+	// named turn: running it, or delivering its final. A lookup, never a spawn.
+	HoldsTurn(conversationID, turnID string) bool
 	// StartReaper begins the idle-worker sweep.
 	StartReaper()
 	// ShutdownHandoff (ADR-048) is the pre-drain SIGTERM step: it notifies each

@@ -173,6 +173,7 @@ async function handOffThenCheck({ checkedAfterMs }: { checkedAfterMs: number }) 
       },
     },
     handoffStore: handoff,
+    turnHolder: { turnState: async () => "unknown" as const },
     clock: () => startedAt + checkedAfterMs,
   });
   const event = {

@@ -92,6 +92,16 @@ func (rpc *RPC) HandleProbe(ctx context.Context, req *probeRequest) (*probeRespo
 	return &probeResponse{Alive: rpc.app.HasLiveWorker(req.ConversationID, sig)}, nil
 }
 
+// HandleTurnState answers the control plane's liveness sweep before it fails a
+// silent turn: a worker still holding it means the turn is alive (its final may
+// be waiting on the control plane's own restart). A read: it changes nothing.
+func (rpc *RPC) HandleTurnState(ctx context.Context, req *turnStateRequest) (*turnStateResponse, error) {
+	if !domain.IsValidConversationID(req.ConversationID) {
+		return nil, herr.New(ctx, domain.ErrInvalidConversationID, herr.M{"message": "invalid conversationId"})
+	}
+	return &turnStateResponse{State: rpc.app.TurnState(req.ConversationID, req.TurnID)}, nil
+}
+
 // HandleCancel asks the conversation's live worker to abort the named
 // in-flight turn, the token-burn half of the user's Stop (ADR-078). The stop
 // is already truthful before this arrives (the durable stopped terminal is

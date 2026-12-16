@@ -12,28 +12,44 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.uber.org/zap"
 
-	"github.com/langwatch/langwatch/pkg/retry"
+	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/services/langyagent/app"
 )
 
 // Finalizer posts a turn's durable final result to the control plane's
 // langy-internal ingest.
 //
-// Unlike the Revoker, this call IS a durability guarantee, not a best-effort
-// tidy-up: it is the independent path by which a completed turn reaches the
-// event log even when the /chat NDJSON relay dropped. So it retries — bounded —
-// which is safe precisely because the ingest is idempotent on turnId: re-posting
-// the same final is a no-op at the event store. The self-retrying liveness
-// subscriber is the final backstop when even the retries cannot land.
+// Unlike the Revoker, this call IS a durability guarantee: it is the path by
+// which a completed turn reaches the event log when the relay dropped, or when
+// the control plane was restarting as the turn ended. So it retries for long
+// enough to outlast a rollout, which is safe because the ingest is idempotent
+// on turnId (the turn-terminal slot keeps exactly one terminal per turn).
 type Finalizer struct {
 	client         *http.Client
 	internalSecret string
+	// window bounds the whole delivery; backoffBase and backoffCap shape the
+	// waits between attempts. Fields so a test can shrink them.
+	window      time.Duration
+	backoffBase time.Duration
+	backoffCap  time.Duration
 }
+
+// finalizeWindow is how long a finished turn keeps retrying its final. An api
+// rollout (drain, boot, upgrade gate, readiness) takes a few minutes; ten
+// outlasts one with margin, and bounds how long the turn holds its worker.
+const finalizeWindow = 10 * time.Minute
+
+const (
+	finalizeBackoffBase = 500 * time.Millisecond
+	finalizeBackoffCap  = 10 * time.Second
+)
 
 // NewFinalizer builds a Finalizer. The internal secret is the SAME shared secret
 // the control plane uses to call us (LANGY_INTERNAL_SECRET) — this direction
 // needs no new credential and no new configuration, exactly like the Revoker.
+// timeout bounds one attempt, not the delivery.
 func NewFinalizer(internalSecret string, timeout time.Duration) *Finalizer {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
@@ -46,19 +62,17 @@ func NewFinalizer(internalSecret string, timeout time.Duration) *Finalizer {
 			Transport: otelhttp.NewTransport(nil),
 		},
 		internalSecret: internalSecret,
+		window:         finalizeWindow,
+		backoffBase:    finalizeBackoffBase,
+		backoffCap:     finalizeBackoffCap,
 	}
 }
 
-const (
-	finalizeMaxAttempts   = 3
-	finalizeBackoffBaseMs = 250
-)
-
-// Finalize posts result for turnID to the control plane at endpoint, retrying a
-// few times on transient (5xx / network / timeout) failures with a short
-// backoff. A missing secret, endpoint, or required id makes it a no-op rather
-// than an error — the liveness subscriber is the backstop when a durable write
-// genuinely cannot land, and a hard error here must never break a finished turn.
+// Finalize posts result for turnID to the control plane at endpoint, retrying
+// network failures, 5xx and 429 with capped exponential backoff until the
+// window or ctx runs out. A 4xx other than 429 is our own bug and is returned
+// at once. A missing secret, endpoint, or required id makes it a no-op: a hard
+// error here must never break a finished turn.
 func (f *Finalizer) Finalize(ctx context.Context, endpoint, turnID string, result app.TurnResult) error {
 	if f == nil || f.internalSecret == "" {
 		return nil
@@ -74,29 +88,26 @@ func (f *Finalizer) Finalize(ctx context.Context, endpoint, turnID string, resul
 	target := strings.TrimRight(endpoint, "/") +
 		"/api/internal/langy/turn/" + url.PathEscape(turnID) + "/result"
 
-	// retry.Walk gives the attempt/classify machinery; it does not sleep between
-	// slots, so the backoff lives inside the attempt (skipped on the first).
-	attempt := 0
-	_, el, err := retry.Walk(
-		ctx,
-		retry.Options{MaxAttempts: finalizeMaxAttempts},
-		make([]string, finalizeMaxAttempts),
-		func(ctx context.Context, _ string) (struct{}, error) {
-			if attempt > 0 {
-				backoff := time.Duration(finalizeBackoffBaseMs<<(attempt-1)) * time.Millisecond
-				select {
-				case <-ctx.Done():
-					return struct{}{}, ctx.Err()
-				case <-time.After(backoff):
-				}
-			}
-			attempt++
-			return struct{}{}, f.postOnce(ctx, target, body)
-		},
-		classifyFinalizeError,
-	)
-	el.Release()
-	return err
+	ctx, cancel := context.WithTimeout(ctx, f.window)
+	defer cancel()
+	backoff := f.backoffBase
+	for attempt := 1; ; attempt++ {
+		err := f.postOnce(ctx, target, body)
+		if err == nil {
+			return nil
+		}
+		if !retryableFinalizeError(err) {
+			return err
+		}
+		clog.Get(ctx).Warn("turn result post failed; retrying",
+			zap.String("turn_id", turnID), zap.Int("attempt", attempt), zap.Error(err))
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("turn result undelivered after %d attempts: %w", attempt, err)
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, f.backoffCap)
+	}
 }
 
 func (f *Finalizer) postOnce(ctx context.Context, target string, body []byte) error {
@@ -127,17 +138,13 @@ func (e *httpStatusError) Error() string {
 	return fmt.Sprintf("control plane returned %d", e.status)
 }
 
-// classifyFinalizeError decides whether a failed post is worth retrying: 5xx and
-// transport failures are transient; a 4xx is our own bug (malformed body, or a
-// rejected turn) and will never succeed on retry.
-func classifyFinalizeError(err error) retry.Reason {
+// retryableFinalizeError reports whether a failed post is worth another try:
+// transport failures (connection refused while the api restarts, resets,
+// timeouts), 5xx and 429 are transient; any other 4xx never succeeds.
+func retryableFinalizeError(err error) bool {
 	var se *httpStatusError
 	if errors.As(err, &se) {
-		if se.status >= 500 {
-			return retry.ReasonRetryable5xx
-		}
-		return retry.ReasonNonRetryable
+		return se.status >= 500 || se.status == http.StatusTooManyRequests
 	}
-	// Transport-level failure (connection refused, reset, timeout): retry.
-	return retry.ReasonNetwork
+	return true
 }

@@ -79,6 +79,7 @@ function makeDeps(params?: {
   conversation?: LangyConversationLivenessRecord;
   liveness?: { present: boolean; stale: boolean; lastBeatAt: number | null };
   handoff?: LangyTurnHandoff | null;
+  turnState?: "held" | "undelivered" | "unknown";
 }) {
   return {
     conversations: {
@@ -106,6 +107,7 @@ function makeDeps(params?: {
     turnDispatch: { dispatchTurn: vi.fn().mockResolvedValue(undefined) },
     recordHandoff: { recordTurnHandoff: vi.fn().mockResolvedValue(undefined) },
     failTurn: { failTurn: vi.fn().mockResolvedValue(undefined) },
+    turnHolder: { turnState: vi.fn().mockResolvedValue(params?.turnState ?? "unknown") },
     clock: () => NOW,
   };
 }
@@ -272,6 +274,45 @@ describe("agent turn liveness subscriber", () => {
     expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
     expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
+  });
+
+  /** @scenario "A silent turn its worker still holds is not failed" */
+  it("re-arms instead of failing a silent turn its worker still holds", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 40 }),
+      handoff: makeHandoff(),
+      turnState: "held",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
+
+    expect(deps.turnHolder.turnState).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: "project_1",
+        conversationId: "conv_1",
+        turnId: "turn_1",
+      }),
+    );
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "An answer the worker could not deliver fails as undelivered" */
+  it("fails a turn whose finished answer was never delivered as undelivered", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 40 }),
+      handoff: makeHandoff(),
+      turnState: "undelivered",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await subscriber.handle(makeEvent(), context);
+
+    const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+    expect(JSON.parse((failure as { error: string }).error).code).toBe(
+      "langy_turn_result_undelivered",
+    );
   });
 
   /** @scenario "A checkpoint no worker took in time waits for the next message" */

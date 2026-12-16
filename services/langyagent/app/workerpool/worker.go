@@ -218,6 +218,13 @@ func (w *Worker) ClaimTurn(turnID string) app.ClaimOutcome {
 	return app.ClaimGranted
 }
 
+// holds reports whether turnID is the turn in flight. An empty id matches nothing.
+func (w *Worker) holds(turnID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return turnID != "" && w.inFlight && w.currentTurnID == turnID
+}
+
 // HasServedTurn reports whether this worker has completed at least one turn.
 // The manager words its pre-first-frame status off it: a worker that has never
 // answered is genuinely waking up, one that has is a quick round-trip — and the

@@ -375,6 +375,32 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     Then the turn fails as a stopped worker
     And it is not re-dispatched
 
+  # A turn can finish while LangWatch itself is restarting. Its worker keeps the
+  # finished answer and retries it for several minutes, and the liveness timer
+  # asks the worker before it calls a silent turn stopped.
+  @unit
+  Scenario: A finished answer is delivered once LangWatch is back from a restart
+    Given a turn that finished while LangWatch was restarting
+    When the first attempts to deliver the answer fail
+    Then the worker keeps the turn and retries until the answer lands
+    And the worker is released only after the answer landed
+
+  @unit @integration
+  Scenario: A silent turn its worker still holds is not failed
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And its worker still holds the turn while it delivers the answer
+    When the liveness timer fires
+    Then the turn is left running and the check is armed again
+    And the turn is not failed
+
+  @unit @integration
+  Scenario: An answer the worker could not deliver fails as undelivered
+    Given a turn whose worker finished but gave up delivering the answer
+    And the turn has recorded no activity for longer than the stall window
+    When the liveness timer fires
+    Then the turn fails saying the answer could not be delivered
+    And it does not fail as a worker that stopped
+
   @unit @integration
   Scenario: A checkpoint no worker took in time waits for the next message
     Given a running turn that the worker handed off with a resume token on shutdown

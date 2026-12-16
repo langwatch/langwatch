@@ -570,6 +570,7 @@ export const APP_ERROR_CODES = [
   "langy_skill_not_available",
   "langy_turn_in_progress",
   "langy_turn_not_stoppable",
+  "langy_turn_result_undelivered",
   "langy_turn_timeout",
   "langy_turns_rate_limited",
   "langy_ui_action_unknown",

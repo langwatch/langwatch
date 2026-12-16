@@ -14,7 +14,7 @@ import type {
 } from "@langwatch/langy-contract";
 import { nowInstant } from "@langwatch/time";
 
-import type { LangyWorker } from "../channels/langy-worker.channel.ts";
+import type { LangyTurnHolder, LangyWorker } from "../channels/langy-worker.channel.ts";
 import type { LangySessionKeyService } from "../features/session-key/services/langy-session-key.service.ts";
 import { RedisLangyEffectRepository } from "../repositories/redis/redis.langy-effect.repository.ts";
 import type { LangyTokenBufferRedisRepository } from "../repositories/redis/redis.langy-token-buffer.repository.ts";
@@ -101,6 +101,7 @@ interface EventingLangyConversationAdapterOptions {
   >;
   handoffStore: Pick<LangyTurnHandoffRedisRepository, "read" | "stash" | "isStopped">;
   worker: LangyWorker;
+  turnHolder: LangyTurnHolder;
   titleGenerator: LangyTitleGenerator;
   sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke">;
   /** The folder's owed connect turn (ADR-129); presence is read at handle time. */
@@ -211,6 +212,7 @@ export class EventingLangyConversationAdapter {
       turnDispatch: effectPorts.workerDispatch,
       recordHandoff: { recordTurnHandoff: (args) => this.recordHandoff.fn(args) },
       handoffStore: options.handoffStore,
+      turnHolder: options.turnHolder,
     });
     const broadcastSubscriber = createLangyConversationUpdateBroadcastSubscriber({
       broadcast: options.broadcast,

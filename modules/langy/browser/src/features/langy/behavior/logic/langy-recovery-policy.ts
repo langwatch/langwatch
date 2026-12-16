@@ -113,6 +113,9 @@ const POLICIES: Record<string, LangyRecoveryPolicy> = {
   // manager watched the worker's stream die) and it never came back.
   langy_worker_stopped: terminal("langy_worker_stopped"),
 
+  // The worker finished but its answer never reached the control plane: resending reruns it.
+  langy_turn_result_undelivered: terminal("langy_turn_result_undelivered"),
+
   // The agent reported its own failure — deterministic (e.g. the provider
   // rejected its LLM call), so an auto-retry would just fail the same way
   // behind a spinner. The user gets the card and decides.

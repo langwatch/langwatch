@@ -82,6 +82,18 @@ type cancelRequest struct {
 	ProjectID      string `json:"projectId,omitempty"`
 }
 
+type turnStateRequest struct {
+	ConversationID string `json:"conversationId"      validate:"required"`
+	TurnID         string `json:"turnId"              validate:"required"`
+	ProjectID      string `json:"projectId,omitempty"`
+}
+
+type turnStateResponse struct {
+	// State is "held" (a worker is running the turn or delivering its final),
+	// "undelivered" (it finished but the final never landed) or "unknown".
+	State app.TurnState `json:"state"`
+}
+
 // warmTimeout bounds a detached spawn so a wedged warm cannot leak a goroutine.
 // Consumed by RPC.HandleWarm.
 const warmTimeout = 90 * time.Second

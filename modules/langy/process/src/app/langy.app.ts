@@ -450,6 +450,7 @@ export class LangyModule implements LangyApiContract {
       buffer,
       handoffStore: setup.repositories.turnHandoff,
       worker: channel,
+      turnHolder: setup.channels.turnHolder,
       titleGenerator: LangyTitleGeneratorService.create({
         messages: persistence.trustedMessages,
         models: setup.dependencies.modelProviders,

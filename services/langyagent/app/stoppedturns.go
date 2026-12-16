@@ -30,9 +30,14 @@ type stoppedTurns struct {
 }
 
 func newStoppedTurns() *stoppedTurns {
+	return newTurnSet(stoppedTurnTTL)
+}
+
+// newTurnSet is the same expiring set of turn ids, for another purpose.
+func newTurnSet(ttl time.Duration) *stoppedTurns {
 	return &stoppedTurns{
 		at:  map[string]time.Time{},
-		ttl: stoppedTurnTTL,
+		ttl: ttl,
 		now: time.Now,
 	}
 }

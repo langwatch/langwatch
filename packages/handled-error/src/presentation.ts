@@ -6169,6 +6169,11 @@ const presentations = {
     describe: () =>
       "An update interrupted this reply. Nothing was lost, so send your message again.",
   },
+  langy_turn_result_undelivered: {
+    title: "Langy's answer couldn't be saved",
+    describe: () =>
+      "Langy finished this reply, but LangWatch was restarting and the answer could not be saved. Your message is safe, so send it again.",
+  },
   langy_worker_stopped: {
     // "Worker" is ours, not the customer's — see `copywriting.md`. The
     // neighbouring `langy_worker_spawn_failed` already proves the same fact

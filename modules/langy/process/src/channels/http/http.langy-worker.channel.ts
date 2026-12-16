@@ -6,10 +6,13 @@ import { z } from "zod";
 import {
   LANGY_AGENT_DISPATCH_TIMEOUT_MS,
   LangyWorker,
+  type LangyTurnHolder,
   type LangyDispatchOutcome,
   type LangyWorkerCancelInput,
   type LangyWorkerDispatchInput,
   type LangyWorkerProbeInput,
+  type LangyWorkerTurnState,
+  type LangyWorkerTurnStateInput,
   type LangyWorkerWarmInput,
   type LangyWorkerMetrics,
 } from "../langy-worker.channel.ts";
@@ -17,9 +20,14 @@ import {
 const AGENT_WARM_TIMEOUT_MS = 3_000;
 const AGENT_PROBE_TIMEOUT_MS = 1_000;
 const AGENT_CANCEL_TIMEOUT_MS = 3_000;
+const AGENT_TURN_STATE_TIMEOUT_MS = 3_000;
 
 const probeResponseSchema = z.object({
   alive: z.boolean().optional(),
+});
+
+const turnStateResponseSchema = z.object({
+  state: z.enum(["held", "undelivered", "unknown"]).catch("unknown"),
 });
 
 export const AGENT_DISPATCH_TIMEOUT_MS = LANGY_AGENT_DISPATCH_TIMEOUT_MS;
@@ -63,8 +71,8 @@ function dispatchOutcome(response: Response): LangyDispatchOutcome {
 }
 
 /** HTTP adapter for the process-owned Langy worker manager. */
-export class HttpLangyWorkerChannel extends LangyWorker {
-  static create(config: LangyWorkerChannelConfig): LangyWorker {
+export class HttpLangyWorkerChannel extends LangyWorker implements LangyTurnHolder {
+  static create(config: LangyWorkerChannelConfig): HttpLangyWorkerChannel {
     return new HttpLangyWorkerChannel(config);
   }
 
@@ -262,5 +270,31 @@ export class HttpLangyWorkerChannel extends LangyWorker {
         }
       },
     );
+  }
+
+  async turnState({
+    conversationId,
+    turnId,
+    projectId,
+  }: LangyWorkerTurnStateInput): Promise<LangyWorkerTurnState> {
+    try {
+      const response = await fetch(`${this.agentUrl}/worker/turn-state`, {
+        method: "POST",
+        headers: headers(this.internalSecret),
+        body: JSON.stringify({ conversationId, turnId, projectId }),
+        signal: AbortSignal.timeout(AGENT_TURN_STATE_TIMEOUT_MS),
+      });
+      if (!response.ok) {
+        void response.body?.cancel();
+        return "unknown";
+      }
+      return turnStateResponseSchema.parse(await response.json()).state;
+    } catch (error) {
+      this.logger.warn(
+        { error, conversationId, turnId },
+        "langy worker turn-state check failed; treating the turn as unknown",
+      );
+      return "unknown";
+    }
   }
 }

@@ -96,6 +96,8 @@ export const KNOWN_LANGY_ERROR_KINDS = [
   // The worker stopped mid-reply and the control plane exhausted its own recovery
   // — a FINAL state, not a client auto-retry. See langy-recovery-policy.ts.
   "langy_worker_stopped",
+  // The worker finished but its answer never reached the control plane. Terminal.
+  "langy_turn_result_undelivered",
   // The agent itself reported the turn failed (its LLM call was rejected) —
   // the worker is fine, the reply failed. Terminal with a manual retry.
   "langy_agent_errored",
@@ -566,6 +568,9 @@ export function explainLangyError(received: LangyDomainError): LangyErrorPresent
     case "langy_worker_stopped":
       // The worker stopped mid-reply (its process died, or the liveness sweep
       // re-dispatched it and it never came back).
+      return { ...copy, render: "card", action: retry, ...debug };
+
+    case "langy_turn_result_undelivered":
       return { ...copy, render: "card", action: retry, ...debug };
 
     case "langy_agent_errored": {

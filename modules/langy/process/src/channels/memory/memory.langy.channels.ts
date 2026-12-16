@@ -7,8 +7,10 @@ export class MemoryLangyChannels {
   static readonly requires = [] as const;
 
   static create(): LangyChannels {
+    const worker = MemoryLangyWorkerChannel.create();
     return {
-      worker: MemoryLangyWorkerChannel.create(),
+      worker,
+      turnHolder: worker,
       workspace: MemoryLangyLocalWorkspaceChannel.create(),
     };
   }

@@ -26,6 +26,7 @@ type fakePool struct {
 	worker     Worker
 	killed     []string
 	liveWorker bool
+	heldTurn   string
 	// canceled records every CancelTurn as "conversationID/turnID".
 	canceled []string
 }
@@ -47,6 +48,7 @@ func (f *fakePool) KillWedgedTurn(id string)      { f.killed = append(f.killed, 
 func (f *fakePool) CancelTurn(conversationID, turnID string) {
 	f.canceled = append(f.canceled, conversationID+"/"+turnID)
 }
+func (f *fakePool) HoldsTurn(_, turnID string) bool            { return f.heldTurn == turnID }
 func (f *fakePool) StartReaper()                               {}
 func (f *fakePool) ShutdownHandoff(context.Context, time.Time) {}
 func (f *fakePool) Shutdown()                                  {}
@@ -757,5 +759,84 @@ func TestApp_Turn_AgentErrorWithRetryableCauseIsRetryable(t *testing.T) {
 	}
 	if !errorFrames[0].Retryable {
 		t.Errorf("a retryable captured cause must make the agent_error herr retryable")
+	}
+}
+
+// fakeFinalizer stands in for the control-plane poster. It records whether the
+// worker was still held when the final went out, and fails with err.
+type fakeFinalizer struct {
+	worker             *fakeWorker
+	delay              time.Duration
+	err                error
+	calls              int
+	releasedAtFinalize int
+}
+
+func (f *fakeFinalizer) Finalize(context.Context, string, string, TurnResult) error {
+	f.calls++
+	f.releasedAtFinalize = f.worker.released
+	time.Sleep(f.delay)
+	return f.err
+}
+
+func reqWithTurn() ChatRequest {
+	r := req()
+	r.TurnID = "turn-1"
+	r.ProjectID = "p1"
+	return r
+}
+
+// A finished turn whose final is still being delivered (the control plane is
+// restarting) keeps its worker and sends heartbeats until the final lands.
+//
+// @scenario "A finished answer is delivered once LangWatch is back from a restart"
+func TestApp_Turn_HoldsTheWorkerAndBeatsWhileTheFinalIsDelivered(t *testing.T) {
+	worker := &fakeWorker{claimOK: true, streamWrites: true}
+	relay := &fakeRelay{}
+	fin := &fakeFinalizer{worker: worker, delay: 60 * time.Millisecond}
+	a := New(WithWorkerPool(&fakePool{worker: worker}), WithFrameRelay(relay), WithFinalizer(fin))
+	a.deliveryBeat = 10 * time.Millisecond
+
+	runTurn(t, a, reqWithTurn())
+
+	if fin.calls != 1 {
+		t.Fatalf("finalize calls = %d, want 1", fin.calls)
+	}
+	if fin.releasedAtFinalize != 0 {
+		t.Errorf("the worker was released before its final landed")
+	}
+	if worker.released != 1 {
+		t.Errorf("the worker must be released once the final landed, got %d", worker.released)
+	}
+	if !has(frameTypes(relay.stream.emitted), "heartbeat") {
+		t.Errorf("a turn delivering its final must keep beating, got %v", frameTypes(relay.stream.emitted))
+	}
+	if got := a.TurnState("c1", "turn-1"); got != TurnUnknown {
+		t.Errorf("a delivered turn's state = %q, want unknown", got)
+	}
+}
+
+func TestApp_TurnState_NamesAFinalThatNeverLanded(t *testing.T) {
+	worker := &fakeWorker{claimOK: true, streamWrites: true}
+	fin := &fakeFinalizer{worker: worker, err: errors.New("turn result undelivered")}
+	a := New(WithWorkerPool(&fakePool{worker: worker}), WithFrameRelay(&fakeRelay{}), WithFinalizer(fin))
+
+	runTurn(t, a, reqWithTurn())
+
+	if got := a.TurnState("c1", "turn-1"); got != TurnUndelivered {
+		t.Errorf("state = %q, want undelivered", got)
+	}
+	if worker.released != 1 {
+		t.Errorf("the worker must be released after the give-up, got %d", worker.released)
+	}
+}
+
+func TestApp_TurnState_HeldWhileTheWorkerHoldsTheTurn(t *testing.T) {
+	a := newTestApp(&fakePool{heldTurn: "turn-1"}, nil)
+	if got := a.TurnState("c1", "turn-1"); got != TurnHeld {
+		t.Errorf("state = %q, want held", got)
+	}
+	if got := a.TurnState("c1", "turn-2"); got != TurnUnknown {
+		t.Errorf("another turn's state = %q, want unknown", got)
 	}
 }

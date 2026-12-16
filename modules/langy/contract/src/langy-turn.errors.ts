@@ -121,6 +121,23 @@ export class LangyWorkerStoppedError extends HandledError {
   }
 }
 
+/**
+ * The worker finished the turn but could not deliver its answer to the control plane before
+ * its delivery window ran out (the control plane was unreachable the whole time).
+ */
+export class LangyTurnResultUndeliveredError extends HandledError {
+  declare readonly code: "langy_turn_result_undelivered";
+
+  constructor() {
+    super("langy_turn_result_undelivered", "the finished turn's answer could not be delivered", {
+      httpStatus: 503,
+      fault: "platform",
+      ...remediation("langy_turn_result_undelivered"),
+    });
+    this.name = "LangyTurnResultUndeliveredError";
+  }
+}
+
 /** Tips for an agent failure with no captured cause: nothing says the provider refused it. */
 const AGENT_ERRORED_WITHOUT_CAUSE_TIPS = [
   "The reply failed before it finished and no cause was recorded; your message is safe, send it again",

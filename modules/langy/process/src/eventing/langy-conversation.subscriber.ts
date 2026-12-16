@@ -13,6 +13,7 @@ import {
   type LangyCredentials,
   type LangyTurnAdmissionCapability,
   LangyTurnErrors,
+  LangyTurnResultUndeliveredError,
   LangyWorkerStoppedError,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
@@ -101,6 +102,14 @@ type LangyTurnHandoffRecordLookup =
 interface LangyTurnHandoffReader {
   read(params: { conversationId: string; turnId: string }): Promise<LangyTurnHandoffRecordLookup>;
 }
+/** Asks the worker manager whether a worker still holds a turn; never throws. */
+interface LangyLivenessTurnHolder {
+  turnState(params: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<"held" | "undelivered" | "unknown">;
+}
 interface AgentTurnLivenessSubscriberDeps {
   buffer: LangyLivenessBuffer;
   conversations: LangyConversationLivenessReader;
@@ -108,6 +117,7 @@ interface AgentTurnLivenessSubscriberDeps {
   turnDispatch: LangyTurnDispatch;
   recordHandoff: LangyRecordHandoffCommand;
   handoffStore: LangyTurnHandoffReader;
+  turnHolder: LangyLivenessTurnHolder;
   clock?: () => number;
 }
 interface LangyConversationFreshnessRecord {
@@ -192,7 +202,7 @@ export function createAgentTurnLivenessSubscriber(
           return;
         }
       } else if (stalledMs > MAX_STALL_MS) {
-        await failStalledTurn({ deps, turn, stalledMs });
+        await settleStalledTurn({ deps, turn, stalledMs });
         return;
       } else if (!handoff) {
         throw new DispatchError({
@@ -268,8 +278,12 @@ async function findMatchingHandoff({
   return same ? [handoff] : [];
 }
 
-/** A turn silent past the stall window is durably failed as a stopped worker. */
-async function failStalledTurn({
+/**
+ * A turn silent past the stall window whose worker still holds it is alive (its frames or its
+ * final may be waiting on this control plane's own restart), so the check re-arms. Otherwise
+ * it fails, naming an answer the worker could not deliver when the manager says so.
+ */
+async function settleStalledTurn({
   deps,
   turn,
   stalledMs,
@@ -278,12 +292,47 @@ async function failStalledTurn({
   turn: LivenessTurn;
   stalledMs: number;
 }): Promise<void> {
+  const state = await deps.turnHolder.turnState({
+    projectId: turn.projectId,
+    conversationId: turn.conversationId,
+    turnId: turn.turnId,
+  });
+  if (state === "held") {
+    throw new DispatchError({
+      message: `langy turn ${turn.turnId} is silent but its worker still holds it; re-checking liveness`,
+      retryable: true,
+      retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
+    });
+  }
+  await failStalledTurn({ deps, turn, stalledMs, undelivered: state === "undelivered" });
+}
+
+/** A turn silent past the stall window is durably failed: undelivered, or a stopped worker. */
+async function failStalledTurn({
+  deps,
+  turn,
+  stalledMs,
+  undelivered,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  stalledMs: number;
+  undelivered: boolean;
+}): Promise<void> {
   const { projectId, conversationId, turnId } = turn;
   livenessLogger.warn(
-    { projectId, conversationId, turnId, stalledMs, reason: "stall_expired" },
+    {
+      projectId,
+      conversationId,
+      turnId,
+      stalledMs,
+      reason: undelivered ? "result_undelivered" : "stall_expired",
+    },
     "failing a stalled langy turn",
   );
-  const error = LangyTurnErrors.serialize(new LangyWorkerStoppedError());
+  const error = LangyTurnErrors.serialize(
+    undelivered ? new LangyTurnResultUndeliveredError() : new LangyWorkerStoppedError(),
+  );
   await deps.buffer.markError({ conversationId, turnId, error }).catch(() => undefined);
   await deps.failTurn.failTurn({ projectId, conversationId, turnId, error });
 }

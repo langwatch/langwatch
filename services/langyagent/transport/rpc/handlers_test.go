@@ -60,6 +60,7 @@ type stubPool struct {
 	acquireErr error
 	worker     app.Worker
 	liveWorker bool
+	heldTurn   string
 	lastSig    domain.CredentialSignature
 	lastCreds  domain.Credentials
 	// canceled records every CancelTurn as "conversationID/turnID".
@@ -87,6 +88,7 @@ func (p *stubPool) KillWedgedTurn(string)      {}
 func (p *stubPool) CancelTurn(conversationID, turnID string) {
 	p.canceled = append(p.canceled, conversationID+"/"+turnID)
 }
+func (p *stubPool) HoldsTurn(_, turnID string) bool            { return p.heldTurn != "" && p.heldTurn == turnID }
 func (p *stubPool) StartReaper()                               {}
 func (p *stubPool) ShutdownHandoff(context.Context, time.Time) {}
 func (p *stubPool) Shutdown()                                  {}
