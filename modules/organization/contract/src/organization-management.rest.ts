@@ -8,7 +8,11 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { organizationApiMemberRoleSchema } from "./organization.trpc-schemas.ts";
-import { organizationIntentSchema, organizationSettingsSchema } from "./organization.ts";
+import {
+  directorySeatSchema,
+  organizationIntentSchema,
+  organizationSettingsSchema,
+} from "./organization.ts";
 
 /** What `GET /` and `PATCH /` answer: the canonical settings shape. */
 export const organizationManagementRestSettingsSchema = organizationSettingsSchema;
@@ -19,6 +23,8 @@ const organizationManagementRestUpdateSchemaDefinition = z.object({
   presenceEnabled: z.boolean().optional(),
   traceSharingEnabled: z.boolean().optional(),
   primaryIntent: organizationIntentSchema.nullable().optional(),
+  /** FULL (default) or LITE: the seat a SCIM create or a first single sign-on lands on. */
+  directorySeat: directorySeatSchema.optional(),
   s3Endpoint: z.string().max(2048).nullable().optional(),
   s3AccessKeyId: z.string().max(1024).nullable().optional(),
   /** Write-only: accepted here, never read back. */

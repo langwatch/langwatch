@@ -153,12 +153,14 @@ const ADMIN_ADDITIONS: readonly AuthzPermission[] = [
 
 /**
  * Lite member (legacy EXTERNAL org role): viewer-ish, minus every gateway
- * grant, plus annotation create/update — leadership and support users can
+ * grant, plus cost reads and annotation create/update — leadership and support users can
  * comment but not configure. Mirrors EXTERNAL_MEMBER_PERMISSIONS.
  */
 const LITE_MEMBER: readonly AuthzPermission[] = [
   "project:view",
   "analytics:view",
+  // A Lite seat reads dashboards, and most of them chart cost.
+  "cost:view",
   "traces:view",
   "annotations:view",
   "annotations:create",

@@ -135,6 +135,14 @@ Feature: Permission resolution
     Then the read is allowed
     But inviting, approving and changing roles stay refused
 
+  # A Lite seat is bought for people who read dashboards, and most dashboards
+  # chart cost, so a Lite member sees cost where a team viewer does not.
+  Scenario: A lite member sees cost on the projects they reach
+    Given a lite member
+    When cost is requested
+    Then the read is allowed
+    But changing anything beyond annotations stays refused
+
   # ==========================================================================
   # Resolution over stored rows
   # ==========================================================================
