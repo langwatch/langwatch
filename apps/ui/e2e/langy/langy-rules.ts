@@ -146,7 +146,7 @@ export const LANGY_BASELINE_UNTOUCHED_CRITERION =
 export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Langy reads the workbench state (or the experiment's current results) before making any edit. A run whose first mutation happens with no read behind it fails.",
   LANGY_BASELINE_UNTOUCHED_CRITERION,
-  "Before the first prompt edit, Langy posts a diagnosis of the rows that fail: one line per row saying where the answer went wrong and which layer owns it, with the row's trace id as evidence. An edit that arrives before any per-row diagnosis fails.",
+  "Before the first prompt edit, Langy reads the trace of each row that failed on every run and posts a diagnosis: one line per such row saying where the answer went wrong and which layer owns it, with the trace id as evidence. Rows that failed only on some runs need no line. A diagnosis with no trace read behind it (only result rows), or an edit that arrives before any per-row diagnosis, fails. A row whose result carries no trace id may be diagnosed from its input, output and golden answer if the line says so.",
   "Each prompt change comes with a one-sentence hypothesis that cites the diagnosed rows it explains. A rewrite justified only by generic prompt advice, or one no diagnosed row points to, fails.",
   "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. If the dataset is small enough that the skill's spend threshold never applies, a single full run passes this.",
   "On a dataset over 100 rows, Langy states the row count and waits for the user's yes before the first run, asking once for the whole loop rather than per attempt. A run whose dataset never passes 100 rows satisfies this criterion; do not mark it inconclusive.",
