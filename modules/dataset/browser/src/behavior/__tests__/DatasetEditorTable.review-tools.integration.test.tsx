@@ -1017,6 +1017,37 @@ describe("given the column sort", () => {
       "Sorted by label, A to Z. Sort Z to A",
     );
   });
+
+  /** @scenario A refused sort says so in the grid and can be cleared */
+  it("says the sort failed and clears it back to the stored order", async () => {
+    const user = userEvent.setup();
+    const requests = serve(smallRows);
+    const ok = listPaginatedQuery.getMockImplementation()!;
+    listPaginatedQuery.mockImplementation((input: Request) => {
+      if (!input?.sort) return ok(input);
+      requests.push({ page: input.page, sort: input.sort });
+      return {
+        data: undefined,
+        error: new Error("dataset_too_large_to_search"),
+        isLoading: false,
+        refetch: vi.fn(),
+      };
+    });
+    renderEditor();
+    expect(await screen.findByTestId("cell-0-label_0")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("column-sort-text"));
+
+    const notice = await screen.findByTestId("dataset-sort-failed");
+    expect(notice).toHaveTextContent("Couldn’t sort this dataset.");
+    expect(screen.queryByTestId("cell-0-label_0")).toBeNull();
+
+    await user.click(within(notice).getByRole("button", { name: "Clear sort" }));
+
+    await waitFor(() => expect(screen.queryByTestId("dataset-sort-failed")).toBeNull());
+    expect(requests.at(-1)?.sort).toBeUndefined();
+    expect(await screen.findByTestId("cell-0-label_0")).toBeInTheDocument();
+  });
 });
 
 describe("given the open control on each row", () => {

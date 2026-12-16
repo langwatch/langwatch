@@ -1349,6 +1349,11 @@ export function DatasetEditorTable({
             activeSearch={activeSearch}
             hasColumnFilters={hasColumnFilters}
             onClearFilters={() => onFiltersChange([])}
+            hasSort={sort !== undefined}
+            onClearSort={() => {
+              setSort(undefined);
+              setPage(1);
+            }}
             clearDisabled={hasPendingWrites}
             hasSearchFailed={hasSearchFailed}
             isSettled={!databaseDataset.isLoading && !holdingPreviousData}

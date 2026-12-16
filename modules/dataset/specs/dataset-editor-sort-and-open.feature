@@ -65,6 +65,13 @@ Feature: Sorting a dataset's rows and opening one row from the grid
       When the user clicks a column's sort control three times
       Then the read asks for that column ascending, then descending, then no order
 
+    @integration
+    Scenario: A refused sort says so in the grid and can be cleared
+      Given the dataset page with no search and no column filter
+      When the user sorts a column and the server refuses the sorted read
+      Then the grid shows no rows and says the dataset could not be sorted
+      And clicking "Clear sort" reads the rows again in stored order
+
   Rule: The open control floats over the row's last cell
 
     @integration

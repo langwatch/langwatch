@@ -56,6 +56,10 @@ export const FILTER_FAILED_MESSAGE = "Couldn’t filter this dataset.";
 
 export const CLEAR_FILTERS_LABEL = "Clear filters";
 
+export const SORT_FAILED_MESSAGE = "Couldn’t sort this dataset.";
+
+export const CLEAR_SORT_LABEL = "Clear sort";
+
 /** The heading over values offered from the rows read so far. */
 export const SEEN_VALUES_HEADING = "From rows loaded so far";
 
