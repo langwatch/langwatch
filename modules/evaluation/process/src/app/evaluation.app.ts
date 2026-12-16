@@ -410,6 +410,7 @@ export class EvaluationModule implements EvaluationApiContract {
         judges: dependencies.judges,
         judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       }),
+      judges: dependencies.judges,
       projects: dependencies.projects,
       cache: estimateCache,
     });

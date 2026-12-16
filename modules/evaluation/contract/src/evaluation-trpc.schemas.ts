@@ -290,11 +290,15 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
-          /** `routed_decision_average`: a routed call's average, so one call can cost more. */
+          /**
+           * `routed_decision_average`: a routed search call's average, so one call can cost more.
+           * `routed_judge_price`: the LangWatch Judge's expected charge for the call's first legs.
+           */
           basis: z.enum([
             "model_rate",
             "decision_rate",
             "routed_decision_average",
+            "routed_judge_price",
             "no_model_call",
             "unpriced",
           ]),

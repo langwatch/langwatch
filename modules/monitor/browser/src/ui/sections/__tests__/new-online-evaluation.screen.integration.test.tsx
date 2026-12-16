@@ -611,11 +611,25 @@ describe("given a project with the editor on", () => {
         ...ESTIMATE,
         pricing: { ...ESTIMATE.pricing, basis: "routed_decision_average" },
       };
-      renderEditor();
+      const { unmount: unmountAverage } = renderEditor();
       await waitFor(
         () =>
           expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
             "Estimated on the last 7 days, priced at the Decision model's average rate",
+          ),
+        { timeout: 3000 },
+      );
+      unmountAverage();
+
+      state.estimate = {
+        ...ESTIMATE,
+        pricing: { ...ESTIMATE.pricing, basis: "routed_judge_price" },
+      };
+      renderEditor();
+      await waitFor(
+        () =>
+          expect(screen.getByTestId("cost-strip-note")).toHaveTextContent(
+            "Estimated on the last 7 days, priced as the LangWatch Judge would charge it",
           ),
         { timeout: 3000 },
       );

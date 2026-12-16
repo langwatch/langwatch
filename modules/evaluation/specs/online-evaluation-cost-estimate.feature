@@ -199,6 +199,17 @@ Feature: Cost strip for a draft online evaluation
       And no route is asked for
 
     @unit
+    Scenario: A draft the judge router takes is priced at the judge's own expected charge
+      Given the project's organization has release_instant_evals_judge_router on
+      And the draft is on LangWatch Evals (preview) and runs on LangWatch's decision model
+      When the viewer asks for the estimate
+      Then each call is priced at what the judge says it would charge for the sampled text
+      And the price is the one the charge's rules give, at the markup, not an average
+      And a score, category or reason draft is priced the same way over yes or no stand-ins
+      And the answer says the price is what the LangWatch Judge would charge
+      And a judge that says unrouted or cannot be read leaves the decision rate
+
+    @unit
     Scenario: A code check costs nothing
       Given the draft is judged by a code check
       When the viewer asks for the estimate

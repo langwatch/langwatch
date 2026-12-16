@@ -116,7 +116,7 @@ export function instantEvalJudgeClassifierCostOf({
  * Output tokens a decision model is allowed per question: it answers a probability or a label,
  * and Decisions reports none. Priced only where the pricing sets an output rate for it.
  */
-const INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION = 256;
+export const INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION = 256;
 
 /**
  * The most one send can cost us, in nano-USD: a token per byte of the text as its channel fits it,

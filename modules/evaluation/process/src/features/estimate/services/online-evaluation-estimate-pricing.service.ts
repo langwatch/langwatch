@@ -4,6 +4,7 @@
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
   type ModelCostRate,
@@ -26,6 +27,8 @@ export type OnlineEvaluationEstimatePricingDeps = Readonly<{
   modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts" | "resolveDecisionModel">;
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
   routes: Pick<EvaluationJudgeRouteChoiceService, "findRoute">;
+  /** What the judge's own route would charge a call, so the estimate matches the charge. */
+  judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate">;
   projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
@@ -47,27 +50,38 @@ export class OnlineEvaluationEstimatePricingService {
     const { engine, projectId } = input;
     const isModelNamed = engine.kind === "llm_judge" && engine.model !== undefined;
     const rates = isModelNamed ? await this.#projectRates(projectId) : [];
+    const routed = await this.#routedOf({ input, textBytes });
     return priceEstimateCall({
       engine,
       textBytes,
-      isRouted: await this.#isRouted({ input, textBytes }),
+      isRouted: routed.job === "search",
+      routedJudge: routed.job === "llm_judge" ? routed.estimate : undefined,
       priceModelCall: (call) => (rates === null ? null : this.#priceModelCall({ ...call, rates })),
     });
   }
 
   /**
-   * Whether the judge would send this draft's call on the search route (ADR-190 decision 14). A
-   * read that fails answers no, which keeps the single call's price.
+   * The route the judge would send this draft's call on (ADR-190 decisions 10 and 14), and for
+   * the `llm_judge` route what it would charge. A read that fails answers no route, which keeps
+   * the single call's price.
    */
-  async #isRouted({
+  async #routedOf({
     input: { projectId, engine },
     textBytes,
   }: {
     input: OnlineEvaluationEstimateInput;
     textBytes: number;
-  }): Promise<boolean> {
-    if (engine.kind !== "decision" || !engine.isYesNoOnly) return false;
+  }): Promise<
+    | Readonly<{ job: "search" }>
+    | Readonly<{
+        job: "llm_judge";
+        estimate: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
+      }>
+    | Readonly<{ job?: undefined }>
+  > {
+    if (engine.kind !== "decision") return {};
     const pick = engine.model === undefined ? {} : instantEvalJudgePickOf(engine.model);
+    const call = estimatedDecisionCallOf({ engine, textBytes });
     try {
       const route = await this.deps.routes.findRoute({
         projectId,
@@ -78,15 +92,23 @@ export class OnlineEvaluationEstimatePricingService {
         }),
         isRoutable: pick.isRoutable ?? false,
         isGuardrail: false,
-        ...estimatedDecisionCallOf({ engine, textBytes }),
+        ...call,
       });
-      return route?.job === "search";
+      if (route?.job === "llm_judge") {
+        const estimate = await this.deps.judges.routedJudgeEstimate({ route, ...call });
+        return {
+          job: "llm_judge",
+          estimate: estimate.outcome === "estimated" ? estimate : undefined,
+        };
+      }
+      // The search route takes yes or no questions only; the draft says whether it asks only those.
+      return route?.job === "search" && engine.isYesNoOnly ? { job: "search" } : {};
     } catch (error) {
       logger.warn(
         { projectId, error: error instanceof Error ? error.message : String(error) },
         "Could not read whether the estimated call is routed; pricing the single call",
       );
-      return false;
+      return {};
     }
   }
 

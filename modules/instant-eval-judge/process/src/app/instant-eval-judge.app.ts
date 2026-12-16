@@ -17,6 +17,8 @@ import {
   type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
   type InstantEvalPricing,
+  type InstantEvalRoutedJudgeEstimate,
+  type InstantEvalRoutedJudgeEstimateInput,
   type InstantEvalRoutedSearchCall,
   type InstantEvalRoutedSearchCallInput,
   type InstantEvalScenarioJudgeAnswer,
@@ -53,6 +55,7 @@ import {
   instantEvalJudgeQueryHoldPricingOf,
   instantEvalJudgeRouteBootIssues,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeRoutedEstimateOf } from "../rules/instant-eval-judge-routed-estimate.rules.ts";
 import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../services/instant-eval-judge-router.service.ts";
@@ -230,6 +233,17 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     input: InstantEvalRoutedSearchCallInput,
   ): Promise<InstantEvalRoutedSearchCall> {
     return this.#searchCall(input);
+  }
+
+  async routedJudgeEstimate(
+    input: InstantEvalRoutedJudgeEstimateInput,
+  ): Promise<InstantEvalRoutedJudgeEstimate> {
+    return instantEvalJudgeRoutedEstimateOf({
+      table: this.#routeTable,
+      pricing: this.#routePricing,
+      isCloud: this.#isCloud,
+      ...input,
+    });
   }
 
   #searchCall(input: InstantEvalRoutedSearchCallInput): InstantEvalRoutedSearchCall {

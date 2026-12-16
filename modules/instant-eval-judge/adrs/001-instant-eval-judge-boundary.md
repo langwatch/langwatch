@@ -54,6 +54,10 @@ slice and the priced event's schema. There is no transport.
   classifier never has a kept classifier answer named as a routed one (ADR-190 decision 14). A
   free organization's call with the search route holds that worst case, at the markup, before
   anything is sent; when it does not fit, the call runs unrouted under the classifier's own hold.
+- `routedJudgeEstimate` answers what a routed call is expected to be charged before it runs, for
+  the online evaluation cost estimate (ADR-243 decision 7): the legs the plan sends first at the
+  table's prices, summed and marked up with the charge's own functions, so the estimate matches
+  the charge. It counts no escalation. Unrouted off Cloud and for none or over 20 questions.
 - `judgeScenario` is the metered scenario judge call (ADR-002), behind the same checks as `judge`:
   a verdict routes each criterion as its own `scenario_judge` question, and a turn decision is the
   judge's own call on the table's `scenarioDecision` backend. Each paid verdict and turn decision

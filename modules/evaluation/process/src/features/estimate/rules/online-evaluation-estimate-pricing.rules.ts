@@ -50,7 +50,13 @@ export function estimateCallsOf({
 /** What one call costs, how it was priced, and the input tokens it was priced at. */
 export type EstimateCallPrice = Readonly<{
   costPerCallUsd: number | null;
-  basis: "model_rate" | "decision_rate" | "routed_decision_average" | "no_model_call" | "unpriced";
+  basis:
+    | "model_rate"
+    | "decision_rate"
+    | "routed_decision_average"
+    | "routed_judge_price"
+    | "no_model_call"
+    | "unpriced";
   tokensPerCall: number | null;
 }>;
 
@@ -73,12 +79,15 @@ export function priceEstimateCall({
   engine,
   textBytes,
   isRouted,
+  routedJudge,
   priceModelCall,
 }: {
   engine: Engine;
   textBytes: number;
   /** The judge would route this decision call (ADR-190 decision 14). */
   isRouted: boolean;
+  /** The judge's own expected charge for a call on the `llm_judge` route (ADR-190 decision 3). */
+  routedJudge?: Readonly<{ priceUsd: number; judgedTokens: number }> | undefined;
   priceModelCall: PriceModelCall;
 }): EstimateCallPrice {
   const promptBytes = Buffer.byteLength(engine.prompt ?? "", "utf8");
@@ -87,6 +96,13 @@ export function priceEstimateCall({
     case "query":
       return { costPerCallUsd: 0, basis: "no_model_call", tokensPerCall: null };
     case "decision":
+      if (routedJudge) {
+        return {
+          costPerCallUsd: routedJudge.priceUsd,
+          basis: "routed_judge_price",
+          tokensPerCall: routedJudge.judgedTokens,
+        };
+      }
       return isRouted
         ? priceRoutedDecisionCall({ engine, textBytes })
         : priceDecisionCall({ engine, textBytes });

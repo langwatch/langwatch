@@ -184,6 +184,7 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
           flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
         }),
       }),
+      judges: createApiFixture<InstantEvalJudgeApi>(),
       projects: createApiFixture<ProjectApi>(),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),

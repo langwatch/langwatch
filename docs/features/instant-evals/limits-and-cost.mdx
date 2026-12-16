@@ -46,6 +46,8 @@ Routed Instant only takes calls whose questions are all yes or no, at most 20 of
 
 A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
 
+The cost estimate in the online evaluation editor prices a check the same way it is charged. A yes or no check that routed Instant takes is shown at the routed average, and a check the LangWatch Judge takes (an LLM judge on LangWatch Evals (preview), with the judge router on) is shown at the price of the checks the judge would send first, at the same 30% on top. A check that escalates to a second model costs more than the estimate shows, and the note under the estimate says how it was priced.
+
 The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
 
 When what a run has spent leaves no room for another check, the rows left are skipped as `query_cost_ceiling`, and the run still finishes and lists them.

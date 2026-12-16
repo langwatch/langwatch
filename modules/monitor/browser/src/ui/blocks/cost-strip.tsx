@@ -68,6 +68,9 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
   if (estimate.pricing.basis === "routed_decision_average") {
     return "priced at the Decision model's average rate";
   }
+  if (estimate.pricing.basis === "routed_judge_price") {
+    return "priced as the LangWatch Judge would charge it";
+  }
   return PRICED_AS[engine ?? "decision"];
 }
 

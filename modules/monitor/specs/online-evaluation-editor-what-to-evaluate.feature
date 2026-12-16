@@ -132,6 +132,7 @@ Feature: What to evaluate in the online evaluation editor
   Scenario: The cost strip says when a Decision model is priced at an average
     When the estimate was priced at the routed average
     Then the strip says it is priced at the Decision model's average rate
+    And an estimate priced at what the LangWatch Judge would charge says so
     And an estimate priced at the decision rate says it is priced as the Decision model
 
   @integration
