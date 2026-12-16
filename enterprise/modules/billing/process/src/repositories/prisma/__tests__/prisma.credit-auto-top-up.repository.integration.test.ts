@@ -375,7 +375,8 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     }
 
     expect(seen).toEqual(expect.arrayContaining(due));
-    expect(seen).toEqual(seen.toSorted());
-    expect(new Set(seen).size).toBe(seen.length);
+    // The database's own order, whatever its collation: pages join up to the unpaged read.
+    const whole = await agreements.findNeedingSweep({ pausedBefore, afterId: null, limit: 10_000 });
+    expect(seen).toEqual(whole.map((row) => row.id));
   });
 });
