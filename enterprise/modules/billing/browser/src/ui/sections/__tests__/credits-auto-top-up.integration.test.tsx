@@ -265,7 +265,7 @@ describe("auto top-up on the Credits box", () => {
 
     const banner = screen.getByTestId("credits-auto-top-up-banner");
     expect(banner.textContent).toContain(
-      "Your bank asks you to confirm a $25 plus tax top-up. Auto top-up is paused until then.",
+      "Your bank asks you to confirm a $25 + VAT top-up. Auto top-up is paused until then.",
     );
     const link = within(banner).getByRole("link", { name: "Confirm payment" });
     expect(link).toHaveAttribute("href", "https://invoice.stripe.test/i/1");

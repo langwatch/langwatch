@@ -63,4 +63,24 @@ describe("CreditAutoTopUpMailService", () => {
     expect(emails.sent.map((sent) => sent.to)).toEqual(["ana@acme.test", "cy@acme.test"]);
     expect(emails.sent[0]?.email).toMatchObject({ organizationName: "Acme" });
   });
+
+  /** @scenario "A pay link email that could not be sent goes with the next sweep" */
+  it("fails when no recipient took the email, so the caller sends it again", async () => {
+    const emails = MemoryCreditsAutoTopUpEmailChannel.create();
+    emails.failWith(new Error("mail refused"));
+    const mail = CreditAutoTopUpMailService.create({ organizations, emails });
+
+    await expect(
+      mail.send({
+        organizationId: ORG,
+        email: {
+          kind: "turned_off",
+          reason: "declined",
+          actionUrl: "https://app.langwatch.example/settings/subscription",
+          charge: "$25.00",
+          creditUsd: "$25.00",
+        },
+      }),
+    ).rejects.toThrow("Auto top-up email reached no recipient");
+  });
 });

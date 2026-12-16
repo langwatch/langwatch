@@ -140,6 +140,7 @@ export class CreditAutoTopUpService {
     paymentIntentId,
     customerId,
     agreedAt,
+    shownTerms,
   }: {
     checkout: CreditCheckoutMetadata;
     checkoutSessionId: string;
@@ -147,6 +148,8 @@ export class CreditAutoTopUpService {
     customerId: string | null;
     /** Stripe's time for the paid checkout, so a late delivery never replaces newer consent. */
     agreedAt: Instant;
+    /** The terms the checkout showed above Pay, as Stripe kept them. */
+    shownTerms: string | null;
   }): Promise<void> {
     const threshold = checkout.autoTopUpThresholdUsdCents;
     const limit = checkout.autoTopUpMonthlyLimitUsdCents;
@@ -160,13 +163,23 @@ export class CreditAutoTopUpService {
       logger.error({ organizationId, checkoutSessionId }, "Auto top-up checkout saved no card");
       return;
     }
-    const termsText = autoTopUpTermsOf({
-      amountUsd: checkout.amountUsdCents / 100,
-      thresholdUsd: threshold / 100,
-      monthlyLimitUsd: limit / 100,
-      chargedCurrency: checkout.chargedCurrency,
-      chargedAmountMinor: checkout.chargedAmountMinor,
-    });
+    const termsVersion = checkout.autoTopUpTermsVersion ?? AUTO_TOP_UP_TERMS_VERSION;
+    // The wording shown is the record; rendered again only while it is still today's version.
+    const termsText =
+      shownTerms ??
+      (termsVersion === AUTO_TOP_UP_TERMS_VERSION
+        ? autoTopUpTermsOf({
+            amountUsd: checkout.amountUsdCents / 100,
+            thresholdUsd: threshold / 100,
+            monthlyLimitUsd: limit / 100,
+            chargedCurrency: checkout.chargedCurrency,
+            chargedAmountMinor: checkout.chargedAmountMinor,
+          })
+        : null);
+    if (termsText === null) {
+      logger.error({ organizationId, checkoutSessionId }, "Auto top-up terms shown are unknown");
+      return;
+    }
     const recording = await this.options.agreements.recordAgreement({
       organizationId,
       amountUsdCents: checkout.amountUsdCents,
@@ -178,7 +191,7 @@ export class CreditAutoTopUpService {
       stripePaymentMethodId: card.paymentMethodId,
       cardBrand: card.brand,
       cardLast4: card.last4,
-      termsVersion: checkout.autoTopUpTermsVersion ?? AUTO_TOP_UP_TERMS_VERSION,
+      termsVersion,
       termsText,
       agreedByUserId: checkout.purchasedByUserId ?? null,
       agreedAt,

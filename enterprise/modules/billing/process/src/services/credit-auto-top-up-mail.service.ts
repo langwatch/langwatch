@@ -17,7 +17,7 @@ type CreditAutoTopUpMailOptions = Readonly<{
 /**
  * Sends an auto top-up email to everyone who manages the organisation's billing: its admins and
  * Billing members on an enabled membership, each once (ADR-253 decision 13). One refused address
- * never stops the rest.
+ * never stops the rest; none delivered throws, so the caller keeps it to send again.
  */
 export class CreditAutoTopUpMailService {
   private constructor(private readonly options: CreditAutoTopUpMailOptions) {}
@@ -39,12 +39,18 @@ export class CreditAutoTopUpMailService {
       userIds: [...new Set([...admins, ...holders.map((holder) => holder.userId)])],
     });
     const organizationName = organization?.name ?? "Your organization";
-    for (const to of new Set(members.map((member) => member.email))) {
+    const recipients = new Set(members.map((member) => member.email));
+    let delivered = 0;
+    for (const to of recipients) {
       try {
         await emails.send({ to, email: { ...email, organizationName } });
+        delivered++;
       } catch (error) {
         logger.error({ error, organizationId }, "auto top-up email refused for one recipient");
       }
+    }
+    if (recipients.size > 0 && delivered === 0) {
+      throw new Error("Auto top-up email reached no recipient");
     }
   }
 }

@@ -33,7 +33,13 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
   const agreements = PrismaCreditAutoTopUpRepository.create(prisma);
 
   const pausingOrganizationId = `${organizationId}_pause`;
-  const racingOrganizationId = `${organizationId}_race`;
+  const extraOrganizations: string[] = [];
+  /** An organisation of the test's own, so each test seeds what it reads. */
+  const orgFor = (name: string) => {
+    const org = `${organizationId}_${name}`;
+    extraOrganizations.push(org);
+    return org;
+  };
   const agreement = (
     session: string,
     agreedAt = "2026-12-15T10:00:00Z",
@@ -58,7 +64,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
   afterAll(async () => {
     try {
-      for (const each of [organizationId, pausingOrganizationId, racingOrganizationId]) {
+      for (const each of [organizationId, pausingOrganizationId, ...extraOrganizations]) {
         await prisma.creditAutoTopUpAttempt.deleteMany({ where: { organizationId: each } });
         await prisma.creditAutoTopUpAgreement.deleteMany({ where: { organizationId: each } });
       }
@@ -149,9 +155,17 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     expect(attempt).toMatchObject({ status: "paid", failureCode: null });
   });
 
-  const claim = async ({ agreementId, id }: { agreementId: string; id: string }) =>
+  const claim = async ({
+    org,
+    agreementId,
+    id,
+  }: {
+    org: string;
+    agreementId: string;
+    id: string;
+  }) =>
     agreements.claimAttempt({
-      organizationId: racingOrganizationId,
+      organizationId: org,
       agreementId,
       attempt: {
         id,
@@ -164,13 +178,13 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
   /** @scenario "The agreement on is read first whatever its agreed time" */
   it("reads the agreement on first, before an ended one agreed later, and keeps newer consent", async () => {
-    const org = racingOrganizationId;
+    const org = orgFor("order");
     const later = await agreements.recordAgreement(agreement("later", "2026-12-15T16:00:00Z", org));
     await agreements.end({
       organizationId: org,
       agreementId: later.agreement.id,
       reason: "turned_off",
-      at: at("2026-12-15T16:30:00Z"),
+      at: at("2026-12-15T14:30:00Z"),
       byUserId: "user_ana",
     });
     const earlier = await agreements.recordAgreement(
@@ -187,13 +201,27 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     ]);
   });
 
+  /** @scenario "Two checks at once charge once" */
+  it("lets one of several claims at once take the slot", async () => {
+    const org = orgFor("claims");
+    const { agreement: on } = await agreements.recordAgreement(agreement("claims", undefined, org));
+
+    const claimed = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) =>
+        claim({ org, agreementId: on.id, id: `attempt_claims_${n}_${suffix}` }),
+      ),
+    );
+
+    expect(claimed.filter(Boolean)).toHaveLength(1);
+  });
+
   /** @scenario "A turn-off between the claim and the payment request sends nothing" */
   it("starts a claimed attempt only while its agreement is on and holds it", async () => {
-    const org = racingOrganizationId;
-    const [on] = await agreements.findAgreements({ organizationId: org });
+    const org = orgFor("start");
+    const { agreement: on } = await agreements.recordAgreement(agreement("start", undefined, org));
     const id = `attempt_start_${suffix}`;
-    expect(await claim({ agreementId: on!.id, id })).toBe(true);
-    const ids = { organizationId: org, agreementId: on!.id, attemptId: id };
+    expect(await claim({ org, agreementId: on.id, id })).toBe(true);
+    const ids = { organizationId: org, agreementId: on.id, attemptId: id };
 
     await agreements.end({
       ...ids,
@@ -205,21 +233,23 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
     expect(await agreements.startAttempt(ids)).toBe("lost");
     const [attempt] = await agreements.findAttempt({ organizationId: org, id });
     expect(attempt?.status).toBe("claimed");
+    expect(await agreements.withdrawClaim({ ...ids, at: at("2026-12-15T17:01:00Z") })).toBe(true);
   });
 
   /** @scenario "A new agreement charges nothing while the one it replaced has a charge unanswered" */
   it("refuses to start while another attempt of the organisation is charging", async () => {
-    const org = racingOrganizationId;
+    const org = orgFor("busy");
     const first = await agreements.recordAgreement(agreement("busy1", "2026-12-15T18:00:00Z", org));
     const charging = `attempt_charging_${suffix}`;
-    await claim({ agreementId: first.agreement.id, id: charging });
+    await claim({ org, agreementId: first.agreement.id, id: charging });
     const ids = { organizationId: org, agreementId: first.agreement.id, attemptId: charging };
     expect(await agreements.startAttempt(ids)).toBe("started");
+    expect(await agreements.withdrawClaim({ ...ids, at: at("2026-12-15T18:01:00Z") })).toBe(false);
     const second = await agreements.recordAgreement(
       agreement("busy2", "2026-12-15T18:05:00Z", org),
     );
     const next = `attempt_next_${suffix}`;
-    await claim({ agreementId: second.agreement.id, id: next });
+    await claim({ org, agreementId: second.agreement.id, id: next });
 
     const started = await agreements.startAttempt({
       organizationId: org,
@@ -232,6 +262,15 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
 
   /** @scenario "The sweep reaches every due agreement, however many it holds" */
   it("pages the agreements the sweep needs by id, each page after the last", async () => {
+    const due: string[] = [];
+    for (const n of [1, 2, 3]) {
+      const org = orgFor(`sweep${n}`);
+      const { agreement: on } = await agreements.recordAgreement(
+        agreement(`sweep${n}`, undefined, org),
+      );
+      await claim({ org, agreementId: on.id, id: `attempt_sweep${n}_${suffix}` });
+      due.push(on.id);
+    }
     const pausedBefore = at("2099-01-01T00:00:00Z");
     const seen: string[] = [];
     let afterId: string | null = null;
@@ -242,9 +281,7 @@ describe.skipIf(!DB_URL)("auto top-up agreements on Postgres", () => {
       afterId = rows.at(-1)!.id;
     }
 
-    // The agreement left holding a paid attempt above is on with an attempt in flight: due.
-    const [held] = await agreements.findAgreements({ organizationId: pausingOrganizationId });
-    expect(seen).toContain(held?.id);
+    expect(seen).toEqual(expect.arrayContaining(due));
     expect(seen).toEqual(seen.toSorted());
     expect(new Set(seen).size).toBe(seen.length);
   });

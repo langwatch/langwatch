@@ -48,7 +48,7 @@ export const creditsAutoTopUpEmailSubject = (props: CreditsAutoTopUpEmailProps):
     case "turned_off":
       return `Auto top-up is off for ${props.organizationName}`;
     case "confirm_payment":
-      return `Confirm your ${props.charge} auto top-up for ${props.organizationName}`;
+      return `Confirm your ${props.charge} + VAT auto top-up for ${props.organizationName}`;
     case "limit_reached":
       return `${props.organizationName} reached its auto top-up limit for this month`;
   }
@@ -75,7 +75,7 @@ const Body = (props: CreditsAutoTopUpEmailProps) => {
       return (
         <>
           <Paragraph>
-            {`Your bank asks you to confirm a ${props.charge} plus tax auto top-up of ${props.creditUsd} credits for ${props.organizationName}. Auto top-up is paused until then.`}
+            {`Your bank asks you to confirm a ${props.charge} + VAT auto top-up of ${props.creditUsd} credits for ${props.organizationName}. Auto top-up is paused until then.`}
           </Paragraph>
           <ActionRow primary={{ href: props.actionUrl, label: "Confirm payment" }} />
           <Muted>
@@ -87,7 +87,7 @@ const Body = (props: CreditsAutoTopUpEmailProps) => {
       return (
         <>
           <Paragraph>
-            {`Auto top-up has added ${props.monthlyLimitUsd} of credits for ${props.organizationName} this month, which is the limit. It adds no more until ${props.resumesOn} (UTC).`}
+            {`Another auto top-up would take the credits added for ${props.organizationName} this month past the ${props.monthlyLimitUsd} monthly limit, so none is added until ${props.resumesOn} (UTC).`}
           </Paragraph>
           <Paragraph>
             When the credits run out, calls that need them stop. You can add credits by hand.

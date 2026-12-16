@@ -289,6 +289,7 @@ export class CreditPurchaseWebhookService {
       paymentIntentId,
       customerId: typeof customer === "string" ? customer : (customer?.id ?? null),
       agreedAt: completedAt,
+      shownTerms: session.custom_text?.submit?.message ?? null,
     });
     if (autoTopUp && paymentIntentId) await this.endIfReversedSince({ session, paymentIntentId });
     return HANDLED;

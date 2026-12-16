@@ -4,6 +4,7 @@
  * box row.
  * @see enterprise/modules/billing/specs/credits-auto-top-up.feature
  */
+import { AUTO_TOP_UP_TERMS_VERSION } from "@langwatch/enterprise-billing-contract";
 import { describe, expect, it } from "vitest";
 
 import { ORG, CUSTOMER, START, world } from "./credit-auto-top-up.fixture.ts";
@@ -27,13 +28,25 @@ describe("the agreement a paid checkout records", () => {
         cardLast4: "4242",
         agreedByUserId: "user_ana",
         agreedAt: START,
-        termsVersion: "2026-12-15",
+        termsVersion: AUTO_TOP_UP_TERMS_VERSION,
         termsText: expect.stringContaining(
           "charges the card you pay with $25 + VAT for $25 of credits",
         ),
       }),
     ]);
     expect(alerts.map((alert) => alert.event)).toEqual(["auto_top_up_on"]);
+  });
+
+  /** @scenario "The agreement keeps the exact wording its checkout showed" */
+  it("stores the wording the checkout showed, and records nothing for an old version without it", async () => {
+    const { turnOn, store } = world();
+
+    await turnOn({ autoTopUpTermsVersion: "2026-12-01" }, "cs_old", START, null);
+    await turnOn({ autoTopUpTermsVersion: "2026-12-01" }, "cs_shown", START, "The words shown.");
+
+    expect(
+      store.autoTopUpAgreements.map((row) => [row.stripeCheckoutSessionId, row.termsText]),
+    ).toEqual([["cs_shown", "The words shown."]]);
   });
 
   /** @scenario "A replayed checkout records the agreement once" */

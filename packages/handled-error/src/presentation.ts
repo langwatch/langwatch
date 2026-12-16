@@ -6508,7 +6508,7 @@ const presentations = {
   credits_exhausted: {
     title: "Your prepaid credits are used up",
     describe: () =>
-      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, or check Auto top-up there (it stops at its monthly limit and turns off when a card is declined), then send the call again. Nothing was charged.",
+      "This organization has no prepaid credits left for LangWatch models. Buy more in Plan & billing, then send the call again. If Auto top-up is on, check it there: it stops at its monthly limit and turns off when a card is declined. Nothing was charged.",
   },
   end_user_required: {
     title: "This key needs a user on every request",

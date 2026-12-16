@@ -527,4 +527,10 @@ func TestCheckoutPageShowsSubmitText(t *testing.T) {
 	if text < 0 || pay < 0 || text > pay {
 		t.Fatalf("submit text above Pay: %s", page)
 	}
+	// Stripe keeps the wording on the session, so the paid checkout's webhook can record it.
+	kept, _ := sess["custom_text"].(map[string]any)
+	submit, _ := kept["submit"].(map[string]any)
+	if submit["message"] != "We charge this card again below the threshold." {
+		t.Fatalf("custom_text on the session: %v", sess["custom_text"])
+	}
 }

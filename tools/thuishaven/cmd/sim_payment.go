@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -178,8 +179,8 @@ func paymentTaxBody(inv invocation) (map[string]any, error) {
 		return nil, fmt.Errorf("tax --country is a two-letter code such as NL, not %q (and it needs --percent)", country)
 	}
 	percent, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return nil, fmt.Errorf("tax --percent is a number such as 21, not %q (and it needs --country)", raw)
+	if err != nil || math.IsNaN(percent) || percent < 0 || percent > 100 {
+		return nil, fmt.Errorf("tax --percent is a number from 0 to 100 such as 21, not %q (and it needs --country)", raw)
 	}
 	return map[string]any{"country": strings.ToUpper(country), "percent": percent}, nil
 }

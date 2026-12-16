@@ -107,6 +107,7 @@ export class CreditAutoTopUpEndService {
     });
     if (!ended) return false;
     logger.info({ organizationId, agreementId: agreement.id, reason }, "Auto top-up turned off");
+    await this.#voidPausedSince({ agreement });
     await this.#detach({ agreement });
     if (reason === "declined" || reason === "not_confirmed") {
       await this.options.notices.turnedOff({ agreement, reason });
@@ -135,6 +136,23 @@ export class CreditAutoTopUpEndService {
       );
     });
     if (agreement.stripePaymentMethodId !== keep.paymentMethodId) await this.#detach({ agreement });
+  }
+
+  /** A pause written after the read above ended with it: its invoice is voided too, best effort. */
+  async #voidPausedSince({ agreement }: { agreement: AutoTopUpAgreementRecord }): Promise<void> {
+    const { organizationId } = agreement;
+    const attempts = await this.options.agreements.findAttemptsCountingFrom({
+      organizationId,
+      monthStart: this.now(),
+    });
+    const waiting = attempts.filter(
+      (each) => each.agreementId === agreement.id && each.status === "needs_confirmation",
+    );
+    for (const attempt of waiting) {
+      await this.voidAttempt({ attempt }).catch((error: unknown) => {
+        logger.error({ error, organizationId }, "Ended auto top-up's late invoice not voided");
+      });
+    }
   }
 
   /** The invoice an agreement waits on for the cardholder, voided; throws when Stripe refuses. */

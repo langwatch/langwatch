@@ -17,6 +17,8 @@ import {
   isUniqueViolation,
   lockOrganization,
   OPEN_STATUSES,
+  Refused,
+  unlessRefused,
 } from "./prisma.credit-auto-top-up.mapper.ts";
 
 /** Auto top-up over its two tables; every state change is one conditional updateMany. */
@@ -46,8 +48,12 @@ export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemp
           where: { organizationId, status: { in: OPEN_STATUSES } },
         });
         const agreedAt = toDate(input.agreedAt);
-        // A checkout delivered late never replaces consent given after it.
-        const newer = open.find((row) => row.agreedAt.getTime() > agreedAt.getTime());
+        // A checkout delivered late never replaces consent given, or withdrawn, after it.
+        const newer =
+          open.find((row) => row.agreedAt.getTime() > agreedAt.getTime()) ??
+          (await tx.creditAutoTopUpAgreement.findFirst({
+            where: { organizationId, endReason: "turned_off", endedAt: { gt: agreedAt } },
+          }));
         const ended = { status: "ended", endReason: "replaced", endedAt: agreedAt };
         const row = await tx.creditAutoTopUpAgreement.create({
           data: {
@@ -169,20 +175,34 @@ export class PrismaCreditAutoTopUpRepository extends PrismaCreditAutoTopUpAttemp
     byUserId: string | null;
     pausedBy?: string;
   }): Promise<boolean> {
-    const open = pausedBy
-      ? { status: "paused", inFlightAttemptId: pausedBy }
-      : { status: { in: OPEN_STATUSES } };
-    return this.#swap({
-      where: { id: agreementId, organizationId, ...open },
-      data: {
-        status: "ended",
-        endReason: reason,
-        endedAt: toDate(at),
-        endedByUserId: byUserId,
-        inFlightAttemptId: null,
-        confirmMailPending: false,
-      },
+    const data = {
+      status: "ended",
+      endReason: reason,
+      endedAt: toDate(at),
+      endedByUserId: byUserId,
+      inFlightAttemptId: null,
+      confirmMailPending: false,
+    };
+    if (!pausedBy) {
+      return this.#swap({
+        where: { id: agreementId, organizationId, status: { in: OPEN_STATUSES } },
+        data,
+      });
+    }
+    const write = this.prisma.$transaction(async (tx) => {
+      const ended = await tx.creditAutoTopUpAgreement.updateMany({
+        where: { id: agreementId, organizationId, status: "paused", inFlightAttemptId: pausedBy },
+        data,
+      });
+      if (ended.count !== 1) return false;
+      // Paid before its resume was written: the throw rolls the end back, so it goes on again.
+      const paid = await tx.creditAutoTopUpAttempt.count({
+        where: { id: pausedBy, organizationId, status: "paid" },
+      });
+      if (paid > 0) throw new Refused();
+      return true;
     });
+    return unlessRefused(write, false);
   }
 
   async confirmMailSent({

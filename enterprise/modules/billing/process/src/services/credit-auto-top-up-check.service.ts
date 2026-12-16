@@ -79,6 +79,8 @@ export class CreditAutoTopUpCheckService {
     );
     if (still.kind !== "charge") {
       await charges.withdraw({ agreement, attempt });
+      // The last of the limit went to the racing top-up: the month's one email goes now.
+      if (still.kind === "limit_reached") await this.#limitReached({ agreement, at: now });
       return;
     }
     if (!(await charges.charge({ agreement, attempt }))) return;

@@ -13,7 +13,6 @@ import type {
 } from "../repositories/credit-auto-top-up.repository.ts";
 import {
   AUTO_TOP_UP_LINE_NAME,
-  AUTO_TOP_UP_WITHDRAWN,
   autoTopUpInvoiceMetadataOf,
 } from "../rules/credit-auto-top-up.rules.ts";
 import type { CreditAutoTopUpEndService } from "./credit-auto-top-up-end.service.ts";
@@ -119,16 +118,12 @@ export class CreditAutoTopUpChargeService {
     agreement: AutoTopUpAgreementRecord;
     attempt: AutoTopUpAttemptRecord;
   }): Promise<void> {
-    const { organizationId } = agreement;
-    await this.options.agreements.updateAttempt({
-      organizationId,
-      id: attempt.id,
-      patch: { status: "voided", failureCode: AUTO_TOP_UP_WITHDRAWN, settledAt: this.now() },
-    });
-    await this.options.agreements.releaseClaim({
-      organizationId,
+    // Only while still claimed: a stale withdrawal never frees a request that may reach Stripe.
+    await this.options.agreements.withdrawClaim({
+      organizationId: agreement.organizationId,
       agreementId: agreement.id,
       attemptId: attempt.id,
+      at: this.now(),
     });
   }
 

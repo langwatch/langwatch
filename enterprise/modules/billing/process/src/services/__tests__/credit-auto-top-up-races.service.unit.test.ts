@@ -6,6 +6,7 @@
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { MemoryCreditAutoTopUpRepository } from "../../repositories/memory/memory.credit-auto-top-up.repository.ts";
 import { autoTopUpInvoiceMetadataOf } from "../../rules/credit-auto-top-up.rules.ts";
 import { ORG, paidOnPage, START, world } from "./credit-auto-top-up.fixture.ts";
 
@@ -44,9 +45,9 @@ describe("a claim is only sent while it still holds the right to charge", () => 
     await turnOn();
     state.balanceSequence = [4.2];
     state.balanceUsd = null;
-    failOnce("updateAttempt");
+    failOnce("withdrawClaim");
 
-    await expect(service.check({ organizationId: ORG })).rejects.toThrow("updateAttempt failed");
+    await expect(service.check({ organizationId: ORG })).rejects.toThrow("withdrawClaim failed");
     state.balanceUsd = 50;
     await service.check({ organizationId: ORG });
     await service.check({ organizationId: ORG });
@@ -216,5 +217,106 @@ describe("which agreement is on", () => {
     const view = await service.view({ organizationId: ORG, offered: true });
 
     expect(view).toMatchObject({ status: "on", confirmUrl: null });
+  });
+});
+
+describe("late writes after the read they raced", () => {
+  /** @scenario "A stale withdrawal never frees a charge already started" */
+  it("leaves a started attempt alone when a stale withdrawal arrives", async () => {
+    const { service, turnOn, invoices, store } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+    const [agreement] = store.autoTopUpAgreements;
+    const [attempt] = store.autoTopUpAttempts;
+
+    // A drive that read the attempt still claimed withdraws it after the check started it.
+    const withdrawn = await MemoryCreditAutoTopUpRepository.create(store).withdrawClaim({
+      organizationId: ORG,
+      agreementId: agreement!.id,
+      attemptId: attempt!.id,
+      at: START,
+    });
+
+    expect(withdrawn).toBe(false);
+    expect(store.autoTopUpAttempts[0]?.status).toBe("charging");
+    expect(store.autoTopUpAgreements[0]?.inFlightAttemptId).toBe(attempt!.id);
+  });
+
+  /** @scenario "A checkout paid before a turn-off and delivered after it turns nothing on" */
+  it("records a checkout paid before a turn-off as ended", async () => {
+    const { service, turnOn, invoices, store, advance } = world();
+    await turnOn();
+    advance({ minutes: 10 });
+    await service.turnOff({ organizationId: ORG, byUserId: "user_ana" });
+    await turnOn({}, "cs_late", START.add({ minutes: 5 }));
+
+    await service.check({ organizationId: ORG });
+
+    expect(store.autoTopUpAgreements.map((row) => row.status)).toEqual(["ended", "ended"]);
+    expect(invoices.autoTopUpCharges).toEqual([]);
+  });
+
+  /** @scenario "A pause paid while the sweep expires it stays on and mails nobody" */
+  it("does not end a pause whose attempt was paid before its resume was written", async () => {
+    const { service, turnOn, invoices, store, mails, advance, beforeOnce } = world();
+    await turnOn();
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    await service.check({ organizationId: ORG });
+    advance({ hours: 24 * 8 });
+    // invoice.paid writes the attempt paid just before the sweep's end; its resume comes after.
+    beforeOnce("end", async () => {
+      store.autoTopUpAttempts[0] = { ...store.autoTopUpAttempts[0]!, status: "paid" };
+    });
+
+    await service.sweep();
+
+    expect(store.autoTopUpAgreements[0]?.status).toBe("paused");
+    expect(mails.map((mail) => mail.email.kind)).toEqual(["confirm_payment"]);
+  });
+
+  /** @scenario "A pause written while auto top-up was turned off has its invoice voided" */
+  it("voids the invoice of a pause that landed while turning off", async () => {
+    const w = world();
+    const { service, turnOn, invoices, store, beforeOnce } = w;
+    await turnOn();
+    invoices.chargeNextAutoTopUp("no_answer");
+    await service.check({ organizationId: ORG });
+    invoices.chargeNextAutoTopUp("needs_confirmation");
+    // The turn-off read the attempt still charging; the drive pauses it before the end lands.
+    beforeOnce("end", () => service.check({ organizationId: ORG }));
+
+    await service.turnOff({ organizationId: ORG, byUserId: "user_bo" });
+
+    expect(store.autoTopUpAgreements[0]?.status).toBe("ended");
+    expect(invoices.voided).toEqual(["in_memory_topup_1"]);
+    expect(store.autoTopUpAttempts[0]?.status).toBe("voided");
+  });
+
+  /** @scenario "A second read that finds the limit reached still sends the month's email" */
+  it("sends the limit email when the second read finds the limit reached", async () => {
+    const { service, turnOn, mails, beforeOnce, store } = world();
+    await turnOn({ autoTopUpMonthlyLimitUsdCents: 2500 });
+    // A top-up recorded for this agreement between the two reads uses up the month.
+    beforeOnce("claimAttempt", async () => {
+      store.autoTopUpAttempts.push({
+        id: "autotopupattempt_racing",
+        agreementId: store.autoTopUpAgreements[0]!.id,
+        organizationId: ORG,
+        amountUsdCents: 2500,
+        chargedAmountMinor: 2500,
+        chargedCurrency: "USD",
+        status: "paid",
+        stripeInvoiceId: "in_racing",
+        confirmUrl: null,
+        failureCode: null,
+        startedAt: START,
+        settledAt: START,
+      });
+    });
+
+    await service.check({ organizationId: ORG });
+
+    expect(mails.map((mail) => mail.email.kind)).toEqual(["limit_reached"]);
   });
 });

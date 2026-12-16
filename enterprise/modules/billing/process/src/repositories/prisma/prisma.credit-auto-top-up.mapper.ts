@@ -69,6 +69,17 @@ export function currentFirst(rows: AgreementRow[]): AutoTopUpAgreementRecord[] {
     .map(agreementOf);
 }
 
+/** Rolls a write back when a condition after its first statement no longer holds. */
+export class Refused extends Error {}
+
+/** Rolls `write` back and answers `refused` when it throws {@link Refused}. */
+export async function unlessRefused<T>(write: Promise<T>, refused: T): Promise<T> {
+  return write.catch((error: unknown) => {
+    if (error instanceof Refused) return refused;
+    throw error;
+  });
+}
+
 export function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }

@@ -238,6 +238,12 @@ Feature: The Credits box, the Add credits dialog and the Usage page's credits ca
       When an admin opens Plan & billing
       Then the balance carries no Running low chip
 
+    @unit
+    Scenario: Running low still shows while auto top-up's release flag is off
+      Given an agreement is on, the release flag is off and the balance is $1.50
+      When an admin opens Plan & billing
+      Then the balance carries the Running low chip, since nothing tops it up
+
     @integration
     Scenario: A declined card says auto top-up is off and how to turn it on again
       Given auto top-up was turned off because the card was declined

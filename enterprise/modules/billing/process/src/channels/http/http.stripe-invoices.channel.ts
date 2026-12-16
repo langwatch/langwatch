@@ -129,13 +129,16 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
         invoice: draft.id,
         amount: request.amountMinor,
         currency,
+        // The agreed amount is before tax: tax goes on top, whatever the account's default.
+        tax_behavior: "exclusive",
         description,
         metadata,
       },
       { idempotencyKey: `${key}:item` },
     );
+    let finalized: Stripe.Invoice;
     try {
-      await this.stripe.invoices.finalizeInvoice(
+      finalized = await this.stripe.invoices.finalizeInvoice(
         draft.id,
         { auto_advance: false },
         { idempotencyKey: `${key}:finalize` },
@@ -147,6 +150,10 @@ export class HttpStripeInvoicesChannel extends StripeInvoicesChannel {
         outcome: "not_taxable",
         failureCode: "customer_tax_location_invalid",
       };
+    }
+    // A customer balance owed is added to the next invoice: never charge more than the agreed total.
+    if (finalized.amount_due > finalized.total) {
+      return { ...answerOf(finalized), outcome: "declined", failureCode: "customer_balance_debit" };
     }
     let failureCode: string | null = null;
     try {

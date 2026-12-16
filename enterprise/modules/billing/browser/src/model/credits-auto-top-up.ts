@@ -122,7 +122,7 @@ export function autoTopUpBannerOf({
     const charge = chargeText(autoTopUp.charge) ?? "";
     return {
       status: "warning",
-      text: `Your bank asks you to confirm a ${charge} plus tax top-up. Auto top-up is paused until then.`,
+      text: `Your bank asks you to confirm a ${charge} + VAT top-up. Auto top-up is paused until then.`,
       action:
         canBuy && autoTopUp.confirmUrl
           ? { label: "Confirm payment", url: autoTopUp.confirmUrl }
@@ -154,7 +154,8 @@ export function showsRunningLow({
   runningLow: boolean;
   autoTopUp: AutoTopUpView;
 }): boolean {
-  const willTopUp = autoTopUp.status === "on" && !autoTopUp.limitReached;
+  // Not offered (the release flag is off), nothing charges, so Running low still warns.
+  const willTopUp = autoTopUp.offered && autoTopUp.status === "on" && !autoTopUp.limitReached;
   return runningLow && !willTopUp;
 }
 

@@ -55,6 +55,13 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       And it records the card's last four digits and the exact terms shown
 
     @unit
+    Scenario: The agreement keeps the exact wording its checkout showed
+      Given a checkout showed auto top-up terms of an earlier version
+      When it is paid after a release that changes the wording
+      Then the agreement stores the wording Stripe kept for that checkout
+      And without that wording no agreement is recorded and the error is logged
+
+    @unit
     Scenario: A replayed checkout records the agreement once
       When the same paid checkout is delivered twice
       Then there is one agreement
@@ -87,6 +94,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Given an agreement turned off that was agreed after the agreement now on
       When a check runs or the Credits box is read
       Then the agreement now on is the one used
+
+    @unit
+    Scenario: A checkout paid before a turn-off and delivered after it turns nothing on
+      Given auto top-up was turned off at 10:10
+      When a checkout with auto top-up ticked paid at 10:05 is delivered after that
+      Then its agreement is recorded ended and nothing is charged
 
     @unit
     Scenario: A purchase reversed before its checkout is recorded turns nothing on
@@ -207,6 +220,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Then the claim is withdrawn and nothing is charged
 
     @unit
+    Scenario: A second read that finds the limit reached still sends the month's email
+      Given a check claimed the slot after a racing top-up used the last of the monthly limit
+      When it reads the limits again
+      Then it withdraws its claim and the admins get the month's limit email
+
+    @unit
     Scenario: A turn-off between the claim and the payment request sends nothing
       Given a check claimed the slot
       When auto top-up is turned off before the payment request is sent
@@ -217,6 +236,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       Given a check claimed the slot of an agreement
       When a new agreement replaces it before the payment request is sent
       Then no payment request is sent for the replaced agreement
+
+    @unit
+    Scenario: A stale withdrawal never frees a charge already started
+      Given a claim was started and its payment request sent
+      When a drive that read it still claimed withdraws it
+      Then the attempt stays charging and keeps the slot
 
     @unit
     Scenario: A new agreement charges nothing while the one it replaced has a charge unanswered
@@ -379,6 +404,12 @@ Feature: Auto top-up buys the same credits again when spend takes the balance be
       When the sweep runs, twice
       Then the pay link email is sent once
       And none is sent once the invoice is paid
+
+    @unit
+    Scenario: A pause written while auto top-up was turned off has its invoice voided
+      Given a turn-off read the top-up still charging
+      When the bank's answer pauses it before the turn-off is written
+      Then auto top-up is off and the paused top-up's invoice is voided
 
     @unit
     Scenario: No answer from Stripe is driven again with the same keys

@@ -113,7 +113,7 @@ describe("autoTopUpBannerOf", () => {
 
     expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: true })).toEqual({
       status: "warning",
-      text: "Your bank asks you to confirm a $25 plus tax top-up. Auto top-up is paused until then.",
+      text: "Your bank asks you to confirm a $25 + VAT top-up. Auto top-up is paused until then.",
       action: { label: "Confirm payment", url: "https://invoice.stripe.test/i/1" },
     });
   });
@@ -126,7 +126,7 @@ describe("autoTopUpBannerOf", () => {
     });
 
     expect(autoTopUpBannerOf({ autoTopUp: paused, canBuy: false })).toMatchObject({
-      text: "Your bank asks you to confirm a €21.25 plus tax top-up. Auto top-up is paused until then.",
+      text: "Your bank asks you to confirm a €21.25 + VAT top-up. Auto top-up is paused until then.",
       action: null,
     });
   });
@@ -199,6 +199,11 @@ describe("showsRunningLow", () => {
     ["it is off", off()],
   ])("shows Running low when %s", (_name, autoTopUp) => {
     expect(showsRunningLow({ runningLow: true, autoTopUp })).toBe(true);
+  });
+
+  /** @scenario "Running low still shows while auto top-up's release flag is off" */
+  it("shows Running low when an agreement is on but its release flag is off", () => {
+    expect(showsRunningLow({ runningLow: true, autoTopUp: view({ offered: false }) })).toBe(true);
   });
 
   it("never shows it when the balance is not low", () => {

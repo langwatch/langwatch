@@ -22,6 +22,7 @@ import {
   PII_REDACTION_REQUEST_TYPE,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import {
+  AUTO_TOP_UP_TERMS_VERSION,
   BILLING_REPORT_COMMAND_TYPES,
   type ReportUsageForMonthCommandData,
 } from "@langwatch/enterprise-billing-contract";
@@ -1473,12 +1474,13 @@ describe.skipIf(!goPresent)(
           purchasedByUserId: "user_ana",
           autoTopUpThresholdUsdCents: 500,
           autoTopUpMonthlyLimitUsdCents: 10_000,
-          autoTopUpTermsVersion: "2026-12-15",
+          autoTopUpTermsVersion: AUTO_TOP_UP_TERMS_VERSION,
         },
         checkoutSessionId: session.id,
         paymentIntentId: paid.payment_intent,
         customerId: customer,
         agreedAt: nowInstant(),
+        shownTerms: null,
       });
 
       await service.check({ organizationId });

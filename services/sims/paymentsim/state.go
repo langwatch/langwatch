@@ -279,6 +279,7 @@ type Session struct {
 	ClientReferenceID *string           `json:"client_reference_id"`
 	Created           int64             `json:"created"`
 	Currency          *string           `json:"currency"`
+	CustomText        *CustomText       `json:"custom_text,omitempty"`
 	Customer          *string           `json:"customer"`
 	CustomerDetails   *CustomerDetails  `json:"customer_details"`
 	Invoice           *string           `json:"invoice"`
@@ -315,6 +316,16 @@ type AutomaticTax struct {
 }
 
 // TotalDetails is what makes up a payment session's total beyond its lines.
+// CustomText is the wording a checkout showed; Stripe keeps it on the session.
+type CustomText struct {
+	Submit *CustomTextMessage `json:"submit"`
+}
+
+// CustomTextMessage is one piece of a checkout's custom text.
+type CustomTextMessage struct {
+	Message string `json:"message"`
+}
+
 type TotalDetails struct {
 	AmountDiscount int64 `json:"amount_discount"`
 	AmountShipping int64 `json:"amount_shipping"`

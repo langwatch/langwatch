@@ -72,7 +72,7 @@ export const CREDITS_REFUSALS: Record<"credits_required" | "credits_exhausted", 
     status: 402,
     code: "credits_exhausted",
     message:
-      "This organization's prepaid credits are used up; buy more, or check Auto top-up, on Plan & billing to continue. Nothing was charged",
+      "This organization's prepaid credits are used up; buy more on Plan & billing (and check Auto top-up there if it is on) to continue. Nothing was charged",
   },
 };
 

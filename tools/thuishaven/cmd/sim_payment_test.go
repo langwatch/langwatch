@@ -104,6 +104,9 @@ func TestPaymentCardsAndTaxCallTheControlAPI(t *testing.T) {
 		"a country alone":    {"--country": "NL"},
 		"a percent alone":    {"--percent": "21"},
 		"a rate in words":    {"--country": "NL", "--percent": "high"},
+		"a rate that is NaN": {"--country": "NL", "--percent": "NaN"},
+		"a rate over 100":    {"--country": "NL", "--percent": "1e400"},
+		"a negative rate":    {"--country": "NL", "--percent": "-1"},
 		"a country in words": {"--country": "Netherlands", "--percent": "21"},
 	} {
 		if _, err := paymentTaxBody(invocation{args: []string{"tax"}, flags: flags}); err == nil {

@@ -148,6 +148,14 @@ export abstract class CreditAutoTopUpRepository {
     attemptId: string;
   }): Promise<"started" | "lost" | "busy">;
 
+  /** A `claimed` attempt to voided as withdrawn, its slot freed, in one write; false once started. */
+  abstract withdrawClaim(input: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+    at: Instant;
+  }): Promise<boolean>;
+
   /** Frees the slot `attemptId` holds; false when it holds none. */
   abstract releaseClaim(input: {
     organizationId: string;
@@ -174,7 +182,7 @@ export abstract class CreditAutoTopUpRepository {
     attemptId: string;
   }): Promise<boolean>;
 
-  /** On or paused to ended, stamped once; with `pausedBy`, only that attempt's pause. */
+  /** On or paused to ended, stamped once; with `pausedBy`, only that attempt's pause, unpaid. */
   abstract end(input: {
     organizationId: string;
     agreementId: string;

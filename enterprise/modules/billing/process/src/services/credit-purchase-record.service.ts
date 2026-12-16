@@ -7,7 +7,7 @@ import type {
   CreditPurchaseRecord,
   CreditPurchaseRepository,
 } from "../repositories/credit-purchase.repository.ts";
-import { purchaseReversalOf } from "../rules/credit-auto-top-up.rules.ts";
+import { firstReversalOf } from "../rules/credit-auto-top-up.rules.ts";
 import { creditAlertAmountOf, creditExpiryOf } from "../rules/credit-checkout.rules.ts";
 import {
   creditStandingOf,
@@ -149,8 +149,10 @@ export class CreditPurchaseRecordService {
     const stored = stripePaymentIntentId
       ? await this.options.purchases.findByPaymentIntent({ stripePaymentIntentId })
       : [];
-    const state = (stored.find((each) => each.id === purchase.id) ?? purchase).state;
-    return purchaseReversalOf({ state });
+    // The first stamp wins: refunded then charged back still ends auto top-up as refunded.
+    const { state, refundedAt, disputedAt } =
+      stored.find((each) => each.id === purchase.id) ?? purchase;
+    return firstReversalOf({ state, refundedAt, disputedAt });
   }
 
   /** A purchase recorded already refunded or charged back: ops hear of each, as a stamp would say. */

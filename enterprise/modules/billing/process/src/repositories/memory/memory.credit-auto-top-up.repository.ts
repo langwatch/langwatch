@@ -32,9 +32,16 @@ export class MemoryCreditAutoTopUpRepository extends MemoryCreditAutoTopUpAttemp
     const open = rows.filter(
       (row) => row.organizationId === input.organizationId && OPEN.has(row.status),
     );
-    const newer = open.find(
-      (row) => row.agreedAt.epochMilliseconds > input.agreedAt.epochMilliseconds,
-    );
+    const after = (at: Instant | null) =>
+      at !== null && at.epochMilliseconds > input.agreedAt.epochMilliseconds;
+    const newer =
+      open.find((row) => after(row.agreedAt)) ??
+      rows.find(
+        (row) =>
+          row.organizationId === input.organizationId &&
+          row.endReason === "turned_off" &&
+          after(row.endedAt),
+      );
     const ended = {
       status: "ended",
       endReason: "replaced",
@@ -132,12 +139,15 @@ export class MemoryCreditAutoTopUpRepository extends MemoryCreditAutoTopUpAttemp
     pausedBy?: string;
   }): Promise<boolean> {
     const { pausedBy } = input;
+    const paid = this.store.autoTopUpAttempts.some(
+      (row) => row.id === pausedBy && row.status === "paid",
+    );
     return this.swapAgreement({
       ...input,
       when: (row) =>
         pausedBy === undefined
           ? OPEN.has(row.status)
-          : row.status === "paused" && row.inFlightAttemptId === pausedBy,
+          : row.status === "paused" && row.inFlightAttemptId === pausedBy && !paid,
       set: {
         status: "ended",
         endReason: input.reason,

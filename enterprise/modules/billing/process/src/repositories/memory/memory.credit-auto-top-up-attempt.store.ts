@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { Instant } from "@langwatch/time";
 
-import { IN_FLIGHT_ATTEMPT_STATUSES } from "../../rules/credit-auto-top-up.rules.ts";
+import {
+  AUTO_TOP_UP_WITHDRAWN,
+  IN_FLIGHT_ATTEMPT_STATUSES,
+} from "../../rules/credit-auto-top-up.rules.ts";
 import {
   CreditAutoTopUpRepository,
   type AutoTopUpAgreementRecord,
@@ -87,6 +90,38 @@ export abstract class MemoryCreditAutoTopUpAttemptStore extends CreditAutoTopUpR
     if (attempt?.status !== "claimed") return "lost";
     attempts[index] = { ...attempt, status: "charging" };
     return "started";
+  }
+
+  async withdrawClaim({
+    organizationId,
+    agreementId,
+    attemptId,
+    at,
+  }: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+    at: Instant;
+  }): Promise<boolean> {
+    const attempts = this.store.autoTopUpAttempts;
+    const index = attempts.findIndex(
+      (row) => row.organizationId === organizationId && row.id === attemptId,
+    );
+    const attempt = attempts[index];
+    if (attempt?.status !== "claimed") return false;
+    attempts[index] = {
+      ...attempt,
+      status: "voided",
+      failureCode: AUTO_TOP_UP_WITHDRAWN,
+      settledAt: at,
+    };
+    this.swapAgreement({
+      organizationId,
+      agreementId,
+      when: (row) => row.inFlightAttemptId === attemptId,
+      set: { inFlightAttemptId: null },
+    });
+    return true;
   }
 
   async pauseForConfirmation(input: {

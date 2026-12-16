@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { toDate, type Instant } from "@langwatch/time";
 
-import { IN_FLIGHT_ATTEMPT_STATUSES } from "../../rules/credit-auto-top-up.rules.ts";
+import {
+  AUTO_TOP_UP_WITHDRAWN,
+  IN_FLIGHT_ATTEMPT_STATUSES,
+} from "../../rules/credit-auto-top-up.rules.ts";
 import {
   CreditAutoTopUpRepository,
   type AutoTopUpAgreementRecord,
@@ -15,18 +18,9 @@ import {
   type AutoTopUpTransaction,
   currentFirst,
   lockOrganization,
+  Refused,
+  unlessRefused,
 } from "./prisma.credit-auto-top-up.mapper.ts";
-
-/** Rolls a write back when a condition after its first statement no longer holds. */
-class Refused extends Error {}
-
-/** Rolls `write` back and answers `refused` when it throws {@link Refused}. */
-async function unlessRefused<T>(write: Promise<T>, refused: T): Promise<T> {
-  return write.catch((error: unknown) => {
-    if (error instanceof Refused) return refused;
-    throw error;
-  });
-}
 
 /** An attempt's life on its two tables: claimed, started, paused, settled, and the reads of it. */
 export abstract class PrismaCreditAutoTopUpAttemptStore extends CreditAutoTopUpRepository {
@@ -113,6 +107,32 @@ export abstract class PrismaCreditAutoTopUpAttemptStore extends CreditAutoTopUpR
       return "started" as const;
     });
     return unlessRefused(write, "lost" as const);
+  }
+
+  async withdrawClaim({
+    organizationId,
+    agreementId,
+    attemptId,
+    at,
+  }: {
+    organizationId: string;
+    agreementId: string;
+    attemptId: string;
+    at: Instant;
+  }): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // Only while still claimed: a claim started meanwhile may have reached Stripe.
+      const withdrawn = await tx.creditAutoTopUpAttempt.updateMany({
+        where: { id: attemptId, organizationId, status: "claimed" },
+        data: { status: "voided", failureCode: AUTO_TOP_UP_WITHDRAWN, settledAt: toDate(at) },
+      });
+      if (withdrawn.count !== 1) return false;
+      await tx.creditAutoTopUpAgreement.updateMany({
+        where: { id: agreementId, organizationId, inFlightAttemptId: attemptId },
+        data: { inFlightAttemptId: null },
+      });
+      return true;
+    });
   }
 
   async pauseForConfirmation({
