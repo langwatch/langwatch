@@ -104,6 +104,8 @@ type ResolvedDefault = {
   data: { model: string | null } | undefined;
   isLoading: boolean;
   isError: boolean;
+  providersLoading?: boolean;
+  providerEnabled?: boolean;
 };
 
 /**
@@ -187,7 +189,18 @@ vi.mock("../../../../../behavior/langy-api.ts", async () => {
         },
       },
       listAllForProjectForFrontend: {
-        useQuery: () => ({ data: [], isLoading: false }),
+        useQuery: () => {
+          "use no memo";
+          useSyncExternalStore(resolvedDefaultRef.subscribe, resolvedDefaultRef.snapshot);
+          const { providersLoading, providerEnabled } = resolvedDefaultRef.current;
+          return {
+            data: providersLoading
+              ? void 0
+              : [{ provider: "openai", enabled: providerEnabled ?? true }],
+            isLoading: !!providersLoading,
+            isSuccess: !providersLoading,
+          };
+        },
       },
       setRoleAssignmentForScope: { useMutation: () => ({ mutateAsync: () => Promise.resolve() }) },
       setFeatureOverrideForScope: {
@@ -518,6 +531,27 @@ describe("given a guided onboarding whose provider step was skipped", () => {
       expect(within(prompt).getByTestId("edit-model-provider-form")).toBeInTheDocument();
       expect(screen.queryByText("Langy needs a model to get started")).not.toBeInTheDocument();
       expect(sendMessage).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a default survives a disabled provider", () => {
+    it("keeps the kickoff until the provider is connected again", async () => {
+      const current = { data: { model: "openai/gpt-5-mini" }, isLoading: false, isError: false };
+      resolvedDefaultRef.current = { ...current, providersLoading: true };
+      renderPanel();
+      queueKickoff();
+      expect(sendMessage).not.toHaveBeenCalled();
+
+      act(() => {
+        resolvedDefaultRef.current = { ...current, providerEnabled: false };
+      });
+      const prompt = await screen.findByTestId("langy-guided-model-prompt");
+      expect(sendMessage).not.toHaveBeenCalled();
+      await userEvent
+        .setup()
+        .click(within(prompt).getByRole("button", { name: "Save and continue" }));
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+      expect(useLangyStore.getState().pendingKickoff).toBeNull();
     });
   });
 

@@ -349,6 +349,29 @@ describe("the shared provider form in its guided presentation", () => {
     });
   });
 
+  describe("when the provider saves but assigning Langy's model fails", () => {
+    it("retries the handoff without saving the credential twice", async () => {
+      const onSaved = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("assignment failed"))
+        .mockResolvedValueOnce(void 0);
+      const { onFailed } = renderGuided("anthropic", onSaved);
+      const user = userEvent.setup();
+      await user.type(screen.getByLabelText("API key"), "test-key");
+      await user.click(screen.getByRole("button", { name: "Connect" }));
+
+      await waitFor(() =>
+        expect(onFailed).toHaveBeenCalledWith({ provider: "anthropic", code: "save_failed" }),
+      );
+      expect(screen.queryByRole("button", { name: "Connected" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Connect" }));
+      expect(await screen.findByRole("button", { name: "Connected" })).toBeDisabled();
+      expect(onSaved).toHaveBeenCalledTimes(2);
+      expect(onSaved.mock.calls[1]).toEqual(onSaved.mock.calls[0]);
+      expect(updateProvider).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe("when a typed key is connected", () => {
     /** @scenario "Connecting with a key checks it and then reports Connected" */
     it("reads Checking the key… while checking, then Connected with the picked model", async () => {

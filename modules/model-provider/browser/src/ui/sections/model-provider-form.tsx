@@ -744,7 +744,12 @@ export const EditModelProviderForm = ({
 
   const isLlmProvider = providerDefinition?.type === "llm";
 
-  const guidedSave = useGuidedSave({ guided, providerKey: provider.provider, onSaved: onSavedBy });
+  const guidedSave = useGuidedSave({
+    guided,
+    providerKey: provider.provider,
+    onSaved: onSavedBy,
+    onFailed,
+  });
   const { onSaved } = guidedSave;
 
   // Only an LLM provider serves the models a Langy conversation can run on,
