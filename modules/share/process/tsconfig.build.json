@@ -27,10 +27,16 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
+      "path": "../../stored-object/contract/tsconfig.build.json"
+    },
+    {
       "path": "../contract/tsconfig.build.json"
     },
     {
       "path": "../../project/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../trace/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/process/tsconfig.build.json"

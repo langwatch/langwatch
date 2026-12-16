@@ -104,7 +104,7 @@ describe("OpenAI Implementation", () => {
         claudeCodeAgent(tempFolder),
         scenario.userSimulatorAgent(),
         scenario.judgeAgent({
-          model: anthropic("claude-sonnet-4-20250514"),
+          model: anthropic("claude-sonnet-5-5"),
           criteria: [
             "Agent should edit main.py file",
             "Agent should use the langwatch MCP for checking the documentation",

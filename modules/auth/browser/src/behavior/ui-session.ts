@@ -62,6 +62,10 @@ export function uiSignedOutDeparture({
 }): string | null {
   if (!isAnswered || actor !== null || isPublicRoute || !isOnline) return null;
   if (isApiUnreachable) return null;
+  return uiSignInDepartureTo(address);
+}
+
+function uiSignInDepartureTo(address: string): string {
   return `${UI_SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(address)}`;
 }
 
@@ -144,11 +148,14 @@ export class BrowserUiSession extends UiSession {
 export function useUiSessionReading({
   isPublicRoute,
   authClient,
+  carryFirstTouch,
 }: {
   /** Whether this address renders without a session — the scope host service reads it. */
   isPublicRoute: boolean;
   /** The deployment's own client unless a test answers with a recorded session. */
   authClient?: UiAuthClient;
+  /** Onboarding's first touch added to a path; the sign-in's callbackUrl carries it onward. */
+  carryFirstTouch?: (path: string) => string;
 }): UiSessionReading {
   const address = useUiAddress();
 
@@ -183,8 +190,10 @@ export function useUiSessionReading({
 
   useEffect(() => {
     if (departure === null) return;
-    uiLeaveTo(departure);
-  }, [departure]);
+    // Carried here, not at render: by now the outermost provider has captured the landing.
+    const carried = carryFirstTouch?.(address) ?? address;
+    uiLeaveTo(carried === address ? departure : uiSignInDepartureTo(carried));
+  }, [departure, address, carryFirstTouch]);
 
   return readSession(session);
 }

@@ -6,6 +6,7 @@ import { scopedApiKey } from "@/internal/credentialContext";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import { formatApiErrorForOperation } from "./format-api-error.ts";
+import { readFailedBody } from "./read-failed-body.ts";
 import { throwIfHandledError } from "./throw-handled-error.ts";
 
 /** Builds the family's own error for a failure the platform did not name. */
@@ -13,6 +14,8 @@ export type ManagementErrorFactory = (params: {
   message: string;
   operation: string;
   body: unknown;
+  /** The HTTP status, so a body-less refusal is still read by it. */
+  status: number;
 }) => Error;
 
 /**
@@ -106,15 +109,7 @@ export const createManagementRequest = ({
     });
 
     if (!response.ok) {
-      // One read: a body consumed by a failed `json()` cannot be read again,
-      // and the second read would throw past the error handling below.
-      const rawBody = await response.text();
-      let parsedBody: unknown;
-      try {
-        parsedBody = JSON.parse(rawBody);
-      } catch {
-        parsedBody = rawBody;
-      }
+      const parsedBody = await readFailedBody(response);
       const message = formatApiErrorForOperation({
         operation,
         error: parsedBody,
@@ -126,7 +121,7 @@ export const createManagementRequest = ({
         status: response.status,
         message,
       });
-      throw errorFactory({ message, operation, body: parsedBody });
+      throw errorFactory({ message, operation, body: parsedBody, status: response.status });
     }
 
     // A 204 carries no body, and `json()` on an empty one throws a bare

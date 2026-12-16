@@ -145,7 +145,7 @@ describe("scenario run parameters", () => {
     it("rejects values that together exceed the byte budget", () => {
       const chunk = "x".repeat(2000);
       const tooManyBytes = Object.fromEntries(
-        Array.from({ length: 10 }, (_, index) => [`p${index}`, chunk]),
+        Array.from({ length: 40 }, (_, index) => [`p${index}`, chunk]),
       );
 
       expect(new TextEncoder().encode(JSON.stringify(tooManyBytes)).length).toBeGreaterThan(
@@ -332,10 +332,11 @@ describe("parseRunParametersJson", () => {
       expect(parseRunParametersJson("")).toEqual({});
     });
 
-    it("drops a value the current shape cannot carry", () => {
-      expect(parseRunParametersJson(JSON.stringify({ region: "eu", extra: { a: 1 } }))).toEqual({
-        region: "eu",
-      });
+    it("keeps a list and drops a value nested past the depth cap", () => {
+      const tooDeep = Array.from({ length: 40 }).reduce<unknown>((inner) => ({ inner }), 1);
+      expect(
+        parseRunParametersJson(JSON.stringify({ region: "eu", ids: [1, 2], tooDeep, gone: null })),
+      ).toEqual({ region: "eu", ids: [1, 2] });
     });
 
     it("reads anything that is not an object as no parameters", () => {

@@ -5,6 +5,7 @@ import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import { ShareApi, ShareLinkNotFoundError } from "@langwatch/share-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { describe, expect, it } from "vitest";
 
 import { shareProcessModule } from "../../share.module.ts";
@@ -12,6 +13,7 @@ import {
   createShareTestAuthz,
   createShareTestDataRetention,
   createShareTestProjects,
+  createShareTestStoredObjects,
 } from "./share.fixture.ts";
 
 function process(role: "api" | "worker") {
@@ -24,6 +26,7 @@ function process(role: "api" | "worker") {
       testPeer({ token: AuthzApi, instance: createShareTestAuthz() }),
       testPeer({ token: DataRetentionApi, instance: createShareTestDataRetention() }),
       testPeer({ token: ProjectApi, instance: createShareTestProjects() }),
+      testPeer({ token: StoredObjectApi, instance: createShareTestStoredObjects() }),
     ],
   });
 }

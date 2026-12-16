@@ -23,6 +23,8 @@ export type AuthPublicEnvironment = Readonly<{
   SIGN_UP_MODE: "open" | "invite_only";
   /** Whether this installation issues its own passwords, so reset by email applies. */
   EMAIL_PASSWORD_ENABLED: boolean;
+  /** The Turnstile site key a sign-up address step challenges with; absent, no challenge. */
+  TURNSTILE_SITE_KEY: string | undefined;
 }>;
 
 /** The address a front-door screen is rendering, as data. */

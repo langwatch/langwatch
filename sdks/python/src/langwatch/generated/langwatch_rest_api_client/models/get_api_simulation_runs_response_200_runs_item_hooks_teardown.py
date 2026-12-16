@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, TypeVar
+
+from attrs import define as _attrs_define
+
+from ..models.get_api_simulation_runs_response_200_runs_item_hooks_teardown_status import (
+    GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus,
+)
+from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.get_api_simulation_runs_response_200_runs_item_hooks_teardown_returned import (
+        GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned,
+    )
+    from ..models.get_api_simulation_runs_response_200_runs_item_hooks_teardown_state import (
+        GetApiSimulationRunsResponse200RunsItemHooksTeardownState,
+    )
+
+
+T = TypeVar("T", bound="GetApiSimulationRunsResponse200RunsItemHooksTeardown")
+
+
+@_attrs_define
+class GetApiSimulationRunsResponse200RunsItemHooksTeardown:
+    """
+    Attributes:
+        status (GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus):
+        duration_ms (float):
+        trace_id (str | Unset):
+        state (GetApiSimulationRunsResponse200RunsItemHooksTeardownState | Unset):
+        returned (GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned | Unset):
+        state_too_large (bool | Unset):
+        returned_too_large (bool | Unset):
+        error (str | Unset):
+        refused (bool | Unset):
+    """
+
+    status: GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus
+    duration_ms: float
+    trace_id: str | Unset = UNSET
+    state: GetApiSimulationRunsResponse200RunsItemHooksTeardownState | Unset = UNSET
+    returned: GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned | Unset = UNSET
+    state_too_large: bool | Unset = UNSET
+    returned_too_large: bool | Unset = UNSET
+    error: str | Unset = UNSET
+    refused: bool | Unset = UNSET
+
+    def to_dict(self) -> dict[str, Any]:
+        status = self.status.value
+
+        duration_ms = self.duration_ms
+
+        trace_id = self.trace_id
+
+        state: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.state, Unset):
+            state = self.state.to_dict()
+
+        returned: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.returned, Unset):
+            returned = self.returned.to_dict()
+
+        state_too_large = self.state_too_large
+
+        returned_too_large = self.returned_too_large
+
+        error = self.error
+
+        refused = self.refused
+
+        field_dict: dict[str, Any] = {}
+
+        field_dict.update(
+            {
+                "status": status,
+                "durationMs": duration_ms,
+            }
+        )
+        if trace_id is not UNSET:
+            field_dict["traceId"] = trace_id
+        if state is not UNSET:
+            field_dict["state"] = state
+        if returned is not UNSET:
+            field_dict["returned"] = returned
+        if state_too_large is not UNSET:
+            field_dict["stateTooLarge"] = state_too_large
+        if returned_too_large is not UNSET:
+            field_dict["returnedTooLarge"] = returned_too_large
+        if error is not UNSET:
+            field_dict["error"] = error
+        if refused is not UNSET:
+            field_dict["refused"] = refused
+
+        return field_dict
+
+    @classmethod
+    def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.get_api_simulation_runs_response_200_runs_item_hooks_teardown_returned import (
+            GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned,
+        )
+        from ..models.get_api_simulation_runs_response_200_runs_item_hooks_teardown_state import (
+            GetApiSimulationRunsResponse200RunsItemHooksTeardownState,
+        )
+
+        d = dict(src_dict)
+        status = GetApiSimulationRunsResponse200RunsItemHooksTeardownStatus(d.pop("status"))
+
+        duration_ms = d.pop("durationMs")
+
+        trace_id = d.pop("traceId", UNSET)
+
+        _state = d.pop("state", UNSET)
+        state: GetApiSimulationRunsResponse200RunsItemHooksTeardownState | Unset
+        if isinstance(_state, Unset):
+            state = UNSET
+        else:
+            state = GetApiSimulationRunsResponse200RunsItemHooksTeardownState.from_dict(_state)
+
+        _returned = d.pop("returned", UNSET)
+        returned: GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned | Unset
+        if isinstance(_returned, Unset):
+            returned = UNSET
+        else:
+            returned = GetApiSimulationRunsResponse200RunsItemHooksTeardownReturned.from_dict(_returned)
+
+        state_too_large = d.pop("stateTooLarge", UNSET)
+
+        returned_too_large = d.pop("returnedTooLarge", UNSET)
+
+        error = d.pop("error", UNSET)
+
+        refused = d.pop("refused", UNSET)
+
+        get_api_simulation_runs_response_200_runs_item_hooks_teardown = cls(
+            status=status,
+            duration_ms=duration_ms,
+            trace_id=trace_id,
+            state=state,
+            returned=returned,
+            state_too_large=state_too_large,
+            returned_too_large=returned_too_large,
+            error=error,
+            refused=refused,
+        )
+
+        return get_api_simulation_runs_response_200_runs_item_hooks_teardown

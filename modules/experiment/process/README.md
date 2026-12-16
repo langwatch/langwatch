@@ -6,13 +6,13 @@ The server half of [experiment](../README.md). Experiments: saved definitions, t
 
 ## Installation
 
-`defineProcessModule("experiment").withRepositories(experimentRepositories).withApi(ExperimentModule).withTransports(experimentV3Rest, experimentRest, experimentInitRest, experimentDspyStepsRest, experimentWorkbenchRunRest, experimentV3LegacyRest, experimentWorkbenchRunLegacyRest, experimentBatchLogRest, experimentDatasetEvaluationRest, experimentWorkflowEvaluationRest, experimentTrpcTransport, batchRecordTrpcTransport).provideMiddlewareContext(…).withEventing(experimentRunProcessingEventing).withEventing(experimentLifecycleEventing).withIdIndexes(EXPERIMENT_ID_INDEXES, …).withIdIndexes(EXPERIMENT_SECOND_ID_INDEXES, …)`, `src/experiment.module.ts:41`.
+`defineProcessModule("experiment").withRepositories(experimentRepositories).withApi(ExperimentModule).withTransports(experimentV3Rest, experimentRest, experimentInitRest, experimentDspyStepsRest, experimentWorkbenchRunRest, experimentV3LegacyRest, experimentWorkbenchRunLegacyRest, experimentBatchLogRest, experimentDatasetEvaluationRest, experimentWorkflowEvaluationRest, experimentTrpcTransport, batchRecordTrpcTransport).provideMiddlewareContext(…).withEventing(experimentRunProcessingEventing).withEventing(experimentLifecycleEventing).withEventing(experimentTraceErasureEventing).withIdIndexes(EXPERIMENT_ID_INDEXES, …).withIdIndexes(EXPERIMENT_SECOND_ID_INDEXES, …)`, `src/experiment.module.ts:42`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:143`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:201`; nothing else in this package is public.
 
 #### `getById`
 
@@ -166,6 +166,30 @@ findRun(input: ExperimentRunLookup): Promise<ExperimentRunWithItems | null>;
 
 ```typescript
 getRunsPageBySlug(input: ExperimentRunSlugPageInput): Promise<{ experiment: { id: string; slug: string }; runs: ExperimentRun[]; totalHits: number; }>;
+```
+
+#### `setResultFeedback`
+
+Gives or changes the caller's thumb and comment on one stored output.
+
+```typescript
+setResultFeedback(input: SetResultFeedbackInput, by: Readonly<{ id: string }>): Promise<ResultFeedbackEntry>;
+```
+
+#### `removeResultFeedback`
+
+Removes the caller's own verdict; anyone else's reads as not found.
+
+```typescript
+removeResultFeedback(input: RemoveResultFeedbackInput, by: Readonly<{ id: string }>): Promise<void>;
+```
+
+#### `listResultFeedback`
+
+The verdicts on a run's outputs that match what the run stored, and traced ones the run has not stored yet (`isStoredInRun: false`).
+
+```typescript
+listResultFeedback(input: ListResultFeedbackInput): Promise<ResultFeedbackList>;
 ```
 
 #### `startExperimentRun`
@@ -454,6 +478,30 @@ The usage report's figures (ADR-156, section 10).
 countUsage(input: { projectIds: readonly string[]; since?: number; }): Promise<ExperimentUsageCount>;
 ```
 
+#### `findKinds`
+
+The project's active experiments by id and type; those with the slug, when one is named.
+
+```typescript
+findKinds(input: { projectId: string; slug?: string }): Promise<ExperimentKind[]>;
+```
+
+#### `readRunTotals`
+
+Run counts of the experiments named, at most 500 of them; one without runs is absent.
+
+```typescript
+readRunTotals(input: { projectId: string; experimentIds: readonly string[]; asOfMs: number; deadlineAtMs: number; }): Promise<ExperimentRunTotalsRead>;
+```
+
+#### `findRunSizes`
+
+The newest runs of the experiments named, one row each, in the order named. The runs read are shared out over the experiments, and no read starts past the deadline.
+
+```typescript
+findRunSizes(input: { projectId: string; experimentIds: readonly string[]; deadlineAtMs: number; }): Promise<ExperimentRunSizes[]>;
+```
+
 ## REST transport
 
 ### `experimentBatchLogRest`
@@ -498,9 +546,9 @@ Permission `evaluations:manage`. Declared at `src/transport/experiment-dataset-e
 Answers at `/api/dataset/evaluate`, `/api/v1/dataset/evaluate`.
 
 ```typescript
-// Body: inline, src/transport/experiment-dataset-evaluation.rest.ts:65
+// Body: inline, src/transport/experiment-dataset-evaluation.rest.ts:67
 type Body = Record<string, unknown>;
-// Response: inline, src/transport/experiment-dataset-evaluation.rest.ts:69
+// Response: inline, src/transport/experiment-dataset-evaluation.rest.ts:71
 type Response = unknown;
 ```
 
@@ -557,7 +605,7 @@ interface Body {
   experiment_name?: string;
   workflowId?: string;
 }
-// Response: experimentInitResponseSchema, ../contract/src/experiment-workbench-rest.ts:646
+// Response: experimentInitResponseSchema, ../contract/src/experiment-workbench-rest.ts:679
 interface Response {
   slug: string;
   path: string;
@@ -584,14 +632,14 @@ Answers at `/api/evaluations/v3/:evaluationSlug/run`.
 interface Params {
   evaluationSlug: string;
 }
-// Rawbody: "text" (inline, src/transport/experiment-v3-legacy.rest.ts:54)
-// Response: inline, src/transport/experiment-v3-legacy.rest.ts:58
+// Rawbody: "text" (inline, src/transport/experiment-v3-legacy.rest.ts:56)
+// Response: inline, src/transport/experiment-v3-legacy.rest.ts:60
 type Response = unknown;
 ```
 
 #### `GET /runs` · `getApiEvaluationsV3Runs`
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:75`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:77`.
 
 Answers at `/api/evaluations/v3/runs`.
 
@@ -606,7 +654,7 @@ interface Query {
 
 #### `GET /runs/:runId` · `getApiEvaluationsV3RunsByRunId`
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:82`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:84`.
 
 Answers at `/api/evaluations/v3/runs/:runId`.
 
@@ -615,12 +663,12 @@ Answers at `/api/evaluations/v3/runs/:runId`.
 interface Params {
   runId: string;
 }
-type Response = z.infer<typeof runStatusResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:365
+type Response = z.infer<typeof runStatusResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:398
 ```
 
 #### `GET /runs/:runId/results` · `getApiEvaluationsV3RunsByRunIdResults`
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:89`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:91`.
 
 Answers at `/api/evaluations/v3/runs/:runId/results`.
 
@@ -630,22 +678,22 @@ type Params = z.infer<typeof runIdParamsSchema>; // ../contract/src/experiment-w
 interface Query {
   experimentSlug?: string;
 }
-type Response = z.infer<typeof runResultsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:469
+type Response = z.infer<typeof runResultsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:502
 ```
 
 #### `GET /:evaluationSlug/workbench-state` · `getApiEvaluationsV3BySlugWorkbenchState`
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:97`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:100`.
 
 Answers at `/api/evaluations/v3/:evaluationSlug/workbench-state`.
 
 ```typescript
 type Params = z.infer<typeof evaluationSlugParamsSchema>; // ../contract/src/experiment-workbench-rest.ts:51
-// Query: workbenchStateQuerySchema, ../contract/src/experiment-workbench-rest.ts:91
+// Query: workbenchStateQuerySchema, ../contract/src/experiment-workbench-rest.ts:124
 interface Query {
   fields?: string;
 }
-// Response: workbenchStateAnswerSchema, ../contract/src/experiment-workbench-rest.ts:548
+// Response: workbenchStateAnswerSchema, ../contract/src/experiment-workbench-rest.ts:581
 interface Response {
   id: string;
   slug: string;
@@ -658,19 +706,19 @@ interface Response {
 
 #### `PUT /:evaluationSlug/workbench-state` · `putApiEvaluationsV3BySlugWorkbenchState`
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3-legacy.rest.ts:111`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3-legacy.rest.ts:114`.
 
 Answers at `/api/evaluations/v3/:evaluationSlug/workbench-state`.
 
 ```typescript
 type Params = z.infer<typeof evaluationSlugParamsSchema>; // ../contract/src/experiment-workbench-rest.ts:51
-// Body: saveWorkbenchStateBodySchema, ../contract/src/experiment-workbench-rest.ts:565
+// Body: saveWorkbenchStateBodySchema, ../contract/src/experiment-workbench-rest.ts:598
 interface Body {
   state: Record<string, unknown>;
   expectedVersion?: number;
   commitMessage?: string;
 }
-// Response: saveWorkbenchStateResponseSchema, ../contract/src/experiment-workbench-rest.ts:574
+// Response: saveWorkbenchStateResponseSchema, ../contract/src/experiment-workbench-rest.ts:607
 interface Response {
   version: number;
 }
@@ -678,23 +726,23 @@ interface Response {
 
 #### `GET /:evaluationSlug/versions` · `getApiEvaluationsV3BySlugVersions`
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:127`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3-legacy.rest.ts:130`.
 
 Answers at `/api/evaluations/v3/:evaluationSlug/versions`.
 
 ```typescript
 type Params = z.infer<typeof evaluationSlugParamsSchema>; // ../contract/src/experiment-workbench-rest.ts:51
-// Query: listVersionsQuerySchema, ../contract/src/experiment-workbench-rest.ts:98
+// Query: listVersionsQuerySchema, ../contract/src/experiment-workbench-rest.ts:131
 interface Query {
   limit?: number;
   cursor?: number;
 }
-type Response = z.infer<typeof listWorkbenchVersionsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:615
+type Response = z.infer<typeof listWorkbenchVersionsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:648
 ```
 
 #### `POST /:evaluationSlug/versions/:version/restore` · `postApiEvaluationsV3BySlugVersionsByVersionRestore`
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3-legacy.rest.ts:137`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3-legacy.rest.ts:140`.
 
 Answers at `/api/evaluations/v3/:evaluationSlug/versions/:version/restore`.
 
@@ -704,9 +752,9 @@ interface Params {
   evaluationSlug: string;
   version: number;
 }
-// Body: restoreWorkbenchVersionBodySchema, ../contract/src/experiment-workbench-rest.ts:623
+// Body: restoreWorkbenchVersionBodySchema, ../contract/src/experiment-workbench-rest.ts:656
 type Body = Record<string, unknown>;
-// Response: restoreWorkbenchVersionResponseSchema, ../contract/src/experiment-workbench-rest.ts:636
+// Response: restoreWorkbenchVersionResponseSchema, ../contract/src/experiment-workbench-rest.ts:669
 interface Response {
   version: number;
 }
@@ -716,26 +764,26 @@ interface Response {
 
 |             |                                                  |
 | ----------- | ------------------------------------------------ |
-| Declared at | `src/transport/experiment-v3-legacy.rest.ts:161` |
+| Declared at | `src/transport/experiment-v3-legacy.rest.ts:164` |
 | Base URL    | `/api/evaluations/v3`                            |
 | Addressing  | v1-in-path                                       |
 | Credential  | browser                                          |
 
 #### `POST /execute` · `executeEvaluationsV3Experiment`
 
-Permission `evaluations:manage`. Declared at `src/transport/experiment-v3-legacy.rest.ts:167`.
+Permission `evaluations:manage`. Declared at `src/transport/experiment-v3-legacy.rest.ts:170`.
 
 Answers at `/api/evaluations/v3/execute`.
 
 ```typescript
 type Body = z.infer<typeof executionRequestSchema>; // ../contract/src/workbench/execution/types.ts:222
-// Response: inline, src/transport/experiment-v3-legacy.rest.ts:172
+// Response: inline, src/transport/experiment-v3-legacy.rest.ts:177
 type Response = unknown;
 ```
 
 #### `POST /abort` · `abortEvaluationsV3ExperimentRun`
 
-Permission `evaluations:manage`. Declared at `src/transport/experiment-v3-legacy.rest.ts:178`.
+Permission `evaluations:manage`. Declared at `src/transport/experiment-v3-legacy.rest.ts:183`.
 
 Answers at `/api/evaluations/v3/abort`.
 
@@ -757,7 +805,7 @@ interface Response {
 
 |             |                                                |
 | ----------- | ---------------------------------------------- |
-| Declared at | `src/transport/experiment-v3.rest.ts:83`       |
+| Declared at | `src/transport/experiment-v3.rest.ts:86`       |
 | Base URL    | `/api/experiments`, twin `/api/v1/experiments` |
 | Addressing  | dated                                          |
 | Credential  | project                                        |
@@ -767,7 +815,7 @@ interface Response {
 
 Run an experiment
 
-Permission `evaluations:create`. Declared at `src/transport/experiment-v3.rest.ts:88`.
+Permission `evaluations:create`. Declared at `src/transport/experiment-v3.rest.ts:91`.
 
 Answers at `/api/experiments/:slug/run`, `/api/v1/experiments/:slug/run`; also, undocumented, `/api/experiments/2026-08-07/:slug/run`, `/api/v1/experiments/2026-08-07/:slug/run`, `/api/experiments/latest/:slug/run`, `/api/v1/experiments/latest/:slug/run`.
 
@@ -776,8 +824,8 @@ Answers at `/api/experiments/:slug/run`, `/api/v1/experiments/:slug/run`; also, 
 interface Params {
   slug: string;
 }
-// Rawbody: "text" (inline, src/transport/experiment-v3.rest.ts:94)
-// Response: inline, src/transport/experiment-v3.rest.ts:98
+// Rawbody: "text" (inline, src/transport/experiment-v3.rest.ts:99)
+// Response: inline, src/transport/experiment-v3.rest.ts:103
 type Response = unknown;
 ```
 
@@ -785,7 +833,7 @@ type Response = unknown;
 
 List runs of an experiment
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:145`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:150`.
 
 Answers at `/api/experiments/runs`, `/api/v1/experiments/runs`; also, undocumented, `/api/experiments/2026-08-07/runs`, `/api/v1/experiments/2026-08-07/runs`, `/api/experiments/latest/runs`, `/api/v1/experiments/latest/runs`.
 
@@ -797,76 +845,93 @@ type Query = z.infer<typeof listRunsQuerySchema>; // ../contract/src/experiment-
 
 Poll a run
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:170`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:175`.
 
 Answers at `/api/experiments/runs/:runId`, `/api/v1/experiments/runs/:runId`; also, undocumented, `/api/experiments/2026-08-07/runs/:runId`, `/api/v1/experiments/2026-08-07/runs/:runId`, `/api/experiments/latest/runs/:runId`, `/api/v1/experiments/latest/runs/:runId`.
 
 ```typescript
 type Params = z.infer<typeof runIdParamsSchema>; // ../contract/src/experiment-workbench-rest.ts:15
-type Response = z.infer<typeof runStatusResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:365
+type Response = z.infer<typeof runStatusResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:398
 ```
 
 #### `GET /runs/:runId/results` · `getApiExperimentsRunsByRunIdResults`
 
 Read run results
 
-Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:187`.
+Permission `evaluations:view`. Declared at `src/transport/experiment-v3.rest.ts:192`.
 
 Answers at `/api/experiments/runs/:runId/results`, `/api/v1/experiments/runs/:runId/results`; also, undocumented, `/api/experiments/2026-08-07/runs/:runId/results`, `/api/v1/experiments/2026-08-07/runs/:runId/results`, `/api/experiments/latest/runs/:runId/results`, `/api/v1/experiments/latest/runs/:runId/results`.
 
 ```typescript
 type Params = z.infer<typeof runIdParamsSchema>; // ../contract/src/experiment-workbench-rest.ts:15
 type Query = z.infer<typeof runResultsQuerySchema>; // ../contract/src/experiment-workbench-rest.ts:79
-type Response = z.infer<typeof runResultsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:469
+type Response = z.infer<typeof runResultsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:502
+```
+
+#### `GET /:experimentSlug/runs/:runId/feedback` · `getApiExperimentsBySlugRunsByRunIdFeedback`
+
+Read the feedback on a run
+
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:218`.
+
+Answers at `/api/experiments/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/:experimentSlug/runs/:runId/feedback`; also, undocumented, `/api/experiments/2026-08-07/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/2026-08-07/:experimentSlug/runs/:runId/feedback`, `/api/experiments/latest/:experimentSlug/runs/:runId/feedback`, `/api/v1/experiments/latest/:experimentSlug/runs/:runId/feedback`.
+
+```typescript
+// Params: runFeedbackParamsSchema, ../contract/src/experiment-workbench-rest.ts:87
+interface Params {
+  experimentSlug: string;
+  runId: string;
+}
+type Response = z.infer<typeof runFeedbackResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:111
 ```
 
 #### `GET /:slug/workbench-state` · `getApiExperimentsBySlugWorkbenchState`
 
 Read an experiment's setup
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:211`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:243`.
 
 Answers at `/api/experiments/:slug/workbench-state`, `/api/v1/experiments/:slug/workbench-state`; also, undocumented, `/api/experiments/2026-08-07/:slug/workbench-state`, `/api/v1/experiments/2026-08-07/:slug/workbench-state`, `/api/experiments/latest/:slug/workbench-state`, `/api/v1/experiments/latest/:slug/workbench-state`.
 
 ```typescript
 type Params = z.infer<typeof slugParamsSchema>; // ../contract/src/experiment.rest.ts:62
-type Query = z.infer<typeof workbenchStateQuerySchema>; // ../contract/src/experiment-workbench-rest.ts:91
-type Response = z.infer<typeof workbenchStateAnswerSchema>; // ../contract/src/experiment-workbench-rest.ts:548
+type Query = z.infer<typeof workbenchStateQuerySchema>; // ../contract/src/experiment-workbench-rest.ts:124
+type Response = z.infer<typeof workbenchStateAnswerSchema>; // ../contract/src/experiment-workbench-rest.ts:581
 ```
 
 #### `PUT /:slug/workbench-state` · `putApiExperimentsBySlugWorkbenchState`
 
 Save an experiment's setup
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:234`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:266`.
 
 Answers at `/api/experiments/:slug/workbench-state`, `/api/v1/experiments/:slug/workbench-state`; also, undocumented, `/api/experiments/2026-08-07/:slug/workbench-state`, `/api/v1/experiments/2026-08-07/:slug/workbench-state`, `/api/experiments/latest/:slug/workbench-state`, `/api/v1/experiments/latest/:slug/workbench-state`.
 
 ```typescript
 type Params = z.infer<typeof slugParamsSchema>; // ../contract/src/experiment.rest.ts:62
-type Body = z.infer<typeof saveWorkbenchStateBodySchema>; // ../contract/src/experiment-workbench-rest.ts:565
-type Response = z.infer<typeof saveWorkbenchStateResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:574
+type Body = z.infer<typeof saveWorkbenchStateBodySchema>; // ../contract/src/experiment-workbench-rest.ts:598
+type Response = z.infer<typeof saveWorkbenchStateResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:607
 ```
 
 #### `GET /:slug/versions` · `getApiExperimentsBySlugVersions`
 
 List an experiment's versions
 
-Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:268`.
+Permission `experiments:view`. Declared at `src/transport/experiment-v3.rest.ts:300`.
 
 Answers at `/api/experiments/:slug/versions`, `/api/v1/experiments/:slug/versions`; also, undocumented, `/api/experiments/2026-08-07/:slug/versions`, `/api/v1/experiments/2026-08-07/:slug/versions`, `/api/experiments/latest/:slug/versions`, `/api/v1/experiments/latest/:slug/versions`.
 
 ```typescript
 type Params = z.infer<typeof slugParamsSchema>; // ../contract/src/experiment.rest.ts:62
-type Query = z.infer<typeof listVersionsQuerySchema>; // ../contract/src/experiment-workbench-rest.ts:98
-type Response = z.infer<typeof listWorkbenchVersionsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:615
+type Query = z.infer<typeof listVersionsQuerySchema>; // ../contract/src/experiment-workbench-rest.ts:131
+type Response = z.infer<typeof listWorkbenchVersionsResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:648
 ```
 
 #### `POST /:slug/versions/:version/restore` · `postApiExperimentsBySlugVersionsByVersionRestore`
 
 Restore an experiment version
 
-Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:291`.
+Permission `experiments:update`. Declared at `src/transport/experiment-v3.rest.ts:323`.
 
 Answers at `/api/experiments/:slug/versions/:version/restore`, `/api/v1/experiments/:slug/versions/:version/restore`; also, undocumented, `/api/experiments/2026-08-07/:slug/versions/:version/restore`, `/api/v1/experiments/2026-08-07/:slug/versions/:version/restore`, `/api/experiments/latest/:slug/versions/:version/restore`, `/api/v1/experiments/latest/:slug/versions/:version/restore`.
 
@@ -876,8 +941,8 @@ interface Params {
   slug: string;
   version: number;
 }
-type Body = z.infer<typeof restoreWorkbenchVersionBodySchema>; // ../contract/src/experiment-workbench-rest.ts:623
-type Response = z.infer<typeof restoreWorkbenchVersionResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:636
+type Body = z.infer<typeof restoreWorkbenchVersionBodySchema>; // ../contract/src/experiment-workbench-rest.ts:656
+type Response = z.infer<typeof restoreWorkbenchVersionResponseSchema>; // ../contract/src/experiment-workbench-rest.ts:669
 ```
 
 ### `experimentWorkbenchRunRest`
@@ -898,13 +963,13 @@ Answers at `/api/experiments/execute`, `/api/v1/experiments/execute`; also, undo
 
 ```typescript
 type Body = z.infer<typeof executionRequestSchema>; // ../contract/src/workbench/execution/types.ts:222
-// Response: inline, src/transport/experiment-workbench-run.rest.ts:29
+// Response: inline, src/transport/experiment-workbench-run.rest.ts:31
 type Response = unknown;
 ```
 
 #### `POST /abort` · `abortExperimentRun`
 
-Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:36`.
+Permission `evaluations:manage`. Hidden from the OpenAPI document. Declared at `src/transport/experiment-workbench-run.rest.ts:38`.
 
 Answers at `/api/experiments/abort`, `/api/v1/experiments/abort`; also, undocumented, `/api/experiments/2026-08-07/abort`, `/api/v1/experiments/2026-08-07/abort`, `/api/experiments/latest/abort`, `/api/v1/experiments/latest/abort`.
 
@@ -927,7 +992,7 @@ type Response = z.infer<typeof abortExperimentRunResponseSchema>; // ../contract
 
 Trigger an evaluation run of a workflow's committed version through the evaluations pipeline. Evaluate the workflow's attached dataset, inline data, or a platform dataset id; parameters bind as constant entry inputs on every row. A saved dataset is read at `dataset_version` when given, else its current content is saved as a new version. Returns a run id and a results URL to poll or open in the browser.
 
-Permission `workflows:create or evaluations:view`. Declared at `src/transport/experiment-workflow-evaluation.rest.ts:36`.
+Permission `workflows:create and evaluations:view`. Declared at `src/transport/experiment-workflow-evaluation.rest.ts:36`.
 
 Answers at `/api/workflows/:id/evaluate`, `/api/v1/workflows/:id/evaluate`; also, undocumented, `/api/workflows/2026-08-07/:id/evaluate`, `/api/v1/workflows/2026-08-07/:id/evaluate`, `/api/workflows/latest/:id/evaluate`, `/api/v1/workflows/latest/:id/evaluate`.
 
@@ -1014,12 +1079,12 @@ Permission `experiments:create`. Declared at `src/transport/experiment.rest.ts:1
 Answers at `/api/experiments`, `/api/v1/experiments`; also, undocumented, `/api/experiments/2026-08-07`, `/api/v1/experiments/2026-08-07`, `/api/experiments/latest`, `/api/v1/experiments/latest`.
 
 ```typescript
-// Body: createExperimentBodySchema, ../contract/src/experiment-workbench-rest.ts:499
+// Body: createExperimentBodySchema, ../contract/src/experiment-workbench-rest.ts:532
 interface Body {
   name?: string;
   state?: Record<string, unknown>;
 }
-// Response: createExperimentResponseSchema, ../contract/src/experiment-workbench-rest.ts:510
+// Response: createExperimentResponseSchema, ../contract/src/experiment-workbench-rest.ts:543
 interface Response {
   id: string;
   slug: string;
@@ -1040,7 +1105,7 @@ Contract `../contract/src/batch-record.trpc.ts:25`, router `src/transport/batch-
 
 ```typescript
 // batchRecord.getAllByexperimentIdGroup
-// Input: datasetApiProjectInputSchema, ../../dataset/contract/src/dataset.schemas.ts:69
+// Input: datasetApiProjectInputSchema, ../../dataset/contract/src/dataset.schemas.ts:70
 interface Input {
   projectId: string;
 }
@@ -1057,7 +1122,7 @@ interface Input {
 
 ### `experiments`
 
-Contract `../contract/src/experiment.trpc.ts:140`, router `src/transport/experiment.trpc.ts:41`.
+Contract `../contract/src/experiment.trpc.ts:147`, router `src/transport/experiment.trpc.ts:41`.
 
 | Procedure                                      | Kind         | Gate                            | Input                                  | Output                                  |
 | ---------------------------------------------- | ------------ | ------------------------------- | -------------------------------------- | --------------------------------------- |
@@ -1081,18 +1146,21 @@ Contract `../contract/src/experiment.trpc.ts:140`, router `src/transport/experim
 | `experiments.getExperimentDSPyStep`            | query        | Permission `experiments:view`   | inline                                 | `dSPyStepSchema`                        |
 | `experiments.getExperimentBatchEvaluationRuns` | query        | Permission `experiments:view`   | inline                                 | `experimentRunListSchema`               |
 | `experiments.getExperimentBatchEvaluationRun`  | query        | Permission `experiments:view`   | inline                                 | inline                                  |
+| `experiments.listResultFeedback`               | query        | Permission `experiments:view`   | `listResultFeedbackInputSchema`        | `resultFeedbackOwnedListSchema`         |
+| `experiments.setResultFeedback`                | mutation     | Permission `annotations:create` | `setResultFeedbackInputSchema`         | `resultFeedbackSavedSchema`             |
+| `experiments.removeResultFeedback`             | mutation     | Permission `annotations:create` | `removeResultFeedbackInputSchema`      | inline                                  |
 
 ```typescript
 // experiments.saveExperiment
-type Input = z.infer<typeof experimentWizardSaveInputSchema>; // ../contract/src/experiment.trpc.ts:97
+type Input = z.infer<typeof experimentWizardSaveInputSchema>; // ../contract/src/experiment.trpc.ts:104
 type Output = z.infer<typeof experimentSchema>; // ../contract/src/experiment.ts:33
 
 // experiments.saveEvaluationsV3
-// Input: z.object({ ...projectScopeSchema.shape, experimentId: z.string().optional(), state: persi… (inline, ../contract/src/experiment.trpc.ts:153)
+// Input: z.object({ ...projectScopeSchema.shape, experimentId: z.string().optional(), state: persi… (inline, ../contract/src/experiment.trpc.ts:160)
 type Output = z.infer<typeof experimentSavedWorkbenchSchema>; // ../contract/src/experiment.responses.ts:92
 
 // experiments.getEvaluationsV3BySlug
-// Input: inline, ../contract/src/experiment.trpc.ts:163
+// Input: inline, ../contract/src/experiment.trpc.ts:170
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1100,7 +1168,7 @@ interface Input {
 type Output = z.infer<typeof experimentWorkbenchPageSchema>; // ../contract/src/experiment.responses.ts:38
 
 // experiments.getWorkbenchVersion
-// Input: inline, ../contract/src/experiment.trpc.ts:172
+// Input: inline, ../contract/src/experiment.trpc.ts:179
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1115,18 +1183,18 @@ interface Output {
 }
 
 // experiments.onExperimentUpdate
-// Input: projectScopeSchema, ../contract/src/experiment.trpc.ts:30
+// Input: projectScopeSchema, ../contract/src/experiment.trpc.ts:37
 interface Input {
   projectId: string;
 }
-// Output: experimentUpdateFrameSchema, ../contract/src/experiment.responses.ts:177
+// Output: experimentUpdateFrameSchema, ../contract/src/experiment.responses.ts:190
 interface Output {
   event: unknown;
   timestamp?: number;
 }
 
 // experiments.listWorkbenchVersions
-// Input: inline, ../contract/src/experiment.trpc.ts:185
+// Input: inline, ../contract/src/experiment.trpc.ts:192
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1136,7 +1204,7 @@ interface Input {
 type Output = z.infer<typeof experimentWorkbenchVersionsPageSchema>; // ../contract/src/experiment.responses.ts:105
 
 // experiments.commitWorkbenchVersion
-// Input: inline, ../contract/src/experiment.trpc.ts:196
+// Input: inline, ../contract/src/experiment.trpc.ts:203
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1150,7 +1218,7 @@ interface Output {
 }
 
 // experiments.restoreWorkbenchVersion
-// Input: inline, ../contract/src/experiment.trpc.ts:206
+// Input: inline, ../contract/src/experiment.trpc.ts:213
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1159,7 +1227,7 @@ interface Input {
 type Output = z.infer<typeof workbenchSaveResultSchema>; // ../contract/src/experiment-workbench-version.ts:143
 
 // experiments.saveAsMonitor
-// Input: inline, ../contract/src/experiment.trpc.ts:216
+// Input: inline, ../contract/src/experiment.trpc.ts:223
 interface Input {
   projectId: string;
   experimentId: string;
@@ -1167,7 +1235,7 @@ interface Input {
 type Output = z.infer<typeof experimentPublishedMonitorSchema>; // ../contract/src/experiment.responses.ts:64
 
 // experiments.getExperimentBySlugOrId
-// Input: experimentIdOrSlugInputSchema, ../contract/src/experiment.trpc.ts:110
+// Input: experimentIdOrSlugInputSchema, ../contract/src/experiment.trpc.ts:117
 interface Input {
   projectId: string;
   experimentId?: string;
@@ -1176,7 +1244,7 @@ interface Input {
 type Output = z.infer<typeof experimentSchema>; // ../contract/src/experiment.ts:33
 
 // experiments.getExperimentWithDSLBySlug
-// Input: inline, ../contract/src/experiment.trpc.ts:228
+// Input: inline, ../contract/src/experiment.trpc.ts:235
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1185,53 +1253,53 @@ interface Input {
 type Output = z.infer<typeof experimentWithDslSchema>; // ../contract/src/experiment.responses.ts:115
 
 // experiments.getAllByProjectId
-type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:30
-// Output: z.array(experimentSchema) (inline, ../contract/src/experiment.trpc.ts:238)
+type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:37
+// Output: z.array(experimentSchema) (inline, ../contract/src/experiment.trpc.ts:245)
 
 // experiments.getAllForEvaluationsList
-// Input: experimentEvaluationsListInputSchema, ../contract/src/experiment.trpc.ts:123
+// Input: experimentEvaluationsListInputSchema, ../contract/src/experiment.trpc.ts:130
 interface Input {
   projectId: string;
   pageOffset?: number;
   pageSize?: number;
 }
-type Output = z.infer<typeof experimentEvaluationsListPageSchema>; // ../contract/src/experiment.responses.ts:140
+type Output = z.infer<typeof experimentEvaluationsListPageSchema>; // ../contract/src/experiment.responses.ts:152
 
 // experiments.getLastExperiment
-type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:30
-// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:247)
+type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/experiment.trpc.ts:37
+// Output: experimentSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:257)
 
 // experiments.deleteExperiment
-// Input: inline, ../contract/src/experiment.trpc.ts:255
+// Input: inline, ../contract/src/experiment.trpc.ts:265
 interface Input {
   projectId: string;
   experimentId: string;
 }
-// Output: experimentArchivedSchema, ../contract/src/experiment.responses.ts:154
+// Output: experimentArchivedSchema, ../contract/src/experiment.responses.ts:167
 interface Output {
   success: true;
 }
 
 // experiments.copy
-// Input: experimentCopyInputSchema, ../contract/src/experiment.trpc.ts:137
+// Input: experimentCopyInputSchema, ../contract/src/experiment.trpc.ts:144
 interface Input {
   experimentId: string;
   projectId: string;
   sourceProjectId: string;
   copyDatasets?: boolean;
 }
-type Output = z.infer<typeof experimentCopiedSchema>; // ../contract/src/experiment.responses.ts:165
+type Output = z.infer<typeof experimentCopiedSchema>; // ../contract/src/experiment.responses.ts:178
 
 // experiments.getExperimentDSPyRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:265
+// Input: inline, ../contract/src/experiment.trpc.ts:275
 interface Input {
   projectId: string;
   experimentSlug: string;
 }
-// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:266)
+// Output: z.array(dSPyRunsSummarySchema) (inline, ../contract/src/experiment.trpc.ts:276)
 
 // experiments.getExperimentDSPyStep
-// Input: inline, ../contract/src/experiment.trpc.ts:270
+// Input: inline, ../contract/src/experiment.trpc.ts:280
 interface Input {
   projectId: string;
   experimentSlug: string;
@@ -1241,21 +1309,56 @@ interface Input {
 type Output = z.infer<typeof dSPyStepSchema>; // ../contract/src/experiment-legacy.ts:88
 
 // experiments.getExperimentBatchEvaluationRuns
-// Input: inline, ../contract/src/experiment.trpc.ts:283
+// Input: inline, ../contract/src/experiment.trpc.ts:293
 interface Input {
   projectId: string;
   experimentId: string;
 }
-type Output = z.infer<typeof experimentRunListSchema>; // ../contract/src/experiment.responses.ts:146
+type Output = z.infer<typeof experimentRunListSchema>; // ../contract/src/experiment.responses.ts:159
 
 // experiments.getExperimentBatchEvaluationRun
-// Input: inline, ../contract/src/experiment.trpc.ts:294
+// Input: inline, ../contract/src/experiment.trpc.ts:304
 interface Input {
   projectId: string;
   experimentId: string;
   runId: string;
 }
-// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:295)
+// Output: experimentRunWithItemsSchema.nullable() (inline, ../contract/src/experiment.trpc.ts:305)
+
+// experiments.listResultFeedback
+// Input: listResultFeedbackInputSchema, ../contract/src/experiment-run.ts:464
+interface Input {
+  projectId: string;
+  experimentId: string;
+  runId: string;
+}
+type Output = z.infer<typeof resultFeedbackOwnedListSchema>; // ../contract/src/experiment-run.ts:520
+
+// experiments.setResultFeedback
+// Input: setResultFeedbackInputSchema, ../contract/src/experiment-run.ts:440
+interface Input {
+  projectId: string;
+  experimentId: string;
+  runId: string;
+  rowIndex: number;
+  targetId: string;
+  traceId: string | null;
+  verdict: "up" | "down";
+  comment?: string;
+}
+type Output = z.infer<typeof resultFeedbackSavedSchema>; // ../contract/src/experiment-run.ts:531
+
+// experiments.removeResultFeedback
+// Input: removeResultFeedbackInputSchema, ../contract/src/experiment-run.ts:452
+interface Input {
+  projectId: string;
+  experimentId: string;
+  id: string;
+}
+// Output: inline, ../contract/src/experiment.trpc.ts:321
+interface Output {
+  success: true;
+}
 ```
 
 ## Sockets
@@ -1266,29 +1369,40 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `experiment_lifecycle` (aggregate `experiment_lifecycle`)
 
-Declared at `src/eventing/experiment-lifecycle.pipeline.ts:30`. Events: `experimentRanEventSchema`.
+Declared at `src/eventing/experiment-lifecycle.pipeline.ts:43`. Events: `experimentRanEventSchema`.
 
-| Kind    | Name                  | Handles | Declared at                                        |
-| ------- | --------------------- | ------- | -------------------------------------------------- |
-| command | `recordExperimentRan` | –       | `src/eventing/experiment-lifecycle.pipeline.ts:35` |
+| Kind            | Name                   | Handles                                            | Declared at                                        |
+| --------------- | ---------------------- | -------------------------------------------------- | -------------------------------------------------- |
+| command         | `recordExperimentRan`  | –                                                  | `src/eventing/experiment-lifecycle.pipeline.ts:48` |
+| peer subscriber | `experimentUserErased` | `lw.user.erased` from [user](../../user/README.md) | `src/eventing/experiment-lifecycle.pipeline.ts:49` |
 
 ### Pipeline `experiment_run_processing` (aggregate `experiment_run`)
 
-Declared at `src/eventing/experiment-run-processing.pipeline.ts:152`. Events: `experimentRunStartedEventSchema`, `targetResultEventSchema`, `evaluatorResultEventSchema`, `traceMetricsComputedEventSchema`, `experimentRunCompletedEventSchema`, `workflowEvaluationRequestedEventSchema`, `cellFinishedEventSchema`, `abortRequestedEventSchema`.
+Declared at `src/eventing/experiment-run-processing.pipeline.ts:153`. Events: `experimentRunStartedEventSchema`, `targetResultEventSchema`, `evaluatorResultEventSchema`, `traceMetricsComputedEventSchema`, `experimentRunCompletedEventSchema`, `workflowEvaluationRequestedEventSchema`, `cellFinishedEventSchema`, `abortRequestedEventSchema`.
 
 | Kind                       | Name                                                                                           | Handles                                                          | Declared at                                              |
 | -------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
-| process manager            | `experimentRunExecution`                                                                       | intents `complete`, `failCell`, `executeCell` (outbox)           | `src/eventing/experiment-run-processing.pipeline.ts:192` |
-| subscriber                 | `workflowEvaluationRequested`                                                                  | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:184` |
-| subscriber                 | `experimentRunActivity`                                                                        | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:188` |
-| peer subscriber            | `traceSpanMetricsSync`                                                                         | `lw.obs.trace.span_received` from [trace](../../trace/README.md) | `src/eventing/experiment-run-processing.pipeline.ts:197` |
-| ClickHouse fold projection | `≈ ExperimentRunStateFoldProjection.create({ store: deps.experimentRunStateFoldStore, })`      | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:168` |
-| ClickHouse fold projection | `≈ ExperimentRunPlanFoldProjection.create({ store: deps.experimentRunPlanFoldStore })`         | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:173` |
-| ClickHouse fold projection | `≈ ExperimentRunProgressFoldProjection.create({ store: deps.experimentRunProgressFoldStore })` | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:176` |
-| ClickHouse map projection  | `≈ ExperimentRunResultStorageMapProjection.create({ store: deps.experimentRunItemAppendStore…` | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:179` |
-| projection subscriber      | `≈ deps.runFrames.name`                                                                        | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:196` |
-| lane aliases               | `≈ MAIN_TRACE_METRICS_LANE_ALIASES`                                                            | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:216` |
-| retention                  | `≈ deps.retention`                                                                             | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:220` |
+| process manager            | `experimentRunExecution`                                                                       | intents `complete`, `failCell`, `executeCell` (outbox)           | `src/eventing/experiment-run-processing.pipeline.ts:193` |
+| subscriber                 | `workflowEvaluationRequested`                                                                  | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:185` |
+| subscriber                 | `experimentRunActivity`                                                                        | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:189` |
+| peer subscriber            | `traceSpanMetricsSync`                                                                         | `lw.obs.trace.span_received` from [trace](../../trace/README.md) | `src/eventing/experiment-run-processing.pipeline.ts:198` |
+| ClickHouse fold projection | `≈ ExperimentRunStateFoldProjection.create({ store: deps.experimentRunStateFoldStore, })`      | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:169` |
+| ClickHouse fold projection | `≈ ExperimentRunPlanFoldProjection.create({ store: deps.experimentRunPlanFoldStore })`         | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:174` |
+| ClickHouse fold projection | `≈ ExperimentRunProgressFoldProjection.create({ store: deps.experimentRunProgressFoldStore })` | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:177` |
+| ClickHouse map projection  | `≈ ExperimentRunResultStorageMapProjection.create({ store: deps.experimentRunItemAppendStore…` | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:180` |
+| projection subscriber      | `≈ deps.runFrames.name`                                                                        | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:197` |
+| lane aliases               | `≈ MAIN_TRACE_METRICS_LANE_ALIASES`                                                            | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:217` |
+| retention                  | `≈ deps.retention`                                                                             | –                                                                | `src/eventing/experiment-run-processing.pipeline.ts:221` |
+
+### Pipeline `experiment_trace_erasure` (aggregate `experiment_trace_erasure`)
+
+Declared at `src/eventing/experiment-trace-erasure.pipeline.ts:201`. Events: `experimentTraceRunsFoundEventSchema`, `experimentTraceRowsErasedEventSchema`, `experimentTraceRowsEraseFailedEventSchema`.
+
+| Kind            | Name                         | Handles                                                              | Declared at                                             |
+| --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:210` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:211` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/experiment-trace-erasure.pipeline.ts:212` |
 
 ## Configuration
 

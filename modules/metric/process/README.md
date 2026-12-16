@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MetricApi`)
 
-Peers call these through the token, declared at `../contract/src/metric.api.ts:48`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/metric.api.ts:68`; nothing else in this package is public.
 
 #### `prepareMetricDataPoints`
 
@@ -42,6 +42,14 @@ Sends prepared points onto the `metric_processing` pipeline for durable storage.
 
 ```typescript
 recordCanonicalMetricDataPoints(points: readonly CanonicalMetricDataPoint[]): Promise<void>;
+```
+
+#### `findCumulativeIncreases`
+
+A cumulative point repeats its running total, so a period's usage is how much it grew.
+
+```typescript
+findCumulativeIncreases(input: CumulativeMetricIncreasesInput): Promise<CumulativeMetricIncrease[]>;
 ```
 
 ## REST transport

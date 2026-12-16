@@ -6,6 +6,7 @@ import {
   setWindowedReadMetrics,
   type WindowFragment,
   type WindowedReadOutcome,
+  windowFragment,
 } from "../windowedRead.ts";
 
 const TABLE = "windowed_read_test";
@@ -339,6 +340,35 @@ describe("queryWindowed", () => {
         }),
       ).rejects.toThrow("no luck");
       expect(await outcomeCount("error")).toBe(before + 1);
+    });
+  });
+});
+
+describe("windowFragment", () => {
+  describe("given edges that are not whole milliseconds", () => {
+    it("widens them outward to whole milliseconds", () => {
+      const fragment = windowFragment({ fromMs: 1_000.5, toMs: 2_000.25 });
+
+      expect(fragment.params).toEqual({ fromMs: 1_000, toMs: 2_001 });
+    });
+  });
+
+  describe("given edges that are not finite", () => {
+    it("binds the widest valid range", () => {
+      const fragment = windowFragment({ fromMs: Number.NaN, toMs: Number.POSITIVE_INFINITY });
+
+      expect(fragment.params).toEqual({
+        fromMs: -Number.MAX_SAFE_INTEGER,
+        toMs: Number.MAX_SAFE_INTEGER,
+      });
+    });
+  });
+
+  describe("given whole-millisecond edges", () => {
+    it("binds them unchanged, a negative lower edge included", () => {
+      const fragment = windowFragment({ fromMs: -5, toMs: 10 });
+
+      expect(fragment.params).toEqual({ fromMs: -5, toMs: 10 });
     });
   });
 });

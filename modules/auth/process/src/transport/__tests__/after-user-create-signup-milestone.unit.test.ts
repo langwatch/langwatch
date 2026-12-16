@@ -43,12 +43,10 @@ import {
   type LinkProposals,
   type SsoDomainOrganizations,
 } from "../../channels/http/http.better-auth-hooks.channel.ts";
-import { MemorySignupAnnouncementChannel } from "../../channels/memory/memory.auth.channels.ts";
 import { RecordSignedUpCommand } from "../../eventing/auth-lifecycle.commands.ts";
 import type { SignedUpEvent } from "../../eventing/auth-lifecycle.events.ts";
 import type { BetterAuthHooksRepository } from "../../repositories/better-auth-hooks.repository.ts";
 import { AuthLifecycleNoticeService } from "../../services/auth-lifecycle-notice.service.ts";
-import { SignupAnnouncementService } from "../../services/signup-announcement.service.ts";
 import { recordingUsers } from "./better-auth-transport.test-helpers.ts";
 
 class StubFederation implements BetterAuthFederation {
@@ -88,14 +86,10 @@ function composedAnnouncements() {
     recordSessionStarted: { send: async () => undefined },
     recordSsoAutoAdded: { send: async () => undefined },
     recordAppPageOpened: { send: async () => undefined },
+    recordSignUpBlocked: { send: async () => undefined },
   });
   const { logger } = createTestLogger();
-  const signups = SignupAnnouncementService.create({
-    channel: MemorySignupAnnouncementChannel.create(),
-    publicBaseUrl: "https://app.langwatch.ai",
-    logger,
-  });
-  const announcements = LoggedBetterAuthAnnouncements.create({ logger, signups, lifecycle });
+  const announcements = LoggedBetterAuthAnnouncements.create({ logger, lifecycle });
   return { announcements, facts, reportError };
 }
 
@@ -220,11 +214,18 @@ describe("afterUserCreate", () => {
       await afterAccountCreate({
         repo,
         account: { userId: "user_2", providerId: "conn_okta", accountId: "okta|new" },
+        assertedEmail: null,
         collaborators: collaborators({ announcements, admit }),
       });
 
       expectSignUpOf(await onlySignUpFact(facts), "user_2");
-      expect(admit).toHaveBeenCalledWith({ user, connectionId: "conn_okta", domain: "acme.com" });
+      expect(admit).toHaveBeenCalledWith({
+        user,
+        connectionId: "conn_okta",
+        domain: "acme.com",
+        account: { providerId: "conn_okta", accountId: "okta|new" },
+        assertedEmail: null,
+      });
     });
 
     /** @scenario PostHog signed_up still fires when the email has no parsable domain */

@@ -12,6 +12,7 @@ import {
   type LangWatchQLProtections,
   type LangWatchQLQueryResult,
   type LangWatchQLTextHydrationInput,
+  type LangWatchQLTextPage,
 } from "@langwatch/analytics-contract";
 import type { InstantEvalTranscriptFit } from "@langwatch/instant-eval-contract";
 
@@ -35,6 +36,12 @@ import {
 /** The execute path a text hydration reads its rows through. */
 interface LangWatchQLStatementRunner {
   executeLangWatchQLPass(input: LangWatchQLPassInput): Promise<LangWatchQLQueryResult>;
+}
+
+/** A hydrated result, and when each trace it read by id started. */
+export interface LangWatchQLHydrated extends LangWatchQLHydrationResult {
+  /** Epoch milliseconds by trace id; a trace the reads did not find is absent. */
+  readonly traceStartedAt: ReadonlyMap<string, number>;
 }
 
 export class LangWatchQLHydrationService {
@@ -91,9 +98,16 @@ export class LangWatchQLHydrationService {
     signal?: AbortSignal;
     /** By output column: the judge's budget a judged conversation is re-rendered under. */
     judgeFits?: ReadonlyMap<string, InstantEvalTranscriptFit>;
-  }): Promise<LangWatchQLHydrationResult> {
+  }): Promise<LangWatchQLHydrated> {
     if (calls.length === 0) {
-      return { columns, rows, isTruncatedByBytes: false, valueTruncations: [], unresolvedKeys: [] };
+      return {
+        columns,
+        rows,
+        isTruncatedByBytes: false,
+        valueTruncations: [],
+        unresolvedKeys: [],
+        traceStartedAt: new Map(),
+      };
     }
 
     const resolved = collectLangWatchQLKeys({ calls, rows });
@@ -116,13 +130,12 @@ export class LangWatchQLHydrationService {
       ...(judgeFits ? { judgeFits } : {}),
     });
 
-    return assembleLangWatchQLHydration({
-      columns,
-      rows,
-      resolved,
-      computed,
-      limits: this.limits,
-    });
+    return {
+      ...assembleLangWatchQLHydration({ columns, rows, resolved, computed, limits: this.limits }),
+      traceStartedAt: new Map(
+        [...traces.byId].map(([traceId, trace]) => [traceId, trace.timestamps.started_at]),
+      ),
+    };
   }
 
   /**
@@ -130,21 +143,30 @@ export class LangWatchQLHydrationService {
    * rather than a verdict. No classifier is called and nothing is charged:
    * reading what a run judges must not cost what judging it costs.
    */
-  async hydrateTexts({
+  async hydrateTexts(
+    input: LangWatchQLTextHydrationInput,
+  ): Promise<readonly Record<string, unknown>[]> {
+    return (await this.hydrateTextPage(input)).rows;
+  }
+
+  /** {@link hydrateTexts}, saying whether the byte ceiling dropped trailing rows. */
+  async hydrateTextPage({
     project,
     protections,
     sql,
     parameters,
     calls,
     traceIds,
+    window,
     isInstantEvalsEnabled,
-  }: LangWatchQLTextHydrationInput): Promise<readonly Record<string, unknown>[]> {
-    if (traceIds.length === 0) return [];
+  }: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
+    if (traceIds.length === 0) return { rows: [], isComplete: true };
     const execution = await this.runner.executeLangWatchQLPass({
       project,
       protections,
       sql,
       ...(parameters ? { parameters } : {}),
+      ...(window ? { window } : {}),
       pass: { kind: "page", traceIds },
       isInstantEvalsEnabled,
     });
@@ -156,6 +178,6 @@ export class LangWatchQLHydrationService {
       rows: execution.rows,
     });
 
-    return hydrated.rows;
+    return { rows: hydrated.rows, isComplete: !hydrated.isTruncatedByBytes };
   }
 }

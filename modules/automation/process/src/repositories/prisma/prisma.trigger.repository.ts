@@ -163,6 +163,19 @@ export class PrismaTriggerRepository extends TriggerRepository {
       })) !== null
     );
   }
+  async eraseSendsOfTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    if (traceIds.length === 0) return 0;
+    const result = await this.database.triggerSent.deleteMany({
+      where: { projectId, traceId: { in: [...traceIds] } },
+    });
+    return result.count;
+  }
   async findClaimedTraceIds(input: {
     triggerId: string;
     traceIds: string[];

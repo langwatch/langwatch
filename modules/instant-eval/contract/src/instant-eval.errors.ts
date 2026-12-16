@@ -175,6 +175,30 @@ export class InstantEvalRunNotFoundError extends HandledError {
 }
 
 /**
+ * The job path's miss: the row may not yet be visible to the read (e.g. a lagging
+ * replica). The outbox retries it; the REST read keeps `InstantEvalRunNotFoundError`
+ * (langwatch/tasks#1344).
+ */
+export class InstantEvalRunNotVisibleError extends HandledError {
+  declare readonly code: "instant_eval_not_found";
+
+  /**
+   * Matches the floor of the fold-state replica wait (2 to 5s). It carries
+   * `retryAfterMs` as a property, which the outbox reads by name.
+   */
+  readonly retryAfterMs = 2_000;
+
+  constructor({ runId }: { runId: string }) {
+    super(
+      "instant_eval_not_found",
+      "That Instant Eval run is not visible yet; the step will be retried.",
+      { httpStatus: 503, fault: "platform", retryable: true, meta: { runId } },
+    );
+    this.name = "InstantEvalRunNotVisibleError";
+  }
+}
+
+/**
  * The statement is not one a run can execute: a surface-owned parameter
  * nothing will fill, or a parameter name this surface owns. A statement the
  * query policy refuses raises the policy's own error instead.

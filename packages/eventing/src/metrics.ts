@@ -618,6 +618,6 @@ export const incrementEventLogIndexRead = ({
   read,
   outcome,
 }: {
-  read: "aggregate" | "event" | "replay";
+  read: "aggregate" | "event" | "replay" | "trace";
   outcome: EventLogIndexReadOutcome;
 }) => eventLogIndexReadTotal.labels(read, outcome).inc();

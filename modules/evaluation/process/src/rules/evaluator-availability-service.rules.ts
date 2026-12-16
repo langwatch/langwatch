@@ -4,7 +4,6 @@
  */
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 
-const PRESIDIO_ENABLE_ENV_VAR = "LANGWATCH_ENABLE_PRESIDIO";
 const LINGUA_ENABLE_ENV_VAR = "LANGWATCH_ENABLE_LINGUA";
 
 /** The environment as this reads it: names to raw values, nothing more. */
@@ -22,26 +21,14 @@ function explicitlyDisabled(input: {
   return ["0", "false", "no", "off"].includes(raw);
 }
 
-/** Why an evaluator cannot run on this install, or undefined when it can. */
+/**
+ * Why an evaluator cannot run on this install, or undefined when it can. The PII evaluator runs
+ * on the PII model, which data-privacy decides per organization (ADR-213), so it is not here.
+ */
 export function findUnavailability(input: {
   evaluatorType: string;
   environment: EvaluatorInstallEnvironment;
 }): EvaluatorUnavailability | undefined {
-  if (
-    input.evaluatorType.startsWith("presidio/") &&
-    explicitlyDisabled({
-      environment: input.environment,
-      variable: PRESIDIO_ENABLE_ENV_VAR,
-    })
-  ) {
-    return {
-      reason: "PII detection is not installed on this server.",
-      howToEnable:
-        `Set ${PRESIDIO_ENABLE_ENV_VAR}=true and restart LangWatch. It downloads a ~670MB ` +
-        "language model the first time, which is why it is left out by default.",
-    };
-  }
-
   if (
     input.evaluatorType.startsWith("lingua/") &&
     explicitlyDisabled({

@@ -35,7 +35,9 @@ export function fakeRunnerDeps(overrides: Partial<TopicClusteringRunnerDeps> = {
         model: "text-embedding-3-small",
         modelProvider: { enabled: true },
       }),
-      prepareLitellmParams: vi.fn().mockResolvedValue({ model: "gpt-5-mini" }),
+      prepareModelCall: vi
+        .fn()
+        .mockResolvedValue({ parameters: { model: "gpt-5-mini" }, headers: {} }),
     },
     evaluations: {
       requestTopicClustering: vi.fn().mockResolvedValue({
@@ -49,7 +51,7 @@ export function fakeRunnerDeps(overrides: Partial<TopicClusteringRunnerDeps> = {
       findModelTopics: vi.fn().mockResolvedValue([]),
       findModelSubtopics: vi.fn().mockResolvedValue([]),
       recordClusteringCost: vi.fn().mockResolvedValue(undefined),
-      findTopicModelCursor: vi.fn().mockResolvedValue({ id: "topicmodel_1" }),
+      findTopicModelCursor: vi.fn().mockResolvedValue({ id: "topicmodel_1", occurredAtMs: 0 }),
       findSeedTopicRows: vi.fn().mockResolvedValue([]),
       findProjectsWithTopicsPage: vi.fn().mockResolvedValue([]),
       findEligibleProjectsPage: vi.fn().mockResolvedValue([]),
@@ -85,5 +87,6 @@ export function tracePage(count: number, now = Date.now()): TraceTopicClustering
     occurredAtMsByTraceId: Object.fromEntries(
       traces.map((trace, i) => [trace.trace_id, now - i * 1000]),
     ),
+    danglingByTraceId: {},
   };
 }

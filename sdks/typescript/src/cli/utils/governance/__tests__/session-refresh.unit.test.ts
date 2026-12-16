@@ -141,6 +141,44 @@ describe("refreshSession", () => {
     expect(cfg.access_token).toBe("lw_at_new");
   });
 
+  it("keeps a key the sibling process saved for a newly joined organization", async () => {
+    const cfg = baseConfig({
+      organizations: [{ id: "org_acme", slug: "acme", cli_api_key: "sk-lw-acme" }],
+    });
+    const onDisk = baseConfig({
+      refresh_token: "lw_rt_sibling",
+      organizations: [
+        { id: "org_acme", slug: "acme", cli_api_key: "sk-lw-acme" },
+        { id: "org_globex", slug: "globex", cli_api_key: "sk-lw-globex" },
+      ],
+    });
+    const refreshImpl = vi.fn(async (_opts: unknown, token: string) => {
+      if (token === "lw_rt_old") throw new DeviceFlowError("unauthorized", "already spent");
+      return {
+        ...freshPair,
+        login: {
+          organizations: [
+            { id: "org_acme", slug: "acme" },
+            { id: "org_globex", slug: "globex" },
+          ],
+        },
+      };
+    });
+    const saveImpl = vi.fn();
+
+    const outcome = await refreshSession(cfg, {
+      refreshImpl: refreshImpl as never,
+      loadImpl: (() => onDisk) as never,
+      saveImpl,
+    });
+
+    expect(outcome.status).toBe("refreshed");
+    const saved = saveImpl.mock.calls[0]![0] as GovernanceConfig;
+    expect(saved.organizations?.find((org) => org.id === "org_globex")?.cli_api_key).toBe(
+      "sk-lw-globex",
+    );
+  });
+
   it("describes a non-Error rejection instead of reporting undefined", async () => {
     const outcome = await refreshSession(baseConfig(), {
       // A polyfilled fetch can reject with a bare string; the reason still

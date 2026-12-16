@@ -6,6 +6,10 @@ import { assertAuthServerConfig, authBrowserConfig, authServerConfig } from "../
 const read = (environment: Record<string, string | undefined>) =>
   parseProcessConfig({ owners: [{ name: "auth", config: authServerConfig }], environment }).auth;
 
+/** The running module's answer on whether sign-up's Turnstile check runs (ADR-211). */
+const noChallenge = { offersSignUpChallenge: () => false };
+const challengeRuns = { offersSignUpChallenge: () => true };
+
 describe("auth server configuration", () => {
   describe("given the passkey switch is written the way the deployment reads it", () => {
     /** @scenario "A feature reads its configuration through its own schema" */
@@ -57,11 +61,11 @@ describe("auth server configuration", () => {
   describe("given the browser config the served page carries", () => {
     /** @scenario "The served page names the identifier-first screens as the sign-in front door" */
     it("names the identifier-first screens as the front door with no switch set", async () => {
-      await expect(authBrowserConfig.project(read({}), undefined)).resolves.toMatchObject({
+      await expect(authBrowserConfig.project(read({}), noChallenge)).resolves.toMatchObject({
         identityFrontDoor: true,
       });
       await expect(
-        authBrowserConfig.project(read({ PASSKEYS_ENABLED: "on" }), undefined),
+        authBrowserConfig.project(read({ PASSKEYS_ENABLED: "on" }), noChallenge),
       ).resolves.toMatchObject({ identityFrontDoor: true });
     });
   });
@@ -70,9 +74,12 @@ describe("auth server configuration", () => {
     /** @scenario "The served page carries the public URL readers sign in on" */
     it("hands that URL to the page, and omits it when none is named", async () => {
       await expect(
-        authBrowserConfig.project(read({ NEXTAUTH_URL: "https://langwatch.acme.example" }), void 0),
+        authBrowserConfig.project(
+          read({ NEXTAUTH_URL: "https://langwatch.acme.example" }),
+          noChallenge,
+        ),
       ).resolves.toMatchObject({ publicUrl: "https://langwatch.acme.example" });
-      await expect(authBrowserConfig.project(read({}), void 0)).resolves.not.toHaveProperty(
+      await expect(authBrowserConfig.project(read({}), noChallenge)).resolves.not.toHaveProperty(
         "publicUrl",
       );
     });
@@ -101,7 +108,7 @@ describe("auth server configuration", () => {
   describe("given the browser asks whether passwords are on here", () => {
     it("projects the same rule the credential routes mount by", async () => {
       const passwords = async (environment: Record<string, string>) =>
-        (await authBrowserConfig.project(read(environment), void 0)).emailPasswordEnabled;
+        (await authBrowserConfig.project(read(environment), noChallenge)).emailPasswordEnabled;
 
       await expect(passwords({})).resolves.toBe(true);
       await expect(passwords({ IS_SAAS: "true" })).resolves.toBe(true);
@@ -114,7 +121,7 @@ describe("auth server configuration", () => {
 
   describe("given the federated providers the Connect buttons offer", () => {
     const providers = async (environment: Record<string, string>) =>
-      (await authBrowserConfig.project(read(environment), void 0)).federatedProviders;
+      (await authBrowserConfig.project(read(environment), noChallenge)).federatedProviders;
 
     /** @scenario "The browser is told which providers the deployment offers" */
     it("lists the named provider then each social one, and none in email mode", async () => {
@@ -140,7 +147,7 @@ describe("auth server configuration", () => {
 
   describe("given the installation's sign-up mode", () => {
     const signUpMode = async (environment: Record<string, string>) =>
-      (await authBrowserConfig.project(read(environment), void 0)).signUpMode;
+      (await authBrowserConfig.project(read(environment), noChallenge)).signUpMode;
 
     /** @scenario "The sign-in screen learns the installation is invite-only" */
     it("hands the page invite_only when it is set, and open otherwise", async () => {
@@ -151,6 +158,44 @@ describe("auth server configuration", () => {
 
     it("refuses a mode nothing reads rather than leaving sign-up open", () => {
       expect(() => read({ SIGN_UP_MODE: "closed" })).toThrow(ConfigParseError);
+    });
+  });
+
+  describe("given a deployment that sets the Turnstile keys", () => {
+    const ALWAYS_PASSES_SECRET = "1x0000000000000000000000000000000AA";
+
+    /** @scenario "The page learns the site key, and never the secret key" */
+    it("hands the page the site key and nothing of the secret key", async () => {
+      const projected = await authBrowserConfig.project(
+        read({
+          TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+          TURNSTILE_SECRET_KEY: ALWAYS_PASSES_SECRET,
+        }),
+        challengeRuns,
+      );
+
+      expect(projected.turnstileSiteKey).toBe("1x00000000000000000000AA");
+      expect(JSON.stringify(projected)).not.toContain(ALWAYS_PASSES_SECRET);
+    });
+
+    /** @scenario "The page learns the site key, and never the secret key" */
+    it("hands the page no site key when none is set, or a blank one", async () => {
+      await expect(authBrowserConfig.project(read({}), challengeRuns)).resolves.not.toHaveProperty(
+        "turnstileSiteKey",
+      );
+      await expect(
+        authBrowserConfig.project(read({ TURNSTILE_SITE_KEY: "  " }), challengeRuns),
+      ).resolves.not.toHaveProperty("turnstileSiteKey");
+    });
+
+    /** @scenario "The page learns the site key, and never the secret key" */
+    it("hands the page no site key when the check does not run, so no widget shows unchecked", async () => {
+      await expect(
+        authBrowserConfig.project(
+          read({ TURNSTILE_SITE_KEY: "1x00000000000000000000AA" }),
+          noChallenge,
+        ),
+      ).resolves.not.toHaveProperty("turnstileSiteKey");
     });
   });
 
@@ -178,6 +223,7 @@ describe("auth server configuration", () => {
             publicBaseUrl: undefined,
             nodeEnvironment: undefined,
             cliRefreshTokenTtlSeconds: undefined,
+            turnstileSiteKey: undefined,
             signInProviders: {
               authProvider: undefined,
               legacyProvider: undefined,

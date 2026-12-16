@@ -3,6 +3,7 @@
  * answers: the same ordering, project scoping, and canonical mappings, and
  * the same refusal when a write names a row the project does not hold.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import {
   enabledGuardrailMonitorSchema,
   monitorMappingsInputSchema,
@@ -17,14 +18,17 @@ import {
   type MonitorExecutionMode,
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
+  type MonitorMatchPlan,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorUsageCount,
+  type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
+import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 
 /** Switching a monitor on clears a pause it recorded itself. */
@@ -39,13 +43,21 @@ type StoredMonitor = Monitor & { evaluator: MonitorWithEvaluator["evaluator"] };
 
 export class MemoryMonitorRepository implements MonitorRepository {
   #rows: StoredMonitor[] = [];
+  #evaluators: readonly Evaluator[] = [];
 
   private constructor() {}
 
-  /** `seed` holds the rows a fixture or a contract test needs to already exist. */
-  static create({ seed = [] }: { seed?: readonly StoredMonitor[] } = {}): MemoryMonitorRepository {
+  /** `seed` holds the rows that already exist; `evaluators`, the rows a write joins to. */
+  static create({
+    seed = [],
+    evaluators = [],
+  }: {
+    seed?: readonly StoredMonitor[];
+    evaluators?: readonly Evaluator[];
+  } = {}): MemoryMonitorRepository {
     const repository = new MemoryMonitorRepository();
     repository.#rows = seed.map((monitor) => structuredClone(monitor));
+    repository.#evaluators = evaluators;
     return repository;
   }
 
@@ -74,7 +86,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]> {
     return this.#rows
       .filter(
-        (row) => row.projectId === projectId && row.enabled && row.executionMode === "ON_MESSAGE",
+        (row) =>
+          row.projectId === projectId &&
+          row.enabled &&
+          row.executionMode === "ON_MESSAGE" &&
+          row.level !== "batch",
       )
       .map((row) =>
         monitorSummarySchema.parse({
@@ -98,6 +114,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
           row.projectId === input.projectId &&
           row.enabled &&
           row.executionMode === "AS_GUARDRAIL" &&
+          row.level !== "batch" &&
           row.evaluatorId !== null &&
           input.evaluatorIds.includes(row.evaluatorId),
       )
@@ -108,6 +125,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
           checkType: row.checkType,
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
+          mappings: row.mappings ?? null,
+          workflowId: row.evaluator?.type === "workflow" ? row.evaluator.workflowId : null,
         }),
       );
   }
@@ -125,6 +144,16 @@ export class MemoryMonitorRepository implements MonitorRepository {
     return this.#rows
       .filter((row) => row.projectId === input.projectId && row.slug === input.slug)
       .map((row) => this.#withEvaluator(row));
+  }
+
+  async findUnreadableQuerySettings(input: {
+    id: string;
+    projectId: string;
+  }): Promise<MonitorStoredQuerySetting[]> {
+    const row = this.#rows.find((r) => r.id === input.id && r.projectId === input.projectId);
+    return row
+      ? unreadableQuerySettings({ endRule: row.endRule ?? null, schedule: row.schedule ?? null })
+      : [];
   }
 
   async findAllByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]> {
@@ -165,7 +194,12 @@ export class MemoryMonitorRepository implements MonitorRepository {
   }
 
   async create(
-    input: MonitorCreateInput & { id: string; slug: string; mappings: MonitorMappingState },
+    input: MonitorCreateInput & {
+      id: string;
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+    },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
 
@@ -178,7 +212,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
       name: input.name,
       slug: input.slug,
       executionMode: input.executionMode,
-      enabled: true,
+      enabled: input.enabled ?? true,
       preconditions: input.preconditions,
       parameters: input.parameters,
       mappings: input.mappings,
@@ -188,6 +222,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorLabel: input.evaluatorLabel ?? null,
       createdById: input.actorId ?? null,
       updatedById: input.actorId ?? null,
+      query: input.query ?? null,
+      endRule: input.endRule ?? null,
+      schedule: input.schedule ?? null,
+      dailyCapUsd: input.dailyCapUsd ?? null,
+      matchPlan: input.matchPlan ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -205,8 +244,27 @@ export class MemoryMonitorRepository implements MonitorRepository {
     });
   }
 
+  async markCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const row = this.#find(input);
+    if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
+    const until = toDate(input.until);
+    if (row.cappedUntil && row.cappedUntil >= until) return false;
+    row.cappedUntil = until;
+    return true;
+  }
+
   async update(
-    input: MonitorUpdateInput & { slug: string; mappings: MonitorMappingState },
+    input: MonitorUpdateInput & {
+      slug: string;
+      mappings: MonitorMappingState;
+      matchPlan?: MonitorMatchPlan | null;
+      cappedUntil?: null;
+    },
   ): Promise<Monitor> {
     const row = this.#require(input);
 
@@ -223,13 +281,26 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ...(input.enabled === undefined
         ? {}
         : { enabled: input.enabled, ...clearedWhenEnabled(input.enabled) }),
-      ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+      ...(input.evaluatorId === undefined
+        ? {}
+        : {
+            evaluatorId: input.evaluatorId,
+            evaluator:
+              this.#evaluatorFor(input.evaluatorId) ??
+              (row.evaluator?.id === input.evaluatorId ? row.evaluator : null),
+          }),
       ...(input.level === undefined ? {} : { level: input.level }),
       ...(input.threadIdleTimeout === undefined
         ? {}
         : { threadIdleTimeout: input.threadIdleTimeout }),
       ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
       ...(input.actorId === undefined ? {} : { updatedById: input.actorId }),
+      ...(input.query === undefined ? {} : { query: input.query }),
+      ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+      ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+      ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+      ...(input.matchPlan === undefined ? {} : { matchPlan: input.matchPlan }),
+      ...(input.cappedUntil === undefined ? {} : { cappedUntil: input.cappedUntil }),
     });
 
     return this.#asMonitor(row);
@@ -304,9 +375,15 @@ export class MemoryMonitorRepository implements MonitorRepository {
         columns.mappings === null ? null : monitorMappingsInputSchema.parse(columns.mappings),
     });
 
-    this.#rows.push({ ...monitor, evaluator: null });
+    this.#rows.push({ ...monitor, evaluator: this.#evaluatorFor(monitor.evaluatorId) });
 
     return structuredClone(monitor);
+  }
+
+  #evaluatorFor(evaluatorId: string | null): StoredMonitor["evaluator"] {
+    const evaluator = this.#evaluators.find((candidate) => candidate.id === evaluatorId);
+
+    return evaluator ? structuredClone(evaluator) : null;
   }
 
   #find(input: { id: string; projectId: string }): StoredMonitor | undefined {

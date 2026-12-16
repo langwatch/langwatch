@@ -5,6 +5,9 @@
  * @see modules/instant-eval/specs/classifier.feature
  */
 
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import {
   estimateJudgedTextTokens,
   estimateTokensFromBytes,
@@ -200,6 +203,118 @@ describe("given a judge that keeps failing with no Retry-After", () => {
       expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
       expect(judgement.skippedReason).toBe("classifier_failed");
     });
+  });
+});
+
+describe("given a judge whose answer body cannot be read", () => {
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("retries a 200 that is not JSON, and reads the next answer", async () => {
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, "<html>proxy error</html>", { headers: { "content-type": "text/html" } });
+    endpoint().intercept({ path: "/v1/systemone", method: "POST" }).reply(200, ANSWER);
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text: "text",
+      questions: [QUESTION],
+    });
+
+    expect(waits).toEqual([1_000]);
+    expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.9 }]);
+  });
+
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("skips the row as failed when no attempt is readable", async () => {
+    endpoint()
+      .intercept({ path: "/v1/systemone", method: "POST" })
+      .reply(200, "<html>proxy error</html>")
+      .times(5);
+
+    const judgement = await judge().classify({
+      projectId: "project-1",
+      text: "text",
+      questions: [QUESTION],
+    });
+
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+    expect(judgement.skippedReason).toBe("classifier_failed");
+  });
+});
+
+/** A real judge on loopback, so a body can be cut off mid-read; `answer` handles each send. */
+async function loopbackJudge(answer: (res: ServerResponse, send: number) => void) {
+  let sends = 0;
+  const server: Server = createServer((req, res) => {
+    req.resume();
+    req.on("end", () => answer(res, ++sends));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const channel = HttpInstantEvalClassifierChannel.create({
+    apiKey: "test-key",
+    baseUrl: `http://127.0.0.1:${port}`,
+    sleep: async (ms: number) => {
+      waits.push(ms);
+    },
+  });
+  const limiter = MemoryInstantEvalRateLimiter.create();
+  return {
+    classify: (signal?: AbortSignal) =>
+      channel.classify(
+        { projectId: "project-1", text: "text", questions: [QUESTION], limiter },
+        signal,
+      ),
+    sends: () => sends,
+    close: async () => {
+      await channel.close();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+/** Headers and half a body, then the socket is dropped. */
+function cutOff(res: ServerResponse): void {
+  res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+  res.write('{"model":"jev","answ');
+  setTimeout(() => res.socket?.destroy(), 20);
+}
+
+describe("given a judge whose answer body is cut off", () => {
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("retries the cut-off send, and reads the next answer", async () => {
+    const judgeOnLoopback = await loopbackJudge((res, send) => {
+      if (send === 1) return cutOff(res);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify(ANSWER));
+    });
+    try {
+      const judgement = await judgeOnLoopback.classify();
+
+      expect(judgeOnLoopback.sends()).toBe(2);
+      expect(waits).toEqual([1_000]);
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.9 }]);
+    } finally {
+      await judgeOnLoopback.close();
+    }
+  });
+
+  /** @scenario "An answer whose body cannot be read is retried like a failed send" */
+  it("rethrows a caller's stop during the read instead of retrying it", async () => {
+    const stop = new AbortController();
+    const judgeOnLoopback = await loopbackJudge((res) => {
+      res.writeHead(200, { "content-type": "application/json", "content-length": "500" });
+      res.write('{"model":"jev","answ', () => setTimeout(() => stop.abort(), 20));
+    });
+    try {
+      await expect(judgeOnLoopback.classify(stop.signal)).rejects.toBeDefined();
+
+      expect(judgeOnLoopback.sends()).toBe(1);
+      expect(waits).toEqual([]);
+    } finally {
+      await judgeOnLoopback.close();
+    }
   });
 });
 
@@ -426,6 +541,59 @@ describe("given a judge that is down for every send", () => {
       expect(held.skippedReason).toBe("classifier_failed");
       expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
       expect(sends).toBe(16);
+    });
+  });
+
+  describe("when a caller whose sends do not count toward the breaker keeps failing", () => {
+    let sends: number;
+    let classify: ReturnType<typeof judge>["classify"];
+
+    beforeEach(() => {
+      sends = 0;
+      endpoint()
+        .intercept({ path: "/v1/systemone", method: "POST" })
+        .reply(500, () => {
+          sends += 1;
+          return "upstream down";
+        })
+        .persist();
+      classify = judge(undefined, () => 0).classify;
+    });
+
+    /** @scenario "Sends that do not count toward the breaker never stop sends" */
+    it("never stops sending, for that caller or any other", async () => {
+      for (let i = 0; i < TEXTS; i++) {
+        await classify({
+          projectId: "platform:signup.screening",
+          text: `sign-up ${i}`,
+          questions: [QUESTION],
+          countsTowardBreaker: false,
+        });
+      }
+      const before = sends;
+      await classify({ projectId: "project-1", text: "customer text", questions: [QUESTION] });
+
+      expect(before).toBe(TEXTS * 5);
+      expect(sends).toBe(before + 5);
+    });
+
+    /** @scenario "Sends that do not count toward the breaker never stop sends" */
+    it("holds that caller's texts back while other callers have opened the breaker", async () => {
+      for (let i = 0; i < 4; i++) {
+        await classify({ projectId: "project-1", text: `text ${i}`, questions: [QUESTION] });
+      }
+      const opened = sends;
+
+      const judgement = await classify({
+        projectId: "platform:signup.screening",
+        text: "sign-up",
+        questions: [QUESTION],
+        countsTowardBreaker: false,
+      });
+
+      expect(opened).toBe(16);
+      expect(sends).toBe(opened);
+      expect(judgement.skippedReason).toBe("classifier_failed");
     });
   });
 

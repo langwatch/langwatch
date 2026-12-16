@@ -25,7 +25,7 @@ type signupResult struct {
 }
 
 func signupEmail(seedValue int64, n int) string {
-	return fmt.Sprintf("signup%d+%d@snapshot.test", n, seedValue)
+	return fmt.Sprintf("signup%d-%d@snapshot.test", n, seedValue)
 }
 
 // signUpTwo signs the first person up, waits for head to decide about them, then signs the second up.

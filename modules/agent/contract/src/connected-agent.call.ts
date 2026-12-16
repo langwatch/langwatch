@@ -25,7 +25,9 @@ const relayCallBodySchemaDefinition = z.object({
     .describe(
       "The conversation id. Turns of one conversation share it; a new id starts a new one.",
     ),
-  params: paramsSchema.optional().describe("Run parameter values by name, as JSON scalars."),
+  params: paramsSchema
+    .optional()
+    .describe("Run parameter values by name: JSON scalars, objects or lists."),
   session: z
     .unknown()
     .optional()

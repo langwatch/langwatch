@@ -1,18 +1,24 @@
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
-import { IdentityMigrationRepository } from "../identity-migration.repository.ts";
+import {
+  IdentityMigrationRepository,
+  type OAuthTokenRowCounts,
+} from "../identity-migration.repository.ts";
+
+/** The raw-SQL surface the steps use: a client, or a transaction a test rolls back. */
+type MigrationDatabase = Pick<PrismaClient, "$queryRaw" | "$executeRaw">;
 
 /**
  * Frozen SQL: the D01 state rows joined to the `User` columns and sign-in rows the hold reads
  * (`unproven-account.rules.ts`). The migration name is written out so it never follows a rename.
  */
 export class PrismaIdentityMigrationRepository extends IdentityMigrationRepository {
-  static create(database: PrismaClient): PrismaIdentityMigrationRepository {
+  static create(database: MigrationDatabase): PrismaIdentityMigrationRepository {
     return new PrismaIdentityMigrationRepository(database);
   }
 
-  private constructor(private readonly database: PrismaClient) {
+  private constructor(private readonly database: MigrationDatabase) {
     super();
   }
 
@@ -95,5 +101,59 @@ export class PrismaIdentityMigrationRepository extends IdentityMigrationReposito
              "updatedAt" = now()
        WHERE "IdentitySignInSwitch"."switchedAt" < EXCLUDED."switchedAt"
     `;
+  }
+
+  async countRowsHoldingOAuthTokens(): Promise<OAuthTokenRowCounts> {
+    const [row] = await this.database.$queryRaw<{ accountRows: bigint; credentialRows: bigint }[]>`
+      ${skipTenantCheck({
+        // A fleet-wide step over every user's sign-in rows; the row id is the key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT
+        (SELECT count(*) FROM "Account"
+          WHERE "access_token" IS NOT NULL OR "refresh_token" IS NOT NULL OR "id_token" IS NOT NULL
+        ) AS "accountRows",
+        (SELECT count(*) FROM "AccountCredential"
+          WHERE "accessToken" IS NOT NULL OR "refreshToken" IS NOT NULL OR "idToken" IS NOT NULL
+        ) AS "credentialRows"
+    `;
+    return {
+      accountRows: Number(row?.accountRows ?? 0),
+      credentialRows: Number(row?.credentialRows ?? 0),
+    };
+  }
+
+  async clearOAuthTokensPage({ limit }: { limit: number }): Promise<OAuthTokenRowCounts> {
+    const accountRows = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A fleet-wide step over every user's sign-in rows; the row id is the key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Account"
+         SET "access_token" = NULL, "refresh_token" = NULL, "id_token" = NULL
+       WHERE "id" IN (
+         SELECT "id" FROM "Account"
+          WHERE "access_token" IS NOT NULL OR "refresh_token" IS NOT NULL OR "id_token" IS NOT NULL
+          ORDER BY "id"
+          LIMIT ${limit}
+          FOR UPDATE
+       )
+    `;
+    const credentialRows = await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // A fleet-wide step over every user's sign-in rows; the row id is the key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "AccountCredential"
+         SET "accessToken" = NULL, "refreshToken" = NULL, "idToken" = NULL
+       WHERE "id" IN (
+         SELECT "id" FROM "AccountCredential"
+          WHERE "accessToken" IS NOT NULL OR "refreshToken" IS NOT NULL OR "idToken" IS NOT NULL
+          ORDER BY "id"
+          LIMIT ${limit}
+          FOR UPDATE
+       )
+    `;
+    return { accountRows, credentialRows };
   }
 }

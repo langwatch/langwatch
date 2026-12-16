@@ -7,6 +7,7 @@ import { Alert, Box, Card, HStack, Text, VStack } from "@langwatch/design-system
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
+import { LIVE_RUN_READ_META } from "../../../behavior/batch-evaluation-results/live-run-read.ts";
 import {
   RUN_COLORS,
   type RunWithColor,
@@ -16,6 +17,7 @@ import { useRunDatasetVersions } from "../../../behavior/batch-evaluation-result
 import { useShowComparisonLeaderboard } from "../../../behavior/batch-evaluation-results/use-show-comparison-leaderboard.ts";
 import { experimentApi } from "../../../behavior/experiment-api.ts";
 import { TraceIdPeek } from "../../../behavior/lent-trace.tsx";
+import { ResultFeedbackScope } from "../../../behavior/result-feedback-scope.tsx";
 import { useComparisonMode } from "../../../behavior/use-comparison-mode.ts";
 import { useResultDisplayPreferences } from "../../../behavior/use-result-display-preferences.ts";
 import { getRunDisplayName } from "../../../model/batch-evaluation-results.run-display-name.ts";
@@ -23,6 +25,7 @@ import { describeCellFailure } from "../../../model/cell-failure.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
 import { EvaluatorResultChip } from "../../elements/evaluator/evaluator-result-chip.tsx";
+import { FeedbackReadError } from "../../elements/result-feedback/feedback-read-error.tsx";
 import { downloadCsv } from "../batch-evaluation-results.csv.ts";
 import {
   transformBatchEvaluationData,
@@ -46,6 +49,7 @@ import {
 import { StoredObjectImage } from "../stored-object/stored-object-image.tsx";
 import { useResultsGrouping } from "../use-results-grouping.ts";
 import { BatchEvaluationResultsHeader } from "./batch-evaluation-results-header.tsx";
+import { renderResultFeedback } from "./results-cell-feedback.tsx";
 
 type BatchEvaluationResultsProps = {
   project?: UiHostProject;
@@ -203,6 +207,7 @@ const useSelectedRunData = ({
   const runDataQuery = experimentApi.experiments.getExperimentBatchEvaluationRun.useQuery(
     { projectId: projectId ?? "", experimentId: experimentId ?? "", runId: selectedRunId ?? "" },
     {
+      meta: LIVE_RUN_READ_META,
       enabled: !!projectId && !!experimentId && !!selectedRunId,
     },
   );
@@ -472,7 +477,15 @@ export function BatchEvaluationResults({
   }
 
   return (
-    <HStack align="stretch" width="full" height="full" gap={0} overflow="hidden">
+    <HStack
+      align="stretch"
+      width="full"
+      height="full"
+      flex={1}
+      minHeight={0}
+      gap={0}
+      overflow="hidden"
+    >
       {/* Sidebar - fixed width, doesn't shrink */}
       <Box flexShrink={0}>
         <BatchRunsSidebar
@@ -551,24 +564,33 @@ export function BatchEvaluationResults({
           <Box flex={1} minHeight="300px" paddingX={2} paddingBottom={2}>
             <Card.Root width="100%" height="100%" overflow="hidden">
               <Card.Body padding={0} height="100%">
-                <BatchEvaluationResultsTable
-                  data={transformedData}
-                  isLoading={runDataQuery.isLoading && !compareMode}
-                  hiddenColumns={hiddenColumns}
-                  onToggleColumn={toggleColumn}
-                  comparisonData={comparisonData}
-                  targetColors={targetColors}
-                  showOutputs={fields.outputs}
-                  showEvaluations={fields.scores}
-                  showCostAndLatency={fields.costAndLatency}
-                  rowHeight={rowHeight}
-                  groupBy={groupBy}
-                  describeFailure={describeCellFailure}
-                  renderEvaluatorResult={renderEvaluatorResult}
-                  renderTracePeek={renderTracePeek}
-                  onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
-                  renderDatasetImage={renderDatasetImage}
-                />
+                <ResultFeedbackScope
+                  projectId={project?.id}
+                  experimentId={experiment?.id}
+                  runId={compareMode ? undefined : selectedRunId}
+                  storedOnly
+                >
+                  <FeedbackReadError />
+                  <BatchEvaluationResultsTable
+                    data={transformedData}
+                    isLoading={runDataQuery.isLoading && !compareMode}
+                    hiddenColumns={hiddenColumns}
+                    onToggleColumn={toggleColumn}
+                    comparisonData={comparisonData}
+                    targetColors={targetColors}
+                    showOutputs={fields.outputs}
+                    showEvaluations={fields.scores}
+                    showCostAndLatency={fields.costAndLatency}
+                    rowHeight={rowHeight}
+                    groupBy={groupBy}
+                    describeFailure={describeCellFailure}
+                    renderEvaluatorResult={renderEvaluatorResult}
+                    renderTracePeek={renderTracePeek}
+                    renderFeedback={compareMode ? undefined : renderResultFeedback}
+                    onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
+                    renderDatasetImage={renderDatasetImage}
+                  />
+                </ResultFeedbackScope>
               </Card.Body>
             </Card.Root>
           </Box>

@@ -88,6 +88,11 @@ export class MemoryIdentityStore {
   readonly organizationMembers = new Map<string, string[]>();
   readonly organizationAdmins = new Map<string, { userId: string; email: string }[]>();
   readonly finalizedUsers = new Set<string>();
+  /** Ids of the `Account` and `AccountCredential` rows still holding a provider token. */
+  readonly oauthTokenHolders = {
+    accountRows: new Set<string>(),
+    credentialRows: new Set<string>(),
+  };
   /** Users an operator rolled back: nothing turns their sign-in switch on again. */
   readonly pinnedUsers = new Set<string>();
   /** Users carrying `User.deactivatedAt`, which the memory user row does not hold. */

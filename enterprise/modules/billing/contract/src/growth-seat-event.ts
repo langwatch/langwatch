@@ -6,7 +6,12 @@ import { z } from "zod";
 import { InvalidSeatCountError } from "./billing.errors.ts";
 import { GROWTH_SEAT_PLAN_TYPES } from "./plan-types.ts";
 import type { Currency } from "./pricing.ts";
-import type { StripePriceMap, StripePriceName } from "./stripe-prices.ts";
+import type {
+  StripeEnvironment,
+  StripePriceMap,
+  StripePriceName,
+  StripePricesFile,
+} from "./stripe-prices.ts";
 
 /** Set of all GROWTH_SEAT price IDs resolved from the Stripe catalog. */
 const priceIds = (prices: StripePriceMap, names: readonly StripePriceName[]) =>
@@ -116,18 +121,41 @@ export const resolveGrowthEventsPriceId = ({
   return priceId;
 };
 
+/** Euros per dollar of usage on the dollar meters: the seat ratio, EUR 29 / USD 34 (ADR-201). */
+export const GROWTH_USAGE_EUR_PER_USD = 0.85;
+
+type UsagePriceNames = Record<BillingInterval, Record<Currency, StripePriceName>>;
+
+/** The Instant Evals price for each interval and currency; all price the one dollar meter. */
+export const GROWTH_INSTANT_EVAL_PRICE_NAMES = {
+  monthly: { USD: "GROWTH_INSTANT_EVAL_USD", EUR: "GROWTH_INSTANT_EVAL_EUR" },
+  annual: { USD: "GROWTH_INSTANT_EVAL_USD_ANNUAL", EUR: "GROWTH_INSTANT_EVAL_EUR_ANNUAL" },
+} as const satisfies UsagePriceNames;
+
+/** The PII redaction price for each interval and currency; all price the one dollar meter. */
+export const GROWTH_PII_REDACTION_PRICE_NAMES = {
+  monthly: { USD: "GROWTH_PII_REDACTION_USD", EUR: "GROWTH_PII_REDACTION_EUR" },
+  annual: { USD: "GROWTH_PII_REDACTION_USD_ANNUAL", EUR: "GROWTH_PII_REDACTION_EUR_ANNUAL" },
+} as const satisfies UsagePriceNames;
+
+/** Every price name of a usage meter, whatever the interval or currency. */
+export const usagePriceNames = (names: UsagePriceNames): StripePriceName[] =>
+  Object.values(names).flatMap((byCurrency) => Object.values(byCurrency));
+
 /**
- * The Instant Evals price on a Growth subscription, when the mode has one.
- * Dollars only, and absent until the meter behind it is provisioned: failing a
- * checkout over another feature's meter would block every Growth signup.
+ * The Instant Evals price on a Growth subscription in its interval and currency, when the mode
+ * has one. Absent until provisioned: failing a checkout over another feature's meter would block
+ * every Growth signup. The currency is the Stripe customer's, never the organization's own field.
  */
 export const pickGrowthInstantEvalPriceId = ({
   currency,
+  interval,
   prices,
 }: {
   currency: Currency;
+  interval: BillingInterval;
   prices: StripePriceMap;
-}): string | undefined => (currency === "USD" ? prices.GROWTH_INSTANT_EVAL_USD : undefined);
+}): string | undefined => prices[GROWTH_INSTANT_EVAL_PRICE_NAMES[interval][currency]];
 
 /** Whether this deployment's Stripe mode has the Instant Evals price. */
 export const isGrowthInstantEvalPriceProvisioned = ({
@@ -164,17 +192,83 @@ export const retentionBillsStorage = (retentionDays: number | undefined): boolea
   retentionDays !== undefined && retentionDays > GROWTH_INCLUDED_RETENTION_DAYS;
 
 /**
- * The PII redaction price on a Growth subscription, when the mode has one.
- * Dollars only, since its meter counts dollars (ADR-201), and absent until
- * provisioned, so a checkout never fails over it.
+ * The PII redaction price on a Growth subscription in its interval and currency, when the mode
+ * has one, and absent until provisioned, so a checkout never fails over it (ADR-201 decision 11).
  */
 export const pickGrowthPiiRedactionPriceId = ({
   currency,
+  interval,
   prices,
 }: {
   currency: Currency;
+  interval: BillingInterval;
   prices: StripePriceMap;
-}): string | undefined => (currency === "USD" ? prices.GROWTH_PII_REDACTION_USD : undefined);
+}): string | undefined => prices[GROWTH_PII_REDACTION_PRICE_NAMES[interval][currency]];
+
+const STRIPE_INTERVAL = { monthly: "month", annual: "year" } as const satisfies Record<
+  BillingInterval,
+  string
+>;
+
+/** Each usage price in euros beside the dollar price it follows at the fixed ratio. */
+const EURO_USAGE_PRICE_PAIRS = [
+  GROWTH_INSTANT_EVAL_PRICE_NAMES,
+  GROWTH_PII_REDACTION_PRICE_NAMES,
+].flatMap((names: UsagePriceNames) =>
+  (Object.keys(STRIPE_INTERVAL) as BillingInterval[]).map((interval) => names[interval]),
+);
+
+/**
+ * Why the catalogue's mapped euro usage prices are wrong in this mode, or nothing: each must be a
+ * euro price at the ratio times its dollar price, so an invoice never drifts from it.
+ */
+export const euroUsagePriceErrors = ({
+  file,
+  environment,
+}: {
+  file: StripePricesFile;
+  environment: StripeEnvironment;
+}): string[] =>
+  EURO_USAGE_PRICE_PAIRS.flatMap(({ USD, EUR }) => {
+    const euro = file.prices[file.mapping[EUR]?.[environment] ?? ""];
+    if (!euro) return [];
+    const dollar = file.prices[file.mapping[USD]?.[environment] ?? ""];
+    if (dollar?.unitAmount == null) return [`${EUR} has no dollar price ${USD} to follow`];
+    const expected = Math.round(dollar.unitAmount * GROWTH_USAGE_EUR_PER_USD);
+    if (euro.currency === "eur" && euro.unitAmount === expected) return [];
+    return [
+      `${EUR} must be a eur price of ${expected} cents (${GROWTH_USAGE_EUR_PER_USD} of ${USD}), found ${euro.currency} ${euro.unitAmount}`,
+    ];
+  });
+
+/**
+ * Why the catalogue's mapped usage prices bill the wrong interval in this mode, or nothing: an
+ * annual name on a monthly price would bring back Checkout's mixed-interval refusal.
+ */
+export const usagePriceIntervalErrors = ({
+  file,
+  environment,
+}: {
+  file: StripePricesFile;
+  environment: StripeEnvironment;
+}): string[] =>
+  [GROWTH_INSTANT_EVAL_PRICE_NAMES, GROWTH_PII_REDACTION_PRICE_NAMES].flatMap(
+    (names: UsagePriceNames) =>
+      (Object.keys(STRIPE_INTERVAL) as BillingInterval[]).flatMap((interval) =>
+        Object.values(names[interval]).flatMap((name) => {
+          const price = file.prices[file.mapping[name]?.[environment] ?? ""];
+          if (!price) return [];
+          const billsInterval =
+            price.recurring?.interval === STRIPE_INTERVAL[interval] &&
+            price.recurring.intervalCount === 1;
+          return billsInterval
+            ? []
+            : [
+                `${name} must bill every ${STRIPE_INTERVAL[interval]}, found every ${price.recurring?.interval}`,
+              ];
+        }),
+      ),
+  );
 
 /**
  * Stripe checkout line items for Growth: a seat item (quantity = coreMembers), metered events,
@@ -197,11 +291,11 @@ export const createCheckoutLineItems = ({
   if (coreMembers < 1) {
     throw new InvalidSeatCountError(coreMembers);
   }
-  const instantEvalPriceId = pickGrowthInstantEvalPriceId({ currency, prices });
+  const instantEvalPriceId = pickGrowthInstantEvalPriceId({ currency, interval, prices });
   const storagePriceId = retentionBillsStorage(retentionDays)
     ? pickRetentionStoragePriceId({ currency, interval, prices })
     : undefined;
-  const piiRedactionPriceId = pickGrowthPiiRedactionPriceId({ currency, prices });
+  const piiRedactionPriceId = pickGrowthPiiRedactionPriceId({ currency, interval, prices });
 
   return [
     {

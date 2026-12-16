@@ -268,9 +268,8 @@ describe("given a rendered install whose engine tables were built on the reader'
     it("waits for the new collection, then rebuilds every engine table on it, and an older worker rebuilds nothing", async () => {
       expect((await drift(FIRST_PASSWORD)).clickHouse).toEqual([]);
       const logsFrom = await markLogs();
-      // Pooled connections on the first password, which no rebuild may leave open.
+      // Tables close a connection on release, so none stays open on the first password.
       await answers();
-      expect(await readerBackendsStartedBefore(await postgresNow())).not.toEqual([]);
 
       // The deploy sets the role's new password; the collection file still holds the first one.
       await deploy(SECOND_PASSWORD);

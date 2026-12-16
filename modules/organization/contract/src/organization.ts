@@ -2,6 +2,8 @@ import type { Named } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import { z } from "zod";
 
+import { DIRECTORY_SEATS } from "./admission-seat.ts";
+
 export const organizationIdSchema = z.string().min(1);
 
 /** The KSUID resource every organization id is born under, whichever module mints it. */
@@ -14,6 +16,9 @@ export type OrganizationKind = z.infer<typeof organizationKindSchema>;
 
 export const organizationIntentSchema = z.enum(["AGENT_GOVERNANCE", "LLM_OPS"]);
 export type OrganizationIntent = z.infer<typeof organizationIntentSchema>;
+
+/** Where a SCIM create or a first single sign-on lands while a seat is free: FULL or LITE. */
+export const directorySeatSchema = z.enum(DIRECTORY_SEATS);
 
 const getOrganizationSettingsInputSchemaDefinition = z
   .object({ organizationId: organizationIdSchema })
@@ -33,6 +38,7 @@ const updateOrganizationSettingsInputSchemaDefinition = z
     presenceEnabled: z.boolean().optional(),
     traceSharingEnabled: z.boolean().optional(),
     primaryIntent: organizationIntentSchema.nullable().optional(),
+    directorySeat: directorySeatSchema.optional(),
     s3Endpoint: z.string().nullable().optional(),
     s3AccessKeyId: z.string().nullable().optional(),
     s3SecretAccessKey: z.string().nullable().optional(),
@@ -55,6 +61,7 @@ const organizationSettingsSchemaDefinition = z
     presenceEnabled: z.boolean(),
     traceSharingEnabled: z.boolean(),
     primaryIntent: organizationIntentSchema.nullable(),
+    directorySeat: directorySeatSchema,
     s3Endpoint: z.string().nullable(),
     s3AccessKeyId: z.string().nullable(),
     s3Bucket: z.string().nullable(),
@@ -181,6 +188,8 @@ export type EnrichedAuditLog = {
   channel: AuditChannel | null;
   /** The API key the call presented: a service key acting alone, or a person's own key. */
   apiKeyId: string | null;
+  /** Set on staff access rows (ADR-202); the approving operator is `actorUser`. */
+  staffAccess: AuditStaffAccess | null;
 };
 
 /** The door an audit row came through. */
@@ -195,6 +204,29 @@ export interface AuditImpersonationMetadataSchema extends Named<
 export const auditImpersonationMetadataSchema: AuditImpersonationMetadataSchema =
   auditImpersonationMetadataSchemaDefinition;
 
+/** An operator a staff access row names; older rows carry only the id. */
+const auditStaffPersonSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().nullish(),
+  email: z.string().nullish(),
+});
+
+/**
+ * What a staff access row (ADR-202) carries: the principal that acted, the approval reason, the
+ * operator who approved it and, on a revoke, the operator who ended it.
+ */
+const auditStaffAccessMetadataSchemaDefinition = z.object({
+  principal: z.string().min(1),
+  reason: z.string().nullable().catch(null),
+  approvedBy: auditStaffPersonSchema.nullish().catch(null),
+  revokedBy: auditStaffPersonSchema.nullish().catch(null),
+});
+export interface AuditStaffAccessMetadataSchema extends Named<
+  typeof auditStaffAccessMetadataSchemaDefinition
+> {}
+export const auditStaffAccessMetadataSchema: AuditStaffAccessMetadataSchema =
+  auditStaffAccessMetadataSchemaDefinition;
+export type AuditStaffAccess = z.infer<typeof auditStaffAccessMetadataSchema>;
 /** A producer that knows its target's name records it as `metadata.targetName`. */
 const auditTargetNameMetadataSchemaDefinition = z.object({ targetName: z.string().min(1) });
 export interface AuditTargetNameMetadataSchema extends Named<
@@ -276,12 +308,33 @@ export type DocsPlaygroundPolicy = z.infer<typeof docsPlaygroundPolicySchema>;
 /** `open` admits anybody who reaches the installation; `invite_only` admits invited addresses. */
 export type SignUpMode = "open" | "invite_only";
 
+/** `SIGN_UP_DISPOSABLE_EMAILS`: whether a new address on a disposable email domain is refused. */
+export const signUpDisposableEmailsSchema = z.enum(["refuse", "allow"]);
+export type SignUpDisposableEmails = z.infer<typeof signUpDisposableEmailsSchema>;
+
+/**
+ * Why a sign-up was refused; `disposable_email` and `inbox_taken` have their own refusal, and
+ * `closed` is the screening's, which gives no reason (ADR-223 decision 4).
+ */
+export const signUpRefusalReasonSchema = z.enum([
+  "invite_only",
+  "domain_not_allowed",
+  "disposable_email",
+  /** A banned domain (ADR-218): the person sees the disposable refusal, staff "Banned domain". */
+  "banned_domain",
+  "inbox_taken",
+  "closed",
+]);
+export type SignUpRefusalReason = z.infer<typeof signUpRefusalReasonSchema>;
+
 export type SignUpVerdict =
   | {
       allowed: true;
       via: "open" | "instance_admin" | "invitation" | "first_account";
     }
-  | { allowed: false; reason: "invite_only" | "domain_not_allowed" };
+  | { allowed: false; reason: Exclude<SignUpRefusalReason, "inbox_taken" | "closed"> }
+  /** The holding account's stored address and id, never put in an error; the id links its card. */
+  | { allowed: false; reason: "inbox_taken"; holderEmail: string; holderUserId: string };
 
 export type OrganizationCreationVerdict =
   | { allowed: true; via: "open" | "instance_admin" | "first_organization" }

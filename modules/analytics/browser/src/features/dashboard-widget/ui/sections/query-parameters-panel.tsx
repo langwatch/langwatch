@@ -87,8 +87,8 @@ export interface QuerySourcesVM {
 /** A query's built-in `projects` row: the projects it reads, as removable pills (AC207). */
 export interface QueryProjectsVM {
   readonly view: QueryProjectsView;
-  /** Named while the query stores none: the project the card reads then. */
-  readonly boardProjectName: string;
+  /** Named while the query stores none: the board's Data from, or its project. */
+  readonly follows: string;
   readonly onAdd: (projectId: string) => void;
   readonly onRemove: (index: number) => void;
 }
@@ -310,9 +310,9 @@ function AddProjectMenu({
   );
 }
 
-/** `projects = [pills] + Add project`; the board's project while none is stored (AC207). */
+/** `projects = [pills] + Add project`; what the board reads while none is stored (AC207). */
 function ProjectsRow({ projects }: { projects: QueryProjectsVM }) {
-  const { view, boardProjectName, onAdd, onRemove } = projects;
+  const { view, follows, onAdd, onRemove } = projects;
   return (
     <HStack gap={2} align="start" data-testid="query-projects">
       <Box flexShrink={0} paddingTop={1}>
@@ -327,7 +327,7 @@ function ProjectsRow({ projects }: { projects: QueryProjectsVM }) {
       <HStack flex={1} minWidth={0} gap={1.5} wrap="wrap">
         {view.followsBoard && (
           <Text textStyle="caption" color="fg.muted" paddingTop={0.5}>
-            {boardProjectName} (the board's project)
+            {follows}
           </Text>
         )}
         {view.entries.map((entry) => (

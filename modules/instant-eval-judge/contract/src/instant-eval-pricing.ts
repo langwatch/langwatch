@@ -17,9 +17,9 @@ export const INSTANT_EVAL_PRICING: InstantEvalPricing = {
 
 /**
  * The model the ledger names for an unrouted judgement. Customers read it in billing, so it is
- * the product name, never a backend id; rows written before this name carry `jev`.
+ * the product name, never a backend id; earlier rows carry `langwatch-evals-preview` or `jev`.
  */
-export const INSTANT_EVAL_SPEND_MODEL = "langwatch-evals-preview";
+export const INSTANT_EVAL_SPEND_MODEL = "langwatch-instant-preview";
 
 /**
  * The request type every Instant Eval spend row carries on `gateway_spend`, the one the meter
@@ -85,6 +85,47 @@ export const INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING: InstantEvalJudgeRoutePric
     },
   },
 };
+
+/**
+ * A routed query's or run's cost ceiling per million judged tokens, in our cost (ADR-190
+ * decision 13, the one home of the number). The default 4,000,000-token query budget gives a
+ * 0.60 USD ceiling and a 0.78 USD hold at the markup.
+ */
+const INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION = 0.15;
+
+/** A routed judged query's cost ceiling, in nano-USD, for the query token budget it runs under. */
+export function instantEvalRoutedQueryCeilingNanoUsd({
+  queryTokenBudget,
+}: {
+  queryTokenBudget: number;
+}): number {
+  return Math.round(
+    (queryTokenBudget / TOKENS_PER_MILLION) *
+      INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION *
+      NANO_USD_PER_USD,
+  );
+}
+
+/**
+ * A routed run's cost ceiling in nano-USD, frozen at creation (ADR-190 decision 14): a query's
+ * rate per million judged tokens plus one row's worst case, so a one-row run can hold its first
+ * send. `judgedTokens` counts the text once per question.
+ */
+export function instantEvalRoutedRunCeilingNanoUsd({
+  judgedTokens,
+  oneRowHeadroomNanoUsd,
+}: {
+  judgedTokens: number;
+  oneRowHeadroomNanoUsd: number;
+}): number {
+  return (
+    Math.round(
+      (judgedTokens / TOKENS_PER_MILLION) *
+        INSTANT_EVAL_ROUTED_CEILING_USD_PER_MILLION *
+        NANO_USD_PER_USD,
+    ) + Math.ceil(oneRowHeadroomNanoUsd)
+  );
+}
 
 /** The model the ledger names for a routed judgement: one product, whichever backend answered. */
 export const INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL = "langwatch-judge";
@@ -183,4 +224,18 @@ export function instantEvalSpentPriceUsd({
 }): number {
   const costUsd = instantEvalSpentCostUsd({ inputTokens, costNanoUsd, routedInputTokens, pricing });
   return instantEvalPriceUsd({ costUsd, pricing });
+}
+
+/** Tokens added to every classifier send's bytes, for overhead and dense text. */
+export const INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS = 1_024;
+
+/** The most input tokens a classifier send can bill: a token per byte, plus slack. */
+export function instantEvalClassifierSendWorstCaseTokens({
+  textBytes,
+  questionsBytes,
+}: {
+  textBytes: number;
+  questionsBytes: number;
+}): number {
+  return textBytes + questionsBytes + INSTANT_EVAL_CLASSIFIER_SEND_SLACK_TOKENS;
 }

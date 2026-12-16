@@ -1,17 +1,23 @@
 import {
   LangyAgentNotConfiguredError,
   LangyAgentUnavailableError,
+  LangyConversationIdUnadoptableError,
+  LangyConversationNotOwnedError,
   LangyEmptyMessageError,
   LangyIdempotencyMismatchError,
   LangyInsufficientScopeError,
   LangyModelNotConfiguredError,
   LangySessionKeyScopeError,
   LangyTurnInProgressError,
+  type LangyWorkerKeyRole,
   extractLangyTextFromParts,
 } from "@langwatch/langy-contract";
 import { trace } from "@opentelemetry/api";
 
 import type { LangyTurnAdmissionClaim } from "../../../repositories/langy-turn-admission.repository.ts";
+import type { LangyNewConversationScope } from "../../../rules/langy-conversation-scope.rules.ts";
+import type { AskTeam } from "../../../services/langy-team-read-gate.service.ts";
+import type { LangyEnsuredConversation } from "../../conversation/services/langy-conversation-lifecycle.service.ts";
 import { LANGY_LAST_REPLY_SAVING, LangyEndedTurnService } from "./langy-ended-turn.service.ts";
 import { LangyTurnAttemptService } from "./langy-turn-attempt.service.ts";
 import { LangyTurnBaseDependenciesService } from "./langy-turn-base-dependencies.service.ts";
@@ -27,7 +33,9 @@ import { LangyTurnSharedService } from "./langy-turn-shared.service.ts";
 const LANGY_TURN_SHARED = LangyTurnSharedService.create();
 
 type ClaimedTurn = {
-  conversation: { id: string; isNew: boolean };
+  conversation: LangyEnsuredConversation;
+  /** The conversation the turn asked for, when the claim resumed a receipt in another one. */
+  reboundFrom: LangyEnsuredConversation | null;
   turnId: string;
   claimToken: string;
 };
@@ -55,18 +63,26 @@ export class LangyTurnStartService {
   ): Promise<{ conversationId: string; turnId: string }> {
     const runtime = this.requireRuntime();
     const request = this.prepareRequest(input);
-    const { speculativeConversation, credentials, resolvedModel, readOnly } =
-      await LangyTurnBaseDependenciesService.create().resolve({
-        deps: this.deps,
-        projectId: input.projectId,
-        userId: request.userId,
-        session: input.session,
-        requestedConversationId: input.requestedConversationId,
-        ...(input.adoptConversationId ? { adoptConversationId: true } : {}),
-        ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
-        ...(input.unattended ? { unattended: true } : {}),
-        ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
-      });
+    const {
+      speculativeConversation,
+      credentials,
+      resolvedModel,
+      readOnly,
+      keyRole,
+      newConversationScope,
+      team,
+    } = await LangyTurnBaseDependenciesService.create().resolve({
+      deps: this.deps,
+      projectId: input.projectId,
+      userId: request.userId,
+      session: input.session,
+      requestedConversationId: input.requestedConversationId,
+      ...(input.adoptConversationId ? { adoptConversationId: true } : {}),
+      ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
+      ...(input.unattended ? { unattended: true } : {}),
+      ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
+      ...(input.visibility ? { visibility: input.visibility } : {}),
+    });
     const turnModel = this.requireTurnModel(input.modelOverride, resolvedModel);
     const admission = await this.claimAdmission({
       projectId: input.projectId,
@@ -93,6 +109,9 @@ export class LangyTurnStartService {
       turnModel,
       claimed,
       readOnly,
+      keyRole,
+      newConversationScope,
+      team,
     });
   }
 
@@ -170,7 +189,7 @@ export class LangyTurnStartService {
     admission: Awaited<ReturnType<LangyTurnServiceDependencies["admission"]["claim"]>>;
     projectId: string;
     userId: string;
-    speculativeConversation: { id: string; isNew: boolean };
+    speculativeConversation: ClaimedTurn["conversation"];
   }): ClaimedTurn | { conversationId: string; turnId: string } {
     if (admission.kind === "mismatch") {
       this.deps.metrics.count({ outcome: "mismatch" });
@@ -205,15 +224,55 @@ export class LangyTurnStartService {
       "user.id": userId,
     });
 
+    const rebound = speculativeConversation.id !== admission.conversationId;
     return {
-      conversation: {
-        id: admission.conversationId,
-        isNew:
-          speculativeConversation.isNew || speculativeConversation.id !== admission.conversationId,
-      },
+      conversation: rebound
+        ? { id: admission.conversationId, isNew: true }
+        : speculativeConversation,
+      reboundFrom: rebound ? speculativeConversation : null,
       turnId: admission.turnId,
       claimToken: admission.claimToken,
     };
+  }
+
+  /**
+   * A resumed receipt may only carry a new conversation's first send into another conversation
+   * not written yet. The turn's team answer, key and scope were decided for a new conversation,
+   * so a send from an existing one, or into one that exists (archived too), is refused.
+   */
+  private async refuseRebindIntoExisting({
+    projectId,
+    userId,
+    claimed,
+    team,
+  }: {
+    projectId: string;
+    userId: string;
+    claimed: ClaimedTurn;
+    team: AskTeam;
+  }): Promise<void> {
+    if (!claimed.reboundFrom) return;
+    if (!claimed.reboundFrom.isNew) throw new LangyIdempotencyMismatchError();
+    // Adopting refuses an archived id rather than minting; a team one the sender left stays
+    // not found, as on any send. Every other conversation that exists is a mismatch.
+    const there = await this.deps.conversations
+      .ensureConversation({
+        projectId,
+        userId,
+        conversationId: claimed.conversation.id,
+        adoptUnknownId: true,
+        team,
+      })
+      .catch((error: unknown) => {
+        if (
+          LangyConversationIdUnadoptableError.is(error) ||
+          LangyConversationNotOwnedError.is(error)
+        ) {
+          throw new LangyIdempotencyMismatchError();
+        }
+        throw error;
+      });
+    if (!there.isNew) throw new LangyIdempotencyMismatchError();
   }
 
   /**
@@ -255,6 +314,9 @@ export class LangyTurnStartService {
     turnModel,
     claimed,
     readOnly,
+    keyRole,
+    newConversationScope,
+    team,
   }: {
     input: StartConversationTurnInput;
     request: ReturnType<LangyTurnStartService["prepareRequest"]>;
@@ -263,6 +325,9 @@ export class LangyTurnStartService {
     turnModel: string;
     claimed: ClaimedTurn;
     readOnly: boolean;
+    keyRole: LangyWorkerKeyRole;
+    newConversationScope: LangyNewConversationScope | undefined;
+    team: AskTeam;
   }): Promise<{ conversationId: string; turnId: string }> {
     const attempt = LangyTurnAttemptService.create(
       {
@@ -276,6 +341,12 @@ export class LangyTurnStartService {
       this.deps,
     );
     try {
+      await this.refuseRebindIntoExisting({
+        projectId: input.projectId,
+        userId: request.userId,
+        claimed,
+        team,
+      });
       // After the claim: a replay answered above, so the same turn asked again counts nothing.
       await input.unattended?.countTurn();
       await input.ciFollowUp?.countTurn();
@@ -295,12 +366,23 @@ export class LangyTurnStartService {
         isRetry: input.isRetry,
         turnContext: input.turnContext,
         readOnly,
-        ...(input.unattended ? { unattended: input.unattended } : {}),
+        keyRole,
+        ...(input.unattended
+          ? {
+              unattended: input.unattended,
+              holdKey: LANGY_TURN_SHARED.heldKeyName({
+                userId: request.userId,
+                idempotencyKey: input.idempotencyKey,
+              }),
+            }
+          : {}),
         ...(input.ciFollowUp ? { ciFollowUp: ciFollowUpRecordOf(input.ciFollowUp) } : {}),
         ...runtime,
         credentials,
         turnModel,
         conversation: claimed.conversation,
+        ...(newConversationScope ? { newConversationScope } : {}),
+        team,
         turnId: claimed.turnId,
         attempt,
       });

@@ -41,6 +41,7 @@
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/clickhouse-client": "workspace:*",
+    "@langwatch/clickhouse-markers": "workspace:*",
     "@langwatch/clickhouse-migrations": "workspace:*",
     "@langwatch/coding-agent-contract": "workspace:*",
     "@langwatch/config": "workspace:*",
@@ -52,6 +53,7 @@
     "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/instant-eval-contract": "workspace:*",
+    "@langwatch/ksuid": "workspace:*",
     "@langwatch/limiter": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
     "@langwatch/module": "workspace:*",
@@ -76,7 +78,9 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/project-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
+    "@langwatch/trace-process": "workspace:*",
     "@testcontainers/clickhouse": "catalog:",
     "@testcontainers/postgresql": "^12.1.0",
     "@types/js-yaml": "catalog:",

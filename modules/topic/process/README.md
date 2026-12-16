@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The project's conversation topics, and what the last clustering run did.
 
-Peers call these through the token, declared at `../contract/src/topic.ts:177`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/topic.ts:214`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -56,6 +56,14 @@ Asks the project's clustering process for a run; ports main's `requestClustering
 requestClustering(input: TopicClusteringRequestInput): Promise<void>;
 ```
 
+#### `findHealth`
+
+Each asked project's topic health for a staff investigation, in the order asked.
+
+```typescript
+findHealth(input: TopicHealthInput): Promise<TopicHealth[]>;
+```
+
 ## REST transport
 
 None: this module declares no REST family.
@@ -90,7 +98,7 @@ type Output = {
 }[];
 
 // topics.getTopicCounts
-type Input = z.infer<typeof traceFilterInputSchema>; // ../../trace/contract/src/traces.trpc.ts:112
+type Input = z.infer<typeof traceFilterInputSchema>; // ../../trace/contract/src/traces.trpc.ts:139
 type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:173
 
 // topics.getClusteringStatus

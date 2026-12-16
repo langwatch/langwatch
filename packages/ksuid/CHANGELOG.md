@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0](https://github.com/langwatch/langwatch/compare/ksuid@v2.0.3...ksuid@v2.1.0) (2026-12-07)
+
+
+### Features
+
+* **evaluation:** run the PII evaluator and guardrail on the LangWatch PII model (re-land [#10239](https://github.com/langwatch/langwatch/issues/10239)) ([#10326](https://github.com/langwatch/langwatch/issues/10326)) ([d3a8b71](https://github.com/langwatch/langwatch/commit/d3a8b71a8480e48e0f98b6f8251a00252744c324))
+
 ## [2.0.3](https://github.com/langwatch/langwatch/compare/ksuid@v2.0.2...ksuid@v2.0.3) (2026-11-14)
 
 

@@ -15,6 +15,8 @@ export abstract class AnalyticsEvaluationRepository {
   ): Promise<{ row: AnalyticsEvaluationRow; appliedEventIds: string[] }[]>;
   abstract appendRollup(input: AnalyticsEvaluationRollupAppendInput): Promise<void>;
   abstract appendRollupBatch(input: AnalyticsEvaluationRollupAppendBatchInput): Promise<void>;
+  /** Erases every evaluation_analytics row of these traces (ADR-217); repeats safely. */
+  abstract eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
 }
 
 /** ClickHouse-disabled processes keep evaluation projections as durable no-ops. */
@@ -38,6 +40,8 @@ export class NullAnalyticsEvaluationRepository extends AnalyticsEvaluationReposi
   }
 
   async appendRollup(_input: AnalyticsEvaluationRollupAppendInput): Promise<void> {}
+
+  async eraseTraces(_input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {}
 
   async appendRollupBatch(_input: AnalyticsEvaluationRollupAppendBatchInput): Promise<void> {}
 }

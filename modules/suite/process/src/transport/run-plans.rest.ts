@@ -83,6 +83,7 @@ async function runConfiguration(params: {
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
     ...(input.note !== undefined && { note: input.note }),
+    ...(input.maxParallel !== undefined && { maxParallel: input.maxParallel }),
     ...(actor !== undefined && { actor }),
   });
   const plan = await app.getRunPlan({
@@ -122,6 +123,7 @@ async function rerunStoredPlan(params: {
     idempotencyKey: input.idempotencyKey ?? `api-${generate("suite").toString()}`,
     ...(input.parameters !== undefined && { parameters: input.parameters }),
     ...(input.note !== undefined && { note: input.note }),
+    ...(input.maxParallel !== undefined && { maxParallel: input.maxParallel }),
     ...(actor !== undefined && { actor }),
   });
 
@@ -177,6 +179,8 @@ export function createRunPlansRest(): Readonly<{
     )
 
     .post("/run", "runRunPlan")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withInput(runPlanRunInputSchema)
     .withPermission("scenarios:create")
@@ -215,6 +219,8 @@ export function createRunPlansRest(): Readonly<{
     )
 
     .post("/:id/run", "rerunRunPlan")
+    .spends()
+    .runsCode()
     .keepsRecords()
     .withParams(runPlanIdParamsSchema)
     .withInput(rerunInputSchema)

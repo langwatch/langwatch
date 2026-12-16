@@ -1,8 +1,12 @@
 import {
   sendIdpRefusedSignInEmail,
+  sendSeatRequestAnsweredEmail,
   sendSeatRequestEmail,
+  sendTeamAccessRequestEmail,
   type MailSender,
+  type SeatRequestAnsweredProps,
   type SeatRequestProps,
+  type TeamAccessRequestProps,
 } from "@langwatch/mail";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { OrganizationCapabilityUnavailableError } from "@langwatch/organization-contract";
@@ -36,5 +40,13 @@ export class SesAccessNoticeMailChannel extends AccessNoticeMailChannel {
 
   sendIdpRefused(input: IdpRefusedMail & Envelope): Promise<void> {
     return sendIdpRefusedSignInEmail({ ...input, mailer: this.mailer });
+  }
+
+  sendSeatRequestAnswered(input: SeatRequestAnsweredProps & Envelope): Promise<void> {
+    return sendSeatRequestAnsweredEmail({ ...input, mailer: this.mailer });
+  }
+
+  sendTeamAccessRequest(input: TeamAccessRequestProps & Envelope): Promise<void> {
+    return sendTeamAccessRequestEmail({ ...input, mailer: this.mailer });
   }
 }

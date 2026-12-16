@@ -20,7 +20,7 @@ describe("S3ObjectStoreChannel", () => {
           credentials,
           limit: 10,
         }),
-      ).rejects.toThrow(/cloud metadata/);
+      ).rejects.toMatchObject({ reason: "metadata_endpoint" });
     });
   });
 
@@ -59,7 +59,7 @@ describe("S3ObjectStoreChannel", () => {
           credentials,
           maxBytes: 1_000,
         }),
-      ).rejects.toThrow(/cloud metadata/);
+      ).rejects.toMatchObject({ reason: "metadata_endpoint" });
     });
   });
 });

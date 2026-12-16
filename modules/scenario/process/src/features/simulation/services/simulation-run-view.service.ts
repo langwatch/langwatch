@@ -170,5 +170,6 @@ function toRunResponse(run: ScenarioRunData): Omit<SimulationRunRestResponse, "p
     })),
     note: metadata?.note ?? null,
     scenarioVersion: metadata?.langwatch?.scenarioVersion ?? null,
+    ...(metadata?.langwatch?.hooks ? { hooks: metadata.langwatch.hooks } : {}),
   };
 }

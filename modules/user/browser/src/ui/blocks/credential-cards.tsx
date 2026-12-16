@@ -1,13 +1,23 @@
 import { Card } from "@langwatch/design-system/card";
-import { Badge, Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import type {
-  CliSessionCard,
-  PersonalIngestionKeyListing,
-} from "@langwatch/enterprise-governance-contract";
+import {
+  Badge,
+  Box,
+  Button,
+  HStack,
+  Text,
+  VStack,
+  Wrap,
+} from "@langwatch/design-system/primitives";
+import type { PersonalIngestionKeyListing } from "@langwatch/enterprise-governance-contract";
 import { readableDate } from "@langwatch/time";
 import { KeyRound, Laptop, Monitor, Server, Smartphone } from "lucide-react";
 import type { ReactNode } from "react";
 
+import {
+  type CliLoginCard,
+  reachChipsFor,
+  revokeQuestionFor,
+} from "../../model/cli-login-reach.ts";
 import { formatRelativeTime } from "../../model/relative-time.ts";
 
 /**
@@ -94,7 +104,7 @@ export function DeviceCard({
   onConfirmRevoke,
   children,
 }: {
-  session: CliSessionCard;
+  session: CliLoginCard;
   isPendingRevoke: boolean;
   isRevoking: boolean;
   onRequestRevoke: () => void;
@@ -103,6 +113,7 @@ export function DeviceCard({
   children?: ReactNode;
 }) {
   const sub = [session.hostname, session.uname].filter(Boolean).join(" · ");
+  const chips = reachChipsFor(session);
 
   return (
     <CredentialCard
@@ -117,10 +128,21 @@ export function DeviceCard({
       }
       subline={sub || null}
       meta={
-        <Text fontSize="xs" color="fg.muted">
-          Last used {formatRelativeTime(session.lastSeenMs)} · Expires{" "}
-          {fmtAbsolute(session.expiresAtMs)}
-        </Text>
+        <>
+          <Text fontSize="xs" color="fg.muted">
+            Last used {formatRelativeTime(session.lastSeenMs)} · Expires{" "}
+            {fmtAbsolute(session.expiresAtMs)}
+          </Text>
+          {chips.length > 0 && (
+            <Wrap gap={1.5} data-testid="cli-login-reach">
+              {chips.map((chip) => (
+                <Badge key={chip.label} variant="surface" size="sm" colorPalette={chip.tone}>
+                  {chip.label}
+                </Badge>
+              ))}
+            </Wrap>
+          )}
+        </>
       }
       isPendingRevoke={isPendingRevoke}
       action={
@@ -133,7 +155,7 @@ export function DeviceCard({
       confirmation={
         isPendingRevoke ? (
           <RevokeConfirmation
-            question={`Revoke this device? The CLI on ${session.hostname ?? "this device"} will start failing immediately, and the ingestion keys it minted stop with it.`}
+            question={revokeQuestionFor(session)}
             isRevoking={isRevoking}
             onCancel={onCancelRevoke}
             onConfirm={onConfirmRevoke}

@@ -55,12 +55,14 @@ async function appOver() {
       answers: MemoryApiKeyAnswerCacheRepository.create(),
       sandboxKeys: MemorySharedCredentialStore.create(),
       runKeys: MemorySharedCredentialStore.create(),
+      heldKeys: MemorySharedCredentialStore.create(),
       signingKeys: MemorySigningKeyRepository.create(),
       signingKeyUsage: MemorySigningKeyUsageRepository.create(),
     },
     channels: MemoryApiKeyChannels.create(),
     dependencies: {
       authorization: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
         hasPermission: vi.fn(async () => true),
         findPermissionsBeyondCaller: vi.fn<AuthzApi["findPermissionsBeyondCaller"]>(
           async ({ caller, scope, permissions }) => {
@@ -72,6 +74,10 @@ async function appOver() {
           },
         ),
         attachBindings,
+        resolveGrantId: vi.fn<AuthzApi["resolveGrantId"]>(
+          async ({ principal, scope, resourceToken }) =>
+            `grant:${principal.id}:${scope.type}:${scope.id}:${resourceToken}`,
+        ),
         revokeBindingsWhere: vi.fn(async () => 0),
         listApiKeyBindings: vi.fn(async ({ apiKeyIds }) =>
           attachBindings.mock.calls.flatMap(([call]) =>

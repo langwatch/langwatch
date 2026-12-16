@@ -243,6 +243,12 @@ Feature: The worker runs declared background steps
     And every job it sent runs
 
   @integration
+  Scenario: A listed run on a queue that carries no context is refused
+    Given a job queue built without the context that names a job's list
+    When a listed run starts on it
+    Then it is refused before any work is sent, instead of returning while its jobs still wait
+
+  @integration
   Scenario: A step retried after a failed attempt resumes from its last saved checkpoint
     Given a background step whose attempt saved a checkpoint and then failed
     When the worker retries it after its backoff

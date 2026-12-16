@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -156,6 +157,8 @@ func dialectOf(path string) string {
 		return dialectGemini
 	case isBedrockPath(path):
 		return dialectBedrock
+	case strings.Contains(path, "/contentsafety/"):
+		return dialectAzure
 	}
 	return dialectOpenAI
 }
@@ -248,6 +251,10 @@ func (s *Server) readProviderBody(pc *providerCall, r *http.Request) (map[string
 		pc.fail(status, fmt.Sprintf("llmsim forced a %d for model %q", status, pc.rec.Model))
 		return nil, false
 	}
+	if slices.Contains(s.settings().RetiredModels, pc.rec.Model) {
+		pc.fail(http.StatusNotFound, endOfLifeMessage)
+		return nil, false
+	}
 	return body, true
 }
 
@@ -276,6 +283,12 @@ func (s *Server) routeProvider(pc *providerCall, r *http.Request, body map[strin
 		req.altSSE = r.URL.Query().Get("alt") == "sse"
 	case isBedrockPath(path):
 		req = parseBedrock(body, pc.rec.Model, strings.HasSuffix(path, "/converse-stream"))
+	case isSafetyPath(path):
+		routeSafety(pc, body)
+		return
+	case strings.HasSuffix(path, "/systemone"):
+		s.writeSystemOne(pc, body)
+		return
 	default:
 		pc.fail(http.StatusNotFound, "llmsim does not serve "+r.URL.Path)
 		return
@@ -295,6 +308,10 @@ func (s *Server) routeProvider(pc *providerCall, r *http.Request, body map[strin
 		s.writeOpenAI(w, req, rep)
 	}
 }
+
+// endOfLifeMessage is Bedrock's own answer for a model id AWS retired.
+const endOfLifeMessage = "This model version has reached the end of its life. " +
+	"Please refer to the AWS documentation for more details."
 
 var errorInModel = regexp.MustCompile(`error-([45]\d\d)`)
 

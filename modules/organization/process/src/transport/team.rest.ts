@@ -106,11 +106,13 @@ export const teamsRest = defineRestRouter(TeamManagementApi)
     tags: ["Teams"],
     description: "List all non-archived teams for the organization (paginated)",
   })
-  .handle(async ({ app, input, scope }) => {
+  .handle(async ({ app, input, scope, actor }) => {
+    // Personal workspaces are their owners' own: a key lists its member's, never anyone else's.
     const result = await app.listTeams({
       organizationId: scope.id,
       page: input.page,
       limit: input.limit,
+      personalTeamsOf: { userId: actor?.type === "user" && actor.id ? actor.id : null },
     });
 
     return {

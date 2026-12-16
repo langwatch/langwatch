@@ -1,9 +1,12 @@
+import { randomBytes } from "node:crypto";
+
 import {
   cliAccessTokenKey,
   cliRefreshTokenKey,
   cliUserTokensIndexKey,
   type CliTokenRecordEntry,
 } from "@langwatch/auth-contract";
+import { nowInstant } from "@langwatch/time";
 
 import type { CliDeviceSessionRepository } from "../../../repositories/cli-device-session.repository.ts";
 import {
@@ -14,6 +17,12 @@ import {
   type CliAccessTokenRecord,
   type CliRefreshTokenRecord,
 } from "../rules/cli-device-session.rules.ts";
+
+/** One stored token of a session's family, under the key it is stored at. */
+export type CliFamilyToken = Readonly<{
+  tokenKey: string;
+  record: CliRefreshTokenRecord | CliAccessTokenRecord;
+}>;
 
 /** A person's CLI tokens: what they still hold, and ending them with the forks beneath. */
 export class CliDeviceTokenRecordsService {
@@ -54,6 +63,42 @@ export class CliDeviceTokenRecordsService {
       entries.push(toTokenRecordEntry({ tokenKey, record }));
     }
     return entries;
+  }
+
+  /** The family a session heads, given one now and written back when it predates families. */
+  async familyOf(input: { refreshToken: string; record: CliRefreshTokenRecord }): Promise<string> {
+    if (input.record.family_id) return input.record.family_id;
+
+    const familyId = randomBytes(16).toString("base64url");
+    const remainingMs = input.record.expires_at - nowInstant().epochMilliseconds;
+    await this.store.set({
+      key: cliRefreshTokenKey(input.refreshToken),
+      value: JSON.stringify({ ...input.record, family_id: familyId }),
+      ttlSeconds: Math.max(1, Math.ceil(remainingMs / 1000)),
+    });
+
+    return familyId;
+  }
+
+  /** Every token a person holds in these sessions' families, read through their own index. */
+  async findFamilyTokens({
+    userId,
+    familyIds,
+  }: {
+    userId: string;
+    familyIds: ReadonlySet<string>;
+  }): Promise<CliFamilyToken[]> {
+    const tokens: CliFamilyToken[] = [];
+    for (const tokenKey of await this.store.findIndexedTokens(cliUserTokensIndexKey(userId))) {
+      const raw = await this.store.get(tokenKey).catch((error: unknown) => {
+        if (isRecordNotFound(error)) return undefined;
+        throw error;
+      });
+      const record = raw === undefined ? null : decodeCliSession<CliRefreshTokenRecord>(raw);
+      if (record?.user_id !== userId || !record.family_id) continue;
+      if (familyIds.has(record.family_id)) tokens.push({ tokenKey, record });
+    }
+    return tokens;
   }
 
   /** Revokes a person's CLI tokens: the named ones inside their index, or all of it. */

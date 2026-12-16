@@ -1,3 +1,4 @@
+import { createLogger } from "@langwatch/observability";
 import { parseOnboardingVariant } from "@langwatch/onboarding-contract";
 import type { PersonalFeatures } from "@langwatch/organization-contract";
 import { PrismaRepository } from "@langwatch/prisma-client";
@@ -33,8 +34,11 @@ import {
   type UpdateProjectMetadataInput,
   type ProjectIdPage,
   type ProjectIdPageInput,
+  type ProjectLwqlKey,
   type ProjectLwqlKeyPage,
+  type ProjectLwqlKeysByOrganizationInput,
   type ProjectOrganizationPage,
+  type ProjectOrganizationRef,
   type ProjectPrivateS3Page,
   type ProjectUsageCount,
   type ProjectKind,
@@ -43,16 +47,23 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 
 import {
   isLegacyKeyRevoked,
+  legacyKeyHash,
+  legacyKeyHashColumn,
   REVOKED_LEGACY_KEY_PREFIX,
 } from "../../rules/legacy-project-key.rules.ts";
 import type {
+  LegacyKeyRow,
   LiveLegacyKey,
   ProjectBackfillEntry,
   ProjectRepository,
+  ProjectSlugHolder,
+  ProjectSlugMove,
   ProjectWithOrgAdmin,
   TouchCodingAgentActivityInput,
 } from "../project.repository.ts";
 import { mapProjectIdentityRow, PROJECT_IDENTITY_SELECT } from "./prisma.project.mapper.ts";
+
+const logger = createLogger("langwatch:project:legacy-key-hash");
 
 export class PrismaProjectRepository
   extends PrismaRepository.for("Project")
@@ -196,6 +207,23 @@ export class PrismaProjectRepository
     return { projects: page, next: page[page.length - 1]?.id ?? null };
   }
 
+  async findLwqlKeysByOrganization({
+    organizationId,
+    afterId,
+    limit,
+  }: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]> {
+    return this.prisma.project.findMany({
+      where: {
+        archivedAt: null,
+        team: { organizationId },
+        ...(afterId === undefined ? {} : { id: { gt: afterId } }),
+      },
+      select: { id: true, lwqlKey: true },
+      orderBy: { id: "asc" },
+      take: limit,
+    });
+  }
+
   async countWithTraces({ organizationId }: { organizationId: string }): Promise<number> {
     return this.prisma.project.count({
       where: {
@@ -262,6 +290,32 @@ export class PrismaProjectRepository
     return projects.map(({ id }) => id);
   }
 
+  async findSlugHolders({ slug }: { slug: string }): Promise<ProjectSlugHolder[]> {
+    return this.prisma.project.findMany({
+      where: { slug },
+      select: { id: true, name: true, slug: true },
+    });
+  }
+
+  async replaceSlug(input: {
+    projectId: string;
+    from: string;
+    to: string;
+  }): Promise<ProjectSlugMove> {
+    try {
+      const result = await this.prisma.project.updateMany({
+        where: { id: input.projectId, slug: input.from },
+        data: { slug: input.to },
+      });
+      return result.count > 0 ? "moved" : "gone";
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return "taken";
+      }
+      throw error;
+    }
+  }
+
   async findInternalBySlug(slug: string): Promise<InternalProject | null> {
     return this.mapInternal(await this.prisma.project.findUnique({ where: { slug } }));
   }
@@ -280,6 +334,7 @@ export class PrismaProjectRepository
         await this.prisma.project.create({
           data: {
             ...input,
+            ...legacyKeyHashColumn(input.apiKey),
             language: "internal",
             traceSharingEnabled: false,
           },
@@ -318,6 +373,24 @@ export class PrismaProjectRepository
       select: { team: { select: { organizationId: true } } },
     });
     return project?.team?.organizationId;
+  }
+
+  async findOrganizationIds({
+    projectIds,
+  }: {
+    projectIds: readonly string[];
+  }): Promise<ProjectOrganizationRef[]> {
+    if (projectIds.length === 0) return [];
+    // relationMode "prisma" keeps no foreign keys, so a deleted team leaves its projects behind.
+    // Selecting such a project's required team fails the whole read: the filter drops it first.
+    const rows = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] }, team: { is: { organizationId: { not: "" } } } },
+      select: { id: true, team: { select: { organizationId: true } } },
+    });
+    return rows.flatMap((row) => {
+      const organizationId = row.team?.organizationId;
+      return organizationId ? [{ id: row.id, organizationId }] : [];
+    });
   }
 
   async findWithTeam(id: string): Promise<ProjectWithTeam | null> {
@@ -511,7 +584,11 @@ export class PrismaProjectRepository
   }
 
   async create(input: CreateProjectInput): Promise<Project> {
-    return this.mapProjectRequired(await this.prisma.project.create({ data: input }));
+    return this.mapProjectRequired(
+      await this.prisma.project.create({
+        data: { ...input, ...legacyKeyHashColumn(input.apiKey) },
+      }),
+    );
   }
 
   async update(input: {
@@ -541,7 +618,10 @@ export class PrismaProjectRepository
     };
     const movedFrom = await this.teamBeingLeft({ where, teamId: input.data.teamId });
     if (movedFrom === null) {
-      const result = await this.prisma.project.updateMany({ where, data: input.data });
+      const result = await this.prisma.project.updateMany({
+        where,
+        data: withLegacyKeyHash(input.data),
+      });
       if (result.count === 0) throw new ProjectNotFoundError("Project not found");
       return this.mapProjectRequired(
         await this.prisma.project.findUniqueOrThrow({ where: { id: input.id } }),
@@ -556,7 +636,7 @@ export class PrismaProjectRepository
       await this.prisma.project.update({
         where: { ...where, teamId: movedFrom },
         data: {
-          ...input.data,
+          ...withLegacyKeyHash(input.data),
           gatewayChangeEvents: {
             create: {
               organizationId: input.organizationId,
@@ -611,6 +691,7 @@ export class PrismaProjectRepository
     projectIds?: string[];
     includeGovernance?: boolean;
     hiddenKinds?: ProjectKind[];
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects> {
     const where = {
       archivedAt: null,
@@ -622,6 +703,9 @@ export class PrismaProjectRepository
         ],
       },
       ...(input.projectIds ? { id: { in: input.projectIds } } : {}),
+      ...(input.personalWorkspacesOf
+        ? { OR: [{ isPersonal: false }, { ownerUserId: input.personalWorkspacesOf }] }
+        : {}),
     };
     const [rows, total] = await Promise.all([
       this.prisma.project.findMany({
@@ -811,12 +895,62 @@ export class PrismaProjectRepository
     });
   }
 
+  /**
+   * A digest hit is trusted only while the column still holds the key: an older release rotates
+   * the column alone, so its stale digest is cleared and the column read decides.
+   * Spec: modules/project/specs/legacy-key-hash-lookup.feature
+   */
   async findIdByLegacyApiKey(input: { token: string }): Promise<string | null> {
+    const apiKeyHash = legacyKeyHash(input.token);
+    const hashed = await this.prisma.project.findFirst({
+      where: { apiKeyHash, archivedAt: null },
+      select: { id: true, apiKey: true },
+    });
+    if (hashed?.apiKey === input.token) return hashed.id;
+    if (hashed) {
+      await this.prisma.project.updateMany({
+        where: { id: hashed.id, apiKeyHash },
+        data: { apiKeyHash: null },
+      });
+    }
+
     const row = await this.prisma.project.findUnique({
       where: { apiKey: input.token, archivedAt: null },
       select: { id: true },
     });
-    return row?.id ?? null;
+    if (!row) return null;
+    // The digest write is opportunistic: a failure leaves it unset for the next lookup to store.
+    await this.storeLegacyKeyHash({ projectId: row.id, apiKey: input.token }).catch(
+      (error: unknown) => {
+        logger.warn({ projectId: row.id, error }, "could not store the legacy key digest");
+      },
+    );
+    return row.id;
+  }
+
+  async findLegacyKeyPage(input: {
+    afterProjectId: string | null;
+    limit: number;
+  }): Promise<LegacyKeyRow[]> {
+    const rows = await this.prisma.project.findMany({
+      where: input.afterProjectId === null ? {} : { id: { gt: input.afterProjectId } },
+      select: { id: true, apiKey: true, apiKeyHash: true },
+      orderBy: { id: "asc" },
+      take: input.limit,
+    });
+    return rows.map((row) => ({
+      projectId: row.id,
+      apiKey: row.apiKey,
+      apiKeyHash: row.apiKeyHash,
+    }));
+  }
+
+  async storeLegacyKeyHash(input: { projectId: string; apiKey: string }): Promise<boolean> {
+    const result = await this.prisma.project.updateMany({
+      where: { id: input.projectId, apiKey: input.apiKey },
+      data: legacyKeyHashColumn(input.apiKey),
+    });
+    return result.count > 0;
   }
 
   async markLegacyApiKeyUsed(input: { projectId: string; at: Instant }): Promise<void> {
@@ -874,7 +1008,7 @@ export class PrismaProjectRepository
   async rotateLegacyApiKey(input: { projectId: string; token: string }): Promise<boolean> {
     const result = await this.prisma.project.updateMany({
       where: { id: input.projectId, archivedAt: null },
-      data: { apiKey: input.token },
+      data: { apiKey: input.token, ...legacyKeyHashColumn(input.token) },
     });
     return result.count > 0;
   }
@@ -897,6 +1031,7 @@ export class PrismaProjectRepository
         name: "Personal Workspace",
         slug: input.slug,
         apiKey: input.apiKey,
+        ...legacyKeyHashColumn(input.apiKey),
         teamId: input.teamId,
         language: "other",
         framework: "other",
@@ -1079,9 +1214,9 @@ export class PrismaProjectRepository
     return row ? this.mapProjectRequired(row) : null;
   }
 
-  /** The legacy key's usage stamp is an operator column, not part of the project value. */
+  /** The legacy key's usage stamp and digest are operator columns, not the project value. */
   private mapProjectRequired(row: PrismaProject): Project {
-    const { legacyApiKeyLastUsedAt: _usage, ...project } = row;
+    const { legacyApiKeyLastUsedAt: _usage, apiKeyHash: _hash, ...project } = row;
     return projectSchema.parse(project);
   }
 
@@ -1109,4 +1244,11 @@ const TEAM_MOVE_ATTEMPTS = 3;
 /** Prisma P2025: the conditional move found the project on another team than the one it read. */
 function isRecordNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2025";
+}
+
+/** An update that writes the key column writes its digest in the same statement. */
+function withLegacyKeyHash(data: UpdateProjectInput): UpdateProjectInput & {
+  apiKeyHash?: string | null;
+} {
+  return data.apiKey === undefined ? data : { ...data, ...legacyKeyHashColumn(data.apiKey) };
 }

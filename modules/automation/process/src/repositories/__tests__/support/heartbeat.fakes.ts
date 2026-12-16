@@ -67,6 +67,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  eraseSendsOfTraces(): Promise<number> {
+    return unavailable();
+  }
+
   updateLastRunAt(): Promise<void> {
     return unavailable();
   }

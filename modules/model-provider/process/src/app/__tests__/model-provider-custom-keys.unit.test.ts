@@ -31,7 +31,7 @@ function providerRow(overrides: Partial<ModelProvider>): ModelProvider {
 
 async function appHolding(row: ModelProvider | null) {
   const repositories = MemoryModelProviderRepositories.create();
-  if (row) await repositories.providers.create(row);
+  if (row) await repositories.providers.create(row, { userId: null, apiKeyId: null });
 
   return createModelProviderTestApp({ repositories });
 }

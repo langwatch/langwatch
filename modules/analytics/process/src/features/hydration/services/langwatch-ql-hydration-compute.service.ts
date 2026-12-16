@@ -21,11 +21,19 @@ import {
   LWQL_NOT_RESOLVED,
 } from "../rules/langwatch-ql-hydration-plan.rules.ts";
 import {
+  computeMaxToolRepeats,
+  computeSpanOutput,
+  firstUserText,
+} from "../rules/langwatch-ql-hydration-spans.rules.ts";
+import {
   orderThreadTraces,
   threadTraceIds,
   threadTracesUntil,
 } from "../rules/langwatch-ql-hydration-threads.rules.ts";
-import type { LangWatchQLFetchedTraces } from "./langwatch-ql-hydration-read.service.ts";
+import {
+  LWQL_TRACES_PER_THREAD_CEILING,
+  type LangWatchQLFetchedTraces,
+} from "./langwatch-ql-hydration-read.service.ts";
 
 /** Which side of a captured call a messages function answers with. */
 type LangWatchQLMessagesSide = "both" | "input" | "output";
@@ -189,6 +197,14 @@ export class LangWatchQLHydrationComputeService {
     const [first, second] = parts;
     if (first === undefined) return LWQL_NOT_RESOLVED;
 
+    if (definition.reads === "thread-trace-ids") {
+      const traceIds =
+        traces.traceIdsByThread.get(first) ??
+        threadTraceIds({ traces: traces.byThread.get(first) ?? [] });
+      if (traceIds.length === 0) return LWQL_NOT_RESOLVED;
+      return { value: traceIds, isTruncated: false, isResolved: true };
+    }
+
     if (definition.keyKind === "thread") {
       return this.#computeThreadValue({
         definition,
@@ -220,15 +236,9 @@ export class LangWatchQLHydrationComputeService {
   }): Promise<LangWatchQLComputedValue> {
     if (threadTraces.length === 0) return LWQL_NOT_RESOLVED;
     const { name } = definition;
-
-    if (name === "thread_traces") {
-      return {
-        value: threadTraceIds({ traces: threadTraces }),
-        isTruncated: false,
-        isResolved: true,
-      };
+    if (name === "first_user_message") {
+      return this.#computeFirstUserMessage({ traces: orderThreadTraces(threadTraces) });
     }
-
     const isSteps = name === "llm_readable_thread";
     const isBounded = name === "conversation_bounded" || isSteps;
     const ordered = threadTracesUntil({
@@ -248,6 +258,28 @@ export class LangWatchQLHydrationComputeService {
     }
 
     return { value: transcript, isTruncated: false, isResolved: true };
+  }
+
+  /**
+   * The first user text of the thread, oldest trace first. A trace with no captured input reads
+   * its chosen LLM call's input messages, the fallback the transcript takes (ADR-136 section 7).
+   */
+  async #computeFirstUserMessage({
+    traces,
+  }: {
+    traces: readonly Trace[];
+  }): Promise<LangWatchQLComputedValue> {
+    for (const trace of traces) {
+      const captured = firstUserText(trace.input?.value);
+      const text =
+        captured !== ""
+          ? captured
+          : firstUserText(await this.renderer.renderTraceMessages({ trace, side: "input" }));
+      if (text !== "") return { value: text, isTruncated: false, isResolved: true };
+    }
+    // A thread read cut at the ceiling may hold its first user message past the cut.
+    if (traces.length >= LWQL_TRACES_PER_THREAD_CEILING) return LWQL_NOT_RESOLVED;
+    return { value: null, isTruncated: false, isResolved: true };
   }
 
   /**
@@ -304,6 +336,18 @@ export class LangWatchQLHydrationComputeService {
       if (spanId === undefined) return LWQL_NOT_RESOLVED;
       const rendered = await this.renderer.renderSpanMessages({ trace, spanId });
       return { value: rendered.json, isTruncated: false, isResolved: rendered.isSpanPresent };
+    }
+
+    if (name === "span_output") {
+      return computeSpanOutput({
+        trace,
+        spanName: stringOption({ definition, options, at: 0 }),
+        path: stringOption({ definition, options, at: 1 }),
+      });
+    }
+
+    if (name === "max_tool_repeats") {
+      return { value: computeMaxToolRepeats({ trace }), isTruncated: false, isResolved: true };
     }
 
     if (name === "trace_json") {

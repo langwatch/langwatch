@@ -16,6 +16,45 @@ export interface DateRangePreset<Key extends string> {
 }
 
 /**
+ * The custom half of the picker on its own: a start and an end as `yyyy-MM-ddTHH:mm` text,
+ * for a surface that lists its presets elsewhere, such as a menu column.
+ */
+export function DateRangeFields({
+  startValue,
+  endValue,
+  onStartChange,
+  onEndChange,
+}: {
+  startValue?: string;
+  endValue?: string;
+  onStartChange: (text: string) => void;
+  onEndChange: (text: string) => void;
+}) {
+  return (
+    <Stack gap="3" minWidth="48">
+      <Field.Root>
+        <Field.Label>Start date</Field.Label>
+        <Input
+          size="sm"
+          type="datetime-local"
+          value={startValue ?? ""}
+          onChange={(e) => onStartChange(e.target.value)}
+        />
+      </Field.Root>
+      <Field.Root>
+        <Field.Label>End date</Field.Label>
+        <Input
+          size="sm"
+          type="datetime-local"
+          value={endValue ?? ""}
+          onChange={(e) => onEndChange(e.target.value)}
+        />
+      </Field.Root>
+    </Stack>
+  );
+}
+
+/**
  * Presets as a list, a custom range beside it. Dates travel as the
  * `yyyy-MM-ddTHH:mm` text a datetime-local input holds; the caller parses.
  */
@@ -29,6 +68,7 @@ export function DateRangePicker<Key extends string>({
   onEndChange,
   onPresetSelect,
   onClear,
+  isAllTime = false,
   size = "sm",
   triggerVariant = "outline",
   placement = "bottom-end",
@@ -46,6 +86,11 @@ export function DateRangePicker<Key extends string>({
   onPresetSelect: (key: Key) => void;
   /** Offers an "All time" row that takes the range back off. */
   onClear?: () => void;
+  /**
+   * No range is applied: the "All time" row is the marked one, no preset is, and the custom
+   * fields stand empty rather than showing a range nothing filters by.
+   */
+  isAllTime?: boolean;
   size?: ButtonProps["size"];
   triggerVariant?: ButtonProps["variant"];
   placement?: DateRangePickerPlacement;
@@ -53,6 +98,7 @@ export function DateRangePicker<Key extends string>({
 }) {
   const { open, onOpen, onClose, setOpen } = useDisclosure();
   const hasCustomRange = Boolean(onStartChange && onEndChange);
+  const markedPresetKey = isAllTime ? undefined : activePresetKey;
 
   return (
     <Popover.Root
@@ -92,6 +138,9 @@ export function DateRangePicker<Key extends string>({
             >
               {onClear && (
                 <OptionItem
+                  aria-current={isAllTime ? "true" : undefined}
+                  data-selected={isAllTime ? "" : undefined}
+                  fontWeight={isAllTime ? "semibold" : undefined}
                   onClick={() => {
                     onClear();
                     onClose();
@@ -103,9 +152,9 @@ export function DateRangePicker<Key extends string>({
               {presets.map((preset) => (
                 <OptionItem
                   key={preset.key}
-                  aria-current={preset.key === activePresetKey ? "true" : undefined}
-                  data-selected={preset.key === activePresetKey ? "" : undefined}
-                  fontWeight={preset.key === activePresetKey ? "semibold" : undefined}
+                  aria-current={preset.key === markedPresetKey ? "true" : undefined}
+                  data-selected={preset.key === markedPresetKey ? "" : undefined}
+                  fontWeight={preset.key === markedPresetKey ? "semibold" : undefined}
                   onClick={() => {
                     onPresetSelect(preset.key);
                     onClose();
@@ -116,26 +165,12 @@ export function DateRangePicker<Key extends string>({
               ))}
             </Stack>
             {onStartChange && onEndChange && (
-              <Stack gap="3" minWidth="48">
-                <Field.Root>
-                  <Field.Label>Start date</Field.Label>
-                  <Input
-                    size="sm"
-                    type="datetime-local"
-                    value={startValue ?? ""}
-                    onChange={(e) => onStartChange(e.target.value)}
-                  />
-                </Field.Root>
-                <Field.Root>
-                  <Field.Label>End date</Field.Label>
-                  <Input
-                    size="sm"
-                    type="datetime-local"
-                    value={endValue ?? ""}
-                    onChange={(e) => onEndChange(e.target.value)}
-                  />
-                </Field.Root>
-              </Stack>
+              <DateRangeFields
+                startValue={isAllTime ? undefined : startValue}
+                endValue={isAllTime ? undefined : endValue}
+                onStartChange={onStartChange}
+                onEndChange={onEndChange}
+              />
             )}
           </HStack>
         </Popover.Body>

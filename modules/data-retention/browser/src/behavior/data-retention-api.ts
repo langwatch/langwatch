@@ -8,8 +8,8 @@ import { createModuleApi, type ContractApiMap } from "@langwatch/api/web";
 import type { dataRetentionTrpc } from "@langwatch/data-retention-contract";
 
 /**
- * Procedures another feature owns: the organization graph the scope FILTER offers,
- * the plan type that opens the enterprise menu, and the operator check for "No retention".
+ * Procedures another feature owns: the organization graph the scope FILTER offers
+ * and the operator check for "No retention".
  */
 type BorrowedProcedures = {
   organization: {
@@ -26,11 +26,6 @@ type BorrowedProcedures = {
           }[];
         }[];
       };
-    };
-  };
-  plan: {
-    getActivePlan: {
-      query: { input: { organizationId: string }; output: { type: string } };
     };
   };
   user: {

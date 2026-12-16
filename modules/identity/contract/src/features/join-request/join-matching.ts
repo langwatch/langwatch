@@ -185,14 +185,19 @@ export interface JoinOffer {
   colleagueCount: number;
 }
 
+/** The organization whose identity provider owns the domain: named, never counted. */
+export type JoinCompanyOrganization = Pick<JoinOffer, "organizationId" | "name">;
+
 /**
- * The decision. `none` covers every refusal identically — no domain, joining
- * off, unverified address — so a caller cannot tell them apart.
+ * The decision. `none` covers every refusal identically, so a caller cannot
+ * tell them apart. `sso` names the one organization whose identity provider
+ * owns the domain; nothing else on it is offered beside it.
  */
 export type JoinLookupDecision =
   | { outcome: "none" }
   | { outcome: "ask"; organizations: readonly JoinOffer[] }
-  | { outcome: "auto"; organization: JoinOffer };
+  | { outcome: "auto"; organization: JoinOffer }
+  | { outcome: "sso"; organization: JoinCompanyOrganization };
 
 /**
  * Round a member count down to something a stranger may see: exact below ten
@@ -244,6 +249,18 @@ export function resolveJoinLookup({
   const domain = extractJoinDomain(email);
   if (!domain) return { outcome: "none" };
   if (isPublicEmailDomain(domain)) return { outcome: "none" };
+
+  // The company signs this domain in: workspaces colleagues made on their own
+  // are not offered as if they were it, and two claimants name neither.
+  const owners = organizations.filter((organization) => organization.connectionAdmitsDomain);
+  if (owners.length > 0) {
+    const [owner] = owners;
+    if (owners.length > 1 || !owner || owner.domainJoin === "off") return { outcome: "none" };
+    return {
+      outcome: "sso",
+      organization: { organizationId: owner.organizationId, name: owner.name },
+    };
+  }
 
   const open = organizations.filter((organization) =>
     organizationAdmitsDomain({ organization, domain }),

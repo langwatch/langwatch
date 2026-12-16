@@ -37,6 +37,7 @@ function buildDeps(overrides: EvaluationExecutionFixtureOptions = {}) {
     executionResult: {
       status: "skipped",
       details: "Trace has no thread_id for thread-based evaluation",
+      notEvaluatable: true,
     },
     ...overrides,
   });

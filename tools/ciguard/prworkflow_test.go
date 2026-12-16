@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,12 +44,23 @@ func prTree(t *testing.T, edit func(name, content string) string) string {
 	}
 	var outputs, calls, results, skips strings.Builder
 	for _, call := range PRCalls {
-		write(filepath.Join(ciscan.WorkflowDir, call.File), fmt.Sprintf(calledWorkflow, call.Key))
+		called := fmt.Sprintf(calledWorkflow, call.Key)
+		if call.Key == earlyCall {
+			called = earlyAppWorkflow(called)
+		}
+		write(filepath.Join(ciscan.WorkflowDir, call.File), called)
 		fmt.Fprintf(&outputs, "      %[1]s: ${{ steps.filter.outputs.%[1]s || steps.force.outputs.all }}\n", call.Key)
 		fmt.Fprintf(&calls, "  %[1]s:\n    needs: changes\n    if: needs.changes.outputs.%[1]s == 'true'\n    uses: ./.github/workflows/%[2]s\n", call.Key, call.File)
+		if call.Key == earlyCall {
+			calls.WriteString("    permissions:\n      statuses: write\n")
+		}
 		fmt.Fprintf(&skips, "%s, ", call.Key)
 	}
 	for _, context := range PRRequired {
+		if slices.Contains(PREarly, context) {
+			fmt.Fprintf(&results, "            %[1]s=${{ needs.app.outputs.%[1]s || needs.app.result }}\n", context)
+			continue
+		}
 		fmt.Fprintf(&results, "            %s=${{ needs.app.result }}\n", context)
 	}
 	write(PRWorkflowFile, "name: pr\non:\n  pull_request:\njobs:\n  changes:\n    outputs:\n"+outputs.String()+calls.String()+
@@ -64,6 +76,57 @@ func prTree(t *testing.T, edit func(name, content string) string) string {
 }
 
 func keep(_, content string) string { return content }
+
+// earlyAppWorkflow adds the jobs that post PREarly themselves to the app's called workflow.
+func earlyAppWorkflow(called string) string {
+	var outputs, jobs strings.Builder
+	outputs.WriteString("  workflow_call:\n    outputs:\n")
+	for _, context := range PREarly {
+		fmt.Fprintf(&outputs, "      %[1]s:\n        value: ${{ jobs.%[1]s.outputs.result }}\n", context)
+		fmt.Fprintf(&jobs, "  %[1]s:\n    outputs:\n      result: ${{ steps.verdict.outputs.result }}\n"+
+			"    permissions:\n      statuses: write\n    steps:\n      - id: verdict\n        if: always()\n"+
+			"        uses: ./.github/actions/post-required-status\n        with:\n          context: %[1]s\n          status: ${{ job.status }}\n", context)
+	}
+
+	return strings.Replace(called, "  workflow_call:\n", outputs.String(), 1) + jobs.String()
+}
+
+// @scenario "A required check of the app posts as soon as its own job ends"
+func TestPRWorkflowReportsAnEarlyCheckLeftToTheWholeCall(t *testing.T) {
+	problems, err := PRWorkflow(prTree(t, func(name, content string) string {
+		if name == PRWorkflowFile {
+			return strings.Replace(content, "typecheck=${{ needs.app.outputs.typecheck || needs.app.result }}", "typecheck=${{ needs.app.result }}", 1)
+		}
+		if strings.HasSuffix(name, "langwatch-app-ci.yml") {
+			return strings.Replace(content, "          context: build\n", "          context: typecheck\n", 1)
+		}
+
+		return content
+	}))
+	require.NoError(t, err)
+	require.Len(t, problems, 2)
+	require.Contains(t, problems[0], "ci-complete does not post typecheck from its own job")
+	require.Contains(t, problems[1], "job build does not post build")
+}
+
+// @scenario "A required check of the app posts as soon as its own job ends"
+func TestPRWorkflowReportsAnEarlyCheckWithoutTheRightToPost(t *testing.T) {
+	problems, err := PRWorkflow(prTree(t, func(name, content string) string {
+		if name == PRWorkflowFile {
+			return strings.Replace(content, "    permissions:\n      statuses: write\n", "", 1)
+		}
+		if strings.HasSuffix(name, "langwatch-app-ci.yml") {
+			return strings.Replace(content, "value: ${{ jobs.build.outputs.result }}", "value: ${{ jobs.typecheck.outputs.result }}", 1)
+		}
+
+		return content
+	}))
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{
+		PRWorkflowFile + ": job app does not grant statuses: write",
+		".github/workflows/langwatch-app-ci.yml: workflow_call output build is not the build job's result",
+	}, problems)
+}
 
 func TestPRWorkflowAcceptsATreeThatKeepsEveryPromise(t *testing.T) {
 	problems, err := PRWorkflow(prTree(t, keep))
@@ -130,7 +193,7 @@ func TestPRWorkflowReportsAGroupNamedAfterTheCaller(t *testing.T) {
 func TestPRWorkflowReportsARequiredCheckLeftUnposted(t *testing.T) {
 	problems, err := PRWorkflow(prTree(t, func(name, content string) string {
 		if name == PRWorkflowFile {
-			content = strings.Replace(content, "            typecheck=${{ needs.app.result }}\n", "", 1)
+			content = strings.Replace(content, "            e2e-complete=${{ needs.app.result }}\n", "", 1)
 			return strings.Replace(content, "success | skipped)", "success)", 1)
 		}
 

@@ -7,7 +7,7 @@ import type {
 // writes and reads back through getWithApplied for cold-cache retry dedup.
 // @see specs/coding-agent/session-aggregate.feature
 import { createTenantId, type ProjectionStoreContext } from "@langwatch/eventing";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { CodingAgentSessionStateProjection } from "../../eventing/coding-agent-session-state.projection.ts";
 import {
@@ -74,6 +74,12 @@ class FakePersistence implements CodingAgentProjectionPersistence {
     appliedEventIds: readonly string[];
   }): Promise<void> {
     this.upsertCalls.push(input);
+  }
+
+  deletedSessions: { tenantId: string; sessionId: string }[] = [];
+
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.deletedSessions.push(input);
   }
 
   async storeSessionBatch(
@@ -352,6 +358,47 @@ describe("EventingCodingAgentSessionStoreService durable dedup", () => {
         await Promise.resolve();
 
         expect(seen[0]?.map((session) => session.sessionId)).toEqual(["session-1", "session-2"]);
+      });
+    });
+
+    describe("when a replay writes the session", () => {
+      let persistence: FakePersistence;
+      let seen: StoredSession[][];
+      let store: EventingCodingAgentSessionStoreService;
+      beforeEach(() => {
+        persistence = new FakePersistence();
+        seen = [];
+        store = storeWith(persistence, {
+          onSessionsStored: async (sessions) => void seen.push(sessions),
+        });
+      });
+
+      /** @scenario "A replay write sends no session-stored fact and stamps nothing" */
+      it("stores the row and calls no hook, while a live write still does", async () => {
+        await store.store(makeState(), context({ isReplay: true }));
+        await Promise.resolve();
+        expect(persistence.upsertCalls).toHaveLength(1);
+        expect(seen).toEqual([]);
+
+        await store.store(makeState(), context());
+        await Promise.resolve();
+        expect(seen.map((sessions) => sessions.map(({ sessionId }) => sessionId))).toEqual([
+          ["session-1"],
+        ]);
+      });
+
+      it("reports only the live entries of a batch", async () => {
+        await store.storeBatch([
+          { state: makeState(), context: context({ isReplay: true }) },
+          { state: makeState(), context: context({ aggregateId: "session-2" }) },
+        ]);
+        await store.storeBatch([{ state: makeState(), context: context({ isReplay: true }) }]);
+        await Promise.resolve();
+
+        expect(persistence.batchEntries).toHaveLength(3);
+        expect(seen.map((sessions) => sessions.map(({ sessionId }) => sessionId))).toEqual([
+          ["session-2"],
+        ]);
       });
     });
 

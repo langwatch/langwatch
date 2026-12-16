@@ -206,6 +206,91 @@ describe("evaluator deploy labels", () => {
     const latestByLabel = await app.getById({ id: "evaluator_1", projectId, label: "latest" });
     expect(latestByLabel.version).toBe(3);
   });
+
+  /** @scenario A saved code evaluator called at a label runs the code of that version */
+  it("names the version that runs: the pinned one, else the latest", async () => {
+    const { app } = setup({ canDeploy: true });
+    await evaluatorWithVersions(app, 3);
+    await app.assignLabel({
+      projectId,
+      evaluatorId: "evaluator_1",
+      label: "production",
+      version: 2,
+    });
+
+    const versionAt = async (idOrSlug: string) =>
+      (await app.resolveForExecution({ projectId, idOrSlug })).version;
+    expect(await versionAt("toxicity:production")).toBe(2);
+    expect(await versionAt("toxicity:1")).toBe(1);
+    expect(await versionAt("toxicity")).toBe(3);
+  });
+});
+
+describe("the evaluator a monitor runs", () => {
+  /** The evaluator row as a monitor read carries it: no version stamped on it. */
+  async function rowOf(app: ReturnType<typeof setup>["app"]): Promise<Evaluator> {
+    const { version: _version, ...row } = await app.getById({ id: "evaluator_1", projectId });
+    return row as Evaluator;
+  }
+
+  /** @scenario "A run with no label records the latest evaluator version" */
+  it("numbers the evaluator at its latest version when the monitor names no label", async () => {
+    const { app } = setup();
+    await evaluatorWithVersions(app, 2);
+
+    const evaluator = await app.atLabelOrLatest({ evaluator: await rowOf(app), label: null });
+    expect(evaluator.version).toBe(2);
+    expect(thresholdOf(evaluator)).toBe(2);
+  });
+
+  /** @scenario "A run at a deploy label records the version the label points at" */
+  it("numbers the evaluator at the version its label points at", async () => {
+    const { app } = setup({ canDeploy: true });
+    await evaluatorWithVersions(app, 3);
+    await app.assignLabel({
+      projectId,
+      evaluatorId: "evaluator_1",
+      label: "production",
+      version: 1,
+      caller: ada,
+    });
+
+    const evaluator = await app.atLabelOrLatest({
+      evaluator: await rowOf(app),
+      label: "production",
+    });
+    expect([evaluator.version, thresholdOf(evaluator)]).toEqual([1, 1]);
+  });
+
+  /** @scenario "A label that points nowhere runs and records the latest version" */
+  it("numbers the evaluator at its latest version when the label is missing", async () => {
+    const { app } = setup();
+    await evaluatorWithVersions(app, 2);
+
+    const evaluator = await app.atLabelOrLatest({ evaluator: await rowOf(app), label: "staging" });
+    expect([evaluator.version, thresholdOf(evaluator)]).toEqual([2, 2]);
+  });
+
+  /** @scenario "An evaluator with no versions records no version" */
+  it("reads an evaluator with no version rows with no version", async () => {
+    const legacy: Evaluator = {
+      id: "evaluator_legacy",
+      projectId,
+      name: "Legacy",
+      slug: "legacy",
+      type: "evaluator",
+      config: configAt(7),
+      workflowId: null,
+      copiedFromEvaluatorId: null,
+      archivedAt: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    const { app } = setup({ unversioned: [legacy] });
+
+    const evaluator = await app.atLabelOrLatest({ evaluator: legacy, label: null });
+    expect(evaluator.version).toBeNull();
+  });
 });
 
 describe("deleting a labelled evaluator", () => {

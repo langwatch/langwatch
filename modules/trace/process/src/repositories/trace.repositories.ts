@@ -4,8 +4,12 @@ import type { TraceBraidReadsRepository } from "../features/braid/repositories/t
 import type { TraceEditOverlayRepository } from "../features/edit-overlay/repositories/trace-edit-overlay.repository.ts";
 import type { TraceExportSlotRepository } from "../features/export/repositories/trace-export-slot.repository.ts";
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
+import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
+import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
+import type { TraceErasureStorageRepository } from "../features/removal/repositories/trace-erasure-storage.repository.ts";
+import type { TraceRemovalRepository } from "../features/removal/repositories/trace-removal.repository.ts";
 import type { TraceClusteringSampleRepository } from "../features/topic/repositories/trace-clustering-sample.repository.ts";
 import type { TraceTopicNamesReadRepository } from "../features/topic/repositories/trace-topic-names.repository.ts";
 import type { TraceClickHouse } from "./clickhouse/clickhouse.trace-member-client.repository.ts";
@@ -45,8 +49,16 @@ import type { TraceUsageCountRepository } from "./trace-usage-count.repository.t
  */
 export interface TraceRepositories {
   readonly editOverlay: TraceEditOverlayRepository;
+  /** Archive, restore and erasure markers (`trace_removals`) and removal's reads (ADR-217). */
+  readonly removals: TraceRemovalRepository;
+  /** Erases a trace's own rows and events on a GDPR request. */
+  readonly erasureStorage: TraceErasureStorageRepository;
+  /** The erasure requests' folded rows (`TraceErasureRequest`). */
+  readonly erasureRequests: TraceErasureRequestRepository;
   /** Governance's coding-assistant billing fact as trace folded it; read at OTLP ingest. */
   readonly ingestSourceBilling: TraceIngestSourceBillingRepository;
+  /** The ingestion doors' plan-limit refusals per project and day, for staff investigations. */
+  readonly planLimitRefusals: TracePlanLimitRefusalsRepository;
   readonly summaryProjection: TraceSummaryProjectionRepository;
   readonly analyticsProjection: TraceAnalyticsProjectionRepository;
   readonly analyticsRollup: TraceAnalyticsRollupRepository;
@@ -56,6 +68,8 @@ export interface TraceRepositories {
   readonly spanAnalytics: SpanAnalyticsRepository;
   /** The span_analytics replay step's ledger row: where the span widgets' history starts. */
   readonly spanAnalyticsFloor: SpanAnalyticsFloorRepository;
+  /** The managed prompt version replay's ledger row: where LastUsedPromptVersionId is known. */
+  readonly managedPromptVersionLedger: SpanAnalyticsFloorRepository;
   /** The two folds' warm state; without it a fold reads back a lossy row mid-trace. */
   readonly summaryFoldCache: TraceSummaryFoldCacheRepository;
   readonly analyticsFoldCache: TraceAnalyticsFoldCacheRepository;

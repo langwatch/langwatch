@@ -5,6 +5,7 @@
  * @see specs/lwql/api.feature
  */
 
+import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +15,7 @@ import {
   teamTenantPath,
 } from "../../../lwql-catalogue/rules/lwql-tenant-paths.rules.ts";
 import {
+  DEFAULT_POSTGRES_ENGINE_POOL_SIZE,
   DEFAULT_POSTGRES_READER_LIMITS,
   LangWatchQLPostgresMappingService,
   type PostgresReaderRole,
@@ -488,7 +490,7 @@ describe("given the named collection's values an engine table is built on", () =
 
       expect(statement).toMatch(
         new RegExp(
-          `SETTINGS postgresql_connection_pool_size = \\d+ COMMENT '[^']*${fingerprint}'$`,
+          `SETTINGS postgresql_connection_pool_size = \\d+, postgresql_connection_pool_auto_close_connection = 1 COMMENT '[^']*${fingerprint}'$`,
         ),
       );
       expect(statement).toContain(postgresMapping.credentialComment({ fingerprint }));
@@ -503,6 +505,58 @@ describe("given the named collection's values an engine table is built on", () =
     /** @scenario "No engine table is rebuilt until ClickHouse holds the app's collection values" */
     it("carries no comment while it is unstamped", () => {
       expect(engineTable()).not.toContain("COMMENT");
+    });
+  });
+});
+
+describe("given a PostgreSQL-engine table is mapped", () => {
+  const statement = () =>
+    postgresMapping.engineTableStatement({
+      names: {
+        database: "langwatch",
+        restrictedUser: "langwatch_lwql",
+        settingsProfile: "lwql_restricted",
+        keyMapTable: "api_key_tenants",
+        tenantSetting: "custom_api_key_hash",
+      },
+      table: "experiments_pg",
+      columns: [{ name: "TenantId", type: "String" }],
+      collection: "lwql_postgres_langwatch",
+      postgresRelation: "lwql_experiments",
+      schema: "langwatch_db",
+    });
+
+  describe("when a statement may name it twice at the concurrency cap", () => {
+    /** @scenario "A mapped table's pool covers every concurrent statement naming it twice" */
+    it("holds two connections per statement at the cap and closes each on release", () => {
+      const cap = DEFAULT_LWQL_RESOURCE_LIMITS.maxConcurrentQueriesForUser;
+
+      expect(DEFAULT_POSTGRES_ENGINE_POOL_SIZE).toBeGreaterThanOrEqual(cap * 2);
+      expect(statement()).toContain(
+        `SETTINGS postgresql_connection_pool_size = ${DEFAULT_POSTGRES_ENGINE_POOL_SIZE}, ` +
+          "postgresql_connection_pool_auto_close_connection = 1",
+      );
+    });
+  });
+
+  describe("when its stamp is compared with one built on the old pool of two", () => {
+    /** @scenario "A table built with the old pool reads as stale" */
+    it("differs, so the drift check rebuilds it", () => {
+      const connection = {
+        host: "postgres.internal",
+        port: 5432,
+        database: "langwatch",
+        user: "lwql_ro",
+        password: "reader-password-DO-NOT-LOG",
+      };
+      const stampWith = (connectionPoolSize?: number) =>
+        postgresMapping.credentialFingerprint({
+          connection,
+          schema: "langwatch_db",
+          ...(connectionPoolSize === undefined ? {} : { connectionPoolSize }),
+        });
+
+      expect(stampWith()).not.toBe(stampWith(2));
     });
   });
 });

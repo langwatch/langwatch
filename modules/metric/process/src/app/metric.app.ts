@@ -6,6 +6,8 @@ import {
   METRIC_DEFAULT_RETENTION_DAYS,
   metricConfig,
   type CanonicalMetricDataPoint,
+  type CumulativeMetricIncrease,
+  type CumulativeMetricIncreasesInput,
   type MetricApi as MetricApiContract,
   type MetricCollectionInput,
   type MetricRequestCollectionResult,
@@ -77,7 +79,10 @@ export class MetricModule implements MetricApiContract {
           dependencies.retention.getResolvedForProject({ projectId: tenantId }),
       },
     });
-    const service = MetricService.create({ preparation });
+    const service = MetricService.create({
+      preparation,
+      cumulativeIncreases: repositories.cumulativeIncreases,
+    });
     const collection = MetricRequestCollectionService.create({
       traces: dependencies.traces,
       metrics: service,
@@ -111,6 +116,12 @@ export class MetricModule implements MetricApiContract {
 
   collectOtlpMetrics(input: MetricCollectionInput): Promise<MetricRequestCollectionResult> {
     return this.#collection.handleOtlpMetricRequest(input);
+  }
+
+  findCumulativeIncreases(
+    input: CumulativeMetricIncreasesInput,
+  ): Promise<CumulativeMetricIncrease[]> {
+    return this.#service.findCumulativeIncreases(input);
   }
 
   async recordCanonicalMetricDataPoints(

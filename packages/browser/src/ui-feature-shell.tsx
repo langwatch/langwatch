@@ -27,9 +27,15 @@ import {
 } from "@langwatch/browser-host/query-persistence";
 import { startUiQuerySync } from "@langwatch/browser-host/query-sync";
 import { SessionVersionWatch, sessionVersionFetch } from "@langwatch/browser-host/session-version";
-import { BrowserUiStorage, setUiStorage } from "@langwatch/browser-host/storage";
+import {
+  BrowserUiStorage,
+  onUiStorageReaderChange,
+  readerUiStorage,
+  setUiStorage,
+} from "@langwatch/browser-host/storage";
 import { setUiFeedbackHost } from "@langwatch/browser-host/toaster";
 import { UiScopeHostProvider } from "@langwatch/browser-host/use-organization-team-project";
+import { type DrawerWidthStorage, setDrawerWidthStorage } from "@langwatch/design-system/drawer";
 import {
   focusManager,
   QueryClientContext,
@@ -62,6 +68,14 @@ import {
 
 /** The device store the shell publishes to every feature. */
 const SHELL_UI_STORAGE = new BrowserUiStorage();
+
+/** The reader's drawer widths; a sign-in or sign-out drops the widths the last reader dragged. */
+const DRAWER_WIDTH_STORAGE: DrawerWidthStorage = {
+  getItem: readerUiStorage.getItem,
+  setItem: readerUiStorage.setItem,
+  removeItem: readerUiStorage.removeItem,
+  subscribe: onUiStorageReaderChange,
+};
 
 /** A newer session version's refetch is spread over this window, so tabs do not stampede. */
 const SESSION_BUMP_JITTER_MS = 2_000;
@@ -387,6 +401,7 @@ export function createUiFeatureShell({
     // published to them here rather than read through the context.
     setUiFeedbackHost(resolved.feedback);
     setUiStorage(SHELL_UI_STORAGE);
+    setDrawerWidthStorage(DRAWER_WIDTH_STORAGE);
 
     // The one scope host every feature's shared hook reads, on every route; a
     // session with nothing resolved publishes none and the hook reads unresolved.

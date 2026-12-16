@@ -15,6 +15,8 @@ import type {
   TopicClusteringRequestInput,
   TopicClusteringStatus,
   TopicClusteringTriggerResult,
+  TopicHealth,
+  TopicHealthInput,
   TopicNamesInput,
   TopicProjectInput,
 } from "@langwatch/topic-contract";
@@ -45,6 +47,7 @@ import { ModelProviderTopicClusteringModelsService } from "../services/topic-clu
 import { EventingTopicClusteringScheduleService } from "../services/topic-clustering-schedule.service.ts";
 import { TopicClusteringTriggerService } from "../services/topic-clustering-trigger.service.ts";
 import { TopicCountsService } from "../services/topic-counts.service.ts";
+import { TopicHealthService } from "../services/topic-health.service.ts";
 import { TopicService } from "../services/topic.service.ts";
 import type { TopicBrowserApi } from "../transport/topic.trpc.ts";
 
@@ -69,6 +72,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
 
   readonly #topics: TopicService;
   readonly #counts: TopicCountsService;
+  readonly #health: TopicHealthService;
   readonly #commands: EventingTopicClusteringCommandsService;
   readonly #outcomes: EventingTopicClusteringOutcomeCommandsService;
   readonly #manualRun: TopicClusteringManualRunService;
@@ -79,6 +83,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
   private constructor(parts: {
     topics: TopicService;
     counts: TopicCountsService;
+    health: TopicHealthService;
     commands: EventingTopicClusteringCommandsService;
     outcomes: EventingTopicClusteringOutcomeCommandsService;
     manualRun: TopicClusteringManualRunService;
@@ -93,6 +98,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     });
     this.#topics = parts.topics;
     this.#counts = parts.counts;
+    this.#health = parts.health;
     this.#commands = parts.commands;
     this.#outcomes = parts.outcomes;
     this.#manualRun = parts.manualRun;
@@ -141,6 +147,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     return new TopicModule({
       topics,
       counts: TopicCountsService.create({ traces: dependencies.traces, topics }),
+      health: TopicHealthService.create({ topics, traces: dependencies.traces }),
       commands,
       outcomes,
       manualRun: TopicClusteringManualRunService.create({ runner }),
@@ -232,5 +239,9 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     input: TopicClusteringRunHistoryPageInput,
   ): Promise<TopicClusteringRunHistoryPage> {
     return this.#topics.getClusteringRunHistoryPage(input);
+  }
+
+  findHealth(input: TopicHealthInput): Promise<TopicHealth[]> {
+    return this.#health.findHealth(input);
   }
 }

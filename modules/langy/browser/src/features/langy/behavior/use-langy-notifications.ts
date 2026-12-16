@@ -44,7 +44,7 @@ export type LangyNotificationPreferenceState = {
    * happened.
    */
   enable: () => Promise<BrowserNotificationPermission>;
-  /** Records "no" and unsubscribes this browser, without asking the browser anything. */
+  /** Records "no" and unsubscribes a browser no other feature notifies, asking it nothing. */
   decline: () => Promise<void>;
 };
 
@@ -58,7 +58,8 @@ export function useLangyNotificationPreference(): LangyNotificationPreferenceSta
     { staleTime: 60_000, retry: false },
   );
   const save = api.user.setNotificationPreference.useMutation({
-    onSuccess: (data) => utils.user.getNotificationPreference.setData({ topic: TOPIC }, data),
+    onSuccess: ({ choice }) =>
+      utils.user.getNotificationPreference.setData({ topic: TOPIC }, { topic: TOPIC, choice }),
     onError: (error: unknown) =>
       showErrorToast({ error, fallbackTitle: "Could not save the notification choice" }),
   });
@@ -77,8 +78,8 @@ export function useLangyNotificationPreference(): LangyNotificationPreferenceSta
     return answer;
   }, [request, save, device]);
   const decline = useCallback(async () => {
-    await save.mutateAsync({ topic: TOPIC, choice: "declined" });
-    await device.unsubscribe();
+    const { isAnyTopicEnabled } = await save.mutateAsync({ topic: TOPIC, choice: "declined" });
+    await device.unsubscribe({ isAnyTopicEnabled });
   }, [save, device]);
 
   return {

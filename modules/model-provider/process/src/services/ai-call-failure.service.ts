@@ -12,6 +12,7 @@ const logger = createLogger("langwatch:modelProviders:aiCall");
 /** Refusals that carry their own remediation copy, so they pass through unwrapped. */
 const PASS_THROUGH_CODES: ReadonlySet<string> = new Set([
   "model_execution_unavailable",
+  "model_input_unsupported",
   "model_not_configured",
   "model_provider_disabled",
   "model_provider_unavailable",

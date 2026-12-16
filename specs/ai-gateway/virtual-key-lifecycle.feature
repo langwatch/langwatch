@@ -132,6 +132,13 @@ Feature: Virtual key disable, enable, and expiry
     Then the gateway token expires no later than the grace end
     And a gateway that cached the old secret stops serving it when the grace ends
 
+  @unit
+  Scenario: A previous secret whose grace ends during the lookup is refused
+    Given the key was rotated and its previous secret's grace ends while the key is looked up
+    When the gateway resolves the key with the previous secret
+    Then the resolve is refused as an unknown key
+    And no gateway token is minted for the previous secret
+
   @integration
   Scenario: The resolve route tells the previous secret from the current one
     Given the key was rotated and its previous secret is inside its grace window

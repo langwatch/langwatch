@@ -210,6 +210,58 @@ describe("resolveRunParameters", () => {
     });
   });
 
+  describe("given a scenario defaulting a parameter outside its own options", () => {
+    describe("when the run supplies no value for it", () => {
+      /** @scenario "A scenario's own default outside its own options still runs" */
+      it("resolves the default, as on main", async () => {
+        const resolved = await resolveRunParameters({
+          scenarios: [
+            scenario({
+              parameters: [{ name: "world", options: ["busy-project"], defaultValue: "empty" }],
+            }),
+          ],
+        });
+
+        expect(resolved.get("scen_1")?.parameters).toEqual({ world: "empty" });
+      });
+    });
+  });
+
+  describe("given a scenario defaulting a parameter outside the target's options", () => {
+    describe("when the run supplies no value for it", () => {
+      it("rejects the run naming the parameter and the default", async () => {
+        await expect(
+          resolveRunParameters({
+            scenarios: [scenario({ parameters: [{ name: "world", defaultValue: "empty" }] })],
+            targetDefinitions: [{ name: "world", options: ["busy-project"] }],
+          }),
+        ).rejects.toMatchObject({
+          code: "scenario_parameter_option_invalid",
+          meta: { name: "world", value: "empty" },
+        });
+      });
+    });
+  });
+
+  describe("given a target defaulting a parameter outside the scenario's options", () => {
+    describe("when the run supplies no value for it", () => {
+      /** @scenario "A default outside the options another source declares is refused" */
+      it("rejects the run naming the parameter and the default", async () => {
+        await expect(
+          resolveRunParameters({
+            scenarios: [
+              scenario({ parameters: [{ name: "world", options: ["no-recent-traces"] }] }),
+            ],
+            targetDefinitions: [{ name: "world", defaultValue: "busy-project" }],
+          }),
+        ).rejects.toMatchObject({
+          code: "scenario_parameter_option_invalid",
+          meta: { name: "world", value: "busy-project" },
+        });
+      });
+    });
+  });
+
   describe("given a target declaring a required parameter with no default", () => {
     const targetDefinitions: ScenarioParameterDefinition[] = [
       { name: "plan", required: true },
@@ -300,6 +352,24 @@ describe("resolveRunParameters", () => {
       });
 
       expect(resolved.get("scen_1")?.parameters).toEqual({ model: "gpt-5" });
+    });
+  });
+
+  describe("given the scenario and the target each listing other options for one name", () => {
+    describe("when the run supplies a value only the scenario lists", () => {
+      /** @scenario "A supplied value outside any option list declared for its name is refused" */
+      it("refuses it against the agent's options", async () => {
+        await expect(
+          resolveRunParameters({
+            scenarios: [scenario({ parameters: [{ name: "world", options: ["empty"] }] })],
+            targetDefinitions: [{ name: "world", options: ["busy"] }],
+            values: { world: "empty" },
+          }),
+        ).rejects.toMatchObject({
+          code: "scenario_parameter_option_invalid",
+          meta: { name: "world", value: "empty", options: ["busy"] },
+        });
+      });
     });
   });
 

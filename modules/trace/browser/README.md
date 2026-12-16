@@ -10,10 +10,11 @@ Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
 ## Screens
 
-| Page key                 | URL                              | Within | Label | Permission    | Flags |
-| ------------------------ | -------------------------------- | ------ | ----- | ------------- | ----- |
-| `pages/[project]/traces` | `/:project/traces` (route table) | –      | –     | `traces:view` | –     |
-| `pages/share/[id]`       | `/share/:id` (route table)       | –      | –     | –             | –     |
+| Page key                       | URL                              | Within   | Label         | Permission     | Flags |
+| ------------------------------ | -------------------------------- | -------- | ------------- | -------------- | ----- |
+| `pages/[project]/traces`       | `/:project/traces` (route table) | –        | –             | `traces:view`  | –     |
+| `pages/share/[id]`             | `/share/:id` (route table)       | –        | –             | –              | –     |
+| `pages/settings/data-deletion` | `/settings/data-deletion`        | settings | Data deletion | `project:view` | –     |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
 

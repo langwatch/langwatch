@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./testing": {
+      "types": "./dist/__tests__/testing.d.ts",
+      "default": "./src/__tests__/testing.ts"
     }
   },
   "scripts": {
@@ -24,6 +28,7 @@
     "@aws-sdk/client-lambda": "catalog:",
     "@google-cloud/dlp": "^6.7.0",
     "@langwatch/api": "workspace:*",
+    "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
     "@langwatch/aws-client": "workspace:*",
     "@langwatch/config": "workspace:*",
@@ -33,22 +38,26 @@
     "@langwatch/evaluator-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
+    "@langwatch/group-queue": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
+    "@langwatch/limiter": "workspace:*",
     "@langwatch/module": "workspace:*",
     "@langwatch/observability": "workspace:*",
+    "@langwatch/organization-contract": "workspace:*",
     "@langwatch/otlp": "workspace:*",
     "@langwatch/prisma-client": "workspace:*",
     "@langwatch/process": "workspace:*",
     "@langwatch/project-contract": "workspace:*",
     "@langwatch/redaction": "workspace:*",
+    "@langwatch/redis-client": "workspace:*",
     "@langwatch/secrets": "workspace:*",
-    "@langwatch/span-normalisation": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "safe-regex2": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/entitlement-process": "workspace:*",
     "@langwatch/process-stores": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",

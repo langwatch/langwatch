@@ -8,6 +8,9 @@ export type {
   FeatureEventing,
   FeatureEventingSetup,
   OwnAggregateEvents,
+  OwnAggregatesErase,
+  OwnAggregatesOfTraces,
+  OwnAggregatesRebuild,
   OwnAggregatesFind,
   OwnAggregatesQuery,
   OwnEventsAppend,
@@ -17,7 +20,11 @@ export type {
   ReadHintMap,
   ReadHintTarget,
 } from "./pipeline/feature-eventing.ts";
-export { PipelineEventStore, type OwnEventLog } from "./stores/pipelineEventStore.ts";
+export {
+  PipelineEventStore,
+  type OwnAggregateRefold,
+  type OwnEventLog,
+} from "./stores/pipelineEventStore.ts";
 export {
   type EventUpcast,
   type PipelineUpcasts,
@@ -224,6 +231,12 @@ export * from "./projections/replayMarkerCheck.ts";
 export * from "./replay/pMapLimited.ts";
 export * from "./replay/replayConstants.ts";
 export * from "./replay/replayEngine.ts";
+export {
+  EVENT_SOURCING_QUEUE_KEY_NAME,
+  eventSourcingClaimsIndex,
+  type ReplayClaimsIndex,
+  ReplayClaimsIndexNotReadyError,
+} from "./replay/replayClaimsIndex.ts";
 export * from "./replay/replayLog.ts";
 export * from "./replay/replayStatePath.ts";
 export * from "./replay/replayMarkers.ts";

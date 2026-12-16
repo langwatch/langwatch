@@ -1,3 +1,4 @@
+import type { InstantEvalDailyRunCount } from "@langwatch/instant-eval-contract";
 import { nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
@@ -18,6 +19,21 @@ import {
 import type { InstantEvalClickHouseResolver } from "./clickhouse.instant-eval-session.store.ts";
 
 const usageRowsSchema = z.array(z.object({ Total: z.string(), FirstMs: z.string() }));
+/** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
+const DAILY_READ_CHUNK = 1_000;
+const dailyRowsSchema = z.array(
+  z.object({
+    TenantId: z.string(),
+    DayMs: z.string(),
+    Status: z.string(),
+    ErrorCode: z.string(),
+    Runs: z.string(),
+    Judged: z.string(),
+    Largest: z.string(),
+    PriceUsd: z.string(),
+    LastMs: z.string(),
+  }),
+);
 
 export class ClickHouseInstantEvalRunRepository implements InstantEvalRunRepository {
   private constructor(
@@ -183,6 +199,57 @@ export class ClickHouseInstantEvalRunRepository implements InstantEvalRunReposit
     };
   }
 
+  /**
+   * One organisation's projects, one tenant-set statement per chunk of them, one chunk after
+   * another; FINAL for each run's latest counters, folded per project and day, failures by code.
+   */
+  async findDailyRunCounts({
+    projectIds,
+    since,
+    until,
+  }: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<InstantEvalDailyRunCount[]> {
+    const unique = [...new Set(projectIds)];
+    const counts: InstantEvalDailyRunCount[] = [];
+    for (let start = 0; start < unique.length; start += DAILY_READ_CHUNK) {
+      const tenantIds = unique.slice(start, start + DAILY_READ_CHUNK);
+      const client = await this.resolveClient(tenantIds[0]!);
+      const result = await client.query({
+        query: `
+          SELECT TenantId,
+                 toString(toUnixTimestamp(toStartOfDay(CreatedAt, 'UTC')) * 1000) AS DayMs,
+                 Status,
+                 ifNull(Error, '') AS ErrorCode,
+                 toString(count()) AS Runs,
+                 toString(sum(Progress)) AS Judged,
+                 toString(max(ifNull(Total, 0))) AS Largest,
+                 toString(sum(PriceUsd)) AS PriceUsd,
+                 toString(toUnixTimestamp64Milli(max(CreatedAt))) AS LastMs
+          FROM ${INSTANT_EVAL_RUNS_TABLE} FINAL
+          WHERE TenantId IN ({tenantIds:Array(String)})
+            AND CreatedAt >= fromUnixTimestamp64Milli({since:Int64})
+            AND CreatedAt < fromUnixTimestamp64Milli({until:Int64})
+          GROUP BY TenantId, DayMs, Status, ErrorCode`,
+        query_params: { tenantIds, since, until },
+        format: "JSONEachRow",
+        tenantIds,
+      });
+      const byProject = new Map<string, DailyRow[]>();
+      for (const row of dailyRowsSchema.parse(await result.json())) {
+        const rows = byProject.get(row.TenantId) ?? [];
+        rows.push(row);
+        byProject.set(row.TenantId, rows);
+      }
+      for (const [projectId, rows] of byProject) {
+        counts.push(...foldDailyRows({ projectId, rows }));
+      }
+    }
+    return counts;
+  }
+
   async write(row: InstantEvalRunRow): Promise<void> {
     const client = await this.resolveClient(row.projectId);
     await client.insert({
@@ -192,4 +259,38 @@ export class ClickHouseInstantEvalRunRepository implements InstantEvalRunReposit
       clickhouse_settings: { async_insert: 1, wait_for_async_insert: 1 },
     });
   }
+}
+
+type DailyRow = z.infer<typeof dailyRowsSchema>[number];
+
+/** One project's grouped rows folded to one count per day, failures keyed by their code. */
+function foldDailyRows({
+  projectId,
+  rows,
+}: {
+  projectId: string;
+  rows: DailyRow[];
+}): InstantEvalDailyRunCount[] {
+  const days = new Map<number, InstantEvalDailyRunCount>();
+  for (const row of rows) {
+    const day = Number(row.DayMs);
+    const runs = Number.parseInt(row.Runs, 10);
+    const failed = row.Status === "FAILED";
+    const known = days.get(day);
+    days.set(day, {
+      projectId,
+      day,
+      runs: (known?.runs ?? 0) + runs,
+      judgedRows: (known?.judgedRows ?? 0) + Number.parseInt(row.Judged, 10),
+      largestRun: Math.max(known?.largestRun ?? 0, Number.parseInt(row.Largest, 10)),
+      failedRuns: (known?.failedRuns ?? 0) + (failed ? runs : 0),
+      failedByCode: [
+        ...(known?.failedByCode ?? []),
+        ...(failed ? [{ code: row.ErrorCode, count: runs }] : []),
+      ],
+      priceUsd: (known?.priceUsd ?? 0) + Number(row.PriceUsd),
+      lastRunAt: Math.max(known?.lastRunAt ?? 0, Number(row.LastMs)),
+    });
+  }
+  return [...days.values()];
 }

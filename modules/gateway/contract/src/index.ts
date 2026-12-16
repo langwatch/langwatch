@@ -17,6 +17,7 @@ export * from "./gateway-guardrail.trpc.ts";
 export * from "./gateway-usage.trpc.ts";
 export * from "./virtual-key.trpc.ts";
 export * from "./virtual-key-config.ts";
+export * from "./virtual-key-provider-credential.ts";
 export * from "./virtual-key.schemas.ts";
 export * from "./gateway.rows.ts";
 export * from "./gateway.responses.ts";

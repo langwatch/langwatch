@@ -7,8 +7,11 @@ import {
 } from "@langwatch/eventing";
 import {
   ORGANIZATION_MEMBER_DISABLED_EVENT_TYPE,
+  ORGANIZATION_MEMBER_REMOVED_EVENT_TYPE,
   organizationMemberDisabledEventDataSchema,
+  organizationMemberRemovedEventDataSchema,
 } from "@langwatch/organization-contract";
+import { USER_ERASED_EVENT_TYPE, userErasedEventDataSchema } from "@langwatch/user-contract";
 
 import type { AuthModule } from "../app/auth.app.ts";
 import type { AuthRepositories } from "../repositories/auth.repositories.ts";
@@ -16,6 +19,7 @@ import {
   RecordAppPageOpenedCommand,
   RecordSessionStartedCommand,
   RecordSignedUpCommand,
+  RecordSignUpBlockedCommand,
   RecordSsoAutoAddedCommand,
 } from "./auth-lifecycle.commands.ts";
 import {
@@ -24,6 +28,7 @@ import {
   AUTH_USER_AGGREGATE_TYPE,
   sessionStartedEventSchema,
   signedUpEventSchema,
+  signUpBlockedEventSchema,
   ssoAutoAddedEventSchema,
 } from "./auth-lifecycle.events.ts";
 
@@ -37,11 +42,13 @@ function lifecycleCommands() {
       ssoAutoAddedEventSchema,
       signedUpEventSchema,
       appPageOpenedEventSchema,
+      signUpBlockedEventSchema,
     ])
     .withCommand("recordSessionStarted", RecordSessionStartedCommand)
     .withCommand("recordSsoAutoAdded", RecordSsoAutoAddedCommand)
     .withCommand("recordSignedUp", RecordSignedUpCommand)
-    .withCommand("recordAppPageOpened", RecordAppPageOpenedCommand);
+    .withCommand("recordAppPageOpened", RecordAppPageOpenedCommand)
+    .withCommand("recordSignUpBlocked", RecordSignUpBlockedCommand);
 }
 
 export type AuthLifecycleDefinition = ReturnType<ReturnType<typeof lifecycleCommands>["build"]>;
@@ -50,11 +57,15 @@ const memberDisabledKeyOf = organizationMemberDisabledEventDataSchema.pick({
   userId: true,
   occurredAt: true,
 });
+const memberRemovedKeyOf = organizationMemberRemovedEventDataSchema.pick({
+  userId: true,
+  occurredAt: true,
+});
 
 /**
  * auth_lifecycle records; peers (nurturing) react to its events from their own side (§9). A seat
- * organization took away ends the person's sessions here (R7, D-A1U-6); user's former lane drains
- * through the alias. Spec: modules/auth/specs/browser-session.feature
+ * organization took away or removed, and an account user erased, end the person's sessions and
+ * cached copies here (R7, D-A1U-6, ADR-210); user's former lane drains through the alias.
  */
 export function buildAuthLifecyclePipeline(deps: {
   sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
@@ -74,6 +85,26 @@ export function buildAuthLifecyclePipeline(deps: {
             ttlMs: 60_000,
           },
         },
+        handle: ({ userId }) => deps.sessions.revokeAllBrowserSessions({ userId }),
+      })
+      .withPeerSubscriber("revokeRemovedMemberSessions", {
+        eventType: ORGANIZATION_MEMBER_REMOVED_EVENT_TYPE,
+        data: organizationMemberRemovedEventDataSchema,
+        options: {
+          deduplication: {
+            makeId: (event) => {
+              const { userId, occurredAt } = memberRemovedKeyOf.parse(event.data);
+              return `user-member-removed:${event.tenantId}:${String(event.aggregateId)}:${userId}:${occurredAt}`;
+            },
+            ttlMs: 60_000,
+          },
+        },
+        handle: ({ userId }) => deps.sessions.revokeAllBrowserSessions({ userId }),
+      })
+      // The rows went with the account; the revoke still walks the cache's own session index.
+      .withPeerSubscriber("clearErasedPersonSessions", {
+        eventType: USER_ERASED_EVENT_TYPE,
+        data: userErasedEventDataSchema,
         handle: ({ userId }) => deps.sessions.revokeAllBrowserSessions({ userId }),
       })
       .withLaneAliases([

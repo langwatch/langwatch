@@ -9,6 +9,14 @@ import { computeBestMatchMappings, isScenarioMappingValid } from "@langwatch/sce
 import { useEffect, useState } from "react";
 
 import type { AgentBrowser } from "../model/agent-client.ts";
+import {
+  editedRunParameterRows,
+  NO_RUN_PARAMETERS,
+  runParameterRowsFrom,
+  runParametersToSave,
+  type RunParameterRow,
+  type RunParameterRows,
+} from "../model/run-parameter-rows.ts";
 
 const DEFAULT_INPUTS: Field[] = [{ identifier: "input", type: "str" }];
 const DEFAULT_OUTPUTS: Field[] = [{ identifier: "output", type: "str" }];
@@ -34,6 +42,7 @@ type CodeDraft = {
   outputs: Field[];
   scenarioMappings: Record<string, AgentInputBinding>;
   scenarioOutputField: string | undefined;
+  runParameters: RunParameterRows;
 };
 
 function createDraft(agent?: AgentBrowser | null): CodeDraft {
@@ -45,6 +54,7 @@ function createDraft(agent?: AgentBrowser | null): CodeDraft {
       outputs: DEFAULT_OUTPUTS,
       scenarioMappings: computeBestMatchMappings({ inputs: DEFAULT_INPUTS }),
       scenarioOutputField: void 0,
+      runParameters: NO_RUN_PARAMETERS,
     };
   }
 
@@ -62,6 +72,7 @@ function createDraft(agent?: AgentBrowser | null): CodeDraft {
     outputs: agent.config.outputs ?? DEFAULT_OUTPUTS,
     scenarioMappings,
     scenarioOutputField: agent.config.scenarioOutputField,
+    runParameters: runParameterRowsFrom({ stored: agent.config.runParameters }),
   };
 }
 
@@ -111,23 +122,30 @@ function useCodeDraft(props: AgentCodeEditorOptions) {
     change({ scenarioMappings });
   };
 
-  return { draft, dirty, change, changeInputs, changeOutputs, changeMapping };
+  const changeRunParameters = (rows: RunParameterRow[]) => {
+    change({ runParameters: editedRunParameterRows({ rows }) });
+  };
+
+  return { draft, dirty, change, changeInputs, changeOutputs, changeMapping, changeRunParameters };
 }
 
 export function useAgentCodeEditor(props: AgentCodeEditorOptions) {
   const form = useCodeDraft(props);
   const { draft } = form;
+  const runParameters = runParametersToSave({ state: draft.runParameters });
   const valid =
-    draft.name.trim().length > 0 && isScenarioMappingValid({ mappings: draft.scenarioMappings });
+    draft.name.trim().length > 0 &&
+    isScenarioMappingValid({ mappings: draft.scenarioMappings }) &&
+    runParameters.ok;
 
   const save = async () => {
-    if (!props.projectId || !valid || props.errorMessage) return;
+    if (!props.projectId || !valid || !runParameters.ok || props.errorMessage) return;
     const input = {
       projectId: props.projectId,
       name: draft.name.trim(),
       config: codeConfigKeepingStored({
         stored: props.agent?.type === "code" ? props.agent.config : void 0,
-        edited: buildCodeConfig(draft),
+        edited: { ...buildCodeConfig(draft), ...runParameters.patch },
       }),
     };
 
@@ -151,6 +169,7 @@ export function useAgentCodeEditor(props: AgentCodeEditorOptions) {
   return {
     ...form,
     valid,
+    runParameterErrors: runParameters.ok ? void 0 : runParameters.errors,
     save,
     close,
     scenarioInputs: draft.inputs.length > 0 ? draft.inputs : DEFAULT_INPUTS,

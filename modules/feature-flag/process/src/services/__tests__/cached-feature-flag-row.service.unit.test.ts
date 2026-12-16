@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { type FeatureFlagCache, type FeatureFlagCacheSlot } from "../../app/feature-flag.app.ts";
 import { MemoryFeatureFlagRepository } from "../../repositories/memory/memory.feature-flag.repository.ts";
-import { CachedFeatureFlagRowService } from "../cached-feature-flag-row.service.ts";
+import { CachedFeatureFlagRowService, UNREADABLE_ROW } from "../cached-feature-flag-row.service.ts";
 
 class RecordingCache implements FeatureFlagCache {
   readonly values = new Map<string, FeatureFlagCacheSlot>();
@@ -71,11 +71,11 @@ describe("CachedFeatureFlagRowService", () => {
     expect(find).not.toHaveBeenCalled();
   });
 
-  it("falls back to an absent row when the repository read fails", async () => {
+  it("answers unreadable, not an absent row, when the repository read fails", async () => {
     const harness = createHarness();
     vi.spyOn(harness.repository, "findByKey").mockRejectedValueOnce(new Error("offline"));
 
-    await expect(harness.store.findRow("flag")).resolves.toBeNull();
+    await expect(harness.store.findRow("flag")).resolves.toBe(UNREADABLE_ROW);
   });
 
   it("rests the repository for the local window after a failed read, for every key", async () => {
@@ -85,8 +85,8 @@ describe("CachedFeatureFlagRowService", () => {
       .spyOn(harness.repository, "findByKey")
       .mockRejectedValueOnce(new Error("The table `public.FeatureFlag` does not exist"));
 
-    await expect(harness.store.findRow("flag")).resolves.toBeNull();
-    await expect(harness.store.findRow("other")).resolves.toBeNull();
+    await expect(harness.store.findRow("flag")).resolves.toBe(UNREADABLE_ROW);
+    await expect(harness.store.findRow("other")).resolves.toBe(UNREADABLE_ROW);
     expect(find).toHaveBeenCalledOnce();
 
     harness.advanceBy(5_000);

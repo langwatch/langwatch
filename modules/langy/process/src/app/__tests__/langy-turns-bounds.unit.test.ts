@@ -8,7 +8,7 @@ import { EventEmitter } from "node:events";
  */
 import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
+import { AuthzGrantNotConfirmedError, type AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -27,6 +27,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import { resolveRequestBound } from "@langwatch/plans";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -34,6 +35,7 @@ import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -121,6 +123,7 @@ async function harness() {
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({
         getOrganizationId: async (projectId) =>
           projectId === "project-enterprise" ? "org-enterprise" : "org-free",
@@ -142,6 +145,7 @@ async function harness() {
       onboarding: createApiFixture<OnboardingApi>(),
       notifications: createApiFixture<NotificationService>(),
       retention: createApiFixture<DataRetentionApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
     },
     config: {
       agentUrl: undefined,
@@ -187,13 +191,17 @@ async function harness() {
       return { conversationId: "conversation_run", turnId: "turn_run" };
     });
 
-  const startUnattendedTurn = (projectId: string) =>
+  const startUnattendedTurn = (
+    projectId: string,
+    { isExemptFromRateLimit }: { isExemptFromRateLimit?: boolean } = {},
+  ) =>
     app.startUnattendedTurn({
       projectId,
       userId: "user_1",
       idempotencyKey: `run-${projectId}-${unattendedDispatched.mock.calls.length}`,
       text: "Read the board.",
       title: "Daily insights - Costs - 2026-10-09",
+      ...(isExemptFromRateLimit === undefined ? {} : { isExemptFromRateLimit }),
     });
 
   return { startTurn, dispatched, startUnattendedTurn, unattendedDispatched, unattendedPrepared };
@@ -280,6 +288,48 @@ describe("LangyModule.startUnattendedTurn", () => {
         turnId: "turn_1",
       });
       expect(dispatched).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("given a turn below the module refused while its held key's grant lands", () => {
+    /** @scenario "A held key's refusal reaches the caller with the pace it asked for" */
+    it("passes the refusal through to the caller with the pace it carries", async () => {
+      const { startUnattendedTurn, unattendedDispatched } = await harness();
+      unattendedDispatched.mockImplementationOnce(async (input) => {
+        await input.unattended.countTurn();
+        throw new AuthzGrantNotConfirmedError({ retryable: true, retryAfterMs: 40_000 });
+      });
+
+      await expect(startUnattendedTurn("project-free")).rejects.toMatchObject({
+        code: "authz_grant_not_confirmed",
+        retryable: true,
+        retryAfterMs: 40_000,
+        meta: { retryAfterMs: 40_000 },
+      });
+    });
+  });
+
+  describe("given a project whose unattended turns reached their window", () => {
+    describe("when its caller marks a turn as not counted", () => {
+      /** @scenario "A caller can start an unattended turn outside the window" */
+      it("starts it, and the window counts nothing for it", async () => {
+        const { startUnattendedTurn } = await harness();
+        const exempt = () => startUnattendedTurn("project-free", { isExemptFromRateLimit: true });
+        // Uncounted turns first: the whole window is still there for counted ones after them.
+        for (let index = 0; index <= FREE_UNATTENDED_TURNS_PER_MINUTE; index++) {
+          await expect(exempt()).resolves.toMatchObject({ turnId: "turn_run" });
+        }
+        for (let index = 0; index < FREE_UNATTENDED_TURNS_PER_MINUTE; index++) {
+          await expect(startUnattendedTurn("project-free")).resolves.toMatchObject({
+            turnId: "turn_run",
+          });
+        }
+
+        await expect(startUnattendedTurn("project-free")).rejects.toMatchObject({
+          code: "langy_turns_rate_limited",
+        });
+        await expect(exempt()).resolves.toMatchObject({ turnId: "turn_run" });
+      });
     });
   });
 

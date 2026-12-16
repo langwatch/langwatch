@@ -22,6 +22,7 @@ import type {
   ReportRunSettlement,
 } from "../../eventing/report-schedule.intent.ts";
 import { AutomationIntentRetentionRepository } from "../../repositories/automation-intent-retention.repository.ts";
+import { TriggerSentRetentionRepository } from "../../repositories/trigger-sent-retention.repository.ts";
 
 class InertSettlementExecutor extends AutomationSettlementExecutor {
   async notifyDigest(): Promise<void> {}
@@ -58,6 +59,12 @@ export class InertIntentRetention extends AutomationIntentRetentionRepository {
   }
 }
 
+export class InertTriggerSentRetention extends TriggerSentRetentionRepository {
+  async deleteExpiredBatch(): Promise<number> {
+    return 0;
+  }
+}
+
 /** Pull one process-manager definition out of the real automations pipeline
  *  with inert stub deps — the PM topology lives inline in the Eventing adapter
  *  (ADR-052), so tests exercise the exact registered definition instead of
@@ -66,14 +73,21 @@ export function automationProcessDefinition({
   name,
   scheduledIntents = new InertScheduledIntents(),
   retention = new InertIntentRetention(),
+  triggerSentRetention = new InertTriggerSentRetention(),
   reports = { dispatch: async () => {} },
   reportRuns = { settleRun: async () => {} },
   auditLog = createApiFixture<AuditLogApi>(),
 }: {
-  name: "triggerSettlement" | "graphAlertSweep" | "reportSchedule" | "automationAudit";
+  name:
+    | "triggerSettlement"
+    | "graphAlertSweep"
+    | "reportSchedule"
+    | "automationAudit"
+    | "triggerSentRetention";
   auditLog?: AuditLogApi;
   scheduledIntents?: AutomationScheduledIntent;
   retention?: AutomationIntentRetentionRepository;
+  triggerSentRetention?: TriggerSentRetentionRepository;
   reports?: ReportDispatcher;
   reportRuns?: ReportRunSettlement;
 }): ProcessManagerDefinition {
@@ -82,6 +96,7 @@ export function automationProcessDefinition({
     settlement: new InertSettlementExecutor(),
     scheduledIntents,
     retention,
+    triggerSentRetention,
     reports,
     reportRuns,
     peerReactions: inertPeerReactions,
@@ -101,6 +116,7 @@ export function automationPeerSubscribers(
     settlement: new InertSettlementExecutor(),
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
+    triggerSentRetention: new InertTriggerSentRetention(),
     reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},
@@ -124,6 +140,7 @@ export function automationCommandOptions(name: string): CommandHandlerOptions<ne
     settlement: new InertSettlementExecutor(),
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
+    triggerSentRetention: new InertTriggerSentRetention(),
     reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},

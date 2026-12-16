@@ -33,6 +33,7 @@ import {
   type SpanIngestionResult,
   type SpanIngestionStatus,
   type TraceIngressCommand,
+  type TraceIngressErasures,
   type TraceIngressPayload,
   TraceSpanCollectionService,
 } from "./trace-span-collection.service.ts";
@@ -140,6 +141,7 @@ export class TraceIngestionService {
     codingAgentSpanFilterEnabled: boolean;
     dedup: TraceSpanDedupRepository;
     commands: TraceIngressCommand;
+    erasures: TraceIngressErasures;
     payloads?: TraceIngressPayload;
   }): TraceIngestionService {
     return new TraceIngestionService(
@@ -148,6 +150,7 @@ export class TraceIngestionService {
       TraceSpanCollectionService.create({
         dedup: options.dedup,
         commands: options.commands,
+        erasures: options.erasures,
         ...(options.payloads ? { payloads: options.payloads } : {}),
       }),
     );

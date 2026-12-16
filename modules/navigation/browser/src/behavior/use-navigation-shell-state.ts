@@ -3,7 +3,6 @@
  * `platform/app/src/features/navigation/shell/useNavigationV2ShellState.ts`.
  */
 
-import { useBreakpointValue } from "@langwatch/design-system/primitives";
 import { FrontendFlags, type FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import type { NavigationProject, NavigationUser } from "@langwatch/navigation-contract";
 import { useSyncExternalStore } from "react";
@@ -15,7 +14,8 @@ import {
   subscribeToDashboardsSidebarHint,
 } from "../model/dashboards-sidebar-hint.ts";
 import { showsDevelopmentIndicator, useNavigationHost } from "../model/navigation-host.ts";
-import type { ProductId } from "../model/products.ts";
+import type { OpenBoard } from "../model/open-board.ts";
+import { type ProductId, productFromPathname } from "../model/products.ts";
 import {
   projectNavItemAt,
   toProjectRoutePattern,
@@ -27,14 +27,19 @@ import {
   type SeatRefusal,
   type ShellRoute,
 } from "../model/resolve-shell-route.ts";
-import {
-  SHELL_SIDEBAR_WIDTH_COMPACT,
-  SHELL_SIDEBAR_WIDTH_EXPANDED,
-} from "../model/shell-layout.ts";
 import { useIsMobileViewport } from "./use-is-mobile-viewport.ts";
+import { useAreaBoardFallback, useOpenBoard } from "./use-open-board.ts";
+import { useOrganizationDashboardsArea } from "./use-organization-dashboards-area.ts";
+import { useOrganizationLibrary } from "./use-product-home.ts";
+import {
+  useProjectAddressDestination,
+  useRefusedProjectSlug,
+} from "./use-project-address-redirect.ts";
 import { useReachableProducts } from "./use-reachable-products.ts";
+import type { SidebarLayout } from "./use-sidebar-layout.ts";
 
-export interface NavigationShellReadyState {
+/** What the address and the workspace settle; the shell keeps the last one while they reload. */
+export interface NavigationShellSettledState {
   status: "ready";
   user: NavigationUser;
   project: NavigationProject | undefined;
@@ -45,25 +50,25 @@ export interface NavigationShellReadyState {
   isSettingsRoute: boolean;
   /** The page's product is one the viewer's seat does not reach; null when it opens. */
   seatRefusal: SeatRefusal | null;
+  /** The board the address opens, with the organization's library on; null otherwise. */
+  openBoard: OpenBoard | null;
   /** A development build, unless it asked to hide the badge. */
   showDevelopmentIndicator: boolean;
-  isCompactSidebar: boolean;
   /** Phone-width viewport: the mobile bar + menu replace the sidebar chrome. */
   isMobile: boolean;
-  /**
-   * Width of the sidebar column, and with it the left edge of the content
-   * column. The top bar and the content cap both read it here, so they cannot
-   * drift apart.
-   */
-  menuWidth: string;
 }
+
+/** Everything the chrome draws from: the settled state, in the sidebar's layout of now. */
+export type NavigationShellReadyState = NavigationShellSettledState & SidebarLayout;
 
 export type NavigationShellState =
   | { status: "not-found" }
+  /** The address names a project this reader cannot open: refused, never swapped for theirs. */
+  | { status: "project-refused"; projectSlug: string; organizationName: string }
   | { status: "loading" }
   /** The root resolver for a reader with no organization: no chrome to draw, only the redirect. */
   | { status: "chromeless" }
-  | NavigationShellReadyState;
+  | NavigationShellSettledState;
 
 export function useNavigationShellState({
   isPersonalScope,
@@ -72,7 +77,6 @@ export function useNavigationShellState({
   isPersonalScope: boolean;
   isOrgScope: boolean;
 }): NavigationShellState {
-  const isSmallScreen = useBreakpointValue({ base: true, lg: false }, { fallback: "lg" });
   const isMobile = useIsMobileViewport();
   const host = useNavigationHost();
   const { reachableProducts } = useReachableProducts();
@@ -83,22 +87,39 @@ export function useNavigationShellState({
     () => null,
   );
   const sidebarHint = honourDashboardsSidebarHint({ hint: storedHint, reachableProducts });
+  const organizationLibrary = useOrganizationDashboardsArea();
+  const hasOrganizationLibrary = useOrganizationLibrary();
+  const openBoard = useOpenBoard({ enabled: hasOrganizationLibrary === true });
+  const areaFallback = useAreaBoardFallback();
+  const projectAddressDestination = useProjectAddressDestination();
+  const refusedSlug = useRefusedProjectSlug();
 
   const user = host.currentUser();
   const project = host.project();
   const team = host.team();
   const pathname = host.pathname();
+  const organization = host.organization();
+
+  if (refusedSlug !== void 0 && user && organization) {
+    return {
+      status: "project-refused",
+      projectSlug: refusedSlug,
+      organizationName: organization.name,
+    };
+  }
 
   const hasUnresolvedProjectParam = host.projectParam() !== void 0 && !host.isLoading() && !project;
   if (hasUnresolvedProjectParam) {
     return { status: "not-found" };
   }
-  const isFlagOff = (flag: FrontendFeatureFlag) => {
-    const reading = host.featureFlag(FrontendFlags[flag]);
-    return !reading.isLoading && !reading.enabled;
-  };
-  if (isSwitchedOffProductAt({ pathname, isFlagOff })) {
-    return { status: "not-found" };
+  const areaState = organizationAreaState({
+    host,
+    pathname,
+    organizationLibrary,
+    projectAddressDestination,
+  });
+  if (areaState !== null) {
+    return areaState;
   }
 
   const route = resolveShellRoute({
@@ -108,17 +129,23 @@ export function useNavigationShellState({
     isOnOwnPersonalProject: !!team?.isPersonal && team.ownerUserId === user?.id,
     organizationRole: host.organizationRole(),
     sidebarHint,
+    hasOrganizationLibrary: hasOrganizationLibrary === true,
   });
+  // Which chrome a Dashboards address draws waits on the library's flags.
+  const isDashboardsChromePending =
+    productFromPathname(pathname) === "dashboards" && hasOrganizationLibrary === void 0;
 
   if (user && route.isResolverRoute && isOrgless(host)) {
     return { status: "chromeless" };
   }
 
-  if (!user || isShellDataPending({ host, route })) {
+  // An area address the member may not open is on its way to the board's own address.
+  const isLeavingArea = areaFallback.isPending || areaFallback.destination !== null;
+  const isChromePending =
+    organizationLibrary === "loading" || isDashboardsChromePending || isLeavingArea;
+  if (!user || isChromePending || isShellDataPending({ host, route })) {
     return { status: "loading" };
   }
-
-  const isCompactSidebar = isSmallScreen === true;
 
   return {
     status: "ready",
@@ -128,11 +155,38 @@ export function useNavigationShellState({
     activeProductId: route.activeProductId,
     isSettingsRoute: route.isSettingsRoute,
     seatRefusal: route.seatRefusal,
+    openBoard,
     showDevelopmentIndicator: showsDevelopmentIndicator(host.deployment()),
-    isCompactSidebar,
     isMobile,
-    menuWidth: isCompactSidebar ? SHELL_SIDEBAR_WIDTH_COMPACT : SHELL_SIDEBAR_WIDTH_EXPANDED,
   };
+}
+
+/** What the organization's Dashboards area settles before any chrome; null lets the shell draw. */
+function organizationAreaState({
+  host,
+  pathname,
+  organizationLibrary,
+  projectAddressDestination,
+}: {
+  host: ReturnType<typeof useNavigationHost>;
+  pathname: string;
+  organizationLibrary: ReturnType<typeof useOrganizationDashboardsArea>;
+  projectAddressDestination: string | null;
+}): NavigationShellState | null {
+  const isFlagOff = (flag: FrontendFeatureFlag) => {
+    const reading = host.featureFlag(FrontendFlags[flag]);
+    return !reading.isLoading && !reading.enabled;
+  };
+  // The organization's library is about no project, so its flags are the organization's.
+  const isClosed =
+    organizationLibrary === "elsewhere"
+      ? isSwitchedOffProductAt({ pathname, isFlagOff })
+      : organizationLibrary === "closed";
+  if (isClosed) return { status: "not-found" };
+  // With the library's flag off the address reads as before: a project it forwards to, if any.
+  if (organizationLibrary !== "legacy") return null;
+  const isForwarding = projectAddressDestination !== null || host.isLoading();
+  return isForwarding ? { status: "loading" } : { status: "not-found" };
 }
 
 function isOrgless(host: ReturnType<typeof useNavigationHost>): boolean {

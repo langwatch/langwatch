@@ -268,6 +268,20 @@ describe("governance config persistence", () => {
       expect(cfg.cli_api_key).toBe("sk-lw-lookup01_secret01");
       expect(cfg.cli_api_key_scope).toBeUndefined();
     });
+
+    it("drops an organization's project index holding entries lookups cannot read", () => {
+      write({
+        organizations: [
+          { id: "org_acme", projects: [null, { id: "proj_a", slug: "a", name: "A" }] },
+          { id: "org_globex", projects: [{ id: "proj_g", slug: "g", name: "G" }] },
+        ],
+      });
+
+      const cfg = loadConfig();
+
+      expect(cfg.organizations?.[0]?.projects).toBeUndefined();
+      expect(cfg.organizations?.[1]?.projects).toEqual([{ id: "proj_g", slug: "g", name: "G" }]);
+    });
   });
 
   it("env var override changes the path", () => {

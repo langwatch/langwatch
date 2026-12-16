@@ -104,11 +104,14 @@ export class PrismaTopicClusteringRepository extends TopicClusteringRepository {
     });
   }
 
-  async findTopicModelCursor(projectId: string): Promise<{ id: string } | null> {
-    return this.prisma.topicModelProjection.findUnique({
+  async findTopicModelCursor(
+    projectId: string,
+  ): Promise<{ id: string; occurredAtMs: number } | null> {
+    const cursor = await this.prisma.topicModelProjection.findUnique({
       where: { projectId },
-      select: { id: true },
+      select: { id: true, OccurredAt: true },
     });
+    return cursor ? { id: cursor.id, occurredAtMs: cursor.OccurredAt } : null;
   }
 
   async findSeedTopicRows(projectId: string): Promise<TopicClusteringSeedTopicRow[]> {

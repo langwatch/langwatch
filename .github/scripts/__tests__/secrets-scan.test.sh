@@ -84,8 +84,22 @@ build_checkout() {
 
   git -C "$origin" checkout -q main
   git -C "$origin" checkout -q -b pr
-  echo "a harmless line" >>"$origin/README.md"
+  # The binary-only case must not touch any text file, or it proves nothing.
   case "$secret_at" in
+    pr-binary-only | pr-binary-and-text | pr-text-then-binary | pr-rename-only) ;;
+    *) echo "a harmless line" >>"$origin/README.md" ;;
+  esac
+  case "$secret_at" in
+    pr-rename-only)
+      git -C "$origin" mv README.md README-renamed.md
+      ;;
+    pr-text-then-binary)
+      echo "notes" >"$origin/pr-notes.md"
+      ;;
+    pr-binary-only | pr-binary-and-text)
+      printf '\211PNG\r\n\032\n\0\0\0\rIHDR' >"$origin/pr-logo.png"
+      [ "$secret_at" = "pr-binary-and-text" ] && echo "notes" >"$origin/pr-notes.md"
+      ;;
     pr | pr-then-deleted)
       printf '%s\n' "$PLANTED_SECRET" >"$origin/pr-leak.env"
       ;;
@@ -97,6 +111,11 @@ build_checkout() {
   if [ "$secret_at" = "pr-then-deleted" ]; then
     rm -f "$origin/pr-leak.env"
     commit_at "$origin" "2026-08-06T01:00:00Z" "remove the file again"
+  fi
+  if [ "$secret_at" = "pr-text-then-binary" ]; then
+    rm -f "$origin/pr-notes.md"
+    printf '\211PNG\r\n\032\n\0\0\0\rIHDR' >"$origin/pr-logo.png"
+    commit_at "$origin" "2026-08-06T01:00:00Z" "replace the text file with a binary"
   fi
   local head_sha
   head_sha="$(git -C "$origin" rev-parse HEAD)"
@@ -296,6 +315,52 @@ test_scan_that_examines_no_content_fails_loudly() {
   fi
 }
 
+# Runs the empty-scan stub for both scanners; every scanner must agree.
+assert_empty_scan_outcome() {
+  local work="$1" expect="$2" description="$3" scanner
+  for scanner in trufflehog gitleaks; do
+    if run_scan_with_empty_stub "$scanner" "$work"; then
+      [ "$expect" = "pass" ] && record yes "$scanner: $description" || record no "$scanner: $description"
+    elif [ "$expect" = "fail" ] && printf '%s' "$LAST_OUTPUT" | grep -qF "reached no commits"; then
+      record yes "$scanner: $description"
+    else
+      record no "$scanner: $description (wrong failure or unexpected fail)"
+    fi
+  done
+}
+
+# @scenario "A pull request that only adds a binary file passes the empty-scan guard"
+test_binary_only_pull_request_passes_the_empty_scan_guard() {
+  local work
+  work="$(build_checkout binary-only pr-binary-only)"
+  assert_empty_scan_outcome "$work" pass \
+    "an empty scan over a binary-only pull request passes"
+}
+
+# @scenario "A pull request that only renames a text file passes the empty-scan guard"
+test_rename_only_pull_request_passes_the_empty_scan_guard() {
+  local work
+  work="$(build_checkout rename-only pr-rename-only)"
+  assert_empty_scan_outcome "$work" pass \
+    "an empty scan over a rename-only pull request passes"
+}
+
+# @scenario "A pull request that adds a binary and a text file still fails an empty scan"
+test_binary_and_text_pull_request_fails_an_empty_scan() {
+  local work
+  work="$(build_checkout binary-and-text pr-binary-and-text)"
+  assert_empty_scan_outcome "$work" fail \
+    "an empty scan over a binary-plus-text pull request is a failure"
+}
+
+# @scenario "A pull request that adds a text file then replaces it with a binary still fails an empty scan"
+test_text_then_binary_pull_request_fails_an_empty_scan() {
+  local work
+  work="$(build_checkout text-then-binary pr-text-then-binary)"
+  assert_empty_scan_outcome "$work" fail \
+    "an empty scan over a text-then-binary pull request is a failure"
+}
+
 # @scenario "The pattern scanner ignores a secret on an unrelated branch"
 test_pattern_scanner_ignores_a_secret_on_an_unrelated_branch() {
   local work
@@ -322,6 +387,10 @@ test_secret_added_by_the_pull_request_fails_the_check
 test_secret_added_then_deleted_within_the_pull_request_still_fails
 test_shell_function_names_do_not_fail_the_check
 test_scan_that_examines_no_content_fails_loudly
+test_binary_only_pull_request_passes_the_empty_scan_guard
+test_rename_only_pull_request_passes_the_empty_scan_guard
+test_binary_and_text_pull_request_fails_an_empty_scan
+test_text_then_binary_pull_request_fails_an_empty_scan
 test_pattern_scanner_ignores_a_secret_on_an_unrelated_branch
 test_pattern_scanner_fails_on_a_secret_the_pull_request_adds
 

@@ -1,4 +1,5 @@
 import {
+  type PostHogAliasInput,
   PostHogChannel,
   type PostHogEventInput,
   type PostHogGroupInput,
@@ -13,6 +14,7 @@ export class MemoryPostHogChannel extends PostHogChannel {
   readonly tracked: PostHogEventInput[] = [];
   readonly groups: PostHogGroupInput[] = [];
   readonly identified: PostHogIdentifyInput[] = [];
+  readonly aliased: PostHogAliasInput[] = [];
 
   private constructor() {
     super();
@@ -28,6 +30,10 @@ export class MemoryPostHogChannel extends PostHogChannel {
 
   groupIdentify(input: PostHogGroupInput): void {
     this.groups.push(input);
+  }
+
+  alias(input: PostHogAliasInput): void {
+    this.aliased.push(input);
   }
 
   identify(input: PostHogIdentifyInput): void {

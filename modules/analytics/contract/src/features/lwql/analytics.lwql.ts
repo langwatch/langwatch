@@ -48,6 +48,7 @@ export const LWQL_DIAGNOSTIC_CODES = [
   "SHARE_WINDOW_LIMITED",
   "SOURCES_IGNORED",
   "GRANULARITY_COARSENED",
+  "SLOW_QUERY",
 ] as const;
 export const langWatchQLDiagnosticCodeSchema = z.enum(LWQL_DIAGNOSTIC_CODES);
 export type LangWatchQLDiagnosticCode = z.infer<typeof langWatchQLDiagnosticCodeSchema>;
@@ -298,6 +299,8 @@ export type LangWatchQLRunContext = Readonly<{
   timeWindow?: LangWatchQLTimeWindow;
   granularitySeconds?: number;
   onBudgetOverflow?: LangWatchQLBudgetOverflowMode;
+  /** The reader's IANA zone for `{dashboard_context_timezone:String}`; UTC when absent. */
+  timeZone?: string;
   /** A widget query's sources (AC200), `null` for its default; the default when absent. */
   sources?: RunSources;
   /** The projects a card names (AC207); absent, the board's project. */
@@ -306,8 +309,16 @@ export type LangWatchQLRunContext = Readonly<{
   userId?: string;
   /** The caller's request, as main's query took it: a hang-up stops judging (eval-functions). */
   signal?: AbortSignal;
-  /** Who ran it, for its log line and metrics only; it never changes what the query reads. */
+  /**
+   * Who ran it, for its log line and metrics, and the widget its kept eval results name
+   * (ADR-189); it never changes what the query reads.
+   */
   telemetry?: LangWatchQLRunTelemetry;
+  /**
+   * Set only by a service's own fixed statement that needs no period, with why; never by a
+   * transport. Lets it read a view `release_lwql_require_time_bound` would refuse unbounded.
+   */
+  timeBoundExemption?: Readonly<{ reason: string }>;
 }>;
 
 /**
@@ -406,12 +417,18 @@ export const langWatchQLEvalAnswerSchema: LangWatchQLEvalAnswerSchema =
   langWatchQLEvalAnswerSchemaDefinition;
 export type LangWatchQLEvalAnswer = z.infer<typeof langWatchQLEvalAnswerSchema>;
 
+/**
+ * A lower time bound a pass puts on every view its statement reads, for a stored statement that
+ * carries none: each view keeps the rows from `fromMs` (epoch milliseconds) on its time column.
+ */
+export type LangWatchQLPassWindow = Readonly<{ fromMs: number }>;
+
 /** A statement re-validated by the full policy, then run inside the wrapper its pass names. */
 export type LangWatchQLPassInput = Pick<
   LangWatchQLExecuteInput,
   "project" | "protections" | "sql" | "parameters"
 > &
-  Readonly<{ pass: LangWatchQLPass }> &
+  Readonly<{ pass: LangWatchQLPass; window?: LangWatchQLPassWindow }> &
   LangWatchQLEvalAnswer;
 
 /**
@@ -448,8 +465,16 @@ export type LangWatchQLTextHydrationInput = Readonly<{
   /** The statement's app-function calls, as the validator recorded them. */
   calls: readonly LangWatchQLAppFunctionCall[];
   traceIds: readonly string[];
+  /** The window the page reads inside, as its keys pass read; absent, the statement's own. */
+  window?: LangWatchQLPassWindow;
 }> &
   LangWatchQLEvalAnswer;
+
+/** A hydrated page and whether every row fit: past the byte ceiling, trailing rows are dropped. */
+export type LangWatchQLTextPage = Readonly<{
+  rows: readonly Record<string, unknown>[];
+  isComplete: boolean;
+}>;
 
 /**
  * The eval-function gate Analytics hands the engine below it: resolved from the project's
@@ -489,6 +514,18 @@ export abstract class LangWatchQLService {
     input: { protections: LangWatchQLProtections } & LangWatchQLEvalGate,
   ): LangWatchQLSchema;
   abstract validate(input: LangWatchQLValidationInput): LangWatchQLAcceptedStatement;
+  /** For a run about to start: the placement gate, then the route, then the statement on it. */
+  abstract validateForRun(input: LangWatchQLValidationInput): Promise<LangWatchQLAcceptedStatement>;
+  /**
+   * Refuses saving a statement its run would refuse `TIME_RANGE_REQUIRED`; the run reads
+   * `projects`, or `projectId` alone when none are named.
+   */
+  abstract assertSavedTimeBound(input: {
+    projectId: string;
+    projects?: readonly string[] | null | undefined;
+    sql: string;
+    protections: LangWatchQLProtections;
+  }): Promise<void>;
   abstract execute(
     input: LangWatchQLExecuteInput & LangWatchQLEvalGate,
   ): Promise<LangWatchQLQueryResult>;

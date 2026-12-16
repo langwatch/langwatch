@@ -1,15 +1,17 @@
 import type { OpsDoorAnswer, OpsDoorStatus, OpsExplainAnswer } from "@langwatch/ops-contract";
 
+import { callerAddressBucket } from "./caller-address-bucket.rules.ts";
+
 const DOOR_STATUSES: readonly OpsDoorStatus[] = [
   200, 201, 400, 401, 403, 404, 409, 413, 422, 429, 500, 502, 503,
 ];
 
 /**
  * Rate-limit bucket for the caller: the address the door resolved, never a forwarding header.
- * An unresolved caller shares the one unknown bucket.
+ * An IPv6 caller counts by its /64; an unresolved caller shares the one unknown bucket.
  */
 export function toCallerKey(callerAddress: string | null): string {
-  return `ip:${callerAddress ?? "unknown"}`;
+  return `ip:${callerAddress === null ? "unknown" : callerAddressBucket(callerAddress)}`;
 }
 
 /** A handled error's status as a door writes it; one outside the door's codes answers 500. */

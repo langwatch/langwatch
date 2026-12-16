@@ -12,6 +12,7 @@ import {
   codingAgentTrpcPullRequestDetailInputSchema,
   codingAgentTrpcRecentSessionsInputSchema,
   codingAgentTrpcSessionScopeSchema,
+  codingAgentTrpcSessionsListInputSchema,
   codingAgentTrpcTraceScopeSchema,
   codingAgentTrpcUsageTotalsInputSchema,
 } from "./coding-agent-trpc.schemas.ts";
@@ -39,7 +40,7 @@ export const codingAgentTrpc = defineTrpcContract("codingAgents")
   // The Sessions screen's display projection: the columns the table shows,
   // with the organization's pull-request mapping joined onto the page.
   .query("sessionsList")
-  .withInput(codingAgentTrpcProjectScopeSchema)
+  .withInput(codingAgentTrpcSessionsListInputSchema)
   .withOutput(codingAgentSessionListRowSchema.array())
 
   // The pull requests, the branches whose pull request is not mapped yet, and

@@ -1,3 +1,4 @@
+import type { ManagedBedrockCredentials } from "@langwatch/enterprise-managed-provider-contract";
 import {
   allFeatures,
   buildProviderOnboardingDefaultPlan,
@@ -12,7 +13,9 @@ import {
   isLatestAlias,
   isModelAllowedAsRoleDefault,
   isModelAllowedForFeature,
+  writtenModelId,
   isDecisionModelId,
+  isLangWatchJudgeModelId,
   isModelRole,
   MODEL_ROLES,
   ModelDefaultValidationError,
@@ -23,6 +26,7 @@ import {
   type ModelProviderApiKeyValidation,
   type ModelProviderCredentialVerdict,
   type ModelProviderSummary,
+  type PrivateEndpointBindingWire,
 } from "@langwatch/model-provider-contract";
 import { Temporal, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -36,6 +40,11 @@ function refuseDefault({ key, value }: { key: string; value: string }): never {
   if (isDecisionDefaultKey(key)) {
     throw new ModelDefaultValidationError(
       `"${value}" is not a decision model. Pick one from the Instant Evals list.`,
+    );
+  }
+  if (isLangWatchJudgeModelId(value)) {
+    throw new ModelDefaultValidationError(
+      "LangWatch Judge (preview) judges scenarios and can only be the Judge default.",
     );
   }
   if (isDecisionModelId(value)) {
@@ -61,6 +70,7 @@ export abstract class ModelProviderCatalog {
   abstract validateApiKey(
     provider: string,
     customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
   ): Promise<ModelProviderApiKeyValidation>;
   /**
    * Probes a stored credential and reports which of the three verdicts it is. Abstract rather
@@ -69,11 +79,16 @@ export abstract class ModelProviderCatalog {
   abstract testConnection(
     provider: string,
     customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
   ): Promise<ModelProviderCredentialVerdict>;
-  /** Refuses a credential write whose endpoint this deployment's egress fence would refuse. */
+  /**
+   * Refuses a credential write whose endpoint this deployment's egress fence would refuse; the
+   * owning organization's bound hostnames (ADR-203) are judged at their registered addresses.
+   */
   abstract assertEndpointAllowed(
     provider: string,
     customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
   ): Promise<void>;
   metadata(provider: string): {
     models: string[];
@@ -157,7 +172,7 @@ export abstract class ModelProviderCatalog {
       }
       if (!allowed) refuseDefault({ key, value });
 
-      clean[key] = value;
+      clean[key] = writtenModelId(value);
     }
 
     return { config: clean, droppedRestricted };
@@ -174,6 +189,11 @@ export abstract class ModelProviderCatalog {
   }
   isManagedProvider(_input: { organizationId: string; provider: string }): boolean {
     return false;
+  }
+  getManagedBedrockCredentials(_input: {
+    organizationId: string;
+  }): Promise<ManagedBedrockCredentials> {
+    return Promise.reject(new Error("This catalogue manages no Bedrock credentials."));
   }
   prepareExecution(input: {
     parameters: Record<string, string>;
@@ -197,6 +217,17 @@ export abstract class ModelProviderCatalog {
   }): string | null {
     const value = input.customKeys?.[input.key];
     return typeof value === "string" && value.length > 0 ? value : null;
+  }
+  /**
+   * What a switched-on row would really authenticate with: by default, its execution value. A
+   * row switched on from deployment settings alone is served in-app; the AI gateway reads only
+   * stored keys and gives it none.
+   */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.pickExecutionValue(input);
   }
   pickExecutionDefinition(input: {
     provider: string;
@@ -308,10 +339,12 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
   async validateApiKey(
     provider: string,
     customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
   ): Promise<ModelProviderApiKeyValidation> {
     const result = await this.options.probe.probe({
       provider,
       customKeys: customKeysSchema.parse(customKeys),
+      privateEndpoints,
     });
     return { valid: result.valid, message: result.valid ? undefined : result.outcome };
   }
@@ -324,15 +357,21 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
   testConnection(
     provider: string,
     customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
   ): Promise<ModelProviderCredentialVerdict> {
     return this.options.probe.probe({
       provider,
       customKeys: customKeysSchema.parse(customKeys),
+      privateEndpoints,
     });
   }
 
-  assertEndpointAllowed(provider: string, customKeys: Record<string, unknown>): Promise<void> {
-    return this.options.probe.assertEndpointAllowed({ provider, customKeys });
+  assertEndpointAllowed(
+    provider: string,
+    customKeys: Record<string, unknown>,
+    privateEndpoints?: readonly PrivateEndpointBindingWire[],
+  ): Promise<void> {
+    return this.options.probe.assertEndpointAllowed({ provider, customKeys, privateEndpoints });
   }
 
   pickExecutionValue(input: {
@@ -347,8 +386,27 @@ export class RegistryModelProviderCatalogService extends ModelProviderCatalog {
     return this.options.systemProviderEnvironment[input.key] ?? null;
   }
 
+  /**
+   * With `isSaas`, only what the row stores. The module wires `isSaas: false` today, so the
+   * hosted deployment rests on `providerFallbacks` (the environment) holding no API key.
+   */
+  pickSwitchOnValue(input: {
+    customKeys: Record<string, unknown> | null;
+    key: string;
+  }): string | null {
+    return this.options.isSaas
+      ? this.pickStoredExecutionValue(input)
+      : this.pickExecutionValue(input);
+  }
+
   isManagedProvider(input: { organizationId: string; provider: string }): boolean {
     return this.options.managed.isManaged(input);
+  }
+
+  getManagedBedrockCredentials(input: {
+    organizationId: string;
+  }): Promise<ManagedBedrockCredentials> {
+    return this.options.managed.getBedrockCredentials(input);
   }
 
   prepareExecution(input: {

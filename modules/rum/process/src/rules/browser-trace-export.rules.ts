@@ -1,19 +1,96 @@
 /**
- * An OTLP/JSON trace export from a public browser, read only as far as the
- * door needs to bound its cost and fix its identity (ADR-058). Everything the
- * door does not touch passes through to the collector untouched.
+ * An OTLP/JSON trace export from a public browser, rebuilt from the fields the door knows
+ * (ADR-058). A container the door walks must have its shape; a leaf field without its shape is
+ * left behind, and so is every field named nowhere below.
  */
 import { RUM_SERVICE_NAME } from "@langwatch/react-rum/constants";
 import { z } from "zod";
 
-const walkableObject = z.record(z.string(), z.unknown());
+const text = z.string().optional().catch(undefined);
+const number = z.number().optional().catch(undefined);
+/** A 64-bit integer, which OTLP/JSON writes as either. */
+const integer = z.union([z.string(), z.number()]).optional().catch(undefined);
 
-const resourceSpansSchema = z.looseObject({
-  resource: z.looseObject({ attributes: z.array(walkableObject).optional() }).optional(),
-  scopeSpans: z.array(z.looseObject({ spans: z.array(z.unknown()).optional() })).optional(),
+const scalarValue = z.object({
+  stringValue: text,
+  boolValue: z.boolean().optional().catch(undefined),
+  intValue: integer,
+  doubleValue: number,
+  bytesValue: text,
+});
+/** An attribute holds a scalar, or a list or map of scalars; anything deeper is left behind. */
+const attributeValue = z.object({
+  ...scalarValue.shape,
+  arrayValue: z
+    .object({ values: z.array(scalarValue) })
+    .optional()
+    .catch(undefined),
+  kvlistValue: z
+    .object({ values: z.array(z.object({ key: z.string(), value: scalarValue.optional() })) })
+    .optional()
+    .catch(undefined),
 });
 
-const traceExportSchema = z.looseObject({
+const attribute = z.object({ key: text, value: attributeValue.optional().catch(undefined) });
+const attributes = z.array(attribute).optional();
+
+const scopeSchema = z.object({
+  name: text,
+  version: text,
+  attributes,
+  droppedAttributesCount: number,
+});
+
+const eventSchema = z.object({
+  timeUnixNano: integer,
+  name: text,
+  attributes,
+  droppedAttributesCount: number,
+});
+
+const linkSchema = z.object({
+  traceId: text,
+  spanId: text,
+  traceState: text,
+  attributes,
+  droppedAttributesCount: number,
+  flags: number,
+});
+
+const spanSchema = z.object({
+  traceId: text,
+  spanId: text,
+  traceState: text,
+  parentSpanId: text,
+  flags: number,
+  name: text,
+  kind: integer,
+  startTimeUnixNano: integer,
+  endTimeUnixNano: integer,
+  attributes,
+  droppedAttributesCount: number,
+  events: z.array(eventSchema).optional(),
+  droppedEventsCount: number,
+  links: z.array(linkSchema).optional(),
+  droppedLinksCount: number,
+  status: z.object({ message: text, code: integer }).optional(),
+});
+
+const resourceSpansSchema = z.object({
+  resource: z.object({ attributes, droppedAttributesCount: number }).optional(),
+  scopeSpans: z
+    .array(
+      z.object({
+        scope: scopeSchema.optional(),
+        spans: z.array(spanSchema).optional(),
+        schemaUrl: text,
+      }),
+    )
+    .optional(),
+  schemaUrl: text,
+});
+
+const traceExportSchema = z.object({
   resourceSpans: z.array(resourceSpansSchema).min(1),
 });
 
@@ -24,7 +101,7 @@ type ParsedTraceExport =
   | Readonly<{ walkable: true; traceExport: BrowserTraceExport }>
   | Readonly<{ walkable: false }>;
 
-/** Every field the door walks has the shape it walks, or the body is refused as malformed. */
+/** The export rebuilt from the fields the door knows, or the body refused as malformed. */
 export function parseTraceExport(body: string): ParsedTraceExport {
   let json: unknown;
   try {
@@ -61,8 +138,7 @@ export function withPlatformIdentity(traceExport: BrowserTraceExport): BrowserTr
           ...resource,
           attributes: [
             ...(resource.attributes ?? []).filter(
-              (attribute) =>
-                typeof attribute.key !== "string" || !OWNED_ATTRIBUTES.has(attribute.key),
+              ({ key }) => key === undefined || !OWNED_ATTRIBUTES.has(key),
             ),
             { key: "service.name", value: { stringValue: RUM_SERVICE_NAME } },
             { key: "langwatch.origin", value: { stringValue: "platform_internal" } },

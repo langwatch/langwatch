@@ -18,19 +18,14 @@ func (o *Orchestrator) lambdaChild(st domain.Stack, repoRoot string, base []stri
 	}
 }
 
-// lambdaEnv is lambdasim's own configuration: every invocation runs on this stack's nlpgo.
+// lambdaEnv is lambdasim's own configuration. Invocations run on the function engine
+// lambdasim starts, never this stack's nlpgo, which demands the app's shared secret.
 func lambdaEnv(st domain.Stack) []string {
-	var port, nlp int
+	var port int
 	for _, svc := range st.Services {
-		switch svc.Name {
-		case domain.LambdaService:
+		if svc.Name == domain.LambdaService {
 			port = svc.Port
-		case "nlp":
-			nlp = svc.Port
 		}
 	}
-	return []string{
-		fmt.Sprintf("LAMBDASIM_ADDR=:%d", port), "LAMBDASIM_STACK=" + st.Slug,
-		fmt.Sprintf("LAMBDASIM_TARGET=http://127.0.0.1:%d", nlp),
-	}
+	return []string{fmt.Sprintf("LAMBDASIM_ADDR=:%d", port), "LAMBDASIM_STACK=" + st.Slug}
 }

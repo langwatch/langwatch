@@ -123,6 +123,7 @@ function toSuiteResponse(suite: Suite): SuiteResponse {
     scope: suite.scope ? toWireScope(suite.scope) : null,
     targets: suite.targets,
     repeatCount: suite.repeatCount,
+    maxParallel: suite.maxParallel ?? null,
     labels: suite.labels,
     createdAt: suite.createdAt.toISOString(),
     updatedAt: suite.updatedAt.toISOString(),
@@ -142,6 +143,7 @@ function toTestSuiteResponse(testSuite: ScenarioTestSuite): SuiteResponse {
     scope: null,
     targets,
     repeatCount: testSuite.repeatCount,
+    maxParallel: null,
     labels: testSuite.labels,
     createdAt: testSuite.createdAt.toISOString(),
     updatedAt: testSuite.updatedAt.toISOString(),
@@ -531,6 +533,8 @@ export function createSuitesAliasRest(): Readonly<{
       // ADMINISTERING IT. The run creates scenario runs; the suite definition, its scenarios
       // and its targets are left exactly as they were.
       .post("/:id/run", "postApiSuitesByIdRun")
+      .spends()
+      .runsCode()
       .keepsRecords()
       .withParams(suiteAliasIdParamsSchema)
       .withInput(runSuiteInputSchema)

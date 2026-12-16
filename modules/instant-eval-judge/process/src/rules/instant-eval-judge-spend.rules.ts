@@ -44,6 +44,7 @@ export function instantEvalJudgeSpendPricedOf({
   occurredAt,
   requests,
   runId,
+  holdId,
   pricing = INSTANT_EVAL_PRICING,
   routed,
 }: {
@@ -55,6 +56,8 @@ export function instantEvalJudgeSpendPricedOf({
   /** A run's or query's classifications; a judge call is one and leaves it out. */
   requests?: number | undefined;
   runId?: string | undefined;
+  /** The free budget hold the spend row releases once it counts the spend. */
+  holdId?: string | undefined;
   pricing?: InstantEvalPricing;
   /**
    * A routed spend: its summed cost for the routed tokens plus any other tokens at the published
@@ -65,6 +68,8 @@ export function instantEvalJudgeSpendPricedOf({
         costNanoUsd: number;
         routedInputTokens: number;
         pricing: InstantEvalJudgeRoutePricing;
+        /** The spend model of the routed job; absent, the routed LLM judge's. */
+        model?: string | undefined;
       }>
     | undefined;
 }): Readonly<{ priceUsd: number; fact: InstantEvalJudgeSpendPricedEventData }> {
@@ -83,7 +88,9 @@ export function instantEvalJudgeSpendPricedOf({
       organizationId,
       projectId,
       requestId,
-      model: routed ? INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL : INSTANT_EVAL_SPEND_MODEL,
+      model: routed
+        ? (routed.model ?? INSTANT_EVAL_JUDGE_ROUTED_SPEND_MODEL)
+        : INSTANT_EVAL_SPEND_MODEL,
       rateVersion: routed
         ? instantEvalJudgeRouteRateVersion({ routePricing: routed.pricing, pricing })
         : instantEvalRateVersion(pricing),
@@ -92,6 +99,7 @@ export function instantEvalJudgeSpendPricedOf({
       costNanoUsd: Math.round(costUsd * NANO_USD_PER_USD),
       ...(requests === undefined ? {} : { requests }),
       ...(runId === undefined ? {} : { runId }),
+      ...(holdId === undefined ? {} : { holdId }),
     },
   };
 }

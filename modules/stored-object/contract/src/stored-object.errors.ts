@@ -332,3 +332,18 @@ export class StoredObjectFilesRateLimitedError extends HandledError {
     this.name = "StoredObjectFilesRateLimitedError";
   }
 }
+
+/** One network address or one share asked for share pictures past the minute's allowance. */
+export class ImageProxyRateLimitedError extends HandledError {
+  declare readonly code: "image_proxy_rate_limited";
+
+  constructor(retryAfterMs: number) {
+    super("image_proxy_rate_limited", "Too many pictures asked for; retry shortly.", {
+      httpStatus: 429,
+      retryable: true,
+      fault: "customer",
+      meta: { retryAfterMs },
+    });
+    this.name = "ImageProxyRateLimitedError";
+  }
+}

@@ -12,6 +12,7 @@ import { safeDiagnosticError } from "../../../process-manager/failureDiagnostic.
 import type { JsonValue } from "../../../process-manager/json.ts";
 import type { ProcessRef } from "../../../process-manager/processManager.types.ts";
 import { deriveInboxKey } from "../../../process-manager/stores/inboxKey.ts";
+import { toJsonPath } from "../../../process-manager/stores/persistedPath.ts";
 import type {
   AppendIntentsResult,
   CallerTransaction,
@@ -23,6 +24,8 @@ import type {
   OutboxMessageIdentity,
   OutboxMessageRecord,
   PersistedProcessInstance,
+  PersistedRewrite,
+  PersistedRowSelection,
   ProcessCommit,
   ProcessStore,
   ProcessTransaction,
@@ -104,6 +107,31 @@ function refLockKey(ref: ProcessRef): string {
   return JSON.stringify([ref.processName, ref.projectId, ref.processKey]);
 }
 
+/**
+ * Serialises writers of one process reference until the transaction ends. Revision remains an
+ * explicit compare-and-swap; the lock also closes the absent-row race for the first write.
+ */
+async function lockRef({
+  tx,
+  ref,
+}: {
+  tx: Prisma.TransactionClient;
+  ref: ProcessRef;
+}): Promise<void> {
+  await tx.$queryRaw`
+          ${skipTenantCheck({
+            // Advisory-lock helper, key is process-ref-bounded.
+            SKIP_TENANT_CHECK: true,
+          })}
+          WITH process_lock AS MATERIALIZED (
+            SELECT pg_advisory_xact_lock(
+              hashtextextended(${refLockKey(ref)}, 0)
+            )
+          )
+          SELECT 1 AS "acquired" FROM process_lock
+        `;
+}
+
 function asDate(epochMs: number) {
   return toDate(Temporal.Instant.fromEpochMilliseconds(epochMs));
 }
@@ -155,6 +183,39 @@ const COMMIT_TRANSACTION_OPTIONS = {
   maxWait: 10_000,
   timeout: 20_000,
 } as const;
+
+/** Rows one rewrite page holds in memory; a batch's payload can be large. */
+const REWRITE_PAGE_SIZE = 100;
+
+/** The rewrite's row filter over an instance's state or an outbox row's payload. */
+function rewriteRowFilter({
+  rows,
+  persisted,
+  writtenAt,
+}: {
+  rows: PersistedRowSelection;
+  persisted: Prisma.Sql;
+  writtenAt: Prisma.Sql;
+}): Prisma.Sql {
+  if ("processKeys" in rows) {
+    return Prisma.sql`"processKey" = ANY(${[...rows.processKeys]}::text[])`;
+  }
+  const atPaths = rows.paths.map(
+    (path) => Prisma.sql`EXISTS (
+      SELECT 1
+      FROM jsonb_path_query(${persisted}, CAST(${toJsonPath(path)}::text AS jsonpath)) AS held
+      WHERE held #>> '{}' = ANY(${[...rows.values]}::text[])
+    )`,
+  );
+  return Prisma.sql`${writtenAt} >= ${asDate(rows.writtenSince)}
+    AND (${Prisma.join(atPaths, " OR ")})`;
+}
+
+/** No instance named, or no value or path to look for. */
+function selectsNothing(rows: PersistedRowSelection): boolean {
+  if ("processKeys" in rows) return rows.processKeys.length === 0;
+  return rows.values.length === 0 || rows.paths.length === 0;
+}
 
 /** Durable Postgres implementation of the process state/inbox/outbox port. */
 /** The sweep's dispatched-outbox delete, shared with the test that plans it. */
@@ -272,21 +333,7 @@ export class PrismaProcessStore implements ProcessStore {
     tx: Prisma.TransactionClient,
     write: LockedWrite<State>,
   ): Promise<CommitResult> {
-    // This lock only serializes commits for the same process reference.
-    // Revision remains an explicit compare-and-swap below; the lock also
-    // closes the absent-row race for the first write.
-    await tx.$queryRaw`
-          ${skipTenantCheck({
-            // Advisory-lock helper, key is process-ref-bounded.
-            SKIP_TENANT_CHECK: true,
-          })}
-          WITH process_lock AS MATERIALIZED (
-            SELECT pg_advisory_xact_lock(
-              hashtextextended(${refLockKey(write.ref)}, 0)
-            )
-          )
-          SELECT 1 AS "acquired" FROM process_lock
-        `;
+    await lockRef({ tx, ref: write.ref });
 
     if (write.sourceEventId !== null) {
       const duplicate = await tx.processManagerInbox.findUnique({
@@ -955,5 +1002,102 @@ export class PrismaProcessStore implements ProcessStore {
         SKIP_TENANT_CHECK: true,
       })}
     `;
+  }
+
+  async rewriteInstanceStates(params: PersistedRewrite): Promise<{ rewritten: number }> {
+    if (selectsNothing(params.rows)) return { rewritten: 0 };
+    const filter = rewriteRowFilter({
+      rows: params.rows,
+      persisted: Prisma.sql`"state"`,
+      writtenAt: Prisma.sql`"updatedAt"`,
+    });
+    let rewritten = 0;
+    let after = "";
+    for (;;) {
+      const page = await this.#prisma.$queryRaw<{ processKey: string }[]>`
+        SELECT "processKey"
+        FROM "ProcessManagerInstance"
+        WHERE "processName" = ${params.processName}
+          AND "projectId" = ${params.projectId}
+          AND "processKey" > ${after}
+          AND ${filter}
+        ORDER BY "processKey" ASC
+        LIMIT ${REWRITE_PAGE_SIZE}
+      `;
+      for (const { processKey } of page) {
+        const ref = { processName: params.processName, projectId: params.projectId, processKey };
+        if (await this.rewriteInstanceState({ ref, rewrite: params.rewrite })) rewritten += 1;
+      }
+      const last = page.at(-1);
+      if (!last || page.length < REWRITE_PAGE_SIZE) return { rewritten };
+      after = last.processKey;
+    }
+  }
+
+  /** One instance, read and replaced inside its own lock so no transition is lost. */
+  private async rewriteInstanceState({
+    ref,
+    rewrite,
+  }: {
+    ref: ProcessRef;
+    rewrite: PersistedRewrite["rewrite"];
+  }): Promise<boolean> {
+    return this.#prisma.$transaction(async (tx) => {
+      await lockRef({ tx, ref });
+      const row = await tx.processManagerInstance.findUnique({
+        where: { projectId: ref.projectId, processName_projectId_processKey: refWhere(ref) },
+        select: { state: true },
+      });
+      if (row === null) return false;
+      const replacement = rewrite(row.state as JsonValue);
+      if (replacement === row.state) return false;
+      await tx.processManagerInstance.updateMany({
+        where: refWhere(ref),
+        data: { state: toJsonInput(replacement), revision: { increment: 1 } },
+      });
+      return true;
+    }, COMMIT_TRANSACTION_OPTIONS);
+  }
+
+  async rewriteOutboxPayloads(
+    params: PersistedRewrite & { now: number },
+  ): Promise<{ rewritten: number; leased: number }> {
+    if (selectsNothing(params.rows)) return { rewritten: 0, leased: 0 };
+    const filter = rewriteRowFilter({
+      rows: params.rows,
+      persisted: Prisma.sql`"payload"`,
+      writtenAt: Prisma.sql`"createdAt"`,
+    });
+    let rewritten = 0;
+    let leased = 0;
+    let after = "";
+    for (;;) {
+      const page = await this.#prisma.$queryRaw<
+        Pick<ProcessManagerOutbox, "id" | "payload" | "leasedUntil">[]
+      >`
+        SELECT "id", "payload", "leasedUntil"
+        FROM "ProcessManagerOutbox"
+        WHERE "processName" = ${params.processName}
+          AND "projectId" = ${params.projectId}
+          AND "id" > ${after}
+          AND ${filter}
+        ORDER BY "id" ASC
+        LIMIT ${REWRITE_PAGE_SIZE}
+      `;
+      for (const row of page) {
+        if (row.leasedUntil !== null && row.leasedUntil.getTime() > params.now) leased += 1;
+        const replacement = params.rewrite(row.payload as JsonValue);
+        if (replacement === row.payload) continue;
+        // Nothing else writes a payload, so the row's other columns may move under this update.
+        const updated = await this.#prisma.processManagerOutbox.updateMany({
+          where: { id: row.id, projectId: params.projectId },
+          data: { payload: toJsonInput(replacement) },
+        });
+        rewritten += updated.count;
+      }
+      const last = page.at(-1);
+      if (!last || page.length < REWRITE_PAGE_SIZE) return { rewritten, leased };
+      after = last.id;
+    }
   }
 }

@@ -37,6 +37,7 @@ function authPublicEnvironment(config: UiFeatureConfig): AuthPublicEnvironment {
     NEXTAUTH_PROVIDER: config.auth.authProvider,
     SIGN_UP_MODE: config.auth.signUpMode,
     EMAIL_PASSWORD_ENABLED: config.auth.emailPasswordEnabled,
+    TURNSTILE_SITE_KEY: config.auth.turnstileSiteKey,
   };
 }
 

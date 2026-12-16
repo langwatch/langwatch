@@ -1,6 +1,6 @@
 import { ApiKeyNotFoundError } from "@langwatch/api-key-contract";
 import { ProjectNotFoundError } from "@langwatch/project-contract";
-import { fromDate, toDate, type Instant } from "@langwatch/time";
+import { fromDate } from "@langwatch/time";
 
 import {
   LangySessionKeyRepository,
@@ -56,12 +56,5 @@ export class PrismaLangySessionKeyRepository extends LangySessionKeyRepository {
       revokedAt: key.revokedAt && fromDate(key.revokedAt),
       isScopedToProject: key.roleBindings.length > 0,
     };
-  }
-
-  async revoke(apiKeyId: string, revokedAt: Instant): Promise<void> {
-    await this.database.apiKey.update({
-      where: { id: apiKeyId },
-      data: { revokedAt: toDate(revokedAt) },
-    });
   }
 }

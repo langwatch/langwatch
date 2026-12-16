@@ -83,11 +83,37 @@ export const lwqlViolationSchema: z.ZodType<LangWatchQLViolation> = z
     allowedFunctions: z.array(z.string()).readonly().optional(),
     availableViews: z.array(z.string()).readonly().optional(),
     view: z.string().optional(),
+    timeColumn: z.string().optional(),
     availableColumns: z.array(z.string()).readonly().optional(),
     maxRows: z.number().optional(),
     missingGates: z.array(z.string()).readonly().optional(),
   })
   .strict();
+
+/** What a reader shows of a `LangWatchQLViolation`: its message, and its hint when present. */
+const timeRangeRequiredViolationSchema = z.object({
+  code: z.literal("TIME_RANGE_REQUIRED"),
+  message: z.string(),
+  hint: z.string().optional(),
+});
+export type LangWatchQLTimeRangeRequiredViolation = z.infer<
+  typeof timeRangeRequiredViolationSchema
+>;
+
+/**
+ * The `TIME_RANGE_REQUIRED` violations a refusal's `meta` carries, in order (analytics
+ * ADR-010); none when it carries no `violations` list. Any other violation is skipped.
+ */
+export function timeRangeRequiredViolationsOf(
+  meta: unknown,
+): LangWatchQLTimeRangeRequiredViolation[] {
+  const carried = z.object({ violations: z.array(z.unknown()) }).safeParse(meta);
+  if (!carried.success) return [];
+  return carried.data.violations.flatMap((violation) => {
+    const parsed = timeRangeRequiredViolationSchema.safeParse(violation);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 /** What the policy says of a statement: every refusal, none when it would be admitted. */
 const lwqlValidationResultSchemaDefinition = z.object({
@@ -131,6 +157,25 @@ export interface LwqlSpanDataFloorSchema extends Named<typeof lwqlSpanDataFloorS
 export const lwqlSpanDataFloorSchema: LwqlSpanDataFloorSchema = lwqlSpanDataFloorSchemaDefinition;
 export type LangWatchQLSpanDataFloor = z.infer<typeof lwqlSpanDataFloorSchema>;
 
+/**
+ * Where `LastUsedPromptVersionId` is known from: the managed prompt version replay's recorded
+ * since, or null when whole. `rebuilding` until the replay is done; `unknown` when it failed or
+ * its ledger could not be read. A widget reading the column shows no rows in either (ADR-006).
+ */
+const lwqlManagedPromptVersionFloorSchemaDefinition = z.object({
+  from: z.string().nullable(),
+  rebuilding: z.boolean(),
+  unknown: z.boolean(),
+});
+export interface LwqlManagedPromptVersionFloorSchema extends Named<
+  typeof lwqlManagedPromptVersionFloorSchemaDefinition
+> {}
+export const lwqlManagedPromptVersionFloorSchema: LwqlManagedPromptVersionFloorSchema =
+  lwqlManagedPromptVersionFloorSchemaDefinition;
+export type LangWatchQLManagedPromptVersionFloor = z.infer<
+  typeof lwqlManagedPromptVersionFloorSchema
+>;
+
 export const analyticsLwqlTrpc = defineTrpcContract("analytics.lwql")
   // Separate from `schema` because the catalog is answerable without an
   // executor, so a deployment with no LangWatchQL identity would describe a
@@ -153,6 +198,11 @@ export const analyticsLwqlTrpc = defineTrpcContract("analytics.lwql")
   .query("spanDataFloor")
   .withInput(lwqlProjectScopeSchema)
   .withOutput(lwqlSpanDataFloorSchema)
+
+  /** Where LastUsedPromptVersionId is known from, so a widget reading it can hold its rows back. */
+  .query("managedPromptVersionFloor")
+  .withInput(lwqlProjectScopeSchema)
+  .withOutput(lwqlManagedPromptVersionFloorSchema)
 
   /** The projects of the organization this member may read, for the editor's project picker. */
   .query("readableProjects")

@@ -26,12 +26,14 @@ import {
   type RecordingMeterProvider,
 } from "@langwatch/observability/metrics/testing";
 import type { OnboardingApi } from "@langwatch/onboarding-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -96,6 +98,7 @@ function composition(
     commands: commands(),
     credentials: {
       sessionKeys: { mint: vi.fn(), revokeManaged: vi.fn() },
+      teamKeys: { mintRunKey: vi.fn() },
       virtualKeys: { provision: vi.fn() },
       github: { enabled: false, findTurnTokens: vi.fn() },
       runtime: {
@@ -325,11 +328,13 @@ async function createApp(): Promise<LangyModule> {
       modelProviders: createApiFixture<ModelProviderApi>(),
       apiKeys: createApiFixture<ApiKeyApi>(),
       authz: createApiFixture<AuthzApi>(),
+      organizations: createApiFixture<OrganizationApi>(),
       projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => "org_1" }),
       plans: createApiFixture<EntitlementApi>(),
       onboarding: createApiFixture<OnboardingApi>(),
       notifications: createApiFixture<NotificationService>(),
       retention: createApiFixture<DataRetentionApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
     },
     config: {
       agentUrl: undefined,

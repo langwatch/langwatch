@@ -1,3 +1,8 @@
+import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
+  EgressDestinationRefusedError,
+} from "@langwatch/egress";
+
 /**
  * Fixed, customer-safe copy naming why a request never got an answer. The raw
  * error carries hosts, resolved addresses and undici internals, so only the
@@ -6,8 +11,8 @@
 const TRANSPORT_FAILURES: readonly { pattern: RegExp; copy: string }[] = [
   {
     pattern:
-      /ssrf|not allowed for security|private or localhost|metadata endpoint|internal domain/i,
-    copy: "That address is not allowed: webhooks cannot reach private, local or cloud metadata addresses.",
+      /EgressDestinationRefused|outbound address policy|ssrf|not allowed for security|private or localhost|metadata endpoint|internal domain/i,
+    copy: `${EGRESS_DESTINATION_REFUSED_MESSAGE}.`,
   },
   {
     pattern: /redirects are not followed|too many redirects/i,
@@ -36,6 +41,13 @@ const TRANSPORT_FAILURES: readonly { pattern: RegExp; copy: string }[] = [
 ];
 
 const UNREACHABLE = "The endpoint could not be reached.";
+const INVALID_URL = "The endpoint URL is not valid. Use an http or https URL.";
+
+function refusedForItsUrl({ error, depth }: { error: unknown; depth: number }): boolean {
+  if (error instanceof EgressDestinationRefusedError) return error.reason === "invalid_url";
+  if (depth > 3 || typeof error !== "object" || error === null || !("cause" in error)) return false;
+  return refusedForItsUrl({ error: error.cause, depth: depth + 1 });
+}
 
 function describeChain({ error, depth }: { error: unknown; depth: number }): string {
   if (depth > 3 || typeof error !== "object" || error === null) {
@@ -52,6 +64,7 @@ function describeChain({ error, depth }: { error: unknown; depth: number }): str
 
 /** Names the kind of transport failure, never its detail. */
 export function describeTransportFailure({ error }: { error: unknown }): string {
+  if (refusedForItsUrl({ error, depth: 0 })) return INVALID_URL;
   const text = describeChain({ error, depth: 0 });
   return TRANSPORT_FAILURES.find(({ pattern }) => pattern.test(text))?.copy ?? UNREACHABLE;
 }

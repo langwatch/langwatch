@@ -116,6 +116,90 @@ Feature: Product sidebars
     And the group headings use the compact heading style
 
   @integration
+  Scenario: Dragging the sidebar's edge widens it and the width is remembered
+    Given a product sidebar on a wide screen
+    When I drag its right edge to the right
+    Then the column widens up to its maximum width, never below its default
+    And the width I picked is kept for me the next time the sidebar draws
+    And double-clicking the edge puts it back to its default width
+
+  # User feedback, 2026-12: the menu takes too much room on a small laptop. The collapsed menu
+  # is the compact column small screens already have, chosen by the reader on a wide one.
+  @integration
+  Scenario: The sidebar collapses to its icons and opens again
+    Given a product sidebar on a wide screen
+    When I press "Collapse menu" at the foot of the sidebar
+    Then only the icon column is left and the page takes the room
+    And the page I am on is still marked in it
+    And the button now reads "Expand menu" and says the menu is collapsed
+    When I press "Expand menu"
+    Then the sidebar is back at the width I had dragged it to, and its edge drags again
+    And the button works the same while the next page is still loading
+
+  @integration
+  Scenario: Every product and Settings offer the collapse button
+    Given a wide screen
+    When I open LLM Ops, Coding agents, Gateway, Governance or Settings, in either navigation mode
+    Then the sidebar has the "Collapse menu" button
+    And collapsing it in one leaves it collapsed in the others
+
+  @integration
+  Scenario: A collapsed sidebar stays collapsed on the next visit
+    Given I collapsed the sidebar
+    When I load the app again in this browser
+    Then the sidebar is collapsed the first time it draws, its icons where the open menu has them
+    And resetting or changing its width does not open it
+
+  @integration
+  Scenario: Cmd/Ctrl+B collapses and opens the sidebar
+    Given a product sidebar on a wide screen
+    When I press Cmd+B on a Mac or Ctrl+B elsewhere
+    Then the sidebar collapses, and the same keys open it again
+    And the button tells a screen reader only the keys that work here
+    But nothing happens while I type in a text field, with Shift or Alt held, or when something else has used the keys
+
+  @integration
+  Scenario: Pointing at the collapsed sidebar brings the whole menu out over the page
+    Given I collapsed the sidebar
+    When I point at it
+    Then the whole menu shows at the width I had dragged it to, and neither the page nor my entry moves
+    And a shadow sets it off from the page while it is out
+    And it goes back to the icons when the pointer leaves
+    And it comes out with no slide when I ask for reduced motion
+
+  @integration
+  Scenario: What opens beside the collapsed sidebar closes with it
+    Given I collapsed the sidebar
+    When I open the Support menu or the hint of "Expand menu" by pointing at it
+    Then the menu stays out while I point at what opened
+    And both go when I point at the page
+
+  @integration
+  Scenario: The collapsed sidebar works from the keyboard
+    Given I collapsed the sidebar
+    When I tab into it
+    Then the whole menu shows, with the names of its entries
+    And I can go through its entries backwards and forwards without losing my place
+    And it goes back to the icons when I tab out of it
+    And it goes back to the icons when I press Escape, even with the pointer resting on it
+    And after Escape it stays at the icons until I tab on or point at it anew
+    But with the Support menu or a hint open, Escape closes that first
+
+  @integration
+  Scenario: Small screens keep their own column whatever I chose
+    Given I collapsed the sidebar on a wide screen
+    When I open the app on a small screen
+    Then the sidebar is the hover-out column it always was there, with no collapse button
+    And narrowing the window while the keyboard has the menu out takes it back to the icons
+    And Cmd/Ctrl+B and Escape do nothing to it
+    And the phone menu has no collapse button either
+
+  @integration
+  Scenario: A cut-off menu entry shows its full name on hover
+    Given a menu entry whose name is cut off with an ellipsis
+    Then hovering it shows the full name
+
+  @integration
   Scenario: A sidebar entry underlines under the pointer
     Given a product sidebar
     When the pointer rests on a page entry
@@ -184,6 +268,9 @@ Feature: Product sidebars
   # Owner list, 2026-10-08; reshaped by product owner feedback, 2026-10-27. Analytics lends
   # the section and draws it; navigation places it in the LLM Ops sidebar (and, behind a flag,
   # Gateway and Coding agents). A dashboard is pinned to a project by the member's star there.
+  # Pins hold only with the organization's Dashboards area off; with it on no sidebar reads
+  # stars (owner, 2026-11-23; "No sidebar has a Starred dashboards group" in
+  # modules/dashboard/specs/dashboards-organization-area.feature).
   @integration
   Scenario: The LLM Ops sidebar has a Dashboards section listing the pinned dashboards
     Given I can reach Dashboards and I have pinned dashboards to this project
@@ -202,25 +289,35 @@ Feature: Product sidebars
     Then the sidebar shows no Dashboards section
     And the Dashboards sidebar keeps its own lists instead
 
-  # Product request, 2026-11-18, behind release_dashboards_in_every_product (default off).
+  # Product request, 2026-11-18, behind release_dashboards_in_every_product (default on since 2026-11-23).
   # Gateway and Coding agents are about no project: the section works in the one LLM Ops opens.
   # Retired in S6 by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
-  Scenario: Gateway and Coding agents show the Dashboards section, naming its project
+  Scenario: Gateway and Coding agents show the Dashboards section of the project LLM Ops opens
     Given I can reach Dashboards and Dashboards in every product is on
     And LLM Ops would open the project "Shop"
     When I am in Gateway or Coding agents
-    Then the sidebar shows a "Dashboards · Shop" section under the product's own pages
+    Then the sidebar shows a "Dashboards" section for "Shop" under the product's own pages, titled with no project name
     And it lists the dashboards I pinned to "Shop"
     And Governance still shows no Dashboards section
     And a member who cannot reach Dashboards sees no such section
     And with no project for LLM Ops to open there is no such section
 
+  # Binds the registry default; its resolution is "Dashboards in every product is on by default"
+  # in modules/feature-flag/specs/feature-flag.feature.
+  # Retired in S6 with the flag, by "Each product's sidebar lists its own boards" in modules/dashboard/specs/dashboards-organization-area.feature.
+  @integration
+  Scenario: With no setting for the flag, Gateway and Coding agents show the Dashboards section
+    Given nothing sets Dashboards in every product, so it holds its registry default
+    And I can reach Dashboards in "Shop", the project LLM Ops would open
+    When I am in Gateway or Coding agents
+    Then the sidebar shows a "Dashboards" section for "Shop" under the product's own pages, titled with no project name
+
   # Retired in S6 by "A product's "+" fixes the product and says where the board lives" in modules/dashboard/specs/dashboards-organization-area.feature.
   @integration
   Scenario: The plus button in Gateway or Coding agents makes the dashboard in the named project
     Given Dashboards in every product is on and I may create dashboards
-    And the section in Gateway or Coding agents is titled "Dashboards · Shop"
+    And the Dashboards section in Gateway or Coding agents works in "Shop"
     When I press the "+" at the right of the title
     Then a new dashboard is made in "Shop" and pinned to it for me
     And it opens in "Shop" with "Add a widget" open
@@ -230,7 +327,7 @@ Feature: Product sidebars
   Scenario: In Gateway or Coding agents, what I may do follows the named project's grants
     Given Dashboards in every product is on
     And I may only view dashboards in "Shop", whatever I may do in the page's own project
-    When I am in Gateway or Coding agents and the section is titled "Dashboards · Shop"
+    When I am in Gateway or Coding agents and the Dashboards section works in "Shop"
     Then it offers no "+" and no "Add dashboard" item
     And a pinned dashboard's "⋮" menu offers only Unpin
     And with nothing pinned to "Shop" there is no such section
@@ -243,7 +340,7 @@ Feature: Product sidebars
     Given Dashboards in every product is on
     And I am an organization admin with no membership in the team that owns "Shop"
     And my own permissions in "Shop" let me create dashboards but not delete them
-    When I am in Gateway or Coding agents and the section is titled "Dashboards · Shop"
+    When I am in Gateway or Coding agents and the Dashboards section works in "Shop"
     Then I may create dashboards in "Shop", so the section offers the "+"
     But I may not delete them there
 
@@ -260,7 +357,7 @@ Feature: Product sidebars
   @unit
   Scenario: Events from the Dashboards section in Gateway or Coding agents are about the named project
     Given Dashboards in every product is on
-    And the section in Gateway or Coding agents is titled "Dashboards · Shop"
+    And the Dashboards section in Gateway or Coding agents works in "Shop"
     When something I do in the section is tracked
     Then that event is about "Shop"
     And the events after it are about the page's own project again
@@ -329,8 +426,8 @@ Feature: Product sidebars
     Given I may create dashboards in this project
     And Dashboards in every product is off
     When I press the "+" at the right of the "Dashboards" title
-    Then a new dashboard is made in this project and pinned to it for me
-    And it opens with "Add a widget" open
+    Then a new dashboard opens in this project with "Add a widget" open
+    And nothing is stored until its first edit, which stores it pinned to this project for me
     And a member who may not create dashboards sees no "+"
 
   @integration
@@ -347,13 +444,13 @@ Feature: Product sidebars
   Scenario: A double click leaves exactly one dashboard
     Given I may create dashboards in this project
     When I press the "+" or the "Add dashboard" item twice in quick succession
-    Then one dashboard is made, and the control ignores the second press while it is made
+    Then no dashboard is made by the presses, and the new dashboard's first edit makes exactly one
 
   @integration
   Scenario: A failed pin leaves exactly one dashboard
     Given I may create dashboards in this project
-    When the pin fails after the dashboard is made
-    Then that one dashboard still exists, opens with "Add a widget" open, and I see "Couldn't pin the dashboard"
+    When the pin fails after the new dashboard's first edit stores it
+    Then that one dashboard still exists and stays open, and I see "Couldn't pin the dashboard"
 
   @integration
   Scenario: With the pinned list unreadable, the Dashboards section keeps its title and plus and lists nothing
@@ -421,3 +518,45 @@ Feature: Product sidebars
   Scenario: The remembered product is the sidebar drawn
     Given I opened a dashboard from LLM Ops
     Then the device remembers "llm-ops" for the organization, not "dashboards"
+
+  # Product owner, 2026-11-24: an organization younger than three weeks never had the old
+  # Analytics, so the LLM Ops sidebar offers no Analytics entry that only leads to Dashboards.
+  # The age is read from the organization's createdAt: 21 days or more shows the entry, any
+  # younger hides it. Where the entry still opens the old Analytics (Dashboards out of reach,
+  # an aggregate project) it stays, as it is the only way there.
+  @integration
+  Scenario: An organization younger than three weeks has no Analytics entry in Observe
+    Given the Analytics entry leads to Dashboards
+    And my organization was created 2 days ago
+    When I am in LLM Ops
+    Then the Observe section shows no Analytics entry
+    And the Trace Explorer entry is still there
+
+  @integration
+  Scenario: An organization three weeks or older keeps the Analytics entry in Observe
+    Given the Analytics entry leads to Dashboards
+    And my organization was created 30 days ago
+    When I am in LLM Ops
+    Then the Observe section shows the Analytics entry
+
+  @integration
+  Scenario: A young organization keeps the Analytics entry where it opens the old Analytics
+    Given my organization was created 2 days ago
+    And Dashboards is out of reach for the project
+    When I am in LLM Ops
+    Then the Analytics entry opens /[project]/analytics
+
+  @unit
+  Scenario: An organization created exactly 21 days ago keeps the Analytics entry
+    Given my organization was created exactly 21 days ago
+    Then the Analytics entry is offered
+
+  @unit
+  Scenario: An organization one millisecond short of 21 days has no Analytics entry
+    Given my organization was created 21 days ago less one millisecond
+    Then the Analytics entry is not offered
+
+  @unit
+  Scenario: An organization whose creation date has not arrived keeps the Analytics entry
+    Given my organization's creation date is not known
+    Then the Analytics entry is offered

@@ -1,20 +1,25 @@
-import {
-  CONTENT_CATEGORIES,
-  type DataPrivacyConfig,
-  type DataPrivacyRule,
-} from "@langwatch/data-privacy-contract";
+import { type DataPrivacyConfig, type DataPrivacyRule } from "@langwatch/data-privacy-contract";
 
 import {
   attributePatternError,
   customSecretPatternError,
   secretPatternError,
 } from "./data-privacy-patterns.ts";
-import { configsEqual, isEmptyRuleConfig, type RuleFormState } from "./data-privacy-rule-config.ts";
+import {
+  configsEqual,
+  isEmptyRuleConfig,
+  piiFieldError,
+  restrictsContentCategory,
+  PII_FIELDS_MAX,
+  scopesPiiModel,
+  validPiiFields,
+  type RuleFormState,
+} from "./data-privacy-rule-config.ts";
 
 /** Whether any category or attribute rule restricts content, which is when the audience matters. */
 export function formRestrictsContent(form: RuleFormState): boolean {
   return (
-    CONTENT_CATEGORIES.some((category) => form.dispositions[category] === "restrict") ||
+    restrictsContentCategory(form.dispositions) ||
     form.customAttributes.some((row) => row.disposition === "restrict")
   );
 }
@@ -23,6 +28,9 @@ export function formHasInvalidPatterns(form: RuleFormState): boolean {
   return (
     form.secretsPatterns.some((pattern) => customSecretPatternError(pattern) !== null) ||
     form.piiExceptPatterns.some((pattern) => secretPatternError(pattern) !== null) ||
+    (scopesPiiModel(form.piiChoice) &&
+      (form.piiFields.some((field) => piiFieldError(field) !== null) ||
+        validPiiFields(form.piiFields).length > PII_FIELDS_MAX)) ||
     form.customAttributes.some((row) => attributePatternError(row.pattern) !== null)
   );
 }

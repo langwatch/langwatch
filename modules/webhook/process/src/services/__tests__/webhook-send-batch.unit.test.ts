@@ -19,6 +19,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WebhookEndpointView } from "@langwatch/webhook-contract";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/fixtures/erased-traces.fixture.ts";
 import type {
   SendBatchPayload,
   WebhookDeliveryEndpointService,
@@ -63,6 +64,8 @@ function sendBatchWith(options: {
   const deps: WebhookDeliveryProcessDeps = {
     processStore: createApiFixture<ProcessStore>({}),
     pruneExpiredIdempotencyReceipts: async () => 0,
+    erasedCallers: new ErasedTraces().erasedCallers,
+    erasure: new ErasedTraces().erasure,
     getPlan: async () => ({ webhookEndpointsEnabled: true }),
     endpoints: createApiFixture<WebhookDeliveryEndpointService>({
       getDeliveryDisposition: async () => {

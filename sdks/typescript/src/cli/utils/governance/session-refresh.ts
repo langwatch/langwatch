@@ -13,6 +13,7 @@ import {
   saveConfig,
 } from "./config";
 import * as deviceFlow from "./device-flow";
+import { mergeRefreshLogin } from "./login-organizations";
 
 /**
  * Treat an access token as spent this many seconds before its stated
@@ -79,6 +80,7 @@ function applyRefreshResult(
   cfg.access_token = result.access_token;
   cfg.refresh_token = result.refresh_token;
   cfg.expires_at = Math.floor(Date.now() / 1000) + result.expires_in;
+  if (result.login) mergeRefreshLogin({ cfg, login: result.login });
   try {
     saveImpl(cfg);
   } catch (err) {
@@ -89,6 +91,12 @@ function applyRefreshResult(
         `(${messageOf(err)}); the next run may ask you to log in again.\n`,
     );
   }
+}
+
+/** Take the persisted organization parts, so saving `cfg` keeps what the other process stored. */
+function adoptPersistedOrganizations(cfg: GovernanceConfig, onDisk: GovernanceConfig): void {
+  if (onDisk.organizations) cfg.organizations = onDisk.organizations;
+  if (onDisk.removed_organizations) cfg.removed_organizations = onDisk.removed_organizations;
 }
 
 async function recoverRejectedRefresh({
@@ -120,12 +128,15 @@ async function recoverRejectedRefresh({
     onDisk = null;
   }
   const rotated = onDisk?.refresh_token;
-  if (!rotated || rotated === attempted) {
+  if (!onDisk || !rotated || rotated === attempted) {
     return { status: "rejected", message: messageOf(err) };
   }
 
   try {
-    applyRefreshResult(cfg, await refreshImpl(opts, rotated), saveImpl);
+    const result = await refreshImpl(opts, rotated);
+    // The other process may have saved keys this one never saw: merge over what it persisted.
+    adoptPersistedOrganizations(cfg, onDisk);
+    applyRefreshResult(cfg, result, saveImpl);
     return { status: "refreshed" };
   } catch (retryError) {
     const retryRejected =

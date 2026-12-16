@@ -127,7 +127,8 @@ export default function AuthzHostMount({ children }: { children?: ReactNode }) {
     { enabled: !!session.currentUser() },
   );
   const organization = organizations.data?.find((candidate) => candidate.id === organizationId);
-  const teams = organization?.teams ?? [];
+  // A personal workspace takes no role (the server refuses one), so no picker offers it.
+  const teams = (organization?.teams ?? []).filter((team) => !team.isPersonal);
   const structure = {
     organizationName: organization?.name,
     teams: teams.map((team) => ({ id: team.id, name: team.name })),

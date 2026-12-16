@@ -1,18 +1,23 @@
 import type { RegisteredNotice } from "../notice.ts";
 import { accountPaymentFailedNotice } from "./account-payment-failed-notice.ts";
 import { billingThresholdFailureNotice } from "./billing-threshold-failure-notice.ts";
+import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
-import {
-  newOrganizationNotice,
-  type NewOrganizationNoticeProps,
-} from "./new-organization-notice.ts";
-import { newUserNotice, type NewUserNoticeProps } from "./new-user-notice.ts";
 import {
   scimSyncSummaryNotice,
   type ScimSyncSummaryNoticeProps,
 } from "./scim-sync-summary-notice.ts";
 import { selfHostedSignalNotice } from "./self-hosted-signal-notice.ts";
+import {
+  renderSignUpCardLine,
+  signUpCardNotice,
+  type SignUpCardNoticeProps,
+} from "./sign-up-card-notice.ts";
+import {
+  signUpRefusalDigestNotice,
+  type SignUpRefusalDigestNoticeProps,
+} from "./sign-up-refusal-digest-notice.ts";
 import {
   seatRequestedNotice,
   subscriptionActivatedNotice,
@@ -23,8 +28,8 @@ import { upgradeDiagnosticsNotice } from "./upgrade-diagnostics-notice.ts";
 
 /** Every notice LangWatch posts to its own team, in the order the preview lists them. */
 export const slackNotices: readonly RegisteredNotice[] = [
-  newOrganizationNotice,
-  newUserNotice,
+  signUpCardNotice,
+  signUpRefusalDigestNotice,
   scimSyncSummaryNotice,
   subscriptionProspectiveNotice,
   subscriptionActivatedNotice,
@@ -33,25 +38,28 @@ export const slackNotices: readonly RegisteredNotice[] = [
   licensePurchaseNotice,
   billingThresholdFailureNotice,
   accountPaymentFailedNotice,
+  duplicateActiveSubscriptionsNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   selfHostedSignalNotice,
   upgradeDiagnosticsNotice,
 ];
 
-export type { NewOrganizationNoticeProps, NewUserNoticeProps, ScimSyncSummaryNoticeProps };
+export type { ScimSyncSummaryNoticeProps, SignUpCardNoticeProps, SignUpRefusalDigestNoticeProps };
 
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
-  newOrganizationNotice,
-  newUserNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,
   seatRequestedNotice,
   selfHostedSignalNotice,
+  renderSignUpCardLine,
+  signUpCardNotice,
+  signUpRefusalDigestNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
   subscriptionProspectiveNotice,

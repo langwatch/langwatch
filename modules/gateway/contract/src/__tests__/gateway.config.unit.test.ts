@@ -12,7 +12,7 @@ const read = (source: Record<string, string | undefined>) =>
 describe("gateway server configuration", () => {
   describe("given a deployment sets nothing", () => {
     /** @scenario "A feature reads its configuration through its own schema" */
-    it("reads every address and the grace absent, isSaas and loopback voice providers off, the fold cache at its default", () => {
+    it("reads every address and the grace absent, isSaas, loopback voice providers and the local block off, no allowed hosts, the fold cache at its default", () => {
       expect(read({})).toEqual({
         spendSettlementGraceMs: undefined,
         internalUrl: undefined,
@@ -21,8 +21,38 @@ describe("gateway server configuration", () => {
         publicUrl: undefined,
         publicBaseUrl: undefined,
         isSaas: false,
+        nodeEnvironment: void 0,
         allowLoopbackVoiceProviders: false,
         foldCacheTtlSeconds: 300,
+        blockLocalHttpCalls: false,
+        allowedProxyHosts: [],
+        configSealingPublicKey: undefined,
+        internalStrict: false,
+      });
+    });
+  });
+
+  describe("given a deployment sets the sealing key and strict", () => {
+    it("reads the public key and turns strict on", () => {
+      expect(
+        read({
+          LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY: "a-public-key",
+          LW_GATEWAY_INTERNAL_STRICT: "true",
+        }),
+      ).toMatchObject({ configSealingPublicKey: "a-public-key", internalStrict: true });
+    });
+  });
+
+  describe("given a deployment refuses local calls and allows two hosts by name", () => {
+    it("reads the address fence an A2A target URL is checked against", () => {
+      expect(
+        read({
+          BLOCK_LOCAL_HTTP_CALLS: "true",
+          ALLOWED_PROXY_HOSTS: "agents.acme.internal, mcp.acme.internal",
+        }),
+      ).toMatchObject({
+        blockLocalHttpCalls: true,
+        allowedProxyHosts: ["agents.acme.internal", "mcp.acme.internal"],
       });
     });
   });

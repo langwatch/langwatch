@@ -1,13 +1,22 @@
 import type { StoredProjection } from "@langwatch/eventing";
 import {
+  LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   type LangyConversationStateData,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
 
 import {
+  type LangyConversationOwnership,
+  langyConversationOwnershipOf,
+  langyConversationVisibilityOf,
+} from "../../rules/langy-conversation-scope.rules.ts";
+import type { LangyTurnFactRow, LangyTurnOutcomeRow } from "../../rules/langy-turn-facts.rules.ts";
+import {
   LangyConversationRepository,
+  type LangyConversationCreatedBefore,
   type LangyConversationListCursor,
+  type LangyConversationListTeamRows,
   type LangyConversationResumeState,
   type LangyConversationRow,
 } from "../langy-conversation-projection.repository.ts";
@@ -23,6 +32,7 @@ function toRow(projection: Projection): LangyConversationRow {
     title: state.Title,
     isShared: state.IsShared,
     origin: state.Origin,
+    visibility: langyConversationVisibilityOf(state.Visibility),
     status: state.Status,
     currentTurnId: state.CurrentTurnId,
     lastError: state.LastError,
@@ -33,6 +43,45 @@ function toRow(projection: Projection): LangyConversationRow {
     createdAtMs: projection.createdAt,
     eventCursor: { acceptedAt: projection.cursor.acceptedAt, eventId: projection.cursor.eventId },
   };
+}
+
+/** Own, shared, and team conversations only when the caller asked membership and got a yes. */
+function isVisibleTo({
+  projection,
+  userId,
+  includeTeam,
+}: {
+  projection: Projection;
+  userId: string;
+  includeTeam: boolean;
+}): boolean {
+  const { state } = projection;
+  return (
+    state.UserId === userId ||
+    state.IsShared ||
+    (includeTeam && state.Visibility === LANGY_CONVERSATION_VISIBILITY.TEAM)
+  );
+}
+
+function isTeam(projection: Projection): boolean {
+  return (
+    langyConversationVisibilityOf(projection.state.Visibility) ===
+    LANGY_CONVERSATION_VISIBILITY.TEAM
+  );
+}
+
+/** Which rows a list read holds, as `findAllForUser` takes it. */
+function isListedTo({
+  projection,
+  userId,
+  teamRows,
+}: {
+  projection: Projection;
+  userId: string;
+  teamRows: LangyConversationListTeamRows | undefined;
+}): boolean {
+  if (teamRows === "none" && isTeam(projection)) return false;
+  return isVisibleTo({ projection, userId, includeTeam: teamRows === "all" });
 }
 
 function compareIds(a: string, b: string): number {
@@ -50,6 +99,16 @@ function byRecentActivity(a: Projection, b: Projection): number {
     return right - left;
   }
   return compareIds(b.state.ConversationId, a.state.ConversationId);
+}
+
+/** Creation time descending, then id descending: a former member's closed rows' order. */
+function byCreation(a: Projection, b: Projection): number {
+  return b.createdAt - a.createdAt || compareIds(b.state.ConversationId, a.state.ConversationId);
+}
+
+function isCreatedBefore(projection: Projection, before: LangyConversationCreatedBefore): boolean {
+  if (projection.createdAt !== before.createdAtMs) return projection.createdAt < before.createdAtMs;
+  return before.id === null || projection.state.ConversationId < before.id;
 }
 
 function isAfter(projection: Projection, cursor: LangyConversationListCursor): boolean {
@@ -103,16 +162,90 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     };
   }
 
+  async findTurnOutcomeRows(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+    limit: number;
+  }): Promise<{ rows: LangyTurnOutcomeRow[]; truncated: boolean }> {
+    const projects = new Set(input.projectIds);
+    const found = this.turnFactRows()
+      .filter(
+        (row) =>
+          projects.has(row.projectId) &&
+          row.createdAt >= input.since &&
+          row.createdAt < input.until,
+      )
+      .toSorted((a, b) => a.createdAt - b.createdAt || compareIds(a.turnId, b.turnId));
+    return {
+      rows: found.slice(0, input.limit).map((row) => ({
+        status: row.status,
+        error: row.error,
+        createdAt: row.createdAt,
+        userId: row.userId,
+        model: row.model,
+        failedToolCalls: row.toolCalls
+          .filter((call) => call.status === "failed")
+          .map((call) =>
+            call.command === undefined
+              ? { toolName: call.toolName }
+              : { toolName: call.toolName, command: call.command },
+          ),
+      })),
+      truncated: found.length > input.limit,
+    };
+  }
+
+  async findConversationTurnFactRows(input: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<LangyTurnFactRow[]> {
+    return this.turnFactRows()
+      .filter(
+        (row) => row.projectId === input.projectId && row.conversationId === input.conversationId,
+      )
+      .toSorted((a, b) => a.createdAt - b.createdAt || compareIds(a.turnId, b.turnId));
+  }
+
+  async conversationExists(input: { projectId: string; conversationId: string }): Promise<boolean> {
+    return this.store.conversations.has(`${input.projectId}:${input.conversationId}`);
+  }
+
+  private turnFactRows(): LangyTurnFactRow[] {
+    return [...this.store.turns.values()].map(({ projectId, projection }) => {
+      const { state } = projection;
+      const owner = this.find(projectId, state.ConversationId)?.state;
+      return {
+        projectId,
+        conversationId: state.ConversationId,
+        turnId: state.TurnId,
+        status: state.Status,
+        error: state.Error,
+        createdAt: projection.createdAt,
+        startedAt: state.StartedAt,
+        endedAt: state.EndedAt,
+        userId: owner?.UserId ?? null,
+        model: owner?.LastModel ?? null,
+        toolCalls: state.ToolCalls,
+      };
+    });
+  }
+
   async getVisibleById(params: {
     id: string;
     projectId: string;
     userId: string;
+    includeTeam?: boolean;
   }): Promise<LangyConversationRow> {
     const projection = this.find(params.projectId, params.id);
     if (
       !projection ||
       projection.state.ArchivedAt !== null ||
-      (projection.state.UserId !== params.userId && !projection.state.IsShared)
+      !isVisibleTo({
+        projection,
+        userId: params.userId,
+        includeTeam: params.includeTeam ?? false,
+      })
     ) {
       throw new LangyConversationNotFoundError(params.id);
     }
@@ -123,29 +256,30 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
     id: string;
     projectId: string;
     userId: string;
-  }): Promise<"owned" | "other" | "archived" | "missing"> {
+  }): Promise<LangyConversationOwnership> {
     const projection = this.find(params.projectId, params.id);
-    if (!projection) return "missing";
-    if (projection.state.ArchivedAt !== null) return "archived";
-    return projection.state.UserId === params.userId ? "owned" : "other";
+    const row = projection
+      ? {
+          ownerUserId: projection.state.UserId,
+          archived: projection.state.ArchivedAt !== null,
+          visibility: projection.state.Visibility,
+        }
+      : null;
+    return langyConversationOwnershipOf({ row, userId: params.userId });
   }
 
   async findAllForUser(params: {
     projectId: string;
     userId: string;
+    teamRows?: LangyConversationListTeamRows;
     limit: number;
     cursor?: LangyConversationListCursor;
     query?: string;
   }): Promise<LangyConversationRow[]> {
-    const query = params.query?.toLowerCase();
     const cursor = params.cursor;
-    return this.inProject(params.projectId)
-      .filter((projection) => projection.state.ArchivedAt === null)
-      .filter(
-        (projection) => projection.state.UserId === params.userId || projection.state.IsShared,
-      )
-      .filter(
-        (projection) => !query || (projection.state.Title ?? "").toLowerCase().includes(query),
+    return this.titledInProject(params)
+      .filter((projection) =>
+        isListedTo({ projection, userId: params.userId, teamRows: params.teamRows }),
       )
       .filter((projection) => !cursor || isAfter(projection, cursor))
       .toSorted(byRecentActivity)
@@ -153,11 +287,40 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
       .map(toRow);
   }
 
+  async findVisibleTeamRowsByCreation(params: {
+    projectId: string;
+    userId: string;
+    limit: number;
+    before?: LangyConversationCreatedBefore;
+    query?: string;
+  }): Promise<LangyConversationRow[]> {
+    const before = params.before;
+    return this.titledInProject(params)
+      .filter((projection) => isTeam(projection) && projection.state.UserId === params.userId)
+      .filter((projection) => !before || isCreatedBefore(projection, before))
+      .toSorted(byCreation)
+      .slice(0, params.limit)
+      .map((projection) => ({ ...toRow(projection), cursorActivityAtMs: projection.createdAt }));
+  }
+
+  async findRecentTeamConversationIds(params: {
+    projectId: string;
+    limit: number;
+  }): Promise<string[]> {
+    return this.titledInProject(params)
+      .filter((projection) => isTeam(projection))
+      .toSorted(byRecentActivity)
+      .slice(0, params.limit)
+      .map((projection) => projection.state.ConversationId);
+  }
+
   async findActiveOwnedIds(params: { projectId: string; userId: string }): Promise<string[]> {
     return this.inProject(params.projectId)
       .filter(
         (projection) =>
-          projection.state.UserId === params.userId && projection.state.ArchivedAt === null,
+          projection.state.UserId === params.userId &&
+          projection.state.ArchivedAt === null &&
+          projection.state.Visibility !== LANGY_CONVERSATION_VISIBILITY.TEAM,
       )
       .map((projection) => projection.state.ConversationId);
   }
@@ -203,6 +366,16 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
 
   private find(projectId: string, conversationId: string): Projection | undefined {
     return this.store.conversations.get(`${projectId}:${conversationId}`)?.projection;
+  }
+
+  /** The project's unarchived rows whose title holds the search, when there is one. */
+  private titledInProject(params: { projectId: string; query?: string }): Projection[] {
+    const query = params.query?.toLowerCase();
+    return this.inProject(params.projectId)
+      .filter((projection) => projection.state.ArchivedAt === null)
+      .filter(
+        (projection) => !query || (projection.state.Title ?? "").toLowerCase().includes(query),
+      );
   }
 
   private inProject(projectId: string): Projection[] {

@@ -20,7 +20,13 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { formatHookDuration, formatStateValue, type HookTone } from "../../model/run-hooks.ts";
+import {
+  createdEntitiesOf,
+  formatHookDuration,
+  type HookTone,
+  teardownSummaryOf,
+} from "../../model/run-hooks.ts";
+import { HookCreatedList, HookStateBlock } from "./run-hook-state.tsx";
 
 const TONE_FG: Record<HookTone, string> = {
   ok: "green.fg",
@@ -46,43 +52,10 @@ export const HOOK_TAG_TONE: Record<HookTone, ChipTone> = {
 
 const LEFT_BEHIND = "Test data may be left behind.";
 
-function BandLabel({ children }: { children: ReactNode }) {
-  return (
-    <HStack gap={1} marginBottom={1}>
-      <Text
-        textStyle="2xs"
-        fontWeight="semibold"
-        color="fg.muted"
-        textTransform="uppercase"
-        letterSpacing="wider"
-      >
-        {children}
-      </Text>
-    </HStack>
-  );
-}
-
-/** A hook's state, or teardown's returned object, as key/value lines. */
-function KeyValues({ values, testId }: { values: Record<string, unknown>; testId: string }) {
-  return (
-    <VStack align="stretch" gap={0.5} data-testid={testId}>
-      {Object.entries(values).map(([key, value]) => (
-        <HStack key={key} gap={3} align="start" fontFamily="mono" fontSize="xs">
-          <Text color="fg.muted" width="160px" flexShrink={0} truncate>
-            {key}
-          </Text>
-          <Text color="fg" wordBreak="break-word">
-            {formatStateValue(value)}
-          </Text>
-        </HStack>
-      ))}
-    </VStack>
-  );
-}
-
 function HookError({ error }: { error: string }) {
   return (
     <Box
+      data-testid="hook-error"
       borderWidth="1px"
       borderColor="red.solid/30"
       background="red.solid/5"
@@ -146,13 +119,7 @@ function HookBand({
       paddingY={2.5}
     >
       <HStack gap={2} fontSize="xs">
-        <Text
-          textStyle="2xs"
-          fontWeight="semibold"
-          color="fg.muted"
-          textTransform="uppercase"
-          letterSpacing="wider"
-        >
+        <Text textStyle="xs" fontWeight="semibold" color="fg">
           {phase}
         </Text>
         {/* A real space, so the band reads "Setup failed" to screen readers. */}{" "}
@@ -225,6 +192,7 @@ export function SetupBand({
 }) {
   const ok = result.status === "ok";
   const frame = SETUP_FRAME[result.status];
+  const created = createdEntitiesOf({ state: result.state });
   return (
     <HookBand
       phase="Setup"
@@ -235,19 +203,18 @@ export function SetupBand({
       onOpenTrace={onOpenTrace}
       testId="hook-band-setup"
     >
+      {created.length > 0 && <HookCreatedList entities={created} />}
       {hasKeys(result.state) && (
-        <Box>
-          <BandLabel>
-            {ok ? "State at start" : "State before it stopped"}
-            {ok && (
-              <FieldInfoTooltip
-                description="Your setup returned this. The simulated user and the judge see it, and each turn can change it."
-                trigger="hover"
-              />
-            )}
-          </BandLabel>
-          <KeyValues values={result.state} testId="hook-setup-state" />
-        </Box>
+        <HookStateBlock
+          label={ok ? "State at start" : "State before it stopped"}
+          info={
+            ok
+              ? "Your setup returned this. The simulated user and the judge see it, and each turn can change it."
+              : undefined
+          }
+          value={result.state}
+          testId="hook-setup-state"
+        />
       )}
       {result.stateTooLarge && <TooLarge what="The state" />}
       {!ok && result.error && <HookError error={result.error} />}
@@ -265,6 +232,15 @@ const TEARDOWN_FRAME: Record<ScenarioHookResult["status"], BandFrame> = {
   skipped: { icon: DatabaseZap, tone: "muted", word: "skipped", timed: false },
 };
 
+/**
+ * Whether a teardown left the run's test data in place: it failed, or it did not run, even after
+ * a setup that failed part way. Only a connector refused before any block ran made no data.
+ */
+function mayLeaveDataBehind({ result }: { result: ScenarioHookResult }): boolean {
+  if (result.status === "failed" || result.status === "timed_out") return true;
+  return result.status === "not_run" && result.refused !== true;
+}
+
 /** The teardown band: what it returned, or the error, the state it was given and the warning. */
 export function TeardownBand({
   result,
@@ -276,6 +252,8 @@ export function TeardownBand({
   const frame = TEARDOWN_FRAME[result.status];
   const failed = result.status === "failed" || result.status === "timed_out";
   const ran = result.status === "ok" || failed;
+  const notRun = result.status === "not_run";
+  const summary = result.status === "ok" ? teardownSummaryOf({ returned: result.returned }) : null;
   return (
     <HookBand
       phase="Teardown"
@@ -287,28 +265,31 @@ export function TeardownBand({
       onOpenTrace={onOpenTrace}
       testId="hook-band-teardown"
     >
+      {summary && (
+        <Text textStyle="xs" color="fg" data-testid="hook-teardown-summary">
+          {summary}
+        </Text>
+      )}
       {result.status === "ok" && hasKeys(result.returned) && (
-        <Box>
-          <BandLabel>
-            Returned by teardown
-            <FieldInfoTooltip
-              description="Whatever your teardown returns is shown here. Optional."
-              trigger="hover"
-            />
-          </BandLabel>
-          <KeyValues values={result.returned} testId="hook-teardown-returned" />
-        </Box>
+        <HookStateBlock
+          label="Returned by teardown"
+          info="Whatever your teardown returns is shown here. Optional."
+          value={result.returned}
+          testId="hook-teardown-returned"
+        />
       )}
       {result.returnedTooLarge && <TooLarge what="What teardown returned" />}
       {failed && hasKeys(result.state) && (
-        <Box>
-          <BandLabel>State given to teardown</BandLabel>
-          <KeyValues values={result.state} testId="hook-teardown-state" />
-        </Box>
+        <HookStateBlock
+          label="State given to teardown"
+          value={result.state}
+          testId="hook-teardown-state"
+        />
       )}
       {failed && result.stateTooLarge && <TooLarge what="The state given to teardown" />}
-      {result.error && result.status !== "ok" && <HookError error={result.error} />}
-      {(failed || result.status === "not_run") && <Note>{LEFT_BEHIND}</Note>}
+      {result.error && result.status !== "ok" && !notRun && <HookError error={result.error} />}
+      {result.error && notRun && <Note>{result.error}</Note>}
+      {mayLeaveDataBehind({ result }) && <Note>{LEFT_BEHIND}</Note>}
       {result.status === "skipped" && <Note>Rerun and keep data: test data left in place.</Note>}
     </HookBand>
   );

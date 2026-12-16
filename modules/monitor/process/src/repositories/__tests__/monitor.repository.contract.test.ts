@@ -7,7 +7,8 @@ import { randomUUID } from "node:crypto";
  * `LANGWATCH_TEST_DATABASE_URL`.
  * @see specs/monitor-service.feature
  */
-import { MonitorNotFoundError } from "@langwatch/monitor-contract";
+import { evaluatorSchema } from "@langwatch/evaluator-contract";
+import { MonitorNotFoundError, type MonitorMatchPlan } from "@langwatch/monitor-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -17,9 +18,11 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
-import { fromDate } from "@langwatch/time";
+import { fromDate, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRepository } from "../monitor.repository.ts";
 import { PrismaMonitorRepository } from "../prisma/prisma.monitor.repository.ts";
@@ -30,9 +33,29 @@ type Backend = Readonly<{
   projectId: () => string;
   otherProjectId: () => string;
   evaluatorId: () => string;
+  workflowEvaluator: () => Readonly<{ id: string; workflowId: string }>;
 }>;
 
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
+
+/** A match plan as the monitor module derives and stores it. */
+const STORED_PLAN: MonitorMatchPlan = {
+  version: 1,
+  mode: "streaming",
+  conditions: [
+    {
+      text: "Attributes['metadata.channel'] = 'web'",
+      kind: "attribute",
+      reads: ["trace"],
+      runsOn: "arriving_trace",
+      dependsOn: null,
+    },
+  ],
+  end: null,
+  reads: ["trace"],
+  dependsOn: [],
+  variables: [],
+};
 
 function contractCases(backend: Backend): void {
   const creation = (
@@ -73,6 +96,19 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findById({ id: written.id, projectId: backend.otherProjectId() }),
       ).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A monitor can be created paused in one write" */
+    it("stores enabled false when asked and enabled true when the field is left out", async () => {
+      const paused = await backend.repository().create({ ...creation(), enabled: false });
+      const live = await backend.repository().create(creation());
+
+      await expect(
+        backend.repository().findById({ id: paused.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ enabled: false });
+      await expect(
+        backend.repository().findById({ id: live.id, projectId: backend.projectId() }),
+      ).resolves.toMatchObject({ enabled: true });
     });
 
     /** @scenario "Monitor mappings are canonicalised" */
@@ -141,17 +177,64 @@ function contractCases(backend: Backend): void {
       ).resolves.toEqual([]);
     });
 
-    it("lists only the enabled guardrails whose evaluator was named", async () => {
+    /** @scenario "the gateway hands the monitor's mappings to the guardrail check" */
+    it("lists only the enabled guardrails whose evaluator was named, with their mappings", async () => {
       const evaluatorId = backend.evaluatorId();
-      const guardrail = await backend
-        .repository()
-        .create(creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }));
+      const mappings = {
+        mapping: { question: { source: "input" as const } },
+        expansions: [],
+      };
+      const guardrail = await backend.repository().create({
+        ...creation({ name: "Guardrail", executionMode: "AS_GUARDRAIL", evaluatorId }),
+        mappings,
+      });
 
       const found = await backend
         .repository()
         .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] });
 
       expect(found.map((row) => row.id)).toEqual([guardrail.id]);
+      expect(found[0]?.mappings).toEqual(mappings);
+    });
+
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("reads a workflow evaluator's saved workflow, and none for any other evaluator", async () => {
+      const workflow = backend.workflowEvaluator();
+      const builtIn = await backend
+        .repository()
+        .create(creation({ name: "Built-in", executionMode: "AS_GUARDRAIL" }));
+      const saved = await backend
+        .repository()
+        .create(
+          creation({ name: "Workflow", executionMode: "AS_GUARDRAIL", evaluatorId: workflow.id }),
+        );
+
+      const found = await backend.repository().findEnabledGuardrails({
+        projectId: backend.projectId(),
+        evaluatorIds: [backend.evaluatorId(), workflow.id],
+      });
+
+      expect(Object.fromEntries(found.map((row) => [row.id, row.workflowId]))).toEqual({
+        [builtIn.id]: null,
+        [saved.id]: workflow.workflowId,
+      });
+    });
+
+    /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
+    it("reads the new evaluator's saved workflow once the guardrail is moved to it", async () => {
+      const workflow = backend.workflowEvaluator();
+      const input = creation({ name: "Moved", executionMode: "AS_GUARDRAIL" });
+      await backend.repository().create(input);
+
+      await backend.repository().update({ ...input, evaluatorId: workflow.id });
+
+      const found = await backend.repository().findEnabledGuardrails({
+        projectId: backend.projectId(),
+        evaluatorIds: [workflow.id],
+      });
+      expect(found.map((row) => [row.id, row.workflowId])).toEqual([
+        [input.id, workflow.workflowId],
+      ]);
     });
 
     it("asks nothing when the caller named no evaluator", async () => {
@@ -264,6 +347,56 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when a monitor is marked capped at its current revision", () => {
+    /** @scenario "Marking a monitor capped keeps its revision" */
+    it("stores when it runs again and keeps its updatedAt", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const until = new Date("2026-12-14T00:00:00.000Z");
+
+      const marked = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(written.updatedAt),
+        until: Temporal.Instant.fromEpochMilliseconds(until.getTime()),
+      });
+      const stale = await backend.repository().markCapped({
+        ...key,
+        revision: fromDate(new Date(written.updatedAt.getTime() - 1_000)),
+        until: Temporal.Instant.from("2026-12-15T00:00:00Z"),
+      });
+
+      expect([marked, stale]).toEqual([true, false]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: until,
+        updatedAt: written.updatedAt,
+      });
+    });
+
+    /** @scenario "A mark never moves an earlier capped-until over a later one" */
+    it("keeps a later capped-until when an earlier one arrives", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const later = new Date("2026-12-15T00:00:00.000Z");
+      await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.fromEpochMilliseconds(later.getTime()),
+      });
+
+      const earlier = await backend.repository().markCapped({
+        ...key,
+        revision,
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      expect(earlier).toBe(false);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: later,
+      });
+    });
+  });
+
   describe("when an experiment is published as a monitor twice", () => {
     it("edits the row the first save created rather than adding another", async () => {
       const experimentId = id("experiment");
@@ -292,13 +425,103 @@ function contractCases(backend: Backend): void {
       expect(second.name).toBe("Answer relevancy v2");
     });
   });
+
+  describe("when a monitor carries an online evaluation query", () => {
+    const query = {
+      query: "SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web'",
+      endRule: { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 30 },
+      schedule: null,
+      dailyCapUsd: 1.5,
+      matchPlan: STORED_PLAN,
+    };
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("stores the query fields and reads them back", async () => {
+      const written = await backend
+        .repository()
+        .create({ ...creation(), ...query, level: "thread" as const });
+
+      const read = await backend
+        .repository()
+        .findById({ id: written.id, projectId: backend.projectId() });
+      expect(read).toMatchObject({ level: "thread", ...query });
+    });
+
+    /** @scenario "The query fields are stored beside the monitor and read back as written" */
+    it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
+      const written = await backend.repository().create({ ...creation(), ...query });
+      const { id: monitorId, slug, ...rest } = creation({ id: written.id });
+
+      await backend.repository().update({
+        ...rest,
+        id: monitorId,
+        slug,
+        dailyCapUsd: null,
+        endRule: null,
+      });
+
+      const read = await backend
+        .repository()
+        .findById({ id: monitorId, projectId: backend.projectId() });
+      expect(read).toMatchObject({ query: query.query, matchPlan: STORED_PLAN });
+      expect(read?.dailyCapUsd ?? null).toBeNull();
+      expect(read?.endRule ?? null).toBeNull();
+    });
+
+    /** @scenario "A batch online evaluation never runs on an arriving trace" */
+    it("leaves a batch monitor out of the monitors run on each message", async () => {
+      const batch = await backend.repository().create({ ...creation(), level: "batch" as const });
+      const traced = await backend.repository().create(creation());
+
+      const ids = (await backend.repository().findEnabledOnMessage(backend.projectId())).map(
+        (monitor) => monitor.id,
+      );
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
+
+    /** @scenario "A batch online evaluation never runs as a guardrail" */
+    it("leaves a batch monitor out of the guardrails of its evaluator", async () => {
+      const evaluatorId = backend.evaluatorId();
+      const guardrail = creation({ executionMode: "AS_GUARDRAIL", evaluatorId });
+      const batch = await backend.repository().create({ ...guardrail, level: "batch" as const });
+      const traced = await backend
+        .repository()
+        .create(creation({ executionMode: "AS_GUARDRAIL", evaluatorId }));
+
+      const ids = (
+        await backend
+          .repository()
+          .findEnabledGuardrails({ projectId: backend.projectId(), evaluatorIds: [evaluatorId] })
+      ).map((monitor) => monitor.id);
+      expect(ids).toContain(traced.id);
+      expect(ids).not.toContain(batch.id);
+    });
+  });
 }
 
 describe("given the memory monitor repository", () => {
-  let repository = MemoryMonitorRepository.create();
+  const workflowEvaluator = { id: "evaluator_memory_workflow", workflowId: "workflow_memory" };
+  const evaluatorRow = (row: { id: string; type: string; workflowId: string | null }) =>
+    evaluatorSchema.parse({
+      ...row,
+      projectId: "project_memory_a",
+      name: row.id,
+      slug: row.id,
+      config: {},
+      copiedFromEvaluatorId: null,
+      archivedAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+  const evaluators = [
+    evaluatorRow({ id: "evaluator_memory", type: "evaluator", workflowId: null }),
+    evaluatorRow({ ...workflowEvaluator, type: "workflow" }),
+  ];
+  let repository = MemoryMonitorRepository.create({ evaluators });
 
   beforeEach(() => {
-    repository = MemoryMonitorRepository.create();
+    repository = MemoryMonitorRepository.create({ evaluators });
   });
 
   contractCases({
@@ -306,6 +529,40 @@ describe("given the memory monitor repository", () => {
     projectId: () => "project_memory_a",
     otherProjectId: () => "project_memory_b",
     evaluatorId: () => "evaluator_memory",
+    workflowEvaluator: () => workflowEvaluator,
+  });
+
+  describe("when a seeded guardrail is saved again on the same evaluator", () => {
+    /** @scenario "saving a guardrail again on the same evaluator keeps its saved workflow" */
+    it("keeps the workflow its seeded evaluator holds", async () => {
+      const saved = {
+        id: "monitor_seeded",
+        projectId: "project_memory_a",
+        name: "Seeded",
+        checkType: "workflow",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "AS_GUARDRAIL" as const,
+        evaluatorId: workflowEvaluator.id,
+        level: "trace" as const,
+        threadIdleTimeout: null,
+        slug: "seeded",
+      };
+      const monitor = await MemoryMonitorRepository.create({ evaluators }).create(saved);
+      const seeded = MemoryMonitorRepository.create({
+        seed: [{ ...monitor, evaluator: evaluators[1] ?? null }],
+      });
+
+      await seeded.update({ ...saved, name: "Seeded again" });
+
+      const found = await seeded.findEnabledGuardrails({
+        projectId: "project_memory_a",
+        evaluatorIds: [workflowEvaluator.id],
+      });
+      expect(found.map((row) => row.workflowId)).toEqual([workflowEvaluator.workflowId]);
+    });
   });
 });
 
@@ -334,6 +591,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   let projectId = "";
   let otherProjectId = "";
   let evaluatorId = "";
+  let workflowEvaluator = { id: "", workflowId: "" };
 
   const clean = () =>
     cleanupTestRows(database(), [
@@ -367,6 +625,21 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
       select: { id: true },
     });
     evaluatorId = evaluator.id;
+    const workflow = await database().workflow.create({
+      data: { projectId, name: namespace, icon: "", description: "" },
+      select: { id: true },
+    });
+    const workflowRow = await database().evaluator.create({
+      data: {
+        projectId,
+        name: `${namespace}-workflow`,
+        type: "workflow",
+        config: {},
+        workflowId: workflow.id,
+      },
+      select: { id: true },
+    });
+    workflowEvaluator = { id: workflowRow.id, workflowId: workflow.id };
   });
 
   beforeEach(clean);
@@ -374,11 +647,85 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
   afterAll(async () => {
     await clean();
     await cleanupTestRows(database(), [
-      ["evaluator", { id: evaluatorId }],
+      ["evaluator", { id: { in: [evaluatorId, workflowEvaluator.id] } }],
+      ["workflow", { id: workflowEvaluator.workflowId }],
       ["project", { id: { in: [projectId, otherProjectId] } }],
       ["team", { slug: namespace }],
       ["organization", { slug: namespace }],
     ]);
+  });
+
+  describe("when a stored query setting has a shape this release cannot read", () => {
+    /** @scenario "A stored setting this release cannot read is read as unset" */
+    it("reads it as unset instead of failing the read", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" }, matchPlan: { version: 3 } },
+      });
+
+      const read = await repository.findById({ id: written.id, projectId });
+      expect(read?.endRule).toBeNull();
+      expect(read?.matchPlan).toBeNull();
+      await expect(
+        repository.findUnreadableQuerySettings({ id: written.id, projectId }),
+      ).resolves.toEqual(["endRule"]);
+    });
+
+    /** @scenario "A copy of a monitor with a stored setting this release cannot read is refused" */
+    it("refuses to copy it, so the replica never stores the setting as unset", async () => {
+      const repository = PrismaMonitorRepository.create({ prisma: database() });
+      const written = await repository.create({
+        id: id("monitor"),
+        projectId,
+        name: "Future shape copied",
+        checkType: "langevals/basic",
+        preconditions: [],
+        parameters: {},
+        mappings: { mapping: {}, expansions: [] },
+        sample: 1,
+        executionMode: "ON_MESSAGE",
+        evaluatorId,
+        level: "thread",
+        slug: `slug-${randomUUID()}`,
+      });
+      await database().monitor.update({
+        where: { id: written.id, projectId },
+        data: { endRule: { endsOn: "a later release" } },
+      });
+      const service = MonitorService.create({
+        repository,
+        evaluators: new FakeMonitorEvaluators([]),
+        featureFlags: new FakeRecoverySwitch(),
+        users: { getProfiles: async () => [] },
+        generateId: () => id("monitor"),
+      });
+
+      await expect(
+        service.replicate({
+          sourceMonitorId: written.id,
+          sourceProjectId: projectId,
+          targetProjectId: otherProjectId,
+          evaluatorId: null,
+        }),
+      ).rejects.toMatchObject({
+        meta: { issues: [{ field: "endRule", code: "query_setting_unreadable" }] },
+      });
+      await expect(repository.findAll({ projectId: otherProjectId })).resolves.toHaveLength(0);
+    });
   });
 
   contractCases({
@@ -386,6 +733,7 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
     projectId: () => projectId,
     otherProjectId: () => otherProjectId,
     evaluatorId: () => evaluatorId,
+    workflowEvaluator: () => workflowEvaluator,
   });
 });
 import { createLogger } from "@langwatch/observability";

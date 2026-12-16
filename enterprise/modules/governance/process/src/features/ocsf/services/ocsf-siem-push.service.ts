@@ -4,6 +4,7 @@ import {
   OCSF_PUSHED_SOURCE_TYPE,
 } from "@langwatch/enterprise-governance-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { eventMatches, type WebhookApi } from "@langwatch/webhook-contract";
 
 import {
@@ -23,6 +24,7 @@ type OcsfSiemPushDependencies = {
   events: GovernanceOcsfEventSink;
   projects: Pick<ProjectApi, "getOrganizationId">;
   webhooks: Pick<WebhookApi, "getAll">;
+  traces: Pick<TraceApi, "findErasedTraceIds">;
   entitlements: { hasEnterprisePlan: (organizationId: string) => Promise<boolean> };
   /** The pipeline's outbox in the worker, the Postgres intents in the api; memory-only stacks push nothing. */
   outbox: () => OcsfPushOutbox | undefined;
@@ -45,9 +47,11 @@ export class OcsfSiemPushService implements GovernanceOcsfEventSink {
   }
 
   async insertEvents(rows: GovernanceOcsfEvent[]): Promise<void> {
-    await this.deps.events.insertEvents(rows);
+    const kept = await this.withoutErased(rows);
+    if (kept.length === 0) return;
+    await this.deps.events.insertEvents(kept);
     const byTenant = new Map<string, GovernanceOcsfEvent[]>();
-    for (const row of rows) {
+    for (const row of kept) {
       if (row.sourceType === OCSF_PUSHED_SOURCE_TYPE) continue;
       const bucket = byTenant.get(row.tenantId);
       if (bucket) bucket.push(row);
@@ -56,6 +60,23 @@ export class OcsfSiemPushService implements GovernanceOcsfEventSink {
     for (const [tenantId, tenantRows] of byTenant) {
       await this.queue({ tenantId, rows: tenantRows });
     }
+  }
+
+  /** A trace deleted forever keeps no OCSF event, so one that arrives late is not written (ADR-217 §9). */
+  private async withoutErased(rows: GovernanceOcsfEvent[]): Promise<GovernanceOcsfEvent[]> {
+    const asked = new Map<string, Set<string>>();
+    for (const { tenantId, traceId } of rows) {
+      if (traceId) asked.set(tenantId, (asked.get(tenantId) ?? new Set()).add(traceId));
+    }
+    const erased = new Map<string, ReadonlySet<string>>();
+    for (const [projectId, traceIds] of asked) {
+      const found = await this.deps.traces.findErasedTraceIds({
+        projectId,
+        traceIds: [...traceIds],
+      });
+      erased.set(projectId, new Set(found));
+    }
+    return rows.filter(({ tenantId, traceId }) => !erased.get(tenantId)?.has(traceId));
   }
 
   private async queue({
@@ -82,6 +103,7 @@ export class OcsfSiemPushService implements GovernanceOcsfEventSink {
       });
       return endpoints.map((endpoint) => ({
         organizationId,
+        projectId: tenantId,
         endpointId: endpoint.id,
         eventId: row.eventId,
         body,

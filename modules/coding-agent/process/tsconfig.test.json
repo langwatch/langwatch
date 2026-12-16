@@ -25,6 +25,12 @@
       "path": "./tsconfig.build.json"
     },
     {
+      "path": "../../metric/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/clickhouse-migrations/tsconfig.build.json"
     },
     {

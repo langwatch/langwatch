@@ -4,15 +4,20 @@
  * Who may open a board is not scripted: the dashboard module's own scope rules answer it.
  */
 
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsApi,
+  CustomChartPlaygroundNotEnabledError,
+  type LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
-  type Dashboard,
+  type Board,
   type DashboardApi,
   DashboardNotFoundError,
   type DashboardScope,
   dashboardStanding,
   type DashboardViewer,
+  DEFAULT_DASHBOARD_HOME_PRODUCT,
   DEFAULT_DASHBOARD_SCOPE,
 } from "@langwatch/dashboard-contract";
 import {
@@ -45,6 +50,7 @@ import {
   type LangyStartUnattendedTurnInput,
   type LangyTurnSettlementWait,
   type LangyTurnSettlementWaitInput,
+  LangyTurnsRateLimitedError,
   salvageLangyDerivedCard,
   splitLangyCardFences,
 } from "@langwatch/langy-contract";
@@ -74,7 +80,7 @@ import {
 import { INSIGHT_SCHEDULE_RECONCILE_INTENT } from "../../eventing/insight-daily-schedule-reconcile.intent.ts";
 import { INSIGHT_SCHEDULE_RECONCILE_PROCESS_NAME } from "../../eventing/insight-daily-schedule-reconcile.process.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
-import { installInsight, PROJECT } from "./insight.fixture.ts";
+import { installInsight, type InsightRunPeers, PROJECT } from "./insight.fixture.ts";
 
 export const MEMBER = "user-member";
 export const OTHER_MEMBER = "user-other";
@@ -274,8 +280,10 @@ export function runWorld() {
         },
       ],
     ]),
-    /** Thrown by a board read when set, as the dashboard module refuses it. */
+    /** Thrown by a stored board's read when set, as the dashboard module refuses it. */
     boardReadError: null as Error | null,
+    /** Whether the project's dashboard widgets are open; closed, the widget check refuses. */
+    widgetsOpen: true,
     /** The queries the analytics module refuses, and its refusal to say what the person sees. */
     lwql: { refused: new Set<string>(), protectionsError: null as Error | null },
     /** Whether the project took any trace since a run's window began. */
@@ -287,6 +295,8 @@ export function runWorld() {
     langy: {
       /** Thrown by the start when set, as Langy refuses or fails it. */
       startError: null as Error | null,
+      /** The project's unattended window is full: Langy refuses every turn it counts. */
+      isWindowFull: false,
       answer: answerWith([]),
       /** Replaces the settled answer when set: a failed turn, a question, a turn that hangs. */
       settle: null as
@@ -308,6 +318,9 @@ function scriptedLangy(world: RunWorld) {
     startUnattendedTurn: async (input) => {
       starts.push(input);
       if (world.langy.startError) throw world.langy.startError;
+      if (world.langy.isWindowFull && input.isExemptFromRateLimit !== true) {
+        throw new LangyTurnsRateLimitedError({ retryAfterSeconds: 60 });
+      }
       const known = turns.get(input.idempotencyKey);
       if (known && known.text !== input.text) throw new LangyIdempotencyMismatchError();
       const turn = known ?? {
@@ -341,7 +354,7 @@ function scriptedLangy(world: RunWorld) {
   return { api, starts, waits, stops, turns };
 }
 
-function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Dashboard {
+function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Board {
   return {
     id,
     projectId: board.projectId ?? PROJECT,
@@ -351,6 +364,7 @@ function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Dashb
     createdById: board.createdById ?? null,
     scope: board.scope ?? DEFAULT_DASHBOARD_SCOPE,
     organizationId: board.organizationId ?? null,
+    homeProduct: DEFAULT_DASHBOARD_HOME_PRODUCT,
     createdAt: new Date(0),
     updatedAt: new Date(0),
   };
@@ -363,7 +377,7 @@ type BoardRead = { projectId: string; viewer?: DashboardViewer };
  * A board the reader may not open is not found, exactly as one that does not exist.
  */
 function boardReader(world: RunWorld) {
-  const standingOf = ({ board, projectId, viewer }: BoardRead & { board: Dashboard }) =>
+  const standingOf = ({ board, projectId, viewer }: BoardRead & { board: Board }) =>
     dashboardStanding({ board, viewer, place: { projectId, organizationId: ORGANIZATION } });
   const stored = () =>
     [...world.boards].map(([id, board]) => ({ ...storedBoard({ id, board }), board }));
@@ -371,7 +385,7 @@ function boardReader(world: RunWorld) {
     open: ({ dashboardId, ...read }: BoardRead & { dashboardId: string }) => {
       const found = stored().find(({ id }) => id === dashboardId);
       if (!found || standingOf({ ...read, board: found }) === "none") {
-        throw new DashboardNotFoundError(read.projectId);
+        throw new DashboardNotFoundError({ projectId: read.projectId });
       }
       return found;
     },
@@ -386,11 +400,15 @@ type BoardReadRecord = { read: "board" | "widgets"; viewer: unknown; dashboardId
 function scriptedDashboard(world: RunWorld) {
   const boardReads: BoardReadRecord[] = [];
   const boards = boardReader(world);
-  const widgetsOf = (found: Dashboard & { board: ScriptedBoard }) =>
+  const widgetsOf = (found: Board & { board: ScriptedBoard }) =>
     found.board.widgets.map((scripted, at) =>
       widget({ boardId: found.id, projectId: found.projectId, at, scripted }),
     );
   const dashboard = createApiFixture<DashboardApi>({
+    // Insight's own double of the widget check: closed, it refuses as analytics' contract says.
+    assertDashboardWidgetsEnabled: async () => {
+      if (!world.widgetsOpen) throw new CustomChartPlaygroundNotEnabledError();
+    },
     getBoard: async ({ projectId, dashboardId, viewer }) => {
       boardReads.push({ read: "board", viewer });
       if (world.boardReadError) throw world.boardReadError;
@@ -497,7 +515,13 @@ function intentContext({ attempt }: { attempt: number }): IntentContext {
   };
 }
 
-export async function installDailyRuns(world: RunWorld = runWorld()) {
+/** Who in the organisation confirmed, and how mail is sent; left out, no mail is sent. */
+type ConfirmationPeers = Pick<InsightRunPeers, "organization" | "notification">;
+
+export async function installDailyRuns(
+  world: RunWorld = runWorld(),
+  confirmation: ConfirmationPeers = {},
+) {
   const langy = scriptedLangy(world);
   const { dashboard, boardReads } = scriptedDashboard(world);
   const { analytics, ...lwql } = scriptedAnalytics(world);
@@ -510,8 +534,10 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
       dashboard,
       analytics,
       langy: langy.api,
+      ...confirmation,
       project: {
         findById: async () => (world.project ? project(world.project) : null),
+        findOrganizationId: async (projectId) => (projectId === PROJECT ? ORGANIZATION : void 0),
         listIdsByOrganization: async ({ organizationId }) => {
           listedOrganizations.push(organizationId);
           return world.organizationProjects;
@@ -673,6 +699,17 @@ export async function installDailyRuns(world: RunWorld = runWorld()) {
         context: { tenantId: createTenantId(PROJECT) },
       });
       return events.map((event) => event.type);
+    },
+    /** The board each turn-on recorded on one schedule's stream, oldest first. */
+    configuredBoardsOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {
+      const events = await eventStore.getEvents({
+        aggregateId: scheduleIdOf(scope),
+        aggregateType: INSIGHT_DAILY_SCHEDULE_AGGREGATE_TYPE,
+        context: { tenantId: createTenantId(PROJECT) },
+      });
+      return events
+        .filter((event) => event.type === INSIGHT_DAILY_RUN_EVENT_TYPES.CONFIGURED)
+        .map(({ data }) => z.object({ board: z.unknown() }).parse(data).board);
     },
     /** Every outcome one schedule's stream holds, oldest first: the run, how and why. */
     outcomesOf: async (scope: { userId?: string; board?: InsightRunBoard } = {}) => {

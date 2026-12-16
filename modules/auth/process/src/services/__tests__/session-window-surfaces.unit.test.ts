@@ -107,6 +107,7 @@ describe("a session idle past its organization's window", () => {
           signInHints: () => signInHintSealer({ secret: undefined }),
           refusedSignIns: createApiFixture<IdentityApi>({}),
           newReferenceId: () => "ref",
+          humanCheck: null,
         });
 
         return door.getSessionByCookie({ cookie: COOKIE });

@@ -311,6 +311,22 @@ The caller's session version (ADR-170): 0 until first bumped; throws when unread
 getSessionVersion(input: { userId: string }): Promise<number>;
 ```
 
+#### `getStanding`
+
+A person and an organisation's standing, from the one standing record (ADR-210).
+
+```typescript
+getStanding(args: Queries.AuthzStandingInput): Promise<Queries.AuthzStanding>;
+```
+
+#### `recordUserDeactivated`
+
+A deactivation, recorded in that standing record before the deactivation returns.
+
+```typescript
+recordUserDeactivated(args: Commands.AuthzUserDeactivatedInput): Promise<void>;
+```
+
 #### `revoke`
 
 ```typescript
@@ -641,7 +657,7 @@ listBillingMembers(args: Billing.AuthzListBillingMembersInput): Promise<readonly
 
 #### `setBillingRole`
 
-Grants or revokes the Billing role; idempotent. Refuses a person with no membership.
+Grants or revokes the Billing role; idempotent. Refuses a person with no membership, and taking a held grant from a Billing-only member (`billing_only_keeps_billing`, ADR-205).
 
 ```typescript
 setBillingRole(args: Billing.AuthzSetBillingRoleInput): Promise<void>;

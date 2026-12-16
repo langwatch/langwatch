@@ -21,6 +21,7 @@ import type {
   SeatLimitInfo,
   usageLimitsTrpc,
 } from "@langwatch/entitlement-contract";
+import type { inviteTrpc } from "@langwatch/organization-contract";
 
 import type { OrganizationUserRole, PricingModel, TeamUserRole } from "../model/prisma-types.ts";
 
@@ -51,6 +52,8 @@ export type UsageRead = {
 export type OrganizationMemberRead = {
   userId: string;
   role: OrganizationUserRole;
+  /** A Lite membership that pays and takes no seat (ADR-205). */
+  billingOnly?: boolean;
   user: { id: string; name: string | null; email: string | null };
 };
 
@@ -59,6 +62,7 @@ export type PendingInviteRead = {
   id: string;
   email: string;
   role: OrganizationUserRole;
+  billingOnly?: boolean;
   status: string;
   displayStatus: string;
 };
@@ -134,6 +138,8 @@ type BorrowedProcedures = {
         output: { url: string | null };
       };
     };
+    /** Refuses, writing nothing, invitations a seat is about to be bought for. */
+    checkInvites: ContractApiMap<typeof inviteTrpc>["invite"]["checkInvites"];
     createInvites: {
       mutation: {
         input: OrganizationScope & {

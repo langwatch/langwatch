@@ -727,8 +727,8 @@ export async function listIngestionKeys(
 
 /**
  * Why a key was revoked, as the server records it: `user`/`session`/
- * `expired`/`offboarded`/`rotation` name the cause; `cap` is from an
- * older server's per-tool cap.
+ * `expired`/`offboarded`/`rotation`/`suspended` name the cause; `cap` is
+ * from an older server's per-tool cap.
  */
 export type IngestionKeyRevocationCause =
   | "user"
@@ -736,7 +736,8 @@ export type IngestionKeyRevocationCause =
   | "session"
   | "expired"
   | "offboarded"
-  | "cap";
+  | "cap"
+  | "suspended";
 
 export interface IngestionKeyDescription {
   /** `unknown` is also what a key of another user reads as. */

@@ -8,10 +8,12 @@ import type {
 } from "@langwatch/agent-contract";
 import type { HttpTestErrorExplanation, HttpTestResult } from "@langwatch/agent-contract/http-test";
 import { ContentTabs } from "@langwatch/design-system/content-tabs";
-import { Field, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Field, Text, VStack } from "@langwatch/design-system/primitives";
 import { type ReactNode, useCallback, useState } from "react";
 
 import { knownResponseShape, responseShape } from "../../model/known-response-shapes.ts";
+import type { RunParameterErrors, RunParameterRow } from "../../model/run-parameter-rows.ts";
+import { RunParametersEditor } from "../blocks/run-parameters-editor.tsx";
 import { AuthConfigSection } from "../elements/http-auth-config-section.tsx";
 import { BodyTemplateEditor } from "../elements/http-body-template-editor.tsx";
 import { HeadersConfigSection } from "../elements/http-headers-config-section.tsx";
@@ -61,6 +63,11 @@ export type AgentHttpEditorTabsProps = {
   fixedVariableIds: Set<string>;
   hasAtLeastOneMapping: boolean;
   onTest: (variables: Record<string, unknown>) => Promise<HttpTestResult>;
+  runParameters: readonly RunParameterRow[];
+  onRunParametersChange: (rows: RunParameterRow[]) => void;
+  runParameterErrors: RunParameterErrors | undefined;
+  /** Where Save moves focus when a run parameter row has a problem. */
+  runParametersFocusId: string;
   renderScenarioMappings: (input: RenderScenarioMappingsInput) => ReactNode;
   renderVariables: (input: RenderAgentVariablesInput) => ReactNode;
   explainTestError: HttpTestErrorExplanation;
@@ -93,6 +100,10 @@ export function AgentHttpEditorTabs({
   fixedVariableIds,
   hasAtLeastOneMapping,
   onTest,
+  runParameters,
+  onRunParametersChange,
+  runParameterErrors,
+  runParametersFocusId,
   renderScenarioMappings,
   renderVariables,
   explainTestError,
@@ -139,6 +150,13 @@ export function AgentHttpEditorTabs({
             mappings: scenarioMappings,
             onMappingChange: onScenarioMappingChange,
           })}
+          <Box data-agent-focus={runParametersFocusId} tabIndex={-1} outline="none">
+            <RunParametersEditor
+              rows={runParameters}
+              onChange={onRunParametersChange}
+              errors={runParameterErrors}
+            />
+          </Box>
         </VStack>
       ),
     },

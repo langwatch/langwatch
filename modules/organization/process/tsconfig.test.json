@@ -29,7 +29,15 @@
       "path": "../../../packages/process-stores/tsconfig.build.json"
     },
     {
+      "path": "../../entitlement/process/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
+  ],
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/organizations-over-memory.test-fakes.ts",
+    "src/app/__tests__/support/organization-module-setup.ts"
   ]
 }

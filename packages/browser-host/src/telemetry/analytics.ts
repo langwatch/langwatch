@@ -29,6 +29,27 @@ export type UiAnalyticsEvent = {
   attributes?: Readonly<Record<string, unknown>>;
 };
 
+/**
+ * A person finished signing up: their first organization exists. Shared vocabulary between the
+ * module that emits it and the destinations that report it as a conversion.
+ * @see specs/analytics/linkedin-signup-conversion.feature
+ */
+export const UI_SIGN_UP_COMPLETED = { name: "sign_up", action: "completed" } as const;
+
+/** Whether an event is the sign-up, whatever boundary the shell mounted above it. */
+export function isSignUpCompleted(event: Pick<UiAnalyticsEvent, "name" | "action">): boolean {
+  return event.name === UI_SIGN_UP_COMPLETED.name && event.action === UI_SIGN_UP_COMPLETED.action;
+}
+
+/**
+ * A crash a screen caught and drew around. It should never happen, so it goes out as an
+ * exception, not a product event; `properties` say where, never a secret or any SQL.
+ */
+export type UiExceptionReport = Readonly<{
+  error: Error | string;
+  properties?: Readonly<Record<string, unknown>>;
+}>;
+
 /** The reader every later event is attributed to, as the session knows them. */
 export type UiAnalyticsReader = Readonly<{ id: string; email: string | null }>;
 
@@ -45,6 +66,8 @@ export abstract class UiAnalytics {
   /** Properties every later event carries, until {@link unregister}ed. */
   register(_properties: Readonly<Record<string, unknown>>): void {}
   unregister(_property: string): void {}
+  /** Reports a caught crash to the destinations that track exceptions; the rest drop it. */
+  captureException(_report: UiExceptionReport): void {}
   abstract identify(reader: UiAnalyticsReader): void;
   abstract group(organization: UiAnalyticsGroup): void;
   /** Forgets the reader: sign-out, or a different person signing in. */

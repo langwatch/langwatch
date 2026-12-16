@@ -29,7 +29,8 @@ export function legacyReadAnswering(
 
 /** The Explorer's origin rule alone, standing in for the app's full query compiler. */
 export function hiddenOriginsOnly({ request }: { request: ExportRequest }) {
-  return explorerOriginExclusion({ hiddenOrigins: explorerHiddenOrigins(request.query) })(
-    undefined,
-  );
+  return explorerOriginExclusion({
+    hiddenOrigins: explorerHiddenOrigins(request.query),
+    timeRange: { from: request.startDate, to: request.endDate },
+  })(undefined);
 }

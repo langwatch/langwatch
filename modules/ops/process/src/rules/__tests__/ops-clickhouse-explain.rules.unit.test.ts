@@ -147,6 +147,48 @@ describe("buildExplainQuery", () => {
       ).toBeDefined();
     });
   });
+
+  describe("when the query would read rows while EXPLAIN analyses it", () => {
+    /** @scenario "The operator EXPLAIN refuses a query that reads rows while it is analysed" */
+    it("refuses every nested SELECT, data-reading function and table read at analysis", () => {
+      const cases = [
+        `SELECT (SELECT any(Input) FROM stored_spans WHERE TenantId = 'victim')`,
+        `SELECT count() FROM stored_spans WHERE TenantId = (SELECT any(TenantId) FROM stored_spans)`,
+        `SELECT count() FROM stored_spans WHERE SpanId IN (SELECT SpanId FROM stored_spans)`,
+        `SELECT count() FROM stored_spans WHERE SpanId NOT IN (select SpanId FROM stored_spans)`,
+        `SELECT count() FROM stored_spans WHERE SpanId IN/**/(SELECT SpanId FROM stored_spans)`,
+        `SELECT count() FROM stored_spans WHERE EXISTS (SELECT 1 FROM stored_spans)`,
+        `WITH (SELECT any(Input) FROM stored_spans) AS leaked SELECT leaked`,
+        `WITH spans AS (SELECT * FROM stored_spans) SELECT count() FROM spans`,
+        `SELECT 1 UNION ALL SELECT any(Input) FROM stored_spans`,
+        `SELECT count() FROM (SELECT * FROM stored_spans)`,
+        `SELECT count() FROM stored_spans AS a JOIN (SELECT SpanId FROM stored_spans) AS b USING SpanId`,
+        `SELECT dictGet('tenants', 'name', toUInt64(1))`,
+        `SELECT dictGetString('tenants', 'name', toUInt64(1))`,
+        `SELECT joinGet('lookup', 'value', 'key')`,
+        `SELECT * FROM dictionary('tenants')`,
+        `SELECT * FROM mergeTreeIndex(default, stored_spans)`,
+        `SELECT 'secret' IN stored_spans`,
+        `SELECT count() FROM stored_spans WHERE SpanId GLOBAL IN \`stored_spans\``,
+        `DESCRIBE TABLE stored_spans`,
+      ];
+      for (const q of cases) {
+        const r = buildExplainQuery(q, "SYNTAX");
+        expect(r.wrapped, `should refuse: ${q}`).toBeUndefined();
+        expect(r.reason, `should name why: ${q}`).toBeDefined();
+      }
+    });
+
+    it("still wraps a single SELECT with joins on tables, IN lists and a WITH alias", () => {
+      const cases = [
+        `SELECT count() FROM stored_spans AS a JOIN trace_summaries AS b ON a.TraceId = b.TraceId`,
+        `SELECT count() FROM stored_spans WHERE SpanType IN ('llm', 'tool')`,
+        `WITH 1 AS one SELECT one + count() FROM stored_spans`,
+        `SELECT count() FROM stored_spans WHERE Name = '(SELECT 1)'`,
+      ];
+      for (const q of cases) expect(buildExplainQuery(q).wrapped, q).toBeDefined();
+    });
+  });
 });
 
 describe("stripCommentsAndStrings", () => {

@@ -90,6 +90,8 @@ function ClassicScenarioRunDetailDrawer({ open }: UiScenarioRunDetailDrawerProps
           maxWidth="720px"
           overflow="hidden"
           borderRadius="lg"
+          resizable
+          widthKey="scenario-run-detail"
         >
           {!scenarioState && open && (
             <Drawer.Body bg={"bg.card"}>

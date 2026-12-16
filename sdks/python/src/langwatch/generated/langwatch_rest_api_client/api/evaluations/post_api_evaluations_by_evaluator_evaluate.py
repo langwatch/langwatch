@@ -161,11 +161,18 @@ def sync_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
 ]:
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long.
 
     Args:
         evaluator (str):
@@ -206,11 +213,18 @@ def sync(
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | None
 ):
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long.
 
     Args:
         evaluator (str):
@@ -245,11 +259,18 @@ async def asyncio_detailed(
     | PostApiEvaluationsByEvaluatorEvaluateResponse403
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
 ]:
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long.
 
     Args:
         evaluator (str):
@@ -288,11 +309,18 @@ async def asyncio(
     | PostApiEvaluationsByEvaluatorEvaluateResponse404
     | None
 ):
-    """Run an evaluator
+    r"""Run an evaluator
 
      Run one evaluator over a single input and get its score back. Built-in evaluators whose id has two
     segments, such as `ragas/faithfulness`, are addressed with the two-segment form of this path. Bodies
-    up to 30MB are accepted.
+    up to 30MB are accepted. A caller that sends `Accept: text/event-stream` gets an event stream
+    instead: a comment line every 25 seconds while the evaluator runs, then one `result` event whose
+    data is `{\"status\": <evaluation status>, \"body\": <the JSON answer>}`. Once the stream is open
+    the response is HTTP 200, and every outcome arrives as the `status` inside the event, including the
+    evaluator input checks (a 400 for invalid settings, data or a missing required field) and any
+    failure. Framework refusals (authentication, body limit, a body that is not JSON) answer as a normal
+    HTTP 4xx before the stream starts, so check the HTTP status before you parse events. Use it when a
+    proxy between you and LangWatch closes requests that stay silent for long.
 
     Args:
         evaluator (str):

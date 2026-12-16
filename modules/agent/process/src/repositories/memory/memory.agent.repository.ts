@@ -15,7 +15,6 @@ import {
   type ListAgentsInput,
   type AgentWorkflowConfig,
   type AgentName,
-  type AgentReferenceState,
   type AgentWriteAuthor,
   AgentVersionNotFoundError,
 } from "@langwatch/agent-contract";
@@ -35,6 +34,7 @@ import type {
   AgentLabelRecord,
   AgentVersionLookup,
   AgentVersionRecord,
+  AgentReferenceStateRecord,
 } from "../agent.repository.ts";
 
 export class MemoryAgentRepository implements AgentRepository {
@@ -91,11 +91,20 @@ export class MemoryAgentRepository implements AgentRepository {
     }));
   }
 
-  async findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
+  async findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceStateRecord[]> {
     return [...this.#agents.values()]
       .filter((agent) => agent.projectId === input.projectId && input.ids.includes(agent.id))
-      .map(({ id, archivedAt, type, name, ownerUserId, lastSeenAt }) =>
-        structuredClone({ id, archivedAt, type, name, ownerUserId, lastSeenAt }),
+      .map(({ id, archivedAt, type, name, ownerUserId, lastSeenAt, environment, config }) =>
+        structuredClone({
+          id,
+          archivedAt,
+          type,
+          name,
+          ownerUserId,
+          lastSeenAt,
+          environment,
+          config,
+        }),
       );
   }
 

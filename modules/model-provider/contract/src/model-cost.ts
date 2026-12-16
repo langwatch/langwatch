@@ -2,9 +2,47 @@ import safe from "safe-regex2";
 
 import {
   modelCostEstimateInputSchema,
+  type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostRate,
+  type ModelCostRateTier,
 } from "./model-provider.ts";
+
+/** The rate tiers leave base: everything but the tier list itself. */
+type BaseRate = Omit<ModelCostRate, "tiers">;
+
+/**
+ * The rates one call is priced at: the base rate overlaid by the highest tier its prompt passes.
+ * Spec: modules/model-provider/specs/model-price-long-context-tiers.feature
+ */
+function rateForPromptSize({
+  rate,
+  promptTokens,
+}: {
+  rate: ModelCostRate;
+  promptTokens: number;
+}): BaseRate {
+  const { tiers, ...base } = rate;
+  const tier = (tiers ?? []).reduce<ModelCostRateTier | undefined>(
+    (highest, candidate) =>
+      promptTokens > candidate.promptTokensAbove &&
+      (!highest || candidate.promptTokensAbove > highest.promptTokensAbove)
+        ? candidate
+        : highest,
+    undefined,
+  );
+  if (!tier) return base;
+  return {
+    ...base,
+    inputCostPerToken: tier.inputCostPerToken ?? base.inputCostPerToken,
+    outputCostPerToken: tier.outputCostPerToken ?? base.outputCostPerToken,
+    cacheReadCostPerToken: tier.cacheReadCostPerToken ?? base.cacheReadCostPerToken,
+    cacheCreationCostPerToken: tier.cacheCreationCostPerToken ?? base.cacheCreationCostPerToken,
+    cacheCreation1hCostPerToken:
+      tier.cacheCreation1hCostPerToken ?? base.cacheCreation1hCostPerToken,
+    inputAudioCostPerToken: tier.inputAudioCostPerToken ?? base.inputAudioCostPerToken,
+  };
+}
 
 const ATTR = {
   cacheReadTokens: "gen_ai.usage.cache_read.input_tokens",
@@ -64,8 +102,19 @@ export const computeCost = (input: {
   audioSeconds?: number;
   /** Web search tool calls, each billed a flat rate on top of the tokens. */
   webSearchRequests?: number;
+  /** One call's prompt size when the counts sum calls sharing a tier; 0 prices base. */
+  promptTokensForTier?: number;
 }): number | undefined => {
-  const rate = input.rate;
+  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
+  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+  const promptTokens =
+    input.promptTokensForTier ??
+    input.inputTokens +
+      input.cacheReadTokens +
+      cacheWriteTotal +
+      input.inputAudioTokens +
+      (input.inputImageTokens ?? 0);
+  const rate = rateForPromptSize({ rate: input.rate, promptTokens });
   const hasAnyRate =
     !!rate.inputCostPerToken ||
     !!rate.outputCostPerToken ||
@@ -88,8 +137,22 @@ export const computeCost = (input: {
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
-  const cacheWrite1h = Math.max(0, input.cacheCreation1hTokens);
-  const cacheWriteTotal = Math.max(Math.max(0, input.cacheCreationTokens), cacheWrite1h);
+
+  // One billing unit per rate: a span can report tokens, characters and a duration at once,
+  // and pricing more than one of them charges the same request twice. Tokens win, then
+  // characters, then seconds.
+  const isTokenPriced =
+    !!rate.inputCostPerToken ||
+    !!rate.outputCostPerToken ||
+    !!rate.cacheReadCostPerToken ||
+    !!rate.cacheCreationCostPerToken ||
+    !!rate.cacheCreation1hCostPerToken ||
+    !!rate.inputAudioCostPerToken ||
+    !!rate.outputAudioCostPerToken ||
+    !!rate.inputImageCostPerToken ||
+    !!rate.outputImageCostPerToken;
+  const characterRate = isTokenPriced ? 0 : (rate.inputCostPerCharacter ?? 0);
+  const secondRate = isTokenPriced || characterRate ? 0 : (rate.inputCostPerSecond ?? 0);
 
   return (
     input.inputTokens * inputRate +
@@ -101,8 +164,8 @@ export const computeCost = (input: {
     input.cacheReadTokens * cacheReadRate +
     cacheWrite1h * cacheCreation1hRate +
     (cacheWriteTotal - cacheWrite1h) * cacheCreationRate +
-    (input.inputCharacters ?? 0) * (rate.inputCostPerCharacter ?? 0) +
-    (input.audioSeconds ?? 0) * (rate.inputCostPerSecond ?? 0) +
+    (input.inputCharacters ?? 0) * characterRate +
+    (input.audioSeconds ?? 0) * secondRate +
     (input.webSearchRequests ?? 0) * (rate.webSearchCostPerQuery ?? 0)
   );
 };
@@ -354,6 +417,9 @@ export const estimateModelCost = (
         outputImageTokens,
         inputCharacters,
         audioSeconds,
+        ...(parsed.promptTokensForTier === undefined
+          ? {}
+          : { promptTokensForTier: parsed.promptTokensForTier }),
       }) ?? 0)
     : 0;
   if (computed > 0) return computed;
@@ -438,3 +504,59 @@ function guardrailReportedCost(output: unknown): number {
  * caller-supplied `regex` refuse one that is not.
  */
 export const isSafeCostRegex = (pattern: string): boolean => buildSafeRegex(pattern) !== null;
+
+/**
+ * A project's stored cost rules as catalogue rates. A stored rule leaves an unset rate null and
+ * the rate shape leaves it absent: the same fact, and a null read as a rate prices at zero.
+ */
+export function modelCostRatesOf(costs: readonly ModelCost[]): ModelCostRate[] {
+  return costs.map((cost) => ({
+    model: cost.model,
+    regex: cost.regex,
+    inputCostPerToken: cost.inputCostPerToken ?? undefined,
+    outputCostPerToken: cost.outputCostPerToken ?? undefined,
+    cacheReadCostPerToken: cost.cacheReadCostPerToken ?? undefined,
+    cacheCreationCostPerToken: cost.cacheCreationCostPerToken ?? undefined,
+    cacheCreation1hCostPerToken: cost.cacheCreation1hCostPerToken ?? undefined,
+  }));
+}
+
+/** The project's own rate for a model, as the attributes the price cascade reads. */
+export function customRateAttributesOf({
+  model,
+  rates,
+}: {
+  model: string;
+  rates: readonly ModelCostRate[];
+}): Record<string, number> {
+  const [matched] = findMatchingModelCost(model, rates);
+  if (!matched) return {};
+
+  return {
+    [ATTR.customInputRate]: matched.inputCostPerToken ?? 0,
+    [ATTR.customOutputRate]: matched.outputCostPerToken ?? 0,
+    ...(matched.cacheReadCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheReadRate]: matched.cacheReadCostPerToken }),
+    ...(matched.cacheCreationCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreationRate]: matched.cacheCreationCostPerToken }),
+    ...(matched.cacheCreation1hCostPerToken == null
+      ? {}
+      : { [ATTR.customCacheCreation1hRate]: matched.cacheCreation1hCostPerToken }),
+  };
+}
+
+/** The cache quantities of one call, as the attributes the price cascade reads. */
+export function cacheUsageAttributesOf({
+  cacheReadTokens,
+  cacheWriteTokens,
+}: {
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}): Record<string, number> {
+  return {
+    ...(cacheReadTokens > 0 ? { [ATTR.cacheReadTokens]: cacheReadTokens } : {}),
+    ...(cacheWriteTokens > 0 ? { [ATTR.cacheCreationTokens]: cacheWriteTokens } : {}),
+  };
+}

@@ -38,6 +38,13 @@ Feature: Evaluator service boundary
     Then it imports that vocabulary from the evaluator contract
     And it does not duplicate that vocabulary in an application module
 
+  @unit
+  Scenario: A fixed model default is kept instead of the project chat model
+    Given the moderation evaluator, whose model default is "text-moderation-stable"
+    And the project's default chat model is "openai/gpt-5"
+    When its default settings are built
+    Then its model is "text-moderation-stable"
+
   @integration
   Scenario: Reusable evaluator UI remains browser-safe
     Given a browser host supplies evaluator availability and navigation callbacks

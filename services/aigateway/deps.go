@@ -120,6 +120,10 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	if err != nil {
 		return ctx, nil, fmt.Errorf("hmac signer init: %w", err)
 	}
+	sealingKeys, err := controlplane.ParseSealingKeys(cfg.ControlPlane.ConfigSealingKey, cfg.ControlPlane.ConfigSealingKeyPrev)
+	if err != nil {
+		return ctx, nil, fmt.Errorf("config sealing keys: %w", err)
+	}
 	verifier := jwtverify.NewJWTVerifier(
 		cfg.ControlPlane.JWTSecret,
 		cfg.ControlPlane.JWTSecretPrev,
@@ -130,10 +134,11 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	userAgent := fmt.Sprintf("langwatch-aigateway/%s", svcInfo.Version)
 
 	cpClient := controlplane.NewClient(controlplane.ClientOptions{
-		BaseURL:   cfg.ControlPlane.BaseURL,
-		Sign:      signer.Sign,
-		Verifier:  verifier,
-		UserAgent: userAgent,
+		BaseURL:     cfg.ControlPlane.BaseURL,
+		Sign:        signer.Sign,
+		Verifier:    verifier,
+		UserAgent:   userAgent,
+		SealingKeys: sealingKeys,
 		// Custom transport: OTel instrumentation wraps the pooled inner
 		// transport so every control-plane RPC gets a span automatically,
 		// and the metrics round-tripper wraps that so every RPC is also
@@ -163,16 +168,19 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 		HardGrace:       time.Duration(cfg.AuthCache.HardGraceSeconds) * time.Second,
 		ConfigTTL:       time.Duration(cfg.AuthCache.ConfigTTLSeconds) * time.Second,
 		FailClosedAfter: time.Duration(cfg.AuthCache.FailClosedAfterSeconds) * time.Second,
+		KeyRecheckAfter: time.Duration(cfg.AuthCache.KeyRecheckAfterSeconds) * time.Second,
+		KeyRecheckWait:  time.Duration(cfg.AuthCache.KeyRecheckWaitSeconds) * time.Second,
 	})
 	if err != nil {
 		return ctx, nil, fmt.Errorf("auth service init: %w", err)
 	}
 
 	router, err := providers.NewBifrostRouter(ctx, providers.BifrostOptions{
-		Logger:                        logger,
-		BlockLocalHTTPCalls:           cfg.BlockLocalHTTPCalls,
-		RequireHTTPSCustomerEndpoints: cfg.RequireHTTPSCustomerEndpoints,
-		AllowedEndpointHosts:          splitAllowedHosts(cfg.AllowedProxyHosts),
+		Logger:                         logger,
+		BlockLocalHTTPCalls:            cfg.BlockLocalHTTPCalls,
+		RequireHTTPSCustomerEndpoints:  cfg.RequireHTTPSCustomerEndpoints,
+		AllowedEndpointHosts:           splitAllowedHosts(cfg.AllowedProxyHosts),
+		AllowAmbientBedrockCredentials: cfg.AllowAmbientBedrockCredentials,
 		// The control plane owns codex OAuth sessions; the router calls back
 		// through it to refresh a 401'd access token once.
 		CodexRefresher:  cpClient,

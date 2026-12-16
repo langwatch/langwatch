@@ -201,6 +201,28 @@ func DecisionsSurface() Surface {
 	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI}}
 }
 
+// SystemOneSurface is POST /v1/systemone: TypeSafe Jev's System One wire,
+// relayed to the provider as the caller wrote it apart from the resolved
+// model. Only a TypeSafe credential may receive the body.
+func SystemOneSurface() Surface {
+	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
+}
+
+// IsSurfaceOnlyProvider reports a provider that answers its own raw-forward
+// route and no translated one, so its credentials never join another chain.
+func IsSurfaceOnlyProvider(p ProviderID) bool {
+	return SurfaceOnlyRoute(p).Name != ""
+}
+
+// SurfaceOnlyRoute is the one route a surface-only provider answers, or the
+// zero Surface for any other provider.
+func SurfaceOnlyRoute(p ProviderID) Surface {
+	if p == ProviderTypeSafe {
+		return SystemOneSurface()
+	}
+	return Surface{}
+}
+
 // RequestMetadata holds extracted fields for policy evaluation (guardrails, blocked patterns).
 type RequestMetadata struct {
 	ToolNames          []string

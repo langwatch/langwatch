@@ -11,8 +11,11 @@ import {
   EvaluationRunRepository,
   type EvaluationInputsRead,
   type EvaluationRunFloorLookup,
+  type OffloadedInputObject,
+  type TraceRunsErasure,
 } from "../evaluation.repository.ts";
 import type { EvaluationClickHouseResolver } from "./clickhouse.evaluation-session.store.ts";
+import { EvaluationRunClickHouseErasureRepository } from "./evaluation-run-erasure.repository.ts";
 import { EvaluationRunClickHouseReadRepository } from "./evaluation-run-read.repository.ts";
 import { EvaluationRunClickHouseWriteRepository } from "./evaluation-run-write.repository.ts";
 
@@ -28,6 +31,7 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
 
   private readonly reader: EvaluationRunClickHouseReadRepository;
   private readonly writer: EvaluationRunClickHouseWriteRepository;
+  private readonly erasure: EvaluationRunClickHouseErasureRepository;
 
   private constructor(
     private readonly options: {
@@ -43,6 +47,20 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
     this.writer = EvaluationRunClickHouseWriteRepository.create({
       resolveClient: options.resolveClient,
     });
+    this.erasure = EvaluationRunClickHouseErasureRepository.create({
+      resolveQueryClient: options.resolveQueryClient,
+    });
+  }
+
+  eraseTraces(input: TraceRunsErasure): Promise<void> {
+    return this.erasure.eraseTraces(input);
+  }
+
+  findInputObjectsOnlyOfTraces(input: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<OffloadedInputObject[]> {
+    return this.erasure.findInputObjectsOnlyOfTraces(input);
   }
 
   upsert(input: {

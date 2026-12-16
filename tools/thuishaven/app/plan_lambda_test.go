@@ -2,19 +2,25 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/langwatch/langwatch/tools/thuishaven/domain"
 )
 
 // @scenario "haven runs lambdasim only when the worktree asks for it"
-func TestLambdaEnvForwardsToThisStacksNlpgo(t *testing.T) {
+func TestLambdaEnvLeavesTheStacksNlpgoAlone(t *testing.T) {
 	t.Setenv("LANGWATCH_NLP_LAMBDA_CONFIG", "")
 	st := domain.Stack{Slug: "feat-x", Services: []domain.Service{{Name: "nlp", Port: 45562}, {Name: domain.LambdaService, Port: 45594}}}
 	env := lambdaEnv(st)
-	for _, want := range []string{"LAMBDASIM_ADDR=:45594", "LAMBDASIM_STACK=feat-x", "LAMBDASIM_TARGET=http://127.0.0.1:45562"} {
+	for _, want := range []string{"LAMBDASIM_ADDR=:45594", "LAMBDASIM_STACK=feat-x"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("lambdaEnv %v lacks %s", env, want)
+		}
+	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "LAMBDASIM_TARGET=") {
+			t.Errorf("lambdaEnv points lambdasim at the stack's nlpgo, which demands the shared secret: %s", kv)
 		}
 	}
 	sel := domain.Selection{}

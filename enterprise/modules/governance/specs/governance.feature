@@ -236,6 +236,13 @@ Feature: Enterprise governance package boundary
       Then one governance_ocsf_events row keyed by the trace id is written
       And its severity is medium when the trace carries an anomaly alert id, informational otherwise
 
+    @integration
+    Scenario: A governance trace deleted forever loses its OCSF event and keeps its spend
+      Given a governance-origin trace that cost 0.25 USD
+      When it is deleted forever (GDPR) and the erasure job runs, once or again after a crash
+      Then its governance_ocsf_events row is gone
+      And the tenant's governance spend still counts its 0.25 USD exactly once
+
     @unit
     Scenario: A governance trace whose row write fails is written again without duplicate rows
       Given a governance-origin trace whose KPI row write fails

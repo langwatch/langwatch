@@ -4,7 +4,11 @@
  * table, invariants and rationale: ADR-034.
  */
 
-import type { AnalyticsSeries, AnalyticsAggregation } from "@langwatch/analytics-contract";
+import {
+  type AnalyticsAggregation,
+  type AnalyticsSeries,
+  analyticsChartGroupSchema,
+} from "@langwatch/analytics-contract";
 
 import {
   type AnalyticsMetricSource,
@@ -98,6 +102,20 @@ const ROLLUP_ROLLABLE_TRACE_METRIC_KEYS: ReadonlySet<string> = new Set<string>(
   ROLLUP_ROLLABLE_TRACE_METRIC_KEYS_LIST,
 );
 const ROLLUP_ROLLABLE_EVAL_METRIC_KEYS: ReadonlySet<string> = new Set<string>(EVAL_METRIC_KEYS);
+
+/** Cost and token totals keep a removed trace's cost, as spend totals do (ADR-217 §4). */
+const REMOVED_TRACE_KEPT_METRIC_KEYS: ReadonlySet<string> = new Set<TraceRollupMetricKey>([
+  "performance.total_cost",
+  "performance.cost_billed",
+  "performance.cost_non_billed",
+  "performance.prompt_tokens",
+  "performance.completion_tokens",
+  "performance.cache_read_tokens",
+  "performance.cache_write_tokens",
+  "performance.reasoning_tokens",
+  "performance.total_tokens",
+  "performance.total_processed_tokens",
+]);
 
 /**
  * Narrower guards for callers that only want trace- or eval-scoped rollable
@@ -345,7 +363,10 @@ export function pickAnalyticsTable(
   const excludesOrigins = input.excludeOrigins !== undefined && input.excludeOrigins.length > 0;
 
   // ---------- Rollup eligibility ----------
+  // A rollup holds no trace id, so it cannot leave a removed trace out: while a read project
+  // holds one, only cost and token sums, which keep a removed trace's cost, may read it.
   const rollupOk =
+    (scope.holdsRemovedTraces !== true || keepsRemovedTraceCost(input.series)) &&
     !hasPipeline &&
     !excludesOrigins &&
     rollupHandlesAllSeries(input.series, source, input.groupBy) &&
@@ -367,6 +388,27 @@ export function pickAnalyticsTable(
 // ---------------------------------------------------------------------------
 // Rollup predicates
 // ---------------------------------------------------------------------------
+
+function keepsRemovedTraceCost(series: AnalyticsSeries[]): boolean {
+  return series.every(
+    (s) =>
+      s.aggregation === ROLLUP_SUM_AGGREGATION &&
+      s.pipeline === undefined &&
+      REMOVED_TRACE_KEPT_METRIC_KEYS.has(s.metric),
+  );
+}
+
+/**
+ * Whether a read keeps archived traces (ADR-217 §4): cost and token sums alone, over no named
+ * traces, by a chart's dimension or none. Any other `groupBy` groups the legacy read by trace id.
+ * The reader refuses the keep-archived marker on a statement that outputs more than that.
+ */
+export function keepsArchivedTraces(input: PickAnalyticsTableInput): boolean {
+  if (input.traceIds !== undefined && input.traceIds.length > 0) return false;
+  const byDimension =
+    input.groupBy === undefined || analyticsChartGroupSchema.validate(input.groupBy);
+  return byDimension && input.series.length > 0 && keepsRemovedTraceCost(input.series);
+}
 
 function rollupHandlesAllSeries(
   series: AnalyticsSeries[],

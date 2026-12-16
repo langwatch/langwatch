@@ -46,6 +46,12 @@ function repositoryDouble(
   return {
     findActive: vi.fn(),
     findLastNonCancelled: vi.fn(() => Promise.resolve(SUBSCRIPTION)),
+    findForOrganization: vi.fn(() =>
+      Promise.reject(new Error("findForOrganization is not configured")),
+    ),
+    findCreatedBetween: vi.fn(() =>
+      Promise.reject(new Error("findCreatedBetween is not configured")),
+    ),
     hasAnyForOrganization: vi.fn(() => Promise.resolve(true)),
     createPending: vi.fn(() => Promise.resolve(SUBSCRIPTION)),
     updateStatus: vi.fn(() => Promise.resolve(SUBSCRIPTION)),
@@ -56,8 +62,14 @@ function repositoryDouble(
     recordPaymentFailure: vi.fn(() => Promise.resolve()),
     cancel: vi.fn(() => Promise.resolve()),
     cancelTrialSubscriptions: vi.fn(() => Promise.resolve()),
-    migrateToSeatEvent: vi.fn(() => Promise.resolve([])),
+    findSupersededBySeatEvent: vi.fn(() => Promise.resolve([])),
     updateQuantities: vi.fn(() => Promise.resolve(WITH_ORGANIZATION)),
+    findLiveUnlinkedBeside: vi.fn(() => Promise.resolve([])),
+    findLiveLinkedBeside: vi.fn(() => Promise.resolve([])),
+    adoptCheckout: vi.fn(() => Promise.resolve()),
+    cancelPendingCheckout: vi.fn(() => Promise.resolve([])),
+    findPlanSlots: vi.fn(() => Promise.resolve([])),
+    findLivePlanHolders: vi.fn(() => Promise.resolve([])),
     ...overrides,
   };
 }

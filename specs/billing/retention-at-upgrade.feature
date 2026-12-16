@@ -107,7 +107,7 @@ Feature: Data retention choice in the Growth upgrade dialog
   Scenario: Growth administrators can pick the same options later in settings
     Given an organization on Growth
     When an administrator opens the data retention settings
-    Then the presets are 30 days, 60 days, 90 days, 180 days and 1 year
+    Then the presets include 30 days, 60 days, 90 days, 180 days and 1 year
 
   @unit
   Scenario: The plan card names the retention the organization keeps

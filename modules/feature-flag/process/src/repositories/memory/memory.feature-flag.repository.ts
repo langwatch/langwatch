@@ -77,6 +77,25 @@ export class MemoryFeatureFlagRepository implements FeatureFlagRepository {
     });
   }
 
+  async copyIfAbsent({
+    fromKey,
+    key,
+    lastEditedBy,
+  }: {
+    fromKey: string;
+    key: string;
+    lastEditedBy: string | null;
+  }): Promise<void> {
+    const source = this.records.get(fromKey);
+    if (!source || this.records.has(key)) return;
+    this.records.set(key, {
+      enabled: source.enabled,
+      rules: source.rules,
+      lastEditedBy,
+      updatedAt: Temporal.Instant.fromEpochMilliseconds(this.now()),
+    });
+  }
+
   async deleteByKey(key: string): Promise<void> {
     this.records.delete(key);
   }

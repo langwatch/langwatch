@@ -45,6 +45,13 @@ Feature: Guardrails Drawer
     Then the guardrails drawer should show code integration
     And the code should reference "evaluators/pii-check-abc12"
 
+  Scenario: Every snippet language calls the saved evaluator path
+    Given I selected evaluator "PII Check" with slug "pii-check-abc12"
+    When I switch through Python (async), Python, TypeScript, Go and cURL
+    Then every snippet should call "evaluators/pii-check-abc12"
+    And the Go and cURL snippets should post to "/api/evaluations/evaluators/pii-check-abc12/evaluate"
+    Because the evaluate route reads a bare slug as a monitor slug and answers 404 "Evaluator not found"
+
   Scenario: Python code shows async by default
     Given the guardrails code block is displayed
     Then the Python tab should be active by default

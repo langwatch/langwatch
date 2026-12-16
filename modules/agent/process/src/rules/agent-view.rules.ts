@@ -1,22 +1,78 @@
 import {
+  agentInputSchemaOf,
   findLinkedWorkflowIds,
+  inputSchemaParameters,
   type Agent,
+  type AgentInputSchema,
+  type AgentType,
   type AgentWithFields,
   type ConnectedAgentConfig,
+  type ConnectedParameterDefinition,
   type WorkflowAgentConfig,
   workflowAgentFieldsSchema,
 } from "@langwatch/agent-contract";
-import type { ScenarioParameterDefinition } from "@langwatch/scenario-contract";
+import {
+  MAX_SCENARIO_PARAMETER_DEFINITIONS,
+  scenarioParameterDefinitionSchema,
+} from "@langwatch/scenario-contract";
 
-/** The parameters a connected agent declares; every other type declares none. */
-export function declaredAgentParameters(
-  agent: Pick<Agent, "type" | "config">,
-): ScenarioParameterDefinition[] {
-  if (agent.type !== "connected") {
-    return [];
+type StoredAgent = { type?: AgentType | null; config: unknown };
+
+/**
+ * Every input an agent declares, as one schema (ADR-226). A connected agent's registered
+ * `inputSchema` is stored, not yet read here.
+ * @see modules/agent/specs/agent-input-schema.feature
+ */
+export function readAgentInputSchema(agent: StoredAgent): AgentInputSchema {
+  return agentInputSchemaOf({ parameters: storedAgentParameters(agent) });
+}
+
+/** The run parameters an agent declares, read through its input schema. */
+export function declaredAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  return inputSchemaParameters(readAgentInputSchema(agent));
+}
+
+/**
+ * The run parameters as stored: a connected agent's from its code, as stored, an authored agent's
+ * from `runParameters` in its config, read per entry: one this version cannot read, a repeated
+ * name or a secret is dropped. An object or list default is kept. Voice declares none.
+ */
+function storedAgentParameters(agent: StoredAgent): ConnectedParameterDefinition[] {
+  if (agent.type === "voice" || !isRecord(agent.config)) return [];
+  if (agent.type === "connected") {
+    const { parameters } = agent.config as Partial<ConnectedAgentConfig>;
+    return Array.isArray(parameters) ? parameters : [];
   }
+  const declared = agent.config.runParameters;
+  if (!Array.isArray(declared)) return [];
+  const names = new Set<string>();
+  const readable = declared.flatMap((entry: unknown): ConnectedParameterDefinition[] => {
+    const parsed = scenarioParameterDefinitionSchema.safeParse(entry);
+    if (!parsed.success || parsed.data.secret === true || names.has(parsed.data.name)) return [];
+    names.add(parsed.data.name);
+    return [parsed.data];
+  });
+  return readable.slice(0, MAX_SCENARIO_PARAMETER_DEFINITIONS);
+}
 
-  return (agent.config as ConnectedAgentConfig).parameters;
+/**
+ * An edited authored agent keeps the run parameters it declared when the write leaves them out,
+ * so an editor that does not show them never drops them; an empty list clears them.
+ */
+export function runParametersKeepingStored<Config extends object>({
+  stored,
+  incoming,
+}: {
+  stored: unknown;
+  incoming: Config;
+}): Config {
+  if ("runParameters" in incoming && incoming.runParameters !== undefined) return incoming;
+  if (!isRecord(stored) || stored.runParameters === undefined) return incoming;
+  return { ...incoming, runParameters: stored.runParameters };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** The agent with its workflow's input and output fields folded in, where it has one. */

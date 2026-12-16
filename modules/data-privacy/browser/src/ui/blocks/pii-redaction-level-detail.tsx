@@ -6,6 +6,7 @@ import {
   ESSENTIAL_MISSES,
   organizationPiiLevel,
   PII_REDACTION_MODEL_NAME,
+  type PiiRedactionModel,
 } from "../../model/pii-redaction-level-offer.ts";
 import { PiiRedactionExample } from "../elements/pii-redaction-example.tsx";
 import { PiiRedactionModelPrice } from "../elements/pii-redaction-model-price.tsx";
@@ -13,12 +14,10 @@ import { PiiRedactionModelPrice } from "../elements/pii-redaction-model-price.ts
 /** In the rule drawer: what the rule's level runs, Strict's price, and what it stores. */
 export function PiiRedactionLevelDetail({
   level,
-  free,
-  licensed = false,
+  model,
 }: {
   level: PiiLevel;
-  free: boolean;
-  licensed?: boolean;
+  model: PiiRedactionModel;
 }) {
   const shown = organizationPiiLevel(level);
   if (!shown) return null;
@@ -33,7 +32,7 @@ export function PiiRedactionLevelDetail({
             <Badge size="sm" variant="subtle" colorPalette="green">
               {PII_REDACTION_MODEL_NAME}
             </Badge>
-            <PiiRedactionModelPrice free={free} licensed={licensed} />
+            <PiiRedactionModelPrice model={model} />
           </>
         ) : (
           <Badge size="sm" variant="subtle" colorPalette="gray">

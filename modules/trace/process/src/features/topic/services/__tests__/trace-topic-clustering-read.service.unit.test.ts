@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type TraceClusteringLabelWeekRow,
   type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
   type TraceClusteringSampleRow,
@@ -12,11 +13,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 type PageQuery = Parameters<TraceClusteringSampleRepository["findPageRows"]>[0];
 type CountQuery = Parameters<TraceClusteringSampleRepository["countTraces"]>[0];
+type LabelQuery = Parameters<TraceClusteringSampleRepository["countLabelsByWeek"]>[0];
 
 /** Answers fixed rows and remembers what it was asked. */
 class RecordingClusteringSampleRepository extends TraceClusteringSampleRepository {
   readonly pageQueries: PageQuery[] = [];
   readonly countQueries: CountQuery[] = [];
+  readonly labelQueries: LabelQuery[] = [];
+  labelWeeks: TraceClusteringLabelWeekRow[] = [];
 
   constructor(
     private readonly rows: TraceClusteringSampleRow[] = [],
@@ -33,6 +37,11 @@ class RecordingClusteringSampleRepository extends TraceClusteringSampleRepositor
   async findPageRows(input: PageQuery): Promise<TraceClusteringSampleRow[]> {
     this.pageQueries.push(input);
     return this.rows;
+  }
+
+  async countLabelsByWeek(input: LabelQuery): Promise<TraceClusteringLabelWeekRow[]> {
+    this.labelQueries.push(input);
+    return this.labelWeeks;
   }
 }
 
@@ -148,6 +157,7 @@ describe("TraceTopicClusteringReadService", () => {
         lastSort: undefined,
         returnedCount: 0,
         occurredAtMsByTraceId: {},
+        danglingByTraceId: {},
       });
     });
 
@@ -230,6 +240,60 @@ describe("TraceTopicClusteringReadService", () => {
       expect(repository.pageQueries[0]).not.toHaveProperty("windowEndMs");
     });
 
+    /** @scenario "An incremental run repairs conversations labelled with a topic that no longer exists" */
+    it("reads unlabelled traces from the watermark and the missing-topic labels over the hot tier", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+
+      await reader(repository).readPage({
+        ...firstPage,
+        isIncrementalProcessing: true,
+        topicIds: ["topic-1"],
+        occurredSinceMs: NOW - DAY_MS,
+      });
+
+      expect(repository.pageQueries).toHaveLength(2);
+      expect(repository.pageQueries[0]).toMatchObject({
+        windowStartMs: NOW - DAY_MS,
+        unassignedFrom: { topicIds: ["topic-1"], subtopicIds: [] },
+      });
+      expect(repository.pageQueries[1]).toMatchObject({
+        windowStartMs: NOW - 49 * DAY_MS,
+        danglingFrom: { topicIds: ["topic-1"], subtopicIds: [] },
+        limit: 2000,
+      });
+    });
+
+    /** @scenario "An incremental run repairs conversations labelled with a topic that no longer exists" */
+    it("runs the repair pass on the first page only, so the cursor follows the unlabelled read", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+
+      await reader(repository).readPage({
+        ...firstPage,
+        isIncrementalProcessing: true,
+        topicIds: ["topic-1"],
+        searchAfter: [4_000, "trace-9"],
+      });
+
+      expect(repository.pageQueries).toHaveLength(1);
+    });
+
+    /** @scenario "An incremental run repairs conversations labelled with a topic that no longer exists" */
+    it("adds the repairs to the page and names which side of each label is missing", async () => {
+      const repository = new RecordingClusteringSampleRepository([
+        row({ traceId: "trace-a", occurredAtMs: 9_000, topicId: "topic-gone" }),
+      ]);
+
+      const page = await reader(repository).readPage({
+        ...firstPage,
+        isIncrementalProcessing: true,
+        topicIds: ["topic-1"],
+      });
+
+      expect(page.traces.map((trace) => trace.trace_id)).toEqual(["trace-a"]);
+      expect(page.returnedCount).toBe(1);
+      expect(page.danglingByTraceId).toEqual({ "trace-a": { topic: true, subtopic: false } });
+    });
+
     /** @scenario "A topic assignment lands on a trace older than the summary read window" */
     it("answers each trace's own OccurredAt", async () => {
       const repository = new RecordingClusteringSampleRepository([
@@ -239,6 +303,67 @@ describe("TraceTopicClusteringReadService", () => {
       const page = await reader(repository).readPage(firstPage);
 
       expect(page.occurredAtMsByTraceId).toEqual({ "trace-a": 7_000 });
+    });
+  });
+
+  describe("readLabelCounts()", () => {
+    const WEEK_MS = 7 * DAY_MS;
+    /** Monday 2026-11-02 noon UTC; the 49-day window then starts on a Monday too. */
+    const MONDAY_NOON = Date.parse("2026-11-02T12:00:00Z");
+    const MONDAY = Date.parse("2026-11-02T00:00:00Z");
+    const query = { projectId: "project-1", topicIds: ["topic-a"], subtopicIds: ["sub-a"] };
+
+    it("counts the labels over the 49-day hot tier against the ids topic names", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+      const service = TraceTopicClusteringReadService.create({
+        repository,
+        now: () => MONDAY_NOON,
+      });
+
+      const counts = await service.readLabelCounts(query);
+
+      expect(repository.labelQueries).toEqual([
+        {
+          tenantId: "project-1",
+          windowStartMs: MONDAY_NOON - 49 * DAY_MS,
+          windowEndMs: MONDAY_NOON,
+          topicIds: ["topic-a"],
+          subtopicIds: ["sub-a"],
+        },
+      ]);
+      expect(counts.windowStartMs).toBe(MONDAY_NOON - 49 * DAY_MS);
+      expect(counts.windowEndMs).toBe(MONDAY_NOON);
+    });
+
+    /** @scenario "A week without conversations still answers a bucket of zeros" */
+    it("answers every week the window touches, a quiet one as zeros", async () => {
+      const repository = new RecordingClusteringSampleRepository();
+      const counted = {
+        weekStartMs: MONDAY - WEEK_MS,
+        resolved: 2,
+        dangling: 1,
+        empty: 0,
+        unlabelled: 3,
+      };
+      repository.labelWeeks = [counted];
+      const service = TraceTopicClusteringReadService.create({
+        repository,
+        now: () => MONDAY_NOON,
+      });
+
+      const { weeks } = await service.readLabelCounts(query);
+
+      expect(weeks.map((week) => week.weekStartMs)).toEqual(
+        Array.from({ length: 8 }, (_, index) => MONDAY - (7 - index) * WEEK_MS),
+      );
+      expect(weeks.at(-2)).toEqual(counted);
+      expect(weeks.at(-1)).toEqual({
+        weekStartMs: MONDAY,
+        resolved: 0,
+        dangling: 0,
+        empty: 0,
+        unlabelled: 0,
+      });
     });
   });
 });

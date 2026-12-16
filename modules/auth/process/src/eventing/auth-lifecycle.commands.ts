@@ -1,6 +1,8 @@
 import {
   APP_PAGE_OPENED_EVENT_TYPE,
   SESSION_STARTED_EVENT_TYPE,
+  SIGN_UP_BLOCKED_EVENT_TYPE,
+  SIGN_UP_BLOCKED_EVENT_VERSION,
   SIGNED_UP_EVENT_TYPE,
   SSO_AUTO_ADDED_EVENT_TYPE,
 } from "@langwatch/auth-contract";
@@ -13,17 +15,21 @@ import {
   AUTH_USER_AGGREGATE_TYPE,
   RECORD_APP_PAGE_OPENED_COMMAND_TYPE,
   RECORD_SESSION_STARTED_COMMAND_TYPE,
+  RECORD_SIGN_UP_BLOCKED_COMMAND_TYPE,
   RECORD_SIGNED_UP_COMMAND_TYPE,
   RECORD_SSO_AUTO_ADDED_COMMAND_TYPE,
   type RecordAppPageOpenedCommandData,
   recordAppPageOpenedCommandDataSchema,
   type RecordSessionStartedCommandData,
   recordSessionStartedCommandDataSchema,
+  type RecordSignUpBlockedCommandData,
+  recordSignUpBlockedCommandDataSchema,
   type RecordSignedUpCommandData,
   recordSignedUpCommandDataSchema,
   type RecordSsoAutoAddedCommandData,
   recordSsoAutoAddedCommandDataSchema,
   type SessionStartedEvent,
+  type SignUpBlockedEvent,
   type SignedUpEvent,
   type SsoAutoAddedEvent,
 } from "./auth-lifecycle.events.ts";
@@ -155,5 +161,37 @@ export class RecordAppPageOpenedCommand implements CommandHandler<
 
   static getAggregateId(payload: RecordAppPageOpenedCommandData): string {
     return payload.userId;
+  }
+}
+
+/** Records a sign-up auth refused as abuse; one event per `blockId`, however often it is sent. */
+export class RecordSignUpBlockedCommand implements CommandHandler<
+  Command<RecordSignUpBlockedCommandData>,
+  SignUpBlockedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_SIGN_UP_BLOCKED_COMMAND_TYPE,
+    recordSignUpBlockedCommandDataSchema,
+    "Record that auth refused a sign-up as abuse",
+  );
+
+  handle(command: Command<RecordSignUpBlockedCommandData>): SignUpBlockedEvent[] {
+    const { tenantId, ...data } = command.data;
+    return [
+      EventUtils.createEvent<SignUpBlockedEvent>({
+        aggregateType: AUTH_USER_AGGREGATE_TYPE,
+        aggregateId: data.blockId,
+        tenantId: createTenantId(tenantId),
+        type: SIGN_UP_BLOCKED_EVENT_TYPE,
+        version: SIGN_UP_BLOCKED_EVENT_VERSION,
+        data,
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${data.blockId}:sign_up_blocked`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordSignUpBlockedCommandData): string {
+    return payload.blockId;
   }
 }

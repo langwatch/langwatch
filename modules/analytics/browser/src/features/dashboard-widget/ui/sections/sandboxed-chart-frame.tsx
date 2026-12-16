@@ -5,6 +5,8 @@
  */
 
 import type {
+  ChartAskSubject,
+  ChartSignal,
   ChartFrameDashboardContext,
   ChartFrameParamsSnapshot,
 } from "@langwatch/analytics-contract/chart-frame-protocol";
@@ -68,6 +70,10 @@ export interface SandboxedChartFrameProps {
    * omit this — frameBridge no-ops safely when it's absent.
    */
   onNavigate?: (args: { target: string; params: Readonly<Record<string, unknown>> }) => void;
+  /** `LW.askLangy(subject)` from the frame; omitted, the frame's asks are dropped. */
+  onAskLangy?: (subject: ChartAskSubject) => void;
+  /** `LW.signal(state)` from the frame: whether the widget shows its problem now. */
+  onSignal?: (signal: ChartSignal) => void;
   /**
    * Upper bound on the frame's rendered height, in px. Defaults to the
    * protocol ceiling. A widget passes its card's row-span height so a taller
@@ -78,6 +84,8 @@ export interface SandboxedChartFrameProps {
   cover?: ReactNode;
   /** Whether the frame waits on nothing (see `CreateFrameBridgeOptions`); a new frame is not. */
   onIdleChange?: (idle: boolean) => void;
+  /** Whether the grid around the card is stacked; sent apart from `dashboardContext`. */
+  stacked?: boolean;
 }
 
 // One component wiring the iframe, bridge lifecycle, and render states together.
@@ -89,9 +97,12 @@ export function SandboxedChartFrame({
   params,
   onLog,
   onNavigate,
+  onAskLangy,
+  onSignal,
   maxHeight = CHART_FRAME_MAX_HEIGHT_PX,
   cover,
   onIdleChange,
+  stacked = false,
 }: SandboxedChartFrameProps) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -129,11 +140,17 @@ export function SandboxedChartFrame({
   onLogRef.current = onLog;
   const onNavigateRef = useRef(onNavigate);
   onNavigateRef.current = onNavigate;
+  const onAskLangyRef = useRef(onAskLangy);
+  onAskLangyRef.current = onAskLangy;
+  const onSignalRef = useRef(onSignal);
+  onSignalRef.current = onSignal;
   const onIdleChangeRef = useRef(onIdleChange);
   onIdleChangeRef.current = onIdleChange;
   const dashboardContextRef = useRef(dashboardContext);
   dashboardContextRef.current = dashboardContext;
   const { theme } = dashboardContext;
+  const stackedRef = useRef(stacked);
+  stackedRef.current = stacked;
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const bridgeRef = useRef<FrameBridge | null>(null);
@@ -147,21 +164,31 @@ export function SandboxedChartFrame({
     const bridge = FrameBridgeSession.create({
       iframe,
       executeQuery: (args) => executeQueryRef.current(args),
-      dashboardContext: withThemeColors(dashboardContextRef.current),
+      readDashboardContext: () => withThemeColors(dashboardContextRef.current),
+      readStacked: () => stackedRef.current,
       params: paramsRef.current,
       source: codeRef.current,
       onLog: (entry) => onLogRef.current(entry),
       onHeightChange: setHeight,
       onNavigate: (args) => onNavigateRef.current?.(args),
-      onTeardown: noteTornDown,
+      onAskLangy: (subject) => onAskLangyRef.current?.(subject),
+      onSignal: (signal) => onSignalRef.current?.(signal),
+      onTeardown: () => {
+        onSignalRef.current?.({ problem: false });
+        noteTornDown();
+      },
       onIdleChange: (idle) => onIdleChangeRef.current?.(idle),
     });
     bridgeRef.current = bridge;
+    // A new frame reports its own problem; until it does, the last frame's is gone.
+    onSignalRef.current?.({ problem: false });
     onIdleChangeRef.current?.(false);
     noteFrameMounted();
     return () => {
       bridgeRef.current = null;
       bridge.dispose();
+      // A frame taken away, say for an empty sources face, leaves no problem on the card.
+      onSignalRef.current?.({ problem: false });
     };
   }, [generation, codeGeneration, theme, noteTornDown, noteFrameMounted]);
 
@@ -173,6 +200,11 @@ export function SandboxedChartFrame({
     });
     return () => cancelAnimationFrame(frame);
   }, [dashboardContext]);
+
+  // A frame not loaded yet drops this and reads stackedRef on init instead.
+  useEffect(() => {
+    bridgeRef.current?.postStackedChange(stacked);
+  }, [stacked]);
 
   if (restart.status !== "running") {
     return (

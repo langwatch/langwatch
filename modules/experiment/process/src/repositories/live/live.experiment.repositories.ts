@@ -4,6 +4,7 @@ import type { Cluster, Redis } from "ioredis";
 
 import { ClickHouseExperimentDspyRepository } from "../clickhouse/clickhouse.experiment-dspy.repository.ts";
 import { ClickHouseExperimentRunProcessingRepository } from "../clickhouse/clickhouse.experiment-run-processing.repository.ts";
+import { ClickHouseExperimentRunSizeRepository } from "../clickhouse/clickhouse.experiment-run-size.repository.ts";
 import { ClickHouseExperimentRunRepository } from "../clickhouse/clickhouse.experiment-run.repository.ts";
 import { ClickHouseExperimentSession } from "../clickhouse/clickhouse.experiment-session.store.ts";
 import type { ExperimentRepositories } from "../experiment.repositories.ts";
@@ -11,6 +12,10 @@ import {
   type ExperimentPeopleDatabase,
   PrismaExperimentPeopleRepository,
 } from "../prisma/prisma.experiment-people.repository.ts";
+import {
+  type ExperimentResultFeedbackDatabase,
+  PrismaExperimentResultFeedbackRepository,
+} from "../prisma/prisma.experiment-result-feedback.repository.ts";
 import {
   type ExperimentWorkflowVersionDatabase,
   PrismaExperimentWorkflowVersionRepository,
@@ -38,7 +43,10 @@ export class LiveExperimentRepositories {
     redis,
     config,
   }: Readonly<{
-    prisma: ExperimentDatabase & ExperimentWorkflowVersionDatabase & ExperimentPeopleDatabase;
+    prisma: ExperimentDatabase &
+      ExperimentWorkflowVersionDatabase &
+      ExperimentPeopleDatabase &
+      ExperimentResultFeedbackDatabase;
     clickhouse: ClickHouseQueryClient;
     redis: Redis | Cluster;
     config: Pick<ExperimentServerConfig, "foldCacheTtlSeconds">;
@@ -57,13 +65,17 @@ export class LiveExperimentRepositories {
         resolveClient,
         tupleParam: (values) => ClickHouseExperimentRunRepository.tupleParam(values),
         telemetry,
+        erasureClient: clickhouse,
       }),
+      runSizes: ClickHouseExperimentRunSizeRepository.create(clickhouse),
       dspySteps: ClickHouseExperimentDspyRepository.create({ resolveClient, telemetry }),
       people: PrismaExperimentPeopleRepository.create(prisma),
+      resultFeedback: PrismaExperimentResultFeedbackRepository.create({ prisma }),
       runProcessing: {
         open: ({ defaultRetentionDays }) => {
           const cached = RedisExperimentRunProcessingRepository.create({
             resolveClient,
+            erasureClient: clickhouse,
             defaultRetentionDays,
             redis,
             foldCacheTtlSeconds: config.foldCacheTtlSeconds,

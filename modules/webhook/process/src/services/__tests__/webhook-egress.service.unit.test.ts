@@ -1,3 +1,7 @@
+import {
+  EGRESS_DESTINATION_REFUSED_MESSAGE,
+  EgressDestinationRefusedError,
+} from "@langwatch/egress";
 import { DispatchError } from "@langwatch/eventing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -435,6 +439,36 @@ describe("WebhookEgressService transport failures", () => {
 });
 
 describe("describeTransportFailure", () => {
+  describe("given the address policy refused the destination", () => {
+    /** @scenario "A webhook delivery refusal does not say why" */
+    it("names every refusal reason with the same copy", () => {
+      const copies = (
+        [
+          "unresolvable_host",
+          "private_address",
+          "cloud_internal_domain",
+          "metadata_endpoint",
+        ] as const
+      ).map((reason) =>
+        describeTransportFailure({
+          error: new Error(`send failed`, { cause: new EgressDestinationRefusedError(reason) }),
+        }),
+      );
+
+      expect(new Set(copies).size).toBe(1);
+      expect(copies[0]).toBe(`${EGRESS_DESTINATION_REFUSED_MESSAGE}.`);
+    });
+  });
+
+  describe("given the URL itself could not be read", () => {
+    /** @scenario "A send-time refusal of the URL's form says the URL is not valid" */
+    it("says the URL is not valid instead of blaming the address policy", () => {
+      const error = new EgressDestinationRefusedError("invalid_url", "Invalid URL format");
+
+      expect(describeTransportFailure({ error })).toMatch(/URL is not valid/);
+    });
+  });
+
   describe("given only the trigger name mentions a timeout", () => {
     it("reads the cause, not the label", () => {
       expect(describeTransportFailure({ error: new Error("ECONNRESET") })).toMatch(

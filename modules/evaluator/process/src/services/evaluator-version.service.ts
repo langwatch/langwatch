@@ -118,32 +118,63 @@ export class EvaluatorVersionService {
         name: row.name,
         type: row.type,
         config: row.config,
+        engine: row.engine,
         workflowId: row.workflowId,
       }),
       pinned: row.version,
     };
   }
 
-  /** The evaluator at a label, or the latest when the label points nowhere (a monitor's pin). */
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
+  /**
+   * The evaluator at a label, or the latest when none is given or it points nowhere. An archived
+   * evaluator keeps its stored row with no version, so none of its version rows runs.
+   */
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const { evaluator, label } = input;
+    if (evaluator.archivedAt) return { ...evaluator, version: null };
+    const atLabel = label === null ? null : await this.#atLabel({ evaluator, label });
+    return atLabel ?? this.#atLatest(evaluator);
+  }
+
+  /** The latest version row, read once so its config and number always match. */
+  async #atLatest(evaluator: Evaluator): Promise<Evaluator> {
+    if (typeof evaluator.version === "number") return evaluator;
+    const latest = await this.#deps.repository.findVersion({
+      projectId: evaluator.projectId,
+      evaluatorId: evaluator.id,
+    });
+    if (!latest) return { ...evaluator, version: null };
+    return evaluatorSchema.parse({
+      ...evaluator,
+      name: latest.name,
+      type: latest.type,
+      config: latest.config,
+      engine: latest.engine,
+      workflowId: latest.workflowId,
+      version: latest.version,
+    });
+  }
+
+  async #atLabel(input: { evaluator: Evaluator; label: string }): Promise<Evaluator | null> {
     const [label] = (
       await this.#deps.repository.findLabels({
         projectId: input.evaluator.projectId,
         ids: [input.evaluator.id],
       })
     ).filter((row) => row.label === input.label);
-    if (!label) return input.evaluator;
+    if (!label) return null;
     const row = await this.#deps.repository.findVersion({
       projectId: input.evaluator.projectId,
       evaluatorId: input.evaluator.id,
       versionId: label.versionId,
     });
-    if (!row) return input.evaluator;
+    if (!row) return null;
     return evaluatorSchema.parse({
       ...input.evaluator,
       name: row.name,
       type: row.type,
       config: row.config,
+      engine: row.engine,
       workflowId: row.workflowId,
       version: row.version,
     });

@@ -48,6 +48,7 @@ async function directoryWith({ name }: { name: string }) {
     grants: [],
   });
   const authz = createApiFixture<AuthzApi>({
+    getStanding: async () => ({ person: true, organization: true }),
     listApiKeyBindings: async () => [
       {
         id: "binding-1",

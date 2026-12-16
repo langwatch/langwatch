@@ -18,8 +18,9 @@ export const PII_REDACTION_REQUEST_TYPE = "pii_redaction";
 export const PII_REDACTION_SPEND_MODEL = "pii-redaction-model";
 
 /**
- * Above this many characters in a batch's texts combined (one span's), the batch skips the model
- * and goes to Presidio: the process routes by it and the settings page names it.
+ * The most characters a batch's texts (one span's) hold together to go to the model in one call. A
+ * longer one is split across calls, or goes to Presidio where splitting is off (ADR-207): the
+ * process routes by it and the settings page names it.
  */
 export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
 

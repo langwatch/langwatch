@@ -31,9 +31,9 @@ import {
 } from "./insight-daily-run.fixture.ts";
 import { PROJECT } from "./insight.fixture.ts";
 
-const { CONFIGURED, TURNED_OFF, REARM_REQUESTED, RUN_STARTED, RUN_SETTLED } =
+const { CONFIGURED, TURNED_OFF, REARM_REQUESTED, RUN_REQUESTED, RUN_STARTED, RUN_SETTLED } =
   INSIGHT_DAILY_RUN_EVENT_TYPES;
-const TEMPLATE: InsightRunBoard = { kind: "template", id: "llm-costs", name: "LLM costs" };
+const TEMPLATE: InsightRunBoard = { kind: "template", id: "release", name: "Release check" };
 const TWO_FINDINGS = answerWith([
   finding(),
   finding({ title: "Errors fell by half", tone: "good" }),
@@ -87,6 +87,37 @@ async function wakeAt(now: number, scope: Scope = {}) {
   return (await installed.intentsOf(scope)).slice(before).map(({ payload }) => payload);
 }
 
+describe("given a member whose daily run on a board is not on", () => {
+  const turnedOff = async () => {
+    await turnOn();
+    await installed.app.turnOffDailyRun({ projectId: PROJECT, userId: MEMBER, board: BOARD });
+  };
+  const runRequestsOf = async () =>
+    (await installed.runEventsOf()).filter((type) => type === RUN_REQUESTED);
+
+  /** @scenario "Run now is refused on a board that is not on" */
+  it.each([
+    ["never decided on", async () => {}],
+    ["turned off", turnedOff],
+  ])(
+    "refuses their Run now on a board %s, while an operator's run is still asked",
+    async (_what, arrange) => {
+      await arrange();
+      const scope = { projectId: PROJECT, userId: MEMBER, board: BOARD };
+
+      await expect(installed.app.runDailyRunNow(scope)).rejects.toMatchObject({
+        code: "validation_error",
+        meta: { formErrors: ["Turn this board's daily insights on before running them now."] },
+      });
+      const refused = await runRequestsOf();
+      await installed.app.requestDailyRun(scope);
+
+      expect(refused).toEqual([]);
+      expect(await runRequestsOf()).toEqual([RUN_REQUESTED]);
+    },
+  );
+});
+
 describe("given a member turned their daily run on for a board", () => {
   beforeEach(async () => {
     await turnOn();
@@ -122,8 +153,11 @@ describe("given a member turned their daily run on for a board", () => {
         filedCount: 2,
         renewedCount: 0,
         conversationId: "conversation-1",
+        runId: expect.any(String),
+        startedAt: slot + 2_000,
       },
       offReason: null,
+      runInFlight: null,
     });
   });
 
@@ -137,6 +171,7 @@ describe("given a member turned their daily run on for a board", () => {
       settings: null,
       lastRun: null,
       offReason: null,
+      runInFlight: null,
     });
   });
 
@@ -157,6 +192,7 @@ describe("given a member turned their daily run on for a board", () => {
         settings: { hour: 9, timezone: "UTC", maxInsights: 3 },
         lastRun: null,
         offReason: null,
+        runInFlight: null,
       });
     });
   });
@@ -264,18 +300,18 @@ describe("given a member turned their daily run on for a board", () => {
 });
 
 describe("given a member turned their daily run on for a From LangWatch board", () => {
-  /** @scenario "A From LangWatch board that is on is skipped each day and stays on" */
-  it("records skipped with template_board, stays on and arms the next day", async () => {
+  /** @scenario "A From LangWatch board that is on runs each day and stays on" */
+  it("asks Langy to read it, files what it found, stays on and arms the next day", async () => {
     const scope = { board: TEMPLATE };
     await turnOn(scope);
 
     const [run] = await wakeAt(slotOn({ date: TODAY, ...scope }) + 2_000, scope);
     await installed.carryOut(run);
 
-    expect(installed.langy.starts).toEqual([]);
+    expect(installed.langy.starts).toHaveLength(1);
     expect(await settingOf(scope)).toMatchObject({
       state: "on",
-      lastRun: { outcome: "skipped", reason: "template_board" },
+      lastRun: { outcome: "filed", filedCount: 2 },
     });
     expect((await installed.instanceOf(scope))?.nextWakeAt).toBe(
       slotOn({ date: TOMORROW, ...scope }),

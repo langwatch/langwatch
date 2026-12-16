@@ -13,7 +13,6 @@ import {
   type ConnectedAgentsInput,
   type ConnectedAgentsEnvironmentInput,
   type AgentName,
-  type AgentReferenceState,
   type Agent,
   type AgentWorkflowConfig,
   type AgentWriteAuthor,
@@ -45,6 +44,7 @@ import type {
   AgentLabelRecord,
   AgentVersionLookup,
   AgentVersionRecord,
+  AgentReferenceStateRecord,
 } from "../agent.repository.ts";
 import { mapAgentRow } from "./prisma.agent.mapper.ts";
 
@@ -191,7 +191,7 @@ export class PrismaAgentRepository
     );
   }
 
-  async findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceState[]> {
+  async findReferenceStates(input: AgentIdsInput): Promise<AgentReferenceStateRecord[]> {
     const rows = await this.prisma.agent.findMany({
       where: { id: { in: input.ids }, projectId: input.projectId },
       select: {
@@ -201,10 +201,13 @@ export class PrismaAgentRepository
         name: true,
         ownerUserId: true,
         lastSeenAt: true,
+        environment: true,
+        config: true,
       },
     });
 
-    return agentReferenceStatesSchema.parse(rows);
+    const states = agentReferenceStatesSchema.parse(rows);
+    return states.map((state, index) => ({ ...state, config: rows[index]?.config ?? null }));
   }
 
   findNamesByIds(input: AgentIdsInput): Promise<AgentName[]> {

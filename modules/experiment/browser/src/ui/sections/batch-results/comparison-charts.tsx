@@ -716,7 +716,8 @@ function MetricBarChart({
             {...(tooltipFormat ? { formatter: (value) => tooltipFormat(value as number) } : {})}
             cursor={{ fill: "currentColor", fillOpacity: 0.1 }}
           />
-          <Bar dataKey={dataKey} {...(barName ? { name: barName } : {})}>
+          {/* Still bars: a live run brings new values faster than the animation ends. */}
+          <Bar dataKey={dataKey} isAnimationActive={false} {...(barName ? { name: barName } : {})}>
             {data.map((entry, index) => (
               <Cell
                 key={`cell-${index}`}

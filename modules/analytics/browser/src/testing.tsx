@@ -16,6 +16,7 @@ import {
   type AnalyticsFailureNotice,
   type AnalyticsHostProject,
   type AnalyticsLangyAskRequest,
+  type AnalyticsLangyChatStart,
   type AnalyticsLangyDraftAbout,
   type AnalyticsRouteReading,
   type AnalyticsSuccessNotice,
@@ -60,6 +61,8 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
   readonly langyAsks: AnalyticsLangyAskRequest[] = [];
   /** What the screens told Langy is on screen, in order. */
   readonly langyScreens: (AnalyticsLangyDraftAbout | null)[] = [];
+  /** The new chats the screens had Langy start, in order. */
+  readonly langyChats: AnalyticsLangyChatStart[] = [];
 
   constructor(private readonly options: StubAnalyticsHostOptions = {}) {
     super();
@@ -136,6 +139,10 @@ export class StubAnalyticsHost extends AnalyticsHostApi {
 
   showLangy(about: AnalyticsLangyDraftAbout | null): void {
     this.langyScreens.push(about);
+  }
+
+  startLangyChat(start: AnalyticsLangyChatStart): void {
+    this.langyChats.push(start);
   }
 
   /** The last query write, which is what an address assertion is about. */

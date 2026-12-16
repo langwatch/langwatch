@@ -7,12 +7,16 @@ import { ClickHouseEvaluationSession } from "../clickhouse/clickhouse.evaluation
 import type { EvaluationClickHouseResolver } from "../clickhouse/clickhouse.evaluation-session.store.ts";
 import { ClickHouseEvaluationRepository } from "../clickhouse/evaluation.repository.ts";
 import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-performance.repository.ts";
+import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
 import type { EvaluationRepositories } from "../evaluation.repositories.ts";
 import { ObjectStorageEvaluationInputRepository } from "../object-storage/object-storage.evaluation-input.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
+import { RedisEvaluationDailySpendRepository } from "../redis/redis.evaluation-daily-spend.repository.ts";
+import { RedisEvaluationMicrobatchQueueRepository } from "../redis/redis.evaluation-microbatch-queue.repository.ts";
 import { RedisMonitorErrorRateRepository } from "../redis/redis.monitor-error-rate.repository.ts";
+import { RedisOnlineEvaluationEstimateCacheRepository } from "../redis/redis.online-evaluation-estimate-cache.repository.ts";
 
 /**
  * Evaluation's live stores: the cost ledger in Prisma, run history and the
@@ -45,12 +49,22 @@ export class LiveEvaluationRepositories {
         resolveClient,
         resolveQueryClient: async () => clickhouse,
       }),
-      monitorPerformance: ClickHouseMonitorPerformanceRepository.create({ resolveClient }),
+      monitorPerformance: ClickHouseMonitorPerformanceRepository.create({
+        resolveClient,
+        privateOrganizations: () => [...clickhouse.privateRoutes().keys()],
+      }),
       analyticsFoldCache: RedisEvaluationAnalyticsFoldCacheRepository.create({
         redis,
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       monitorErrorRates: RedisMonitorErrorRateRepository.create({ redis }),
+      dailySpend: RedisEvaluationDailySpendRepository.create({ redis }),
+      microbatchQueue: RedisEvaluationMicrobatchQueueRepository.create({ redis }),
+      estimateCache: RedisOnlineEvaluationEstimateCacheRepository.create({ redis }),
+      onlineResults: ClickHouseOnlineEvaluationResultsRepository.create({
+        resolveClient,
+        resolveQueryClient: async () => clickhouse,
+      }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
       langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };

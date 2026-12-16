@@ -8,6 +8,7 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
 
 import { api } from "../../behavior/onboarding-api.ts";
 import { registerOnboardingExperiment } from "../../behavior/onboarding-experiment-registration.ts";
+import { recordSignUpCompleted } from "../../behavior/sign-up-completed.ts";
 import {
   type OnboardingAnalyticsSurface,
   type OnboardingFormData,
@@ -263,6 +264,11 @@ function isLastWelcomeScreen({
   return currentVisibleIndex >= 0 && currentVisibleIndex === visibleCount - 1;
 }
 
+/** A first organization only once the list has loaded empty: a failed read is not a sign-up. */
+function isFirstOrganizationOf(organizations: readonly unknown[] | undefined): boolean {
+  return organizations !== undefined && organizations.length === 0;
+}
+
 export const WelcomeScreen: React.FC = () => {
   const host = useOnboardingHost();
   const analytics = useUiAnalytics();
@@ -292,8 +298,14 @@ export const WelcomeScreen: React.FC = () => {
   const initializeOrganization = api.onboarding.initializeOrganization.useMutation();
 
   const guided = flow.variant === "guided";
+  const isFirstOrganization = isFirstOrganizationOf(organizations);
   const { created, leavingCard, isCreating, createGuidedOrganization } =
-    useGuidedOrganizationCreate({ getFormData, navigation, fadeMs: TAKEOVER_FADE_MS });
+    useGuidedOrganizationCreate({
+      getFormData,
+      navigation,
+      fadeMs: TAKEOVER_FADE_MS,
+      isFirstOrganization,
+    });
 
   // Same-origin continuation (e.g. the CLI device-approval page sends a
   // fresh signup here with return_to=/cli/auth?user_code=… so the approval
@@ -363,6 +375,7 @@ export const WelcomeScreen: React.FC = () => {
       {
         onSuccess: (response) => {
           registerOnboardingExperiment({ analytics, variant: onboardingVariant });
+          recordSignUpCompleted({ analytics, isFirstOrganization });
           // `trackEventOnce("organization_initialized")` did not travel: product
           // analytics is the application's, and a port method the host could only
           // answer with nothing is worse than its absence.

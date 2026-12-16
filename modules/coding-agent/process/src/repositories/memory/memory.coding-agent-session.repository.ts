@@ -1,15 +1,23 @@
 import { AccessNotGrantedError, type Authorization } from "@langwatch/authorization";
 import type {
   CodingAgentSession,
+  CodingAgentDailySessionCount,
   CodingAgentSessionBranchRecord,
   CodingAgentUsageCount,
 } from "@langwatch/coding-agent-contract";
 
+import { readShownSession } from "../../rules/coding-agent-removed-traces.rules.ts";
+import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
 import {
   CodingAgentSessionRepository,
   type OtherSessionKind,
 } from "../coding-agent-session.repository.ts";
 import { MemoryCodingAgentDatabase } from "./memory.coding-agent.database.ts";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The session aggregate, held in the process rather than in ClickHouse. */
 export class MemoryCodingAgentSessionRepository extends CodingAgentSessionRepository {
@@ -49,7 +57,14 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
     sessionId: string;
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession | null> {
-    return (await this.findBySessionIdWithApplied(input))?.row ?? null;
+    const stored = await this.findBySessionIdWithApplied(input);
+    if (stored === null) return null;
+    const { isHidden, session } = this.shown(stored.row);
+    return isHidden ? null : session;
+  }
+
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.memory.sessions.delete(MemoryCodingAgentDatabase.key(input.tenantId, input.sessionId));
   }
 
   async findBySessionIdWithApplied(input: {
@@ -82,8 +97,12 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
     fromMs: number;
     toMs: number;
     limit: number;
+    shouldIncludeRemoved?: boolean;
   }): Promise<CodingAgentSession[]> {
     return this.rows()
+      .map((row) => this.shown(row))
+      .filter(({ isHidden }) => input.shouldIncludeRemoved === true || !isHidden)
+      .map(({ session }) => session)
       .filter((row) => row.tenantId === input.tenantId)
       .filter((row) => withinWindow(row.startedAtMs, { fromMs: input.fromMs, toMs: input.toMs }))
       .filter((row) => input.userId === undefined || row.userId === input.userId)
@@ -127,10 +146,15 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
         );
       });
     return this.rows()
+      .map((row) => this.shown(row))
+      .filter(({ isHidden }) => !isHidden)
+      .map(({ session }) => session)
       .filter(admitted)
-      .filter((row) => withinWindow(row.startedAtMs, { fromMs: input.fromMs, toMs: input.toMs }))
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
       .filter((row) => !row.auxiliary)
-      .toSorted((left, right) => right.startedAtMs - left.startedAtMs)
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 
@@ -154,7 +178,7 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
           row.repositoryName === input.repositoryName,
       )
       .filter((row) => [row.gitBranch, ...row.gitBranches].some((branch) => branches.has(branch)))
-      .map(branchRecord);
+      .map((row) => branchRecord(this.shown(row).session));
   }
 
   async findBySessionIds(input: {
@@ -166,7 +190,7 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
       .filter((row) => input.tenantIds.includes(row.tenantId))
       .filter((row) => input.sessionIds.includes(row.sessionId))
       .filter((row) => row.startedAtMs >= input.startedAtFromMs)
-      .map(branchRecord);
+      .map((row) => branchRecord(this.shown(row).session));
   }
 
   async countUsage(input: {
@@ -178,10 +202,51 @@ export class MemoryCodingAgentSessionRepository extends CodingAgentSessionReposi
       (row) => input.since === undefined || row.startedAtMs >= input.since,
     );
     const first = Math.min(...rows.map((row) => row.startedAtMs));
+    const last = Math.max(...rows.map((row) => row.startedAtMs));
     return {
       sessions: new Set(counted.map((row) => row.sessionId)).size,
-      ...(rows.length === 0 ? {} : { firstSessionAt: first }),
+      ...(rows.length === 0 ? {} : { firstSessionAt: first, lastSessionAt: last }),
     };
+  }
+
+  async findDailySessionCounts(input: {
+    projectIds: readonly string[];
+    since: number;
+    until: number;
+  }): Promise<CodingAgentDailySessionCount[]> {
+    const groups = new Map<
+      string,
+      { row: CodingAgentDailySessionCount; sessions: Set<string>; users: Set<string> }
+    >();
+    for (const row of this.rows()) {
+      if (!input.projectIds.includes(row.tenantId)) continue;
+      if (row.startedAtMs < input.since || row.startedAtMs >= input.until) continue;
+      const day = row.startedAtMs - (row.startedAtMs % DAY_MS);
+      const key = `${row.tenantId}/${day}/${row.agent}`;
+      const group = groups.get(key) ?? {
+        row: { projectId: row.tenantId, day, agent: row.agent, sessions: 0, users: 0 },
+        sessions: new Set<string>(),
+        users: new Set<string>(),
+      };
+      group.sessions.add(row.sessionId);
+      if (row.userId !== "") group.users.add(row.userId);
+      groups.set(key, group);
+    }
+    return [...groups.values()].map(({ row, sessions, users }) => ({
+      ...row,
+      sessions: sessions.size,
+      users: users.size,
+    }));
+  }
+
+  /** The session as a page shows it, and whether all its traces were removed. */
+  private shown(session: CodingAgentSession): { isHidden: boolean; session: CodingAgentSession } {
+    const { tenantId } = session;
+    return readShownSession({
+      session,
+      mappedTraceIds: this.memory.mappedTraceIdsOf(session),
+      isRemoved: (traceId) => this.memory.isRemovedTrace({ tenantId, traceId }),
+    });
   }
 
   private rows(): CodingAgentSession[] {

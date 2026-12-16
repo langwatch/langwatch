@@ -5,6 +5,7 @@ import {
   parseOnboardingVariant,
 } from "@langwatch/onboarding-contract";
 import {
+  BillingOnlyNoTeamAccessError,
   organizationJoinSettingSchema,
   type OrganizationJoinSetting,
   OrganizationHasNoTeamError,
@@ -24,6 +25,7 @@ import {
   type DocsPlaygroundPolicy,
   type OrganizationCurrency,
   ORGANIZATION_KIND,
+  readDirectorySeat,
 } from "@langwatch/organization-contract";
 import { skipTenantCheck } from "@langwatch/prisma-client";
 import { Prisma, type PrismaClient, type Team } from "@langwatch/prisma-client/generated";
@@ -38,6 +40,7 @@ import {
   type StoredOrganizationSettings,
   type OrganizationTeamProject,
   type OrganizationPresenceSettingRow,
+  type OrganizationActiveMemberPage,
   type OrganizationOperatorQuery,
   type OrganizationOperatorRow,
 } from "../organization.repository.ts";
@@ -140,6 +143,37 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
       },
       take: limit,
     });
+  }
+
+  async findActiveMemberPage({
+    afterId,
+    limit,
+  }: {
+    afterId: string | null;
+    limit: number;
+  }): Promise<OrganizationActiveMemberPage> {
+    const organizations = await this.database.organization.findMany({
+      select: { id: true },
+      orderBy: { id: "asc" },
+      ...(afterId === null ? {} : { where: { id: { gt: afterId } } }),
+      take: limit,
+    });
+    const ids = organizations.map(({ id }) => id);
+    if (ids.length === 0) return { lastOrganizationId: null, organizations: 0, members: [] };
+    const members = await this.database.organizationUser.findMany({
+      where: { organizationId: { in: ids }, disabledAt: null, user: { deactivatedAt: null } },
+      select: { organizationId: true, userId: true, createdAt: true },
+      orderBy: [{ organizationId: "asc" }, { userId: "asc" }],
+    });
+    return {
+      lastOrganizationId: ids.at(-1) ?? null,
+      organizations: ids.length,
+      members: members.map(({ organizationId, userId, createdAt }) => ({
+        organizationId,
+        userId,
+        joinedAt: fromDate(createdAt),
+      })),
+    };
   }
 
   async countUsage({
@@ -359,6 +393,39 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
     `;
   }
 
+  async isPiiRedactionModelAccepted({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<boolean> {
+    const row = await this.database.organization.findUnique({
+      where: { id: organizationId },
+      select: { piiRedactionModelAcceptedAt: true },
+    });
+    return !!row?.piiRedactionModelAcceptedAt;
+  }
+
+  async recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void> {
+    // As the Instant Evals consent: a second admin parked on the row lock re-checks the
+    // condition and keeps the first record.
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // An organization is addressed by its own primary key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization"
+         SET "piiRedactionModelAcceptedAt" = ${toDate(input.at)},
+             "piiRedactionModelAcceptedByUserId" = ${input.userId},
+             "updatedAt" = now()
+       WHERE "id" = ${input.organizationId}
+         AND "piiRedactionModelAcceptedAt" IS NULL
+    `;
+  }
+
   async recordPrivateDataplaneSeen(input: {
     organizationId: string;
     clickhouseLabel: string | null;
@@ -473,6 +540,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
         presenceEnabled: true,
         traceSharingEnabled: true,
         primaryIntent: true,
+        directorySeat: true,
         s3Endpoint: true,
         s3AccessKeyId: true,
         s3Bucket: true,
@@ -484,6 +552,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
 
     return {
       ...stored,
+      directorySeat: readDirectorySeat(stored.directorySeat),
       s3Endpoint: stored.s3Endpoint ? this.cipher.decrypt(stored.s3Endpoint) : null,
       s3AccessKeyId: stored.s3AccessKeyId ? this.cipher.decrypt(stored.s3AccessKeyId) : null,
     };
@@ -502,6 +571,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
           ? { traceSharingEnabled: input.traceSharingEnabled }
           : {}),
         ...(input.primaryIntent !== undefined ? { primaryIntent: input.primaryIntent } : {}),
+        ...(input.directorySeat !== undefined ? { directorySeat: input.directorySeat } : {}),
         ...(input.s3Endpoint !== undefined
           ? { s3Endpoint: this.#sealOrNull(input.s3Endpoint) }
           : {}),
@@ -629,15 +699,37 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
     expiresAt: Instant;
     validatedAt: Instant | null;
   }): Promise<void> {
-    const { count } = await this.database.organization.updateMany({
-      where: { id: input.organizationId },
-      data: {
-        license: input.licenseKey,
-        licenseExpiresAt: toDate(input.expiresAt),
-        licenseLastValidatedAt: input.validatedAt && toDate(input.validatedAt),
-      },
+    // The organization row is locked first, as licensing's conditional write does, and
+    // licensing's row is read under a share lock, so a key it stores meanwhile is seen.
+    const found = await this.database.$transaction(async (transaction) => {
+      const organizations = await transaction.$queryRaw<{ id: string }[]>`
+        ${skipTenantCheck({
+          // An organization is addressed by its own primary key.
+          SKIP_TENANT_CHECK: true,
+        })}
+        SELECT "id" FROM "Organization" WHERE "id" = ${input.organizationId} FOR UPDATE
+      `;
+      if (organizations.length === 0) return false;
+      const held = await transaction.$queryRaw<{ licenseKey: string | null }[]>`
+        ${skipTenantCheck({
+          // Licensing's row is keyed by the organization's own primary key.
+          SKIP_TENANT_CHECK: true,
+        })}
+        SELECT "licenseKey" FROM "OrganizationLicense"
+         WHERE "organizationId" = ${input.organizationId} FOR SHARE
+      `;
+      if (held[0]?.licenseKey !== input.licenseKey) return true;
+      await transaction.organization.update({
+        where: { id: input.organizationId },
+        data: {
+          license: input.licenseKey,
+          licenseExpiresAt: toDate(input.expiresAt),
+          licenseLastValidatedAt: input.validatedAt && toDate(input.validatedAt),
+        },
+      });
+      return true;
     });
-    if (count === 0) throw new OrganizationNotFoundError();
+    if (!found) throw new OrganizationNotFoundError();
   }
 
   async clearLicense(input: { organizationId: string }): Promise<void> {
@@ -698,6 +790,16 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
   }): Promise<EnsuredPersonalTeam> {
     try {
       return await this.database.$transaction(async (transaction) => {
+        const membership = await transaction.organizationUser.findUnique({
+          where: {
+            userId_organizationId: {
+              userId: input.workspace.userId,
+              organizationId: input.workspace.organizationId,
+            },
+          },
+          select: { billingOnly: true },
+        });
+        if (membership?.billingOnly) throw new BillingOnlyNoTeamAccessError();
         const existing = await this.tryFindPersonalTeam(transaction, input.workspace);
         if (existing) return existing;
 
@@ -771,6 +873,15 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: input.limit,
     });
+  }
+
+  async findLiveProjectOrganizationIds(input: { slug: string }): Promise<string[]> {
+    const projects = await this.database.project.findMany({
+      where: { slug: input.slug, archivedAt: null },
+      select: { team: { select: { organizationId: true } } },
+      take: 1,
+    });
+    return projects.map(({ team }) => team.organizationId);
   }
 
   async appendPersonalWorkspaceFeaturesAudit(input: {

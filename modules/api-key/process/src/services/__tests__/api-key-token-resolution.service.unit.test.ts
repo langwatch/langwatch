@@ -55,6 +55,7 @@ function serviceWith(fakes: Fakes = {}) {
   const service = ApiKeyTokenResolutionService.create({
     // The key's grants live on authz's grants head, not on its row.
     authz: {
+      getStanding: async () => ({ person: true, organization: true }),
       listApiKeyBindings: async () =>
         Array.isArray(row?.grants)
           ? row.grants.map((binding: Record<string, unknown>) => ({

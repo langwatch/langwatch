@@ -22,7 +22,7 @@ import { makeLangyAdapter } from "./langy-agent";
 import { LANGY_CORE_RULE_CRITERIA } from "./langy-rules";
 import { runScenarioAndLog } from "./scenario-logger";
 
-const model = openai("gpt-5-mini");
+const model = openai("gpt-6-luna");
 
 describe("Langy current-surfaces coverage", () => {
   describe("when the user asks about the AI Gateway", () => {

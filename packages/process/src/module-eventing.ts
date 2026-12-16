@@ -11,6 +11,7 @@ import {
   type ListedWork,
   type FeatureEventingSetup,
   type FeatureEventing,
+  type OwnAggregateRefold,
   type OwnEventLog,
   type ReadHintTarget,
   type ReadHintMap,
@@ -40,17 +41,19 @@ export function buildModuleEventing(input: {
     "priorEvents" | "eventStore"
   >;
   readonly log: OwnEventLog;
+  readonly refold?: OwnAggregateRefold;
 }): unknown {
   const eventStore = PipelineEventStore.create({
     pipeline: input.eventing.pipeline,
     log: input.log,
+    ...(input.refold === undefined ? {} : { refold: input.refold }),
   });
   const definition = input.eventing.build({
     ...input.setup,
     priorEvents: eventStore.read,
     eventStore,
   });
-  if (definition instanceof PendingPipelines) definition.readHistoryFrom(input.log);
+  if (definition instanceof PendingPipelines) definition.readHistoryFrom(input.log, input.refold);
   else eventStore.bindTo(definition);
   return definition;
 }
@@ -76,14 +79,16 @@ class ModulePipelines implements FeatureEventing {
 /** Built one at a time at registration, so each connects before the next builds. */
 class PendingPipelines {
   #log: OwnEventLog = () => void 0;
+  #refold: OwnAggregateRefold | undefined;
 
   constructor(
     private readonly declarations: readonly FeatureEventing[],
     private readonly setup: FeatureEventingSetup<unknown, unknown, unknown>,
   ) {}
 
-  readHistoryFrom(log: OwnEventLog): void {
+  readHistoryFrom(log: OwnEventLog, refold?: OwnAggregateRefold): void {
     this.#log = log;
+    this.#refold = refold;
   }
 
   registerEach(register: (definition: unknown) => unknown): void {
@@ -92,6 +97,7 @@ class PendingPipelines {
         eventing: declaration,
         setup: this.setup,
         log: this.#log,
+        ...(this.#refold === undefined ? {} : { refold: this.#refold }),
       });
       const registration = register(definition);
       declaration.connect?.({ app: this.setup.app, commands: commandsOf(registration) });
@@ -125,6 +131,12 @@ export interface EventingHost {
   readonly processStore: unknown;
   /** Read at call time: a runtime opens its event store only once it initialises. */
   readonly eventStore?: Pick<EventStore, "getEvents" | "findEventsOfAggregates" | "storeEvents">;
+  /** Refolds a pipeline's aggregates after an erasure; absent where the runtime cannot. */
+  refoldAggregates?(input: {
+    pipeline: string;
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void>;
   register(definition: unknown): unknown;
   /** Lists a definition without starting it; absent on a runtime that cannot describe. */
   describe?(definition: unknown): void;
@@ -364,8 +376,19 @@ export function eventingHostFrom(pool: unknown, role: ServerRole): EventingHost 
     ...(typeof host.runListedWork === "function"
       ? { runListedWork: host.runListedWork.bind(candidate) }
       : {}),
+    ...refoldOf(host, candidate),
     ...consumerControls(host, candidate),
   };
+}
+
+/** The runtime's refold of a pipeline's aggregates after an erasure, where it has one. */
+function refoldOf(
+  host: Partial<EventingHost>,
+  candidate: object,
+): Pick<EventingHost, "refoldAggregates"> {
+  return typeof host.refoldAggregates === "function"
+    ? { refoldAggregates: host.refoldAggregates.bind(candidate) }
+    : {};
 }
 
 /** The consumer hold and start pair a host offers, copied only whole, with its drain. */

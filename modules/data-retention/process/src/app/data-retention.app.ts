@@ -36,6 +36,10 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import { UserApi } from "@langwatch/user-contract";
 
 import {
+  buildDataRetentionFactsPipeline,
+  type DataRetentionFactsPipeline,
+} from "../eventing/data-retention-facts.pipeline.ts";
+import {
   buildDataRetentionSeatPolicyPipeline,
   type DataRetentionSeatPolicyPipeline,
 } from "../eventing/data-retention-seat-policy.pipeline.ts";
@@ -61,6 +65,7 @@ import {
   type RetentionActor,
 } from "../services/data-retention-policy.service.ts";
 import { DataRetentionSnapshotService } from "../services/data-retention-snapshot.service.ts";
+import { DataRetentionTraceErasureService } from "../services/data-retention-trace-erasure.service.ts";
 import { DataRetentionService } from "../services/data-retention.service.ts";
 import { OrganizationStorageEstimateService } from "../services/organization-storage-estimate.service.ts";
 import { RetentionDriftCheckService } from "../services/retention-drift-check.service.ts";
@@ -80,6 +85,10 @@ import { SeatRetentionPolicyService } from "../services/seat-retention-policy.se
 import { StorageMeterScopeService } from "../services/storage-meter-scope.service.ts";
 import { StorageMeterService } from "../services/storage-meter.service.ts";
 import { StoredPastRetentionService } from "../services/stored-past-retention.service.ts";
+import {
+  type DataRetentionFactSenders,
+  StoredRetentionWriteService,
+} from "../services/stored-retention-write.service.ts";
 
 const logger = createLogger("langwatch:data-retention:retention-storage");
 
@@ -147,6 +156,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
   static readonly config = dataRetentionConfig;
 
   readonly #retention: DataRetentionService;
+  readonly #storedRetention: StoredRetentionWriteService;
   readonly #policy: DataRetentionPolicyService;
   readonly #snapshots: DataRetentionSnapshotService;
   readonly #scopeMeter: StorageMeterScopeService;
@@ -159,9 +169,11 @@ export class DataRetentionModule implements DataRetentionApiContract {
   readonly #applyStatus: RetentionApplyStatusRepository;
   readonly #driftCheck: RetentionDriftCheckService;
   readonly #driftRequests: RetentionDriftRequestService;
+  readonly #traceErasure: DataRetentionTraceErasureService;
 
   private constructor(services: {
     retention: DataRetentionService;
+    storedRetention: StoredRetentionWriteService;
     policy: DataRetentionPolicyService;
     snapshots: DataRetentionSnapshotService;
     scopeMeter: StorageMeterScopeService;
@@ -174,8 +186,10 @@ export class DataRetentionModule implements DataRetentionApiContract {
     applyStatus: RetentionApplyStatusRepository;
     driftCheck: RetentionDriftCheckService;
     driftRequests: RetentionDriftRequestService;
+    traceErasure: DataRetentionTraceErasureService;
   }) {
     this.#retention = services.retention;
+    this.#storedRetention = services.storedRetention;
     this.#policy = services.policy;
     this.#snapshots = services.snapshots;
     this.#scopeMeter = services.scopeMeter;
@@ -188,6 +202,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     this.#applyStatus = services.applyStatus;
     this.#driftCheck = services.driftCheck;
     this.#driftRequests = services.driftRequests;
+    this.#traceErasure = services.traceErasure;
   }
 
   static create({ repositories, dependencies, config }: DataRetentionSetup): DataRetentionModule {
@@ -226,6 +241,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
 
     return new DataRetentionModule({
       retention,
+      storedRetention: StoredRetentionWriteService.create({ retention }),
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -262,8 +278,11 @@ export class DataRetentionModule implements DataRetentionApiContract {
       driftCheck: RetentionDriftCheckService.create({
         projects: retention,
         stamps: repositories.retroactive,
+        applyStatus: repositories.applyStatus,
+        directory: repositories.directory,
       }),
       driftRequests: RetentionDriftRequestService.create({ policies: repositories.policies }),
+      traceErasure: DataRetentionTraceErasureService.create({ pins: repositories.pins }),
     });
   }
 
@@ -277,7 +296,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     deps: { applyRetryDelayMs?: (params: { attempt: number }) => number } = {},
   ): RetentionExtensionPipelineDefinition {
     return buildRetentionExtensionPipeline({
-      applyCommand: ApplyRetentionExtensionCommand.create({ retention: this.#retention }),
+      applyCommand: ApplyRetentionExtensionCommand.create({ retention: this.#storedRetention }),
       extensions: this.#extensions,
       applyStatusStore: this.#applyStatus,
       ...deps,
@@ -348,6 +367,24 @@ export class DataRetentionModule implements DataRetentionApiContract {
     return input.organizationId
       ? this.#storageRequests.requestOrganization({ organizationId: input.organizationId })
       : this.#storageRequests.requestAll();
+  }
+
+  /** The `data_retention_facts` pipeline, with this owner's part of a GDPR erasure (ADR-217). */
+  factsPipeline(): DataRetentionFactsPipeline {
+    return buildDataRetentionFactsPipeline({
+      eraseMarkedTraces: (delivery) => this.#traceErasure.eraseMarkedTraces(delivery),
+    });
+  }
+
+  /** Binds `data_retention_facts`' senders once the pipeline registers in this process. */
+  connectFacts(senders: DataRetentionFactSenders): void {
+    this.#storedRetention.connectFacts(senders);
+    if (senders.recordTraceRowsErased && senders.recordTraceRowsEraseFailed) {
+      this.#traceErasure.connect({
+        erased: senders.recordTraceRowsErased,
+        failed: senders.recordTraceRowsEraseFailed,
+      });
+    }
   }
 
   getResolvedForProject(input: { projectId: string }): Promise<ResolvedRetention> {
@@ -503,9 +540,8 @@ export class DataRetentionModule implements DataRetentionApiContract {
     const { organizationId, scope, retentionDays, through } = input;
     const actor = await this.#actor(input.userId);
     await this.#retention.assertScopeInOrganization({ organizationId, scope });
-    // Paid plans may persist only their fixed presets, enterprise and self-hosted the full
-    // range above the custom floor. The indefinite sentinel is a no-op here so the
-    // platform-operator check below still runs.
+    // Any paid plan may persist any whole-week length; free plans none. Keep-forever is
+    // refused below unless the caller is a platform operator.
     await this.#policy.assertWriteAllowed({ actor, organizationId, retentionDays, through });
     if (retentionDays === INDEFINITE_RETENTION_DAYS) {
       await this.#policy.assertCanDisableRetention({ actor });
@@ -643,7 +679,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     await this.#policy.assertPlanForProject({ actor, projectId: input.projectId });
     const effective = await this.#retention.getResolvedForProject({ projectId: input.projectId });
     const appliedRetentionDays = effective[input.category];
-    const result = await this.#retention.triggerRetroactiveUpdate({
+    const result = await this.#storedRetention.triggerRetroactiveUpdate({
       projectId: input.projectId,
       category: input.category,
       newRetentionDays: appliedRetentionDays,

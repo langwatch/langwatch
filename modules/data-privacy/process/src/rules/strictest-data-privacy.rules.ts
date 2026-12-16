@@ -41,6 +41,7 @@ export function strictestDataPrivacy(
       // An exception removes redaction, so only one every member allows
       // survives.
       exceptPatterns: intersection(policies.map((p) => p.pii.exceptPatterns)),
+      ...strictestModelScope(policies.map((p) => p.pii)),
     },
     secrets: {
       enabled: policies.some((p) => p.secrets.enabled),
@@ -81,6 +82,22 @@ function strictestPii(
   return {
     level: levels.has("essential") ? "essential" : "disabled",
     entities: [],
+  };
+}
+
+/**
+ * A field rule sends less to the model, so it survives only when every member has one, as the
+ * union of their fields; a category stays skipped only when every member skips it.
+ */
+function strictestModelScope(
+  settings: readonly ResolvedDataPrivacy["pii"][],
+): Pick<ResolvedDataPrivacy["pii"], "fields" | "skipCategories"> {
+  const fieldLists = settings.map((setting) => setting.fields ?? []);
+  const fields = fieldLists.every((list) => list.length > 0) ? union(fieldLists) : [];
+  const skipCategories = intersection(settings.map((setting) => setting.skipCategories ?? []));
+  return {
+    ...(fields.length > 0 ? { fields } : {}),
+    ...(skipCategories.length > 0 ? { skipCategories } : {}),
   };
 }
 
@@ -154,18 +171,20 @@ const EVERYONE: ResolvedAudience = {
   viewers: false,
   projectOwner: false,
   groupIds: [],
+  apiKeyIds: [],
 };
 
 /**
- * Who is in every one of these audiences. `allMembers` is everyone with
- * project access, so it adds no constraint of its own: intersected with a
- * narrower audience it leaves that audience.
+ * Who is in every one of these audiences. `allMembers` adds no constraint of its own:
+ * intersected with a narrower audience it leaves that audience. A key is not a member,
+ * so keys are intersected across every audience, `allMembers` ones included.
  */
 function intersectAudiences(audiences: readonly ResolvedAudience[]): ResolvedAudience {
+  const apiKeyIds = intersection(audiences.map((audience) => audience.apiKeyIds));
   const narrowing = audiences.filter((audience) => !audience.allMembers);
   const [first, ...rest] = narrowing;
   // Every audience was everyone: keep one of them as it is.
-  if (first === undefined) return { ...EVERYONE, ...audiences[0] };
+  if (first === undefined) return { ...EVERYONE, ...audiences[0], apiKeyIds };
   return rest.reduce<ResolvedAudience>(
     (kept, audience) => ({
       admins: kept.admins && audience.admins,
@@ -174,8 +193,9 @@ function intersectAudiences(audiences: readonly ResolvedAudience[]): ResolvedAud
       viewers: kept.viewers && audience.viewers,
       projectOwner: kept.projectOwner && audience.projectOwner,
       groupIds: kept.groupIds.filter((id) => audience.groupIds.includes(id)),
+      apiKeyIds,
     }),
-    { ...first, groupIds: [...first.groupIds] },
+    { ...first, groupIds: [...first.groupIds], apiKeyIds },
   );
 }
 
@@ -183,7 +203,7 @@ function union(lists: readonly (readonly string[])[]): string[] {
   return [...new Set(lists.flat())];
 }
 
-function intersection(lists: readonly (readonly string[])[]): string[] {
+function intersection<V extends string>(lists: readonly (readonly V[])[]): V[] {
   const [first, ...rest] = lists;
   if (first === undefined) return [];
   return [...new Set(first)].filter((value) => rest.every((list) => list.includes(value)));

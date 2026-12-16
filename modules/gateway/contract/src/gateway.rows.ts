@@ -11,6 +11,7 @@ import type {
   GatewayBudgetWindow,
 } from "./features/budget/gateway.budget.ts";
 import type { SpendUsage } from "./features/spend/gateway-spend.schemas.ts";
+import type { VirtualKeyProviderCredentialSummary } from "./virtual-key-provider-credential.ts";
 
 /** A Json column's value, mirroring the generated client's own shape. */
 export type GatewayJsonObject = { [Key in string]?: GatewayJsonValue };
@@ -32,7 +33,9 @@ export type GatewayDecimal = {
 export type GatewayBudgetBreachAction = "BLOCK" | "WARN";
 export type GatewayProviderHealthStatus = "UNKNOWN" | "HEALTHY" | "DEGRADED" | "CIRCUIT_OPEN";
 export type GatewayProviderRotationPolicy = "MANUAL";
-export type VirtualKeyPurpose = "USER" | "LANGY" | "CONNECT";
+/** `VirtualKey.purpose`: only a USER key has a person behind it. */
+export const virtualKeyPurposeSchema = z.enum(["USER", "LANGY", "CONNECT", "LANGWATCH_MODELS"]);
+export type VirtualKeyPurpose = z.infer<typeof virtualKeyPurposeSchema>;
 
 /** The service a CONNECT key names when it may dispatch on the platform's own providers. */
 export const MANAGED_MODELS = "managed_models";
@@ -162,6 +165,8 @@ export type GatewayRealtimeSession = {
   /** Everything recorded for the session: its reports plus what its own record confirmed. */
   reportedCostNanoUsd: number;
   reportCount: number;
+  /** Its trace was deleted forever; what is left is a tombstone (ADR-217 §10). */
+  erasurePending: boolean;
   createdAt: Instant;
   updatedAt: Instant;
 };
@@ -206,6 +211,9 @@ export type GatewayVirtualKeyRecord = {
   hashedSecret: string;
   displayPrefix: string;
   principalUserId: string | null;
+  /** The person and API key it descends from; absent or null on a key from before (ADR-210). */
+  lineageUserId?: string | null;
+  lineageApiKeyId?: string | null;
   traceProjectId: string | null;
   config: unknown;
   revision: bigint;
@@ -219,6 +227,10 @@ export type GatewayVirtualKeyRecord = {
   lastUsedAt: Instant | null;
   routingPolicyId: string | null;
   routingMode: VirtualKeyRoutingMode;
+  /** The key's own provider credential, summary only; absent on a record built before it. */
+  providerCredential?: VirtualKeyProviderCredentialSummary | null;
+  /** True when the column holds any value, readable or not: such a key never falls back. */
+  hasProviderCredential?: boolean;
   scopes: GatewayVirtualKeyScope[];
   principalUser: { id: string; name: string | null; email: string | null } | null;
   routingPolicy: {

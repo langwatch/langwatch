@@ -116,6 +116,7 @@ describe("automation's peer subscribers", () => {
           traceId: "trace-1",
           eventType: SPAN_RECEIVED_EVENT_TYPE,
           occurredAt: NOW,
+          createdAt: NOW,
         },
       };
       expect(calls).toEqual([expected, expected]);
@@ -276,21 +277,31 @@ function run(traceId: string | null): EvaluationRunData {
   };
 }
 
-function service(input: { found?: TraceSummaryData | null; runTraceId?: string | null } = {}) {
+function service(
+  input: {
+    found?: TraceSummaryData | null;
+    runTraceId?: string | null;
+    triggers?: TriggerSummary[];
+  } = {},
+) {
   const sent: Parameters<AutomationTriggerMatchRecorder["send"]>[0][] = [];
   const findRunByEvaluationId = vi.fn<EvaluationApi["findRunByEvaluationId"]>(async () =>
     input.runTraceId === undefined ? null : run(input.runTraceId),
   );
+  const findSummary = vi.fn<AutomationEvaluationTraceSummary["findSummary"]>(async () =>
+    input.found === undefined ? summary() : input.found,
+  );
   const reactions = AutomationEvaluationSubscriberService.create({
     triggers: createApiFixture<AutomationTraceTriggerCatalogueRepository>({
-      findActiveTraceTriggersForProject: async () => [
-        trigger({}),
-        { ...trigger({ "evaluations.passed": { "evaluator-1": ["true"] } }), id: "trigger-2" },
-      ],
+      findActiveTraceTriggersForProject: async () =>
+        input.triggers ?? [
+          trigger({}),
+          { ...trigger({ "evaluations.passed": { "evaluator-1": ["true"] } }), id: "trigger-2" },
+        ],
     }),
     graphActivity: createApiFixture<AutomationGraphActivity>(),
     traces: createApiFixture<AutomationEvaluationTraceSummary>({
-      findSummary: async () => (input.found === undefined ? summary() : input.found),
+      findSummary,
     }),
     evaluationFilters: createApiFixture<AutomationEvaluationTriggerFilter>({
       readsEvaluations: ({ filters }) => Object.keys(filters).length > 0,
@@ -303,7 +314,7 @@ function service(input: { found?: TraceSummaryData | null; runTraceId?: string |
     }),
     runs: createApiFixture<EvaluationApi>({ findRunByEvaluationId }),
   });
-  return { reactions, sent, findRunByEvaluationId };
+  return { reactions, sent, findRunByEvaluationId, findSummary };
 }
 
 describe("AutomationEvaluationSubscriberService", () => {
@@ -334,6 +345,42 @@ describe("AutomationEvaluationSubscriberService", () => {
         ["trigger-1", "trace-1", NOW],
         ["trigger-1", "trace-1", NOW],
       ]);
+    });
+  });
+
+  describe("given a late origin resolution dated at its trace's start", () => {
+    const HOUR = 60 * 60 * 1000;
+    const lateResolution = {
+      projectId: "project-1",
+      traceId: "trace-1",
+      eventType: ORIGIN_RESOLVED_EVENT_TYPE,
+      occurredAt: NOW - 2 * HOUR,
+      createdAt: NOW,
+      origin: "application",
+    };
+
+    /** @scenario "A late application mark wakes trace trigger matching before the summary folds it" */
+    it("matches on the event's own origin, judged stale by its processing time", async () => {
+      const { reactions, sent } = service({
+        found: summary({ attributes: {}, occurredAt: NOW - 2 * HOUR }),
+        triggers: [trigger({})],
+      });
+
+      await reactions.handleTraceActivity(lateResolution);
+
+      expect(sent.map(({ triggerId }) => triggerId)).toEqual(["trigger-1"]);
+    });
+
+    /** @scenario "A late application mark wakes trace trigger matching before the summary folds it" */
+    it("records nothing when the event itself was created over an hour ago", async () => {
+      const { reactions, sent } = service({
+        found: summary({ attributes: {}, occurredAt: NOW - 2 * HOUR }),
+        triggers: [trigger({})],
+      });
+
+      await reactions.handleTraceActivity({ ...lateResolution, createdAt: NOW - 2 * HOUR });
+
+      expect(sent).toEqual([]);
     });
   });
 
@@ -390,6 +437,74 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent.map(({ triggerId, traceId }) => [triggerId, traceId])).toEqual([
         ["trigger-2", "trace-1"],
       ]);
+    });
+  });
+
+  describe("given a project whose automations read no evaluation", () => {
+    /** @scenario "An evaluation in a project with no evaluation trigger reads no trace" */
+    it("returns before reading the trace summary", async () => {
+      const { reactions, sent, findSummary } = service({
+        runTraceId: "trace-1",
+        triggers: [trigger({})],
+      });
+
+      await reactions.handleEvaluationSettled({
+        projectId: "project-1",
+        evaluationId: "eval-1",
+        status: "processed",
+        occurredAt: NOW,
+        createdAt: NOW,
+      });
+
+      expect(findSummary).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+    });
+  });
+
+  describe("given an evaluation settled now on an old trace", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const settledNow = {
+      projectId: "project-1",
+      evaluationId: "eval-1",
+      status: "processed" as const,
+      occurredAt: NOW,
+      createdAt: NOW,
+    };
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("records nothing when the trace started over a day ago", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: NOW - DAY - 1 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("falls back to the storage anchor when the trace has no start time", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: 0, storageAnchorMs: NOW - DAY - 1 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent).toEqual([]);
+    });
+
+    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    it("matches when the trace started within the day", async () => {
+      const { reactions, sent } = service({
+        runTraceId: "trace-1",
+        found: summary({ occurredAt: NOW - DAY + 60_000 }),
+      });
+
+      await reactions.handleEvaluationSettled(settledNow);
+
+      expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
     });
   });
 

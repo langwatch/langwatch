@@ -1,11 +1,16 @@
 import {
+  BillingOnlyNoTeamAccessError,
   DeveloperSeatNoSharedAccessError,
   LiteMemberViewerOnlyError,
   OrganizationUserRole,
   TeamUserRole,
 } from "@langwatch/organization-contract";
 
-import type { TeamAssignmentInput } from "./invite-contracts.rules.ts";
+import type {
+  CreateAdminInviteInput,
+  CreateInvitesInviteInput,
+  TeamAssignmentInput,
+} from "./invite-contracts.rules.ts";
 import {
   holdsSharedAccess,
   ORGANIZATION_TO_TEAM_ROLE_MAP,
@@ -71,6 +76,19 @@ export function resolveInviteTeamMemberships({
           customRoleId: undefined,
         },
   );
+}
+
+/** The custom roles these invitations name, each once: the only roles their seats depend on. */
+export function customRoleIdsOfInvites(
+  invites: readonly { teams?: readonly { customRoleId?: string }[] }[],
+): string[] {
+  return [
+    ...new Set(
+      invites.flatMap((invite) =>
+        (invite.teams ?? []).flatMap((team) => (team.customRoleId ? [team.customRoleId] : [])),
+      ),
+    ),
+  ];
 }
 
 /**
@@ -145,4 +163,26 @@ export function assertAssignmentsWithinInvitedSeat({
       throw new LiteMemberViewerOnlyError();
     }
   }
+}
+
+/** Billing only: role EXTERNAL, no team, no seat (ADR-205). A team asked for is refused. */
+export function billingOnlyInviteOf({
+  organizationId,
+  email,
+  invite,
+}: {
+  organizationId: string;
+  email: string;
+  invite: CreateInvitesInviteInput;
+}): CreateAdminInviteInput {
+  if ((invite.teams?.length ?? 0) > 0 || invite.teamIds?.trim()) {
+    throw new BillingOnlyNoTeamAccessError();
+  }
+  return {
+    email,
+    role: OrganizationUserRole.EXTERNAL,
+    organizationId,
+    teamIds: "",
+    billingOnly: true,
+  };
 }

@@ -1,4 +1,4 @@
-import { HandledError, remediation } from "@langwatch/handled-error";
+import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
 
 import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
@@ -316,6 +316,20 @@ export class ModelProviderNotFoundError extends HandledError {
   }
 }
 
+/** A write naming a provider by string where the organization holds several rows of it. */
+export class ModelProviderAmbiguousError extends HandledError {
+  declare readonly code: "model_provider_ambiguous";
+
+  constructor(input: { provider: string; ids: string[] }) {
+    super(
+      "model_provider_ambiguous",
+      "This organization has more than one model provider of this kind. Name the one to update by its id.",
+      { meta: input, httpStatus: 409, fault: "customer" },
+    );
+    this.name = "ModelProviderAmbiguousError";
+  }
+}
+
 /** A provider row that stores no custom keys, asked for them by a peer that needs one. */
 export class ModelProviderCustomKeysMissingError extends HandledError {
   declare readonly code: "model_provider_custom_keys_missing";
@@ -332,7 +346,11 @@ export class ModelProviderCustomKeysMissingError extends HandledError {
 export class ModelProviderInvalidError extends HandledError {
   declare readonly code: "model_provider_invalid";
 
-  constructor(message = "Invalid model provider", reason?: "endpoint_not_allowed") {
+  /** `endpoint_not_allowed` never says why (the reason is logged); a malformed URL says so. */
+  constructor(
+    message = "Invalid model provider",
+    reason?: "endpoint_not_allowed" | "endpoint_invalid_url",
+  ) {
     super("model_provider_invalid", message, {
       httpStatus: 400,
       fault: "customer",
@@ -447,6 +465,25 @@ export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
       { meta: { provider }, httpStatus: 400, fault: "customer" },
     );
     this.name = "ModelProviderCredentialsWouldBeDroppedError";
+  }
+}
+
+/** A provider switched on with no credential it could reach: every call it serves would fail. */
+export class ModelProviderCredentialsRequiredError extends HandledError {
+  declare readonly code: "model_provider_credentials_required";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_credentials_required",
+      "This provider can't be switched on without credentials. Add them and save again.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_credentials_required"),
+      },
+    );
+    this.name = "ModelProviderCredentialsRequiredError";
   }
 }
 
@@ -711,6 +748,39 @@ export class ProviderEndpointRedirectedError extends HandledError {
 }
 
 /**
+ * Why the instance's outbound policy refused a base URL: read by the server to tell a refusal from
+ * a network failure, and logged. Never put on an error, so a caller cannot learn which it was.
+ */
+export type ProviderEndpointRefusal =
+  | "metadata_endpoint"
+  | "cloud_internal_domain"
+  | "on_premise_domain"
+  | "private_address"
+  | "unresolvable_host"
+  | "invalid_url";
+
+/**
+ * The base URL was refused before anything was sent, so nothing was learned about the key. A
+ * policy refusal carries no reason (an unresolvable name and a private one read the same); only
+ * `invalid_url`, which is about what was written, names itself.
+ */
+export class ProviderEndpointRefusedError extends HandledError {
+  constructor({ provider, refusal }: { provider: string; refusal?: "invalid_url" }) {
+    super(
+      "provider_endpoint_refused",
+      `The base URL configured for ${provider} is refused by this instance's outbound policy`,
+      {
+        fault: "customer",
+        httpStatus: 400,
+        meta: { provider, ...(refusal ? { refusal } : {}) },
+        ...remediation("provider_endpoint_refused"),
+      },
+    );
+    this.name = "ProviderEndpointRefusedError";
+  }
+}
+
+/**
  * The probe never reached the provider, so nothing was learned about the key.
  */
 export class ProviderUnreachableError extends HandledError {
@@ -906,6 +976,38 @@ export class AiContentFilteredError extends HandledError {
   }
 }
 
+/**
+ * A judge message carries media the catalogue says the model cannot read. Refused before the
+ * call, so the provider never bills a prompt it would answer with an error or a guess.
+ */
+export class ModelInputUnsupportedError extends HandledError {
+  declare readonly code: "model_input_unsupported";
+
+  constructor({
+    model,
+    kinds,
+    mediaTypes = [],
+  }: {
+    model: string;
+    kinds: readonly ("image" | "audio")[];
+    /** Media types no model can be sent through this path, such as an ogg audio clip. */
+    mediaTypes?: readonly string[];
+  }) {
+    super("model_input_unsupported", `"${model}" does not read ${kinds.join(" or ")} input.`, {
+      httpStatus: 400,
+      fault: "customer",
+      retryable: false,
+      meta: {
+        model,
+        kinds: [...kinds],
+        ...(mediaTypes.length > 0 ? { mediaTypes: [...mediaTypes] } : {}),
+      },
+      ...remediation("model_input_unsupported"),
+    });
+    this.name = "ModelInputUnsupportedError";
+  }
+}
+
 /** An evaluator's model setting names a provider or model this project cannot run it with. */
 export class EvaluatorConfigError extends HandledError {
   declare readonly code: "evaluator_config_error";
@@ -925,5 +1027,49 @@ export class EvaluatorConfigError extends HandledError {
       ...options,
     });
     this.name = "EvaluatorConfigError";
+  }
+}
+
+/** A private endpoint or binding the caller's organization does not hold (ADR-203). */
+export class PrivateModelEndpointNotFoundError extends HandledError {
+  declare readonly code: "private_model_endpoint_not_found";
+
+  constructor() {
+    super("private_model_endpoint_not_found", "Private endpoint not found", {
+      httpStatus: 404,
+      fault: "customer",
+    });
+    this.name = "PrivateModelEndpointNotFoundError";
+  }
+}
+
+/**
+ * The organization bound private endpoints, but this deployment holds no key to sign them for the
+ * engine (ADR-203). The call is refused rather than sent to a bound hostname through DNS.
+ */
+export class PrivateModelEndpointsUnavailableError extends HandledError {
+  declare readonly code: "private_model_endpoints_unavailable";
+
+  constructor() {
+    super(
+      "private_model_endpoints_unavailable",
+      "Calls through your organization's private endpoints are not available on this deployment",
+      { httpStatus: 503, fault: "platform" },
+    );
+    this.name = "PrivateModelEndpointsUnavailableError";
+  }
+}
+
+/** A private endpoint or binding field that cannot be saved; `field` names it (ADR-203). */
+export class PrivateModelEndpointInvalidError extends ValidationError {
+  constructor({
+    field,
+    reason,
+  }: {
+    field: "hostname" | "addresses" | "port" | "name" | "region";
+    reason: string;
+  }) {
+    super(reason, { meta: { fieldErrors: { [field]: [reason] } } });
+    this.name = "PrivateModelEndpointInvalidError";
   }
 }

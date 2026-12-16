@@ -24,7 +24,13 @@ export const SEAM_BASE = "https://app.langwatch.test";
  * Auth composed over the repositories a test's registry built, mounted behind the door the
  * api process mounts it behind. Every peer answers as a deployment with no organization rules.
  */
-export async function composedAuth({ repositories }: { repositories: AuthRepositories }) {
+export async function composedAuth({
+  repositories,
+  users = new TestUserApi({ hasAnyAccount: async () => true }),
+}: {
+  repositories: AuthRepositories;
+  users?: TestUserApi;
+}) {
   const app = await AuthModule.create({
     config: {
       sessionUrl: SEAM_BASE,
@@ -41,6 +47,7 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
         microsoft: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
+      turnstileSiteKey: undefined,
       isSaas: false,
       signInProviders: NO_SIGN_IN_PROVIDERS,
       signUpMode: "open",
@@ -50,8 +57,11 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
     repositories,
     dependencies: {
       projects: createApiFixture<ProjectApi>(),
-      users: new TestUserApi({ hasAnyAccount: async () => true }) as never,
-      apiKeys: { findResolvedToken: async () => null } as never,
+      users: users as never,
+      apiKeys: {
+        findResolvedToken: async () => null,
+        revokeDocsSessionKeys: async () => ({ revoked: true }),
+      } as never,
       featureFlags: {} as never,
       identity: createApiFixture<IdentityApi>({
         createStorageAdapter: ({ legacyEngine }) => legacyEngine,
@@ -71,9 +81,13 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
           reasonCode: "account_methods",
         }),
         claimsForMint: async () => NO_SESSION_CLAIMS,
+        resolveEmail: async () => ({ kind: "keep_legacy" }),
       }),
       organizations: createApiFixture<OrganizationApi>({
         checkSignUp: async () => ({ allowed: true, via: "open" }),
+        screenSignUp: async () => ({ outcome: "off" }),
+        linkSignUpScreening: async () => undefined,
+        linkSignUpAccount: async () => undefined,
         countMembershipsForUser: async () => 0,
         findConfiguredSignInSecurityPolicies: async () => [],
       }),
@@ -88,7 +102,7 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
         record: async () => ({ id: "audit", occurredAt: 0 }),
       }),
     },
-    channels: MemoryAuthChannels.create({
+    channels: await MemoryAuthChannels.create({
       bound: { notifications: createApiFixture<NotificationService>() },
     }),
     resources: { own: () => undefined } as never,
@@ -113,7 +127,7 @@ export async function composedAuth({ repositories }: { repositories: AuthReposit
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       }),
     );
-  return { transport, call };
+  return { app, transport, call };
 }
 
 /** The cookies a response set, as the browser would send them back. */

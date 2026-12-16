@@ -8,9 +8,16 @@ export const WEB_PUSH_PROCESS_NAME = "notificationWebPush";
 /** The send intent's type, as queued rows name it. */
 export const WEB_PUSH_SEND_INTENT = "send";
 
+const WEB_PUSH_PROCESS_KEY_PREFIX = "user:";
+
 /** One key per person: the outbox sends a person's pushes in order, and others in parallel. */
 export function webPushProcessKey(userId: string): string {
-  return `user:${userId}`;
+  return `${WEB_PUSH_PROCESS_KEY_PREFIX}${userId}`;
+}
+
+/** The person a queued send is for, off the key it was queued under. */
+export function webPushUserOf(processKey: string): string {
+  return processKey.slice(WEB_PUSH_PROCESS_KEY_PREFIX.length);
 }
 
 /** Sent and dead rows are kept this long, then pruned. */

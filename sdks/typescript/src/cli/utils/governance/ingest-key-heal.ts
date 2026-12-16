@@ -64,11 +64,11 @@ const REAL_DEPS: HealDeps = {
 const DESCRIBE_TIMEOUT_MS = 3_000;
 
 /**
- * The one revocation a device must not mint past: a person's. Every other cause is the
- * platform's own doing, and the device repairs itself under its current session. A revoke
- * recorded with no cause may have been a person's, so it counts as one.
+ * The revocations a device must not mint past: a person's, and a suspended account's. Every
+ * other cause is the platform's own doing, and the device repairs itself under its current
+ * session. A revoke recorded with no cause may have been a person's, so it counts as one.
  */
-const USER_REVOCATION_CAUSE = "user";
+const STAYS_DEAD_CAUSES: ReadonlySet<string> = new Set(["user", "suspended"]);
 
 /**
  * The person lost their membership of the organization, so the session that held this key
@@ -152,7 +152,7 @@ async function revocationBlocksHeal({
   if (!described) return { status: "failed" };
   if (described === EXPIRED_SESSION) return { status: "expired" };
   if (described.status === "revoked") {
-    if (described.revocationCause === USER_REVOCATION_CAUSE || described.revocationCause === null) {
+    if (described.revocationCause === null || STAYS_DEAD_CAUSES.has(described.revocationCause)) {
       return { status: "withheld" };
     }
     if (described.revocationCause === OFFBOARDED_REVOCATION_CAUSE) {

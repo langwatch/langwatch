@@ -10,7 +10,7 @@ import {
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
-import { instantEvalStatementFor } from "../instant-eval-run-input.rules.ts";
+import { instantEvalRunInputOf, instantEvalStatementFor } from "../instant-eval-run-input.rules.ts";
 
 const NOW = Temporal.Instant.from("2026-09-18T12:00:00.000Z");
 
@@ -19,8 +19,7 @@ const SHORTHAND = {
   questions: [{ kind: "boolean" as const, instructions: "The customer sounds annoyed" }],
 };
 
-const statementFor = (input: InstantEvalRunInput) =>
-  instantEvalStatementFor({ input, database: "analytics", now: NOW });
+const statementFor = (input: InstantEvalRunInput) => instantEvalStatementFor({ input, now: NOW });
 
 const refusalOf = (input: InstantEvalRunInput): InstantEvalQueryInvalidError => {
   try {
@@ -31,6 +30,18 @@ const refusalOf = (input: InstantEvalRunInput): InstantEvalQueryInvalidError => 
   }
   throw new Error("expected a refusal");
 };
+
+describe("instantEvalRunInputOf, given the body a door accepted", () => {
+  /** @scenario "A run is never charged more than the maximum its caller confirmed" */
+  it("carries the confirmed maximum, and leaves the key out when none was sent", () => {
+    const sql = "SELECT 1";
+    expect(instantEvalRunInputOf({ sql, confirmedMaxPriceUsd: 0.62 })).toEqual({
+      sql,
+      confirmedMaxPriceUsd: 0.62,
+    });
+    expect(instantEvalRunInputOf({ sql })).toEqual({ sql });
+  });
+});
 
 describe("instantEvalStatementFor, given what a caller sent", () => {
   describe("when a statement was sent", () => {
@@ -45,7 +56,7 @@ describe("instantEvalStatementFor, given what a caller sent", () => {
     it("expands it into a statement with the values it bound", () => {
       const statement = statementFor({ shorthand: SHORTHAND });
 
-      expect(statement.sql).toContain("FROM analytics.traces");
+      expect(statement.sql).toContain("FROM traces");
       expect(statement.parameters).toMatchObject({ start_at: "2026-09-11 12:00:00.000" });
     });
 
@@ -56,9 +67,7 @@ describe("instantEvalStatementFor, given what a caller sent", () => {
     });
 
     it("keeps an empty parameters object, which binds nothing", () => {
-      expect(statementFor({ shorthand: SHORTHAND, parameters: {} }).sql).toContain(
-        "FROM analytics.traces",
-      );
+      expect(statementFor({ shorthand: SHORTHAND, parameters: {} }).sql).toContain("FROM traces");
     });
   });
 

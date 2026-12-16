@@ -3,12 +3,38 @@
  * actionable by callers.
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
+import { z } from "zod";
+
+/**
+ * What a run refused on one of its limits may add to the registry's refusal: a hint about this
+ * statement, which leads the tips, and the facts it was drawn from (for LangWatchQL, `reads`).
+ */
+export interface QueryLimitRefusalOptions {
+  readonly hint?: string;
+  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly reasons?: readonly Error[];
+}
+
+/** The registry's entry for `code`, with the call-site hint leading its tips. */
+function limitRefusal(
+  code: "query_memory_exceeded" | "query_scan_limit_exceeded",
+  { hint, meta, reasons }: QueryLimitRefusalOptions,
+) {
+  const base = remediation(code);
+  return {
+    httpStatus: 422,
+    ...(meta || hint ? { meta: { ...meta, ...(hint ? { hint } : {}) } } : {}),
+    tips: [...(hint ? [hint] : []), ...(base.tips ?? [])],
+    ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
+    reasons,
+  };
+}
 
 export class QueryTimeoutError extends HandledError {
   declare readonly code: "query_timeout";
 
-  constructor(durationMs: number, options: { hint?: string; reasons?: readonly Error[] } = {}) {
-    const { hint, reasons } = options;
+  constructor(durationMs: number, options: QueryLimitRefusalOptions = {}) {
+    const { hint, reasons, meta } = options;
     const base = remediation("query_timeout");
     super("query_timeout", `Query timed out (${(durationMs / 1000).toFixed(1)}s)`, {
       httpStatus: 504,
@@ -18,7 +44,7 @@ export class QueryTimeoutError extends HandledError {
       // it now drives evaluation skip-vs-error) let a slow-query regression
       // surface as a benign customer skip.
       fault: "platform",
-      meta: { durationMs, ...(hint ? { hint } : {}) },
+      meta: { durationMs, ...meta, ...(hint ? { hint } : {}) },
       // The call-site hint (when given) leads; registry tips follow.
       tips: [...(hint ? [hint] : []), ...(base.tips ?? [])],
       ...(base.docsUrl ? { docsUrl: base.docsUrl } : {}),
@@ -31,12 +57,12 @@ export class QueryTimeoutError extends HandledError {
 export class QueryMemoryExceededError extends HandledError {
   declare readonly code: "query_memory_exceeded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
-    super("query_memory_exceeded", "Query exceeded its memory limit and was aborted", {
-      httpStatus: 422,
-      ...remediation("query_memory_exceeded"),
-      reasons: options.reasons,
-    });
+  constructor(options: QueryLimitRefusalOptions = {}) {
+    super(
+      "query_memory_exceeded",
+      "Query exceeded its memory limit and was aborted",
+      limitRefusal("query_memory_exceeded", options),
+    );
     this.name = "QueryMemoryExceededError";
   }
 }
@@ -48,15 +74,11 @@ export class QueryMemoryExceededError extends HandledError {
 export class QueryScanLimitExceededError extends HandledError {
   declare readonly code: "query_scan_limit_exceeded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(options: QueryLimitRefusalOptions = {}) {
     super(
       "query_scan_limit_exceeded",
       "Query would read more data than its scan limit allows and was aborted",
-      {
-        httpStatus: 422,
-        ...remediation("query_scan_limit_exceeded"),
-        reasons: options.reasons,
-      },
+      limitRefusal("query_scan_limit_exceeded", options),
     );
     this.name = "QueryScanLimitExceededError";
   }
@@ -121,4 +143,76 @@ export class AggregateUnattendedReadError extends HandledError {
     );
     this.name = "AggregateUnattendedReadError";
   }
+}
+
+/** A boolean filter value the query cannot apply, as the refusal reports it. */
+const analyticsFilterValueRefusalSchema = z.object({
+  filterField: z.string(),
+  filterName: z.string(),
+  received: z.string(),
+  accepted: z.array(z.string()).readonly(),
+});
+export type AnalyticsFilterValueRefusal = z.infer<typeof analyticsFilterValueRefusalSchema>;
+
+/** A keyed filter sent without its key, as the refusal reports it. */
+const analyticsFilterKeyRefusalSchema = z.object({
+  filterField: z.string(),
+  example: z.string(),
+});
+export type AnalyticsFilterKeyRefusal = z.infer<typeof analyticsFilterKeyRefusalSchema>;
+
+/**
+ * A boolean filter given a value other than the option values the options endpoint returns,
+ * most often the option's label ("Traces with error"). Refused because the query would
+ * otherwise drop the filter and answer the unfiltered numbers.
+ */
+export class AnalyticsFilterValueUnsupportedError extends HandledError {
+  declare readonly code: "analytics_filter_value_unsupported";
+
+  constructor({ filterField, filterName, received, accepted }: AnalyticsFilterValueRefusal) {
+    super(
+      "analytics_filter_value_unsupported",
+      `The "${filterName}" filter (${filterField}) accepts only ${accepted.map((value) => `"${value}"`).join(" or ")}, ` +
+        `not "${received}". Send an option's field, not the label shown next to it.`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { field: `filters.${filterField}`, filterField, received, accepted: [...accepted] },
+      },
+    );
+    this.name = "AnalyticsFilterValueUnsupportedError";
+  }
+}
+
+/** A keyed analytics filter sent without the key (or subkey) it filters by. */
+export class AnalyticsFilterKeyRequiredError extends HandledError {
+  declare readonly code: "analytics_filter_key_required";
+
+  constructor({ filterField, example }: AnalyticsFilterKeyRefusal) {
+    super(
+      "analytics_filter_key_required",
+      `The "${filterField}" filter needs its key, so a bare list cannot be applied. ` +
+        `Write it nested: ${example}`,
+      {
+        httpStatus: 422,
+        fault: "customer",
+        meta: { field: `filters.${filterField}`, filterField, example },
+      },
+    );
+    this.name = "AnalyticsFilterKeyRequiredError";
+  }
+}
+
+/** What a refused analytics filter carries, for {@link analyticsFilterRefusal}. */
+export type AnalyticsFilterRefusal =
+  | ({ kind: "unsupported_value" } & AnalyticsFilterValueRefusal)
+  | ({ kind: "key_required" } & AnalyticsFilterKeyRefusal);
+
+/** The error a caller reads for a filter the query cannot apply. */
+export function analyticsFilterRefusal(
+  refusal: AnalyticsFilterRefusal,
+): AnalyticsFilterValueUnsupportedError | AnalyticsFilterKeyRequiredError {
+  return refusal.kind === "unsupported_value"
+    ? new AnalyticsFilterValueUnsupportedError(refusal)
+    : new AnalyticsFilterKeyRequiredError(refusal);
 }

@@ -27,6 +27,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
+import type { ApiKeyLineageService } from "../../services/api-key-lineage.service.ts";
 import { ProjectProvisioningService } from "../../services/project-provisioning.service.ts";
 import { apiKeyProjectsRest, ApiKeyProjectsDoorApi } from "../api-key-projects.rest.ts";
 import { apiKeyRestCredential } from "../api-key.rest.ts";
@@ -123,6 +124,9 @@ function mount(
       "OrganizationApi",
     ),
     projects: createApiFixture<ProjectApi>({ ...options.projects }, "ProjectApi"),
+    lineages: createApiFixture<Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">>({
+      refuseInSuspendedOrganization: async () => undefined,
+    }),
   });
   const door: ApiKeyProjectsDoorApi = {
     listVisibleProjects: (input) => provisioning.listVisibleProjects(input),
@@ -281,10 +285,29 @@ describe("the projects collection, served by api-key", () => {
         name: "My Test Project Service Key",
         userId: null,
         createdByUserId: USER_ID,
+        requestingApiKeyId: API_KEY_ID,
         organizationId: ORGANIZATION_ID,
         permissionMode: "all",
         bindings: [{ role: "ADMIN", scopeType: "PROJECT", scopeId: "project_1" }],
       });
+    });
+
+    /** @scenario A project key provisioned through an API key descends from that key */
+    it("names the key the request came in on for lineage only, never as the grant ceiling", async () => {
+      const create = vi.fn(async () => MINTED);
+      const { send } = mount({
+        projects: { createInOrganization: vi.fn(async () => project()) },
+        apiKeys: { create },
+      });
+
+      await send("/api/projects", { method: "POST", body: BODY });
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ requestingApiKeyId: API_KEY_ID, userId: null }),
+      );
+      expect(create).not.toHaveBeenCalledWith(
+        expect.objectContaining({ callerApiKeyId: expect.anything() }),
+      );
     });
 
     it("provisions into a new team when the request names one instead of an id", async () => {
@@ -426,7 +449,24 @@ describe("the projects collection, served by api-key", () => {
         limit: 100,
         hiddenKinds: ["internal_governance", "internal_checkup"],
         projectIds: ["project_1", "project_9"],
+        personalWorkspacesOf: USER_ID,
       });
+    });
+
+    it("lists only the key owner's own personal workspace, and every one for a service key", async () => {
+      const personKey = vi.fn(async () => page([], 0));
+      await mount({ projects: { listByOrganization: personKey } }).send("/api/projects");
+      const serviceKey = vi.fn(async () => page([], 0));
+      await mount({ projects: { listByOrganization: serviceKey }, ownerUserId: null }).send(
+        "/api/projects",
+      );
+
+      expect(personKey).toHaveBeenCalledWith(
+        expect.objectContaining({ personalWorkspacesOf: USER_ID }),
+      );
+      expect(serviceKey).toHaveBeenCalledWith(
+        expect.not.objectContaining({ personalWorkspacesOf: expect.anything() }),
+      );
     });
 
     /** @scenario "a key without project:view gets an empty list, not a refusal" */
@@ -447,7 +487,7 @@ describe("the projects collection, served by api-key", () => {
     });
 
     /** @scenario "org-scoped key lists every project in the organization" */
-    it("leaves the query unfiltered for a key that reaches the organization", async () => {
+    it("leaves the query unfiltered by project for a key that reaches the organization", async () => {
       const listByOrganization = vi.fn(async () => page([project()]));
       const { send } = mount({ projects: { listByOrganization } });
 
@@ -458,6 +498,7 @@ describe("the projects collection, served by api-key", () => {
         page: 1,
         limit: 50,
         hiddenKinds: ["internal_governance", "internal_checkup"],
+        personalWorkspacesOf: USER_ID,
       });
     });
 

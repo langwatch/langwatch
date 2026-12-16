@@ -13,7 +13,12 @@ import type {
   WakeHandler,
 } from "@langwatch/eventing";
 import type { InstantEvalProcessingEvent } from "@langwatch/instant-eval-contract";
-import { pickInstantEvalRoutedSpend } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalSpentCostUsd,
+  NANO_USD_PER_USD,
+  pickInstantEvalRoutedSpend,
+} from "@langwatch/instant-eval-judge-contract";
+import type { z } from "zod";
 
 import {
   INSTANT_EVAL_CANCEL_GRACE_MS,
@@ -168,6 +173,29 @@ function instantEvalUnchanged(
   return { state, ...instantEvalWakeFor(state) };
 }
 
+/**
+ * A routed run's part of a judgePage intent: its frozen ceiling, what it has spent and what sends
+ * with no usage back used up, from the pages counted so far. Nothing, not a null, for an unrouted
+ * run, so its intent is today's.
+ */
+function instantEvalRoutedPartOf(
+  state: InstantEvalProcessState,
+): Pick<z.infer<typeof instantEvalJudgePageIntentSchema>, "routed"> {
+  if (state.routedCeilingNanoUsd === null) return {};
+  const spentUsd = instantEvalSpentCostUsd({
+    inputTokens: state.inputTokens,
+    costNanoUsd: state.costNanoUsd,
+    routedInputTokens: state.routedInputTokens,
+  });
+  return {
+    routed: {
+      ceilingNanoUsd: state.routedCeilingNanoUsd,
+      spentNanoUsd: Math.round(spentUsd * NANO_USD_PER_USD),
+      ...(state.unbilledNanoUsd > 0 ? { unbilledNanoUsd: state.unbilledNanoUsd } : {}),
+    },
+  };
+}
+
 /** Rows one page judges, bounded by what the run may still judge. */
 function instantEvalPageSizeFor(state: InstantEvalProcessState): number {
   return Math.max(1, Math.min(state.pageSize, state.remaining));
@@ -184,7 +212,7 @@ export const handleInstantEvalRequested: EventHandler<
   if (state.phase !== "idle") return instantEvalUnchanged(state);
 
   return instantEvalActive({
-    state: { ...state, phase: "planning" },
+    state: { ...state, phase: "planning", routedCeilingNanoUsd: data.routedCeilingNanoUsd },
     refMs: instantEvalSchedulingRef(ctx),
     intents: [
       ctx.intent("plan", instantEvalPlanKey(data.runId), {
@@ -269,6 +297,7 @@ export const handleInstantEvalPlanned: EventHandler<
         pageSize: instantEvalPageSizeFor(planned),
         remaining: planned.remaining,
         keyColumns: [...planned.keyColumns],
+        ...instantEvalRoutedPartOf(planned),
       }),
     ],
   });
@@ -297,6 +326,7 @@ export const handleInstantEvalPageJudged: EventHandler<
     requests: state.requests + data.requests,
     costNanoUsd: state.costNanoUsd + data.costNanoUsd,
     routedInputTokens: state.routedInputTokens + data.routedInputTokens,
+    unbilledNanoUsd: state.unbilledNanoUsd + data.unbilledNanoUsd,
   };
 
   const isCancelling = state.phase === "cancelling";
@@ -342,6 +372,39 @@ export const handleInstantEvalPageJudged: EventHandler<
         pageSize: instantEvalPageSizeFor(advanced),
         remaining: advanced.remaining,
         keyColumns: [...advanced.keyColumns],
+        ...instantEvalRoutedPartOf(advanced),
+      }),
+    ],
+  });
+};
+
+/**
+ * A page failed for good. The run ends as failed with what its judged pages summed, the same
+ * finish the stall wake asks for, so the finish bills them once and drops the hold (ADR-174
+ * decision 24). A page the run already counted, or a run already ended, changes nothing.
+ */
+export const handleInstantEvalPageFailed: EventHandler<
+  InstantEvalProcessState,
+  unknown,
+  InstantEvalIntents
+> = (state, payload, ctx) => {
+  const data = instantEvalProcessEventViewSchema.parse(payload);
+  if (state.phase === "terminal" || state.phase === "idle") return instantEvalUnchanged(state);
+  if (data.page <= state.page) return instantEvalUnchanged(state);
+
+  return instantEvalActive({
+    state: { ...state, phase: "terminal" },
+    refMs: instantEvalSchedulingRef(ctx),
+    intents: [
+      ctx.intent("finish", instantEvalFinishKey({ runId: data.runId, reason: "failed" }), {
+        runId: data.runId,
+        projectId: ctx.projectId,
+        outcome: "failed",
+        errorCode: data.errorCode ?? "internal_error",
+        inputTokens: state.inputTokens,
+        requests: state.requests,
+        costNanoUsd: state.costNanoUsd,
+        routedInputTokens: state.routedInputTokens,
       }),
     ],
   });
@@ -508,8 +571,12 @@ export function buildInstantEvalProcessEventView(
     requests: number("requests"),
     costNanoUsd: number("costNanoUsd"),
     routedInputTokens: number("routedInputTokens"),
+    unbilledNanoUsd: number("unbilledNanoUsd"),
+    routedCeilingNanoUsd:
+      typeof data.routedCeilingNanoUsd === "number" ? data.routedCeilingNanoUsd : null,
     cursor: typeof data.cursor === "string" ? data.cursor : null,
     cursorSpanId: typeof data.cursorSpanId === "string" ? data.cursorSpanId : null,
     hasNextPage: data.hasNextPage === true,
+    errorCode: typeof data.errorCode === "string" ? data.errorCode : null,
   };
 }

@@ -43,6 +43,7 @@ import { OrganizationMemberRoleService } from "./organization-member-role.servic
 import { OrganizationMemberSeatService } from "./organization-member-seat.service.ts";
 import {
   OrganizationProvisioningService,
+  type OrganizationCompanyNameCheck,
   type OrganizationCreationNotice,
 } from "./organization-provisioning.service.ts";
 import type {
@@ -74,14 +75,12 @@ type OrganizationMembershipDependencies = {
   ceiling: Pick<OrganizationGrantCeilingService, "assertWithinCaller">;
   /** The 30-day seat hold (seat-rotation.feature). */
   seatHolds: SeatHoldService;
-  /** Seat requests, closed when a waiting person is admitted (seat-requests.feature). */
-  seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve">;
+  /** Seat requests, closed once the person holds a full seat or leaves (seat-requests.feature). */
+  seatRequests: Pick<SeatRequestRepository, "findForUser" | "resolve" | "settleSeat">;
+  companyNames?: OrganizationCompanyNameCheck;
 };
 
-/**
- * The membership, provisioning and audit operations, over one repository and
- * four ports.
- */
+/** The membership, provisioning and audit operations, over one repository and four ports. */
 export class OrganizationMembershipService {
   static readonly enrichTeamWithGrants = enrichTeamWithGrants;
 
@@ -377,7 +376,7 @@ export class OrganizationMembershipService {
   deleteMember(
     params: Parameters<OrganizationMemberAdmissionService["deleteMember"]>[0],
   ): ReturnType<OrganizationMemberAdmissionService["deleteMember"]> {
-    return this.admission.deleteMember(params);
+    return this.memberSeats.deleteMember({ ...params, actingUserId: params.actingUserId ?? null });
   }
 
   removeMember(
@@ -451,6 +450,7 @@ export class OrganizationMembershipService {
           ...(actingUser ? { planUser: actingUser } : {}),
         });
         teamsLeftWithoutAdmin = [...result.teamsLeftWithoutAdmin];
+        await this.memberSeats.closeOnFullSeat({ ...params, role });
       } else {
         await this.roles.setMemberDisabled({
           organizationId,
@@ -473,7 +473,9 @@ export class OrganizationMembershipService {
   async changeMemberRole(
     params: Parameters<OrganizationMemberRoleService["changeMemberRole"]>[0],
   ): ReturnType<OrganizationMemberRoleService["changeMemberRole"]> {
-    return this.roles.changeMemberRole(params);
+    const result = await this.roles.changeMemberRole(params);
+    await this.memberSeats.closeOnFullSeat(params);
+    return result;
   }
 
   async updateMemberRole(

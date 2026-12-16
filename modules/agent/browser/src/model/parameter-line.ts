@@ -4,7 +4,10 @@
  */
 
 import { serializeOptionalTypedScalarValue } from "@langwatch/design-system/json-value-text";
-import type { RunParameterValues, ScenarioParameterDefinition } from "@langwatch/scenario-contract";
+import type {
+  ScalarParameterValue,
+  ScenarioParameterDefinition,
+} from "@langwatch/scenario-contract";
 
 /** The declared type of each named parameter, for reading typed values. */
 function parameterTypes(
@@ -45,8 +48,8 @@ export function toLineRunParameters({
   secretValues: Record<string, string>;
   /** The declarations in scope, for the type each value is read as. */
   definitions?: readonly ScenarioParameterDefinition[];
-}): RunParameterValues | undefined {
-  const parameters: RunParameterValues = {};
+}): Record<string, ScalarParameterValue> | undefined {
+  const parameters: Record<string, ScalarParameterValue> = {};
   const types = parameterTypes(definitions);
 
   for (const [name, raw] of parseParameterLine(line)) {

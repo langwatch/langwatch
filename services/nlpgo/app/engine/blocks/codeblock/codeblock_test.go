@@ -564,3 +564,12 @@ func TestCodeBlock_TracebackCarriesOnlyTheCustomersFrames(t *testing.T) {
 	assert.NotContains(t, res.Error.Traceback, `File "<string>"`,
 		"the runner's own frames reached the customer")
 }
+
+// newExecReaching builds an executor whose code blocks may reach the named
+// hosts although they are not public, for tests that run a stub on loopback.
+func newExecReaching(t *testing.T, hosts ...string) *codeblock.Executor {
+	t.Helper()
+	e, err := codeblock.New(codeblock.Options{EgressAllowedHosts: hosts})
+	require.NoError(t, err)
+	return e
+}

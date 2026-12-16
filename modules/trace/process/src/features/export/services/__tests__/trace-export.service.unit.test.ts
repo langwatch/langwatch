@@ -19,6 +19,8 @@ const protections: Protections = {
   canSeeCapturedOutput: true,
 } as Protections;
 
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
 function buildExportRequest(overrides?: Partial<ExportRequest>): ExportRequest {
   return {
     projectId: "proj-1",
@@ -96,7 +98,11 @@ describe("TraceExportService hides what the Explorer hides", () => {
 
     expect(seen).toHaveLength(2);
     for (const options of seen) {
-      expect(options.filterWhere?.params).toEqual({ hiddenOrigins: ["langy"] });
+      expect(options.filterWhere?.params).toEqual({
+        hiddenOrigins: ["langy"],
+        hiddenOriginsFrom: buildExportRequest().startDate - ONE_DAY_MS,
+        hiddenOriginsTo: buildExportRequest().endDate + ONE_DAY_MS,
+      });
       // The repository expands the filter's tenant markers from this proof.
       expect(options.authorization).toBe(authorization);
     }

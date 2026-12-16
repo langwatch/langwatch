@@ -18,13 +18,16 @@ import {
   type LicenseRenewalHandler,
 } from "./billing-license-webhook.service.ts";
 import type { BillingLifecycleAnnouncerService } from "./billing-lifecycle-announcer.service.ts";
+import { BillingSeatInvoicePaidService } from "./billing-seat-invoice-paid.service.ts";
 import type { CheckoutBillingRoles } from "./billing-starter-role.service.ts";
 import {
   BillingSubscriptionLifecycleService,
   type LicenseClearer,
 } from "./billing-subscription-lifecycle.service.ts";
+import type { DuplicateSubscriptionAlerts } from "./duplicate-subscription-alert.service.ts";
 import type { OverPlanService } from "./over-plan.service.ts";
 import type { PaymentRecoveryService, RecoveryInvoice } from "./payment-recovery.service.ts";
+import type { SeatPurchaseService } from "./seat-purchase.service.ts";
 import type { SubscriptionItemCalculatorService } from "./subscription-item-calculator.service.ts";
 
 const logger = createLogger("langwatch:billing:webhookService");
@@ -38,8 +41,8 @@ type ItemCalculator = Pick<SubscriptionItemCalculatorService, "calculateQuantity
 /** Stripe webhooks can arrive before subscription state is fully consistent. */
 const STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS = 2000;
 // TECH-DEBT: This fixed delay should become a retry loop with backoff.
-const waitForStripeConsistency = () =>
-  new Promise((resolve) => setTimeout(resolve, STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS));
+const waitForStripeConsistency = (delayMs: number) =>
+  new Promise((resolve) => setTimeout(resolve, delayMs));
 
 type WebhookService = {
   /**
@@ -115,6 +118,12 @@ type WebhookServiceOptions = {
   billingRoles?: CheckoutBillingRoles;
   /** Marks a cancellation into Free with too many members; absent, none is marked. */
   overPlan?: Pick<OverPlanService, "downgraded">;
+  /** Ops hear about a second paid seat checkout; absent, nobody does. */
+  duplicates?: DuplicateSubscriptionAlerts;
+  /** Raises the seat line a paid seat invoice bought; absent, only the paid fact is announced. */
+  seatPurchases?: Pick<SeatPurchaseService, "settle">;
+  /** How long a handler waits for Stripe to read its own writes; a consistent stand-in needs 0. */
+  stripeConsistencyDelayMs?: number;
 };
 
 export class EEWebhookService implements WebhookService {
@@ -128,6 +137,8 @@ export class EEWebhookService implements WebhookService {
   private readonly bestEffort = BestEffortService.create();
   private readonly lifecycle: BillingSubscriptionLifecycleService;
   private readonly checkout: BillingCheckoutCompletionService;
+  private readonly seatInvoices: BillingSeatInvoicePaidService;
+  private readonly stripeConsistencyDelayMs: number;
 
   private constructor({
     subscriptionRepository,
@@ -144,7 +155,11 @@ export class EEWebhookService implements WebhookService {
     billingRoles,
     recovery,
     overPlan,
+    duplicates,
+    seatPurchases,
+    stripeConsistencyDelayMs = STRIPE_EVENTUAL_CONSISTENCY_DELAY_MS,
   }: WebhookServiceOptions) {
+    this.stripeConsistencyDelayMs = stripeConsistencyDelayMs;
     this.subscriptionRepository = subscriptionRepository;
     this.organizationRepository = organizationRepository;
     this.itemCalculator = itemCalculator;
@@ -157,6 +172,11 @@ export class EEWebhookService implements WebhookService {
     this.host = host;
     this.connectedBilling = connectedBilling;
     this.recovery = recovery;
+    this.seatInvoices = BillingSeatInvoicePaidService.create({
+      organizations: organizationRepository,
+      ...(seatPurchases ? { seatPurchases } : {}),
+      ...(announcer ? { announcer } : {}),
+    });
     this.checkout = BillingCheckoutCompletionService.create({
       subscriptionRepository,
       organizationRepository,
@@ -166,6 +186,8 @@ export class EEWebhookService implements WebhookService {
       host,
       ...(announcer ? { announcer } : {}),
       ...(billingRoles ? { billingRoles } : {}),
+      ...(duplicates ? { duplicates } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
     this.lifecycle = BillingSubscriptionLifecycleService.create({
       subscriptionRepository,
@@ -176,6 +198,7 @@ export class EEWebhookService implements WebhookService {
       host,
       ...(announcer ? { announcer } : {}),
       ...(overPlan ? { overPlan } : {}),
+      stripeConsistencyDelayMs: this.stripeConsistencyDelayMs,
     });
   }
 
@@ -188,6 +211,11 @@ export class EEWebhookService implements WebhookService {
       if (event.type === "checkout.session.completed") {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;
+      }
+
+      if (event.type === "checkout.session.expired") {
+        await this.checkout.dispatchCheckoutExpired({ event });
+        return { status: "ok" };
       }
 
       const settled = await this.routeSettledInvoice(event);
@@ -247,6 +275,7 @@ export class EEWebhookService implements WebhookService {
       if (renewal.outcome === "handled") return renewal.result;
       // Both paid events of one invoice arrive; only the write that closes the case mails.
       await this.recovery?.invoicePaid({ invoice: recoveryInvoiceOf(event.data.object) });
+      if (event.type === "invoice.paid") await this.seatInvoices.invoicePaid(event.data.object);
       return event.type === "invoice.paid" ? { status: "ok" } : null;
     }
     if (event.type === "invoice.voided") {
@@ -398,7 +427,7 @@ export class EEWebhookService implements WebhookService {
   }
 
   async handleInvoicePaymentFailed({ subscriptionId }: { subscriptionId: string }): Promise<void> {
-    await waitForStripeConsistency();
+    await waitForStripeConsistency(this.stripeConsistencyDelayMs);
 
     const currentSubscription = await this.subscriptionRepository.findByStripeId(subscriptionId);
 

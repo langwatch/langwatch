@@ -80,7 +80,13 @@ func (s *Server) begin(w http.ResponseWriter, r *http.Request, mode string) (*in
 		s.functions[fn.FunctionName] = fn
 	}
 	fn.lastInvoked = time.Now()
+	stopped := fn.reserved != nil && *fn.reserved == 0
 	s.mu.Unlock()
+	if stopped {
+		s.finish(inv, http.StatusTooManyRequests, "reserved concurrency 0")
+		writeAWSError(w, http.StatusTooManyRequests, "TooManyRequestsException", "Rate Exceeded.")
+		return nil, nil
+	}
 	return inv, &event
 }
 

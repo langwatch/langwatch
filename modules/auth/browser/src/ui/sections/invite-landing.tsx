@@ -1,3 +1,4 @@
+import { withCaptchaToken } from "@langwatch/auth-client";
 import { Link } from "@langwatch/browser-host/link";
 import { Box, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
 import { useEffect, useRef, useState } from "react";
@@ -6,14 +7,16 @@ import { authApi as api } from "../../behavior/auth-api.ts";
 import { signIn, signOut, useSession } from "../../behavior/auth-client.tsx";
 import { hardRedirect } from "../../behavior/hard-redirect.ts";
 import { usePasskeyCeremony } from "../../behavior/passkey-ceremony.store.ts";
+import { useAuthHumanCheck } from "../../behavior/use-auth-human-check.ts";
 import { useSignInRouting } from "../../behavior/use-sign-in-routing.ts";
 import { explainErrorCode } from "../../model/error-presentation.ts";
-import { acceptInviteResultSchema } from "../../model/invite-messages.ts";
+import { acceptInviteResultSchema, landingAfterAccept } from "../../model/invite-messages.ts";
 import { readHandledError } from "../../model/read-handled-error.ts";
 import { AuthCard } from "../elements/auth-card.tsx";
 import { FrontDoorLinkButton } from "../elements/front-door-link-button.tsx";
 import { FrontDoorPrimaryButton } from "../elements/front-door-primary-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
+import { HumanCheckWidget } from "../elements/human-check-widget.tsx";
 import { InvitingOrganization } from "../elements/inviting-organization.tsx";
 import { FRONT_DOOR_LINK_STYLE } from "../elements/secondary-action-link.tsx";
 import { PasskeyCeremonyPanel, passkeyCeremonyTitle } from "./passkey-ceremony-panel.tsx";
@@ -194,7 +197,7 @@ function SignedOutInvite({
           reasonCode={decision.reasonCode}
           callbackUrl={callbackUrl}
           onPasskeyError={setPasskeyError}
-          onFederatedMethodChosen={(method) => void signIn(method.id, { callbackUrl })}
+          onFederatedMethodChosen={(method) => signIn(method.id, { callbackUrl })}
           renderLocalMethod={() => (
             <VStack width="full" align="stretch" gap={3}>
               <FrontDoorLinkButton
@@ -245,11 +248,20 @@ function ConfirmAndJoin({
       // organization" state have to go, or the next page bounces the new
       // member into onboarding.
       const accepted = acceptInviteResultSchema.safeParse(data);
-      hardRedirect(
-        accepted.success && accepted.data.project?.slug ? `/${accepted.data.project.slug}` : "/",
-      );
+      hardRedirect(accepted.success ? landingAfterAccept(accepted.data) : "/");
     },
   });
+
+  // The join is the invitation's one write, so it passes the human check first (ADR-211 v5).
+  const humanCheck = useAuthHumanCheck();
+  const [waitingForCheck, setWaitingForCheck] = useState(false);
+  const busy = waitingForCheck || accept.isPending;
+  const join = async () => {
+    if (busy) return;
+    setWaitingForCheck(true);
+    const token = await humanCheck.takeToken().finally(() => setWaitingForCheck(false));
+    accept.mutate({ inviteCode, ...withCaptchaToken(token) });
+  };
 
   // Signed in as somebody else is the one failure with a way out rather than
   // a retry, so it replaces the join button instead of sitting above it.
@@ -293,12 +305,12 @@ function ConfirmAndJoin({
           Sign out and use that account
         </FrontDoorPrimaryButton>
       ) : (
-        <FrontDoorPrimaryButton
-          isBusy={accept.isPending}
-          onClick={() => accept.mutate({ inviteCode })}
-        >
-          {`Join ${organizationName}`}
-        </FrontDoorPrimaryButton>
+        <>
+          <HumanCheckWidget widget={humanCheck.widget} />
+          <FrontDoorPrimaryButton isBusy={busy} onClick={() => void join()}>
+            {`Join ${organizationName}`}
+          </FrontDoorPrimaryButton>
+        </>
       )}
       <Text textStyle="bodySm" color="fg.muted" textAlign="center">
         {signedInAs ? (

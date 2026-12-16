@@ -36,11 +36,34 @@ Feature: Automation reacts to trace's and evaluation's existing events from its 
     Then the run's trace is read through EvaluationApi and the evaluation triggers are matched
 
   @unit
+  Scenario: An evaluation in a project with no evaluation trigger reads no trace
+    Given a project whose active automations read no evaluation
+    When one of its evaluations settles on a trace
+    Then automation returns without reading the trace summary
+    And it records no match
+
+  @unit
   Scenario: An evaluation settled late still matches, judged stale by its processing time
     Given a monitor evaluation dated by its trace's span end, which ended over an hour ago
     When its settling event, created now, reaches evaluation trigger matching
     Then the evaluation triggers are matched
     And an event created over an hour ago is still skipped as stale
+
+  @unit
+  Scenario: A late application mark wakes trace trigger matching before the summary folds it
+    Given a trace with no origin that started over an hour ago
+    And the deferred fallback has just written its origin resolution, dated at the trace's start
+    And the trace's summary has not folded that origin yet
+    When the origin resolution reaches trace trigger matching
+    Then the trace triggers are matched on the origin the event names
+    And the same event created over an hour ago is still skipped as stale
+
+  @unit
+  Scenario: A result settled now on a trace older than a day fires no alert
+    Given a trace that started more than a day ago
+    When a re-run or an SDK report settles an evaluation on it now
+    Then the evaluation triggers are not matched
+    And a result on a trace that started within the day still matches
 
   @unit
   Scenario: Project activity wakes the graph-alert sweep, the same on redelivery

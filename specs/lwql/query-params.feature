@@ -158,7 +158,7 @@ Feature: Every query door takes the same parameters and says what it ran with
       When it runs with sources ["application"]
       Then it returns the rows of every origin
       And params has no dashboard_context_sources key
-      And diagnostics holds SOURCES_IGNORED with the message "This query doesn't read {dashboard_context_sources}, so it counts every origin."
+      And diagnostics holds SOURCES_IGNORED with the message "This query doesn't read the sources you picked, so they change nothing it counts."
       # Evidence: the REST answer quoted with seeded traces of each origin
 
     @unit
@@ -310,6 +310,9 @@ Feature: Every query door takes the same parameters and says what it ran with
     Scenario: QP15b SQL that assigns or aliases a reserved name is refused at every door
       When a statement has "SET param_dashboard_context_projects = 'C'", "WITH 'C' AS dashboard_context_projects", or a CTE named dashboard_context_sources
       Then it is refused with the code "lwql_reserved_parameter_supplied" at tRPC, REST, MCP and the CLI
+      And an alias spelt with an escape in backticks or double quotes, as "dashboard\x5fcontext_projects", is refused the same way
+      And a double-quoted alias holding an escape that spells no reserved name, as "a\x41", is refused the same way, named as written
+      And a backslash inside a string literal, as match(TraceName, '\\d+') or LIKE 'a\\_b', is no name and runs
       And a statement that declares {dashboard_context_projects:Array(String)} and reads it is accepted
       # Evidence: the four refusals quoted for each of the three shapes
 

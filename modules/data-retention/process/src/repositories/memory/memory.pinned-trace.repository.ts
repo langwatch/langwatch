@@ -19,7 +19,7 @@ function pinKey(input: UnpinTraceInput): string {
 export class MemoryPinnedTraceRepository implements PinnedTraceRepository {
   #pins = new Map<string, PinnedTrace>();
 
-  private constructor() {}
+  protected constructor() {}
 
   static create(): MemoryPinnedTraceRepository {
     return new MemoryPinnedTraceRepository();
@@ -72,6 +72,20 @@ export class MemoryPinnedTraceRepository implements PinnedTraceRepository {
 
   async delete(input: UnpinTraceInput): Promise<void> {
     this.#pins.delete(pinKey(input));
+  }
+
+  async eraseTraces({
+    projectId,
+    traceIds,
+  }: {
+    projectId: string;
+    traceIds: readonly string[];
+  }): Promise<number> {
+    let erased = 0;
+    for (const traceId of traceIds) {
+      if (this.#pins.delete(pinKey({ projectId, traceId }))) erased += 1;
+    }
+    return erased;
   }
 
   async hasManualPin(input: UnpinTraceInput): Promise<boolean> {

@@ -213,15 +213,17 @@ describe("estimateCost", () => {
   });
 
   describe("when characters, seconds and tokens all arrive together", () => {
-    it("sums every term", () => {
-      const mixed: ModelCostRate = {
-        model: "mixed/model",
-        regex: "^mixed\\/model$",
-        inputCostPerToken: 0.000004,
-        outputCostPerToken: 0.000016,
-        inputCostPerCharacter: 0.000015,
-        inputCostPerSecond: 0.0001,
-      };
+    const mixed: ModelCostRate = {
+      model: "mixed/model",
+      regex: "^mixed\\/model$",
+      inputCostPerToken: 0.000004,
+      outputCostPerToken: 0.000016,
+      inputCostPerCharacter: 0.000015,
+      inputCostPerSecond: 0.0001,
+    };
+
+    /** @scenario "A span with tokens and a duration is charged for its tokens only" */
+    it("charges the tokens only, never the characters or seconds on top", () => {
       expect(
         estimateCost({
           llmModelCost: mixed,
@@ -230,7 +232,30 @@ describe("estimateCost", () => {
           inputCharacters: 4000,
           audioSeconds: 30,
         }),
-      ).toBeCloseTo(100 * 0.000004 + 20 * 0.000016 + 4000 * 0.000015 + 30 * 0.0001, 10);
+      ).toBeCloseTo(100 * 0.000004 + 20 * 0.000016, 10);
+    });
+
+    it("charges characters over seconds when the rate has no token rate", () => {
+      const noTokens: ModelCostRate = {
+        model: "speech/model",
+        regex: "^speech\\/model$",
+        inputCostPerCharacter: 0.000015,
+        inputCostPerSecond: 0.0001,
+      };
+      expect(
+        estimateCost({ llmModelCost: noTokens, inputCharacters: 4000, audioSeconds: 30 }),
+      ).toBeCloseTo(4000 * 0.000015, 10);
+    });
+
+    it("charges seconds when seconds are the only unit priced", () => {
+      const perSecond: ModelCostRate = {
+        model: "whisper/model",
+        regex: "^whisper\\/model$",
+        inputCostPerSecond: 0.0001,
+      };
+      expect(
+        estimateCost({ llmModelCost: perSecond, inputTokens: 100, audioSeconds: 30 }),
+      ).toBeCloseTo(30 * 0.0001, 10);
     });
   });
 
@@ -528,6 +553,39 @@ describe("matchModelCostWithFallbacks", () => {
       expect(matchModelCostWithFallbacks("minimaxai/minimax-m2.1", realCosts)?.model).toBe(
         "minimax/minimax-m2.1",
       );
+    });
+
+    it("matches the bare claude-mythos-5-2 id Claude Code reports to its own entry", () => {
+      expect(matchModelCostWithFallbacks("claude-mythos-5-2", realCosts)?.model).toBe(
+        "anthropic/claude-mythos-5-2",
+      );
+    });
+
+    /** @scenario A bare Claude Mythos id from a coding agent trace is priced */
+    it("prices claude-mythos-5-2 input, output and both cache directions", () => {
+      const rate = matchModelCostWithFallbacks("claude-mythos-5-2", realCosts);
+      expect(rate).toBeDefined();
+      const cost = estimateCost({
+        llmModelCost: rate!,
+        inputTokens: 1_000_000,
+        outputTokens: 1_000_000,
+        cacheReadTokens: 1_000_000,
+        cacheCreationTokens: 2_000_000,
+        cacheCreation1hTokens: 1_000_000,
+      });
+      // The 1h writes are part of the cache-creation total: 1M at 5 minutes, 1M at 1 hour.
+      expect(cost).toBeCloseTo(8 + 40 + 0.2 + 10 + 16, 6);
+    });
+
+    it.each([
+      ["claude-mythos-5-1", "anthropic/claude-mythos-5-1"],
+      ["claude-mythos-5", "anthropic/claude-mythos-5"],
+      ["claude-fable-5-2", "anthropic/claude-fable-5-2"],
+      ["claude-opus-5-5", "anthropic/claude-opus-5-5"],
+      ["claude-sonnet-5-5", "anthropic/claude-sonnet-5-5"],
+      ["claude-haiku-5-5", "anthropic/claude-haiku-5-5"],
+    ])("matches the bare %s id to %s", (bare, expected) => {
+      expect(matchModelCostWithFallbacks(bare, realCosts)?.model).toBe(expected);
     });
   });
 

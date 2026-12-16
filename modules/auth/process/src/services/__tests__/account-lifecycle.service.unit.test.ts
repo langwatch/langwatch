@@ -3,6 +3,7 @@
  * Deactivation and an address change end credentials: user writes first, auth revokes after.
  */
 import type { AuthApi } from "@langwatch/auth-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   UserLastPlatformOperatorError,
@@ -37,6 +38,8 @@ function setup({
   operators = [],
   refuse,
   failFact = false,
+  failSessions = false,
+  failStanding = false,
   stored = profile(),
   operatorAddressesFixed = true,
 }: {
@@ -44,6 +47,8 @@ function setup({
   operators?: string[];
   refuse?: Error;
   failFact?: boolean;
+  failSessions?: boolean;
+  failStanding?: boolean;
   stored?: UserProfile | null;
 } = {}) {
   const steps: unknown[][] = [];
@@ -68,6 +73,7 @@ function setup({
   const credentials = createApiFixture<AuthApi>({
     revokeAllBrowserSessions: async ({ userId }) => {
       steps.push(["auth.revokeAllBrowserSessions", userId]);
+      if (failSessions) throw new Error("session cache unavailable");
     },
     revokeCliTokens: async ({ userId }) => {
       steps.push(["auth.revokeCliTokens", userId]);
@@ -75,9 +81,21 @@ function setup({
     },
   });
 
+  const standing = createApiFixture<AuthzApi>({
+    recordUserDeactivated: async (input) => {
+      steps.push(["authz.recordUserDeactivated", input]);
+      if (failStanding) throw new Error("standing table unavailable");
+    },
+  });
+
   return {
     steps,
-    service: AccountLifecycleService.create({ users, credentials, operatorAddressesFixed }),
+    service: AccountLifecycleService.create({
+      users,
+      credentials,
+      standing,
+      operatorAddressesFixed,
+    }),
   };
 }
 
@@ -94,6 +112,7 @@ describe("AccountLifecycleService", () => {
 
       expect(steps).toEqual([
         ["user.deactivate", { id: "user-1", actor: SYSTEM }],
+        ["authz.recordUserDeactivated", { userId: "user-1", occurredAt: AT.getTime() }],
         ["auth.revokeAllBrowserSessions", "user-1"],
         ["auth.revokeCliTokens", "user-1"],
         ["user.recordDeactivated", { id: "user-1", actor: SYSTEM }],
@@ -123,8 +142,59 @@ describe("AccountLifecycleService", () => {
       );
       expect(steps.map(([step]) => step)).toEqual([
         "user.deactivate",
+        "authz.recordUserDeactivated",
         "auth.revokeAllBrowserSessions",
         "auth.revokeCliTokens",
+      ]);
+    });
+  });
+
+  describe("when a cached copy of the person's session cannot be cleared", () => {
+    /** @scenario Deactivation finishes its revocations and its fact even when a cached copy stays */
+    it("still revokes CLI tokens and records the fact, then fails so it runs again", async () => {
+      const { steps, service } = setup({ failSessions: true });
+
+      await expect(service.deactivate({ id: "user-1", actor: SYSTEM })).rejects.toThrow(
+        "session cache unavailable",
+      );
+      expect(steps.map(([step]) => step)).toEqual([
+        "user.deactivate",
+        "authz.recordUserDeactivated",
+        "auth.revokeAllBrowserSessions",
+        "auth.revokeCliTokens",
+        "user.recordDeactivated",
+      ]);
+    });
+  });
+
+  describe("when an account is deactivated", () => {
+    /** @scenario Deactivation puts the person out of standing before it returns */
+    it("hands authz the stored stamp straight after the write", async () => {
+      const { steps, service } = setup();
+
+      await service.deactivate({ id: "user-1", actor: SYSTEM });
+
+      expect(steps.slice(0, 2)).toEqual([
+        ["user.deactivate", { id: "user-1", actor: SYSTEM }],
+        ["authz.recordUserDeactivated", { userId: "user-1", occurredAt: AT.getTime() }],
+      ]);
+    });
+  });
+
+  describe("when authz cannot record the deactivation", () => {
+    /** @scenario Deactivation puts the person out of standing before it returns */
+    it("still ends sessions and CLI tokens and records the fact, then fails", async () => {
+      const { steps, service } = setup({ failStanding: true });
+
+      await expect(service.deactivate({ id: "user-1", actor: SYSTEM })).rejects.toThrow(
+        "standing table unavailable",
+      );
+      expect(steps.map(([step]) => step)).toEqual([
+        "user.deactivate",
+        "authz.recordUserDeactivated",
+        "auth.revokeAllBrowserSessions",
+        "auth.revokeCliTokens",
+        "user.recordDeactivated",
       ]);
     });
   });

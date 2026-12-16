@@ -6,13 +6,22 @@
  * @see specs/lwql/api.feature
  */
 
+import {
+  CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+  SESSION_DECLARATIONS_FILLED_MARKER,
+} from "@langwatch/clickhouse-markers";
+
 import { CLICKHOUSE_OVERRIDES } from "../features/lwql-catalogue/rules/lwql-clickhouse-overrides.rules.ts";
 import { CODING_TOOL_RESULTS } from "../features/lwql-catalogue/rules/lwql-coding-overrides.rules.ts";
-import { defineCatalogTable } from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
+import {
+  AGGREGATING_ROLLUP_EXEMPTION,
+  defineCatalogTable,
+} from "../features/lwql-catalogue/rules/lwql-dataset-derivation.rules.ts";
 import {
   LWQL_POSTGRES_CATALOG,
   LWQL_POSTGRES_CATALOGUE,
 } from "../features/lwql-catalogue/rules/lwql-postgres-view-catalog.rules.ts";
+import { LWQL_SOURCE_ALIAS } from "../features/lwql-catalogue/rules/lwql-source-alias.rules.ts";
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import {
   defineLwqlCatalog,
@@ -34,6 +43,7 @@ import {
   withCatalogueGates,
 } from "./lwql-gate.rules.ts";
 import { sourceOfOrigin } from "./lwql-source-column.rules.ts";
+import { LWQL_HISTORY_DEBT_ISSUE, LWQL_KEYED_FLOOR_DEBT } from "./lwql-view-dedup-shape.rules.ts";
 
 /**
  * How long after a write a row can be missing from these views. The projections are folded by
@@ -56,13 +66,16 @@ const TRACES: UngatedViewDefinition = {
   timeColumn: "OccurredAt",
   freshness: PROJECTION_FRESHNESS,
   // Not grouped on `OccurredAt`: a row folded before the anchor froze (ADR-071) may have moved
-  // it, and the view keeps one row per trace (analytics ADR-006). No floor: a newer version may
-  // carry an earlier anchor (analytics ADR-006, amendment 2026-11-16).
+  // it, and the view keeps one row per trace (analytics ADR-006). A newer version may carry an
+  // earlier anchor, so the floor is keyed, not stable (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "TraceId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "OccurredAt",
+    floorKind: "keyed",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -283,6 +296,9 @@ const SPANS: UngatedViewDefinition = {
     // `StartTime` is what the engine itself collapses on. Deduplicating on a
     // different column than the engine does would disagree with a merged part.
     versionColumn: "StartTime",
+    // The floor is the version, so the survivor is never below a version FINAL drops for being
+    // below the bound (analytics ADR-005, amendment 2026-12-14).
+    floorColumn: "StartTime",
   },
   columns: [
     {
@@ -553,13 +569,17 @@ const EVALUATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "TraceId"],
   timeColumn: "ScheduledAt",
   freshness: PROJECTION_FRESHNESS,
-  // No floor: a newer version may carry an earlier ScheduledAt (analytics ADR-006, amendment
-  // 2026-11-16).
+  // A newer version may carry an earlier ScheduledAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "EvaluationId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "ScheduledAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -671,6 +691,60 @@ const EVALUATIONS: UngatedViewDefinition = {
       description: "The payload the evaluator was given.",
       sourceColumns: ["Inputs"],
     },
+    {
+      name: "EvaluatorVersion",
+      type: "Nullable(UInt32)",
+      description:
+        "Version of the evaluator that judged the run. Null when the evaluator has no versions, or the run was written before this column existed.",
+      sourceColumns: ["EvaluatorVersion"],
+    },
+    {
+      name: "Origin",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Why the run happened: online (as traces arrive), backfill (over past traces), audit (a stronger model re-judging a sample) or evaluate (a direct call to the evaluate API). Null when the run did not record it.",
+      sourceColumns: ["Origin"],
+      nullIsValue: true,
+    },
+    {
+      name: "Engine",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "Kind of evaluator that judged the run: llm_judge, decision, agent, code, query or specialised. Null when the run did not record it.",
+      sourceColumns: ["Engine"],
+      nullIsValue: true,
+    },
+    {
+      name: "JudgedOn",
+      type: "LowCardinality(Nullable(String))",
+      description:
+        "What the judge read: text, audio or image. Null when the run never reached its evaluator or did not record it.",
+      sourceColumns: ["JudgedOn"],
+      nullIsValue: true,
+    },
+    {
+      name: "Reason",
+      type: "Nullable(String)",
+      description: "Reason code the judge gave for a fail. Null when it gave none.",
+      sourceColumns: ["Reason"],
+      nullIsValue: true,
+    },
+    {
+      name: "ConversationId",
+      type: "Nullable(String)",
+      description:
+        "Conversation (thread) the evaluated trace belongs to. Null when it has none or the run did not record it.",
+      sourceColumns: ["ConversationId"],
+      nullIsValue: true,
+    },
+    {
+      name: "CostUsd",
+      type: "Nullable(Float64)",
+      unit: "USD",
+      description:
+        "What the run cost, in US dollars. Null when it cost nothing billable or the run did not record it.",
+      sourceColumns: ["CostUsd"],
+    },
   ],
 };
 
@@ -683,11 +757,17 @@ const SIMULATIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "ScenarioRunId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // A newer version may carry an earlier StartedAt, so the floor is keyed: it keeps every version
+  // of a key with any version from the bound (analytics ADR-006, amendment 2026-12-11).
   dedup: {
     keyColumns: ["TenantId", "ScenarioRunId"],
     versionColumn: "UpdatedAt",
     strategy: "latest-in-order",
     tieBreakColumns: ["Version"],
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -1112,6 +1192,22 @@ const TRACE_METRICS: UngatedViewDefinition = {
         "The environment the application ran in, from the trace's metadata.environment, else metadata.env. Empty when the trace sent neither.",
       sourceColumns: ["MetadataEnvironment"],
     },
+    // Folded (goose 00133) so att-change reads it here, never the unfloored `traces` (ADR-006).
+    {
+      name: "LastUsedPromptVersionId",
+      type: "String",
+      description:
+        "Version of the last managed prompt the trace used, by the rule traces.LastUsedPromptVersionId follows; the two can differ for a trace whose prompt span arrived late. Empty when the trace used none, or was last folded before this column existed.",
+      sourceColumns: ["LastUsedPromptVersionId"],
+    },
+    // Folded (goose 00135) so the Release check reads releases with no map (ADR-004).
+    {
+      name: "AppVersion",
+      type: "String",
+      description:
+        "The application version the trace ran on: the resource attribute service.version, else metadata.version, else metadata.app_version. Empty when the trace sent none, or was last folded before this column existed.",
+      sourceColumns: ["AppVersion"],
+    },
     // `HasAnnotation`, `EarliestSpanStartMs` and `Attributes` are withheld: the first would answer
     // "annotated?" two ways against the authoritative `annotations` table, the second is fold
     // working state (migration 00061) not a trace fact, and the third's silent trim can't tell a
@@ -1143,6 +1239,7 @@ const TRACE_METRICS_BY_MINUTE: UngatedViewDefinition = {
     // rendered as a `GROUP BY` over the grain rather than with `FINAL`.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1267,6 +1364,7 @@ const MODEL_USAGE_BY_MINUTE: UngatedViewDefinition = {
     // `AggregatingMergeTree` merges on.
     keyColumns: ["TenantId", "BucketStart", "Model", "SpanType"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1548,6 +1646,7 @@ const EVALUATION_METRICS_BY_MINUTE: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "BucketStart", "EvaluatorType", "Status"],
     aggregating: true,
+    historyExemption: AGGREGATING_ROLLUP_EXEMPTION,
   },
   columns: [
     {
@@ -1917,10 +2016,17 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
   joinKeys: ["TenantId", "SessionId"],
   timeColumn: "StartedAt",
   freshness: PROJECTION_FRESHNESS,
+  // StartedAt is the minimum of the session's signals, so a newer version may carry an earlier
+  // one (ADR-071), and the dedup groups by the grain, not StartedAt. The floor is keyed: it keeps
+  // every version of a session with any version from the bound (analytics ADR-006, 2026-12-11).
   dedup: {
     strategy: "in-tuple",
     keyColumns: ["TenantId", "StartedAt", "SessionId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "StartedAt",
+    floorKind: "keyed",
+    floorFlag: "release_lwql_keyed_floor_more_views",
+    historyExemption: LWQL_KEYED_FLOOR_DEBT,
   },
   columns: [
     {
@@ -2487,6 +2593,78 @@ const CODING_AGENT_SESSIONS: UngatedViewDefinition = {
 };
 
 /**
+ * One row per declaration in `from`: its set, from `TimeUnixMs` (a prompt hook's: the newest prompt
+ * within 30 s no earlier declaration followed) to the next one's, `Until` (NULL: no next). A twin
+ * keeps `sessions`' sessions with a row from its bound. Why: ADR-005, "one row per declaration".
+ */
+function declarationsOf({
+  from,
+  sessions,
+  floor,
+}: {
+  from: string;
+  sessions: string;
+  floor: string | undefined;
+}): string {
+  const windowSessions =
+    floor === undefined
+      ? ""
+      : `\n        AND (TenantId, SessionId) IN (SELECT TenantId, SessionId FROM ${sessions} WHERE TimeUnixMs >= ${floor})`;
+  const inEffect = floor === undefined ? "" : `\nWHERE ifNull(Until > ${floor}, true)`;
+  // Linear in a session's prompts and declarations: no lambda captures another array.
+  return `SELECT TenantId, SessionId, TimeUnixMs, Until, Attributes, true AS Governs
+FROM (
+  SELECT TenantId, SessionId, Declarations.3 AS Sets,
+    arrayMap((declaredAt, fromPrompt, prompt, previous) -> if(
+        fromPrompt AND prompt >= declaredAt - toIntervalSecond(30) AND prompt > previous,
+        assumeNotNull(prompt), declaredAt),
+      Declarations.1, Declarations.2, PromptBefore,
+      arraySlice(arrayPushFront(Declarations.1, toDateTime64(0, 3)), 1, length(Declarations))) AS Starts,
+    arrayPushBack(arrayPopFront(CAST(Starts, 'Array(Nullable(DateTime64(3)))')), NULL) AS Untils
+  FROM (
+    SELECT TenantId, SessionId, Declarations,
+      arraySort(arrayConcat(
+        arrayMap(at -> (at, false), Prompts), arrayMap(at -> (at, true), Declarations.1))) AS Moments,
+      arrayFilter((prompt, moment) -> moment.2,
+        arrayFill((prompt, moment) -> NOT moment.2, arrayMap(moment -> if(moment.2, NULL, moment.1), Moments), Moments),
+        Moments) AS PromptBefore
+    FROM (
+      SELECT TenantId, SessionId,
+        groupArrayIf(TimeUnixMs, EventKind = 'user_prompt') AS Prompts,
+        arraySort(declared -> declared.1, groupArrayIf(
+          (TimeUnixMs, EventKind = 'prompt_attributes_declared', Attributes), EventKind != 'user_prompt')) AS Declarations
+      FROM ${from}
+      WHERE EventKind IN ('user_prompt', 'attributes_declared', 'prompt_attributes_declared')${windowSessions}
+      GROUP BY TenantId, SessionId
+      HAVING notEmpty(Declarations)
+    )
+  )
+)
+ARRAY JOIN Starts AS TimeUnixMs, Untils AS Until, Sets AS Attributes${inEffect}`;
+}
+
+/** The declarations as the session events hold them: every partition a session's events are in. */
+function attributeDeclarationsSql({ table, floor }: { table: string; floor?: string }): string {
+  return declarationsOf({ from: table, sessions: table, floor });
+}
+
+/**
+ * The same from coding-agent's copy, whose sort key prunes the read to the window's sessions; the
+ * window still comes from the view's own source, which its partitions bound (ADR-005).
+ */
+function copiedDeclarationsSql({
+  table,
+  source,
+  floor,
+}: {
+  table: string;
+  source: string;
+  floor?: string;
+}): string {
+  return declarationsOf({ from: `${table} FINAL`, sessions: source, floor });
+}
+
+/**
  * Coding-agent session events: one row per per-call fact of a session (ADR-056, migration 00073 and
  * 00087) — a model call, compaction, rate limit, API error, tool run, prompt or sub-agent
  * completion.
@@ -2503,6 +2681,46 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "SessionId", "TimeUnixMs", "RecordId"],
     versionColumn: "UpdatedAt",
+    floorColumn: "TimeUnixMs",
+    historyExemption: {
+      kind: "debt",
+      reason:
+        "the declarations copy is unpartitioned and ordered by hashed session, so the window's " +
+        "sessions sit in nearly every granule: its join reads and groups the copy whole until " +
+        "the copy far outnumbers them, so its reads and memory grow with history",
+      issue: LWQL_HISTORY_DEBT_ISSUE,
+      waives: "rowsReadAndMemory",
+    },
+  },
+  join: {
+    table: "coding_agent_session_events",
+    alias: "declared",
+    kind: "LEFT",
+    select: attributeDeclarationsSql,
+    on:
+      `declared.\`TenantId\` = ${LWQL_SOURCE_ALIAS}.\`TenantId\` AND ` +
+      `declared.\`SessionId\` = ${LWQL_SOURCE_ALIAS}.\`SessionId\` AND ` +
+      // The one declaration in effect at the row: no session's list is copied onto every row.
+      `declared.\`TimeUnixMs\` <= ${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` AND ` +
+      `ifNull(${LWQL_SOURCE_ALIAS}.\`TimeUnixMs\` < declared.\`Until\`, true)`,
+    onSourceColumns: { primary: ["TenantId", "SessionId"] },
+    sourceColumns: ["TenantId", "SessionId", "EventKind", "Attributes", "TimeUnixMs"],
+    filled: {
+      table: CODING_AGENT_SESSION_DECLARATIONS_TABLE,
+      markColumn: "SessionId",
+      markValue: SESSION_DECLARATIONS_FILLED_MARKER,
+      select: copiedDeclarationsSql,
+      // FINAL reads the sort key and the version too.
+      sourceColumns: [
+        "TenantId",
+        "SessionId",
+        "TimeUnixMs",
+        "RecordId",
+        "EventKind",
+        "Attributes",
+        "UpdatedAt",
+      ],
+    },
   },
   columns: [
     {
@@ -2533,7 +2751,8 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
     {
       name: "EventKind",
       type: "LowCardinality(String)",
-      description: "What kind of event this row is.",
+      description:
+        "What kind of event this row is. attributes_declared and prompt_attributes_declared rows are attribute declarations, not activity: filter on EventKind when counting events.",
       sourceColumns: ["EventKind"],
     },
     {
@@ -2787,6 +3006,80 @@ const CODING_AGENT_SESSION_EVENTS: UngatedViewDefinition = {
       description: "Branch active when the event happened.",
       sourceColumns: ["Branch"],
     },
+    {
+      name: "AccountId",
+      type: "String",
+      description:
+        "Subscription account the call ran on: langwatch.account.id, else the agent's own account id. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountId"],
+    },
+    {
+      name: "AccountName",
+      type: "String",
+      description:
+        "Label the account's owner set. Set on model_call and rate_limit rows only; empty on other kinds and when none was sent.",
+      sourceColumns: ["AccountName"],
+    },
+    {
+      name: "AccountSource",
+      type: "LowCardinality(String)",
+      description:
+        "Where the login came from: personal, pool or computer, as the launcher reported it. Set on model_call and rate_limit rows only.",
+      sourceColumns: ["AccountSource"],
+    },
+    {
+      name: "AccountUsagePercent",
+      type: "Nullable(Float64)",
+      description:
+        "The provider's own usage figure for the account, 0 to 100, as reported with the call. Set on model_call and rate_limit rows only; NULL on other kinds and when none was sent.",
+      sourceColumns: ["AccountUsagePercent"],
+    },
+    {
+      name: "AccountUsageWindow",
+      type: "LowCardinality(String)",
+      description:
+        "Which usage window the reading is for, such as five_hour or seven_day. Set on model_call and rate_limit rows only, and only with a percent, reset or limit.",
+      sourceColumns: ["AccountUsageWindow"],
+    },
+    {
+      name: "AccountUsageResetsAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When that usage window resets. Set on model_call and rate_limit rows only; NULL when not reported.",
+      sourceColumns: ["AccountUsageResetsAt"],
+    },
+    {
+      name: "AccountUsageReadAt",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "When the launcher read the usage figure. Set on model_call and rate_limit rows only, and only with a percent, reset or limit; NULL otherwise.",
+      sourceColumns: ["AccountUsageReadAt"],
+    },
+    {
+      name: "AccountLimitedUntil",
+      type: "Nullable(DateTime64(3))",
+      description:
+        "While the account is out of usage, when it can run again. Set on model_call and rate_limit rows only; NULL otherwise.",
+      sourceColumns: ["AccountLimitedUntil"],
+    },
+    {
+      name: "Attributes",
+      // Not the source's `Map(LowCardinality(String), String)`: the view casts to
+      // one type every server version returns (plainStringMapSql).
+      type: "Map(String, String)",
+      description:
+        "Custom attributes of the turn the event belongs to, as a tool declared them for the session (for example Attributes['kanban.conversation'] or Attributes['laze.channel']). Keys are <namespace>.<name>; empty when nothing was declared. Declarations are rows of their own, EventKind attributes_declared or prompt_attributes_declared.",
+      sourceColumns: ["Attributes", "TimeUnixMs"],
+      joinedSourceColumns: ["Attributes", "TimeUnixMs"],
+      // The declaration in effect at the row (the join's ON); a row no declaration
+      // governs keeps the set stored on it (rows stamped when written).
+      expression: (source, joined) =>
+        plainStringMapSql(
+          contentFilteredMapSql(
+            `if(${joined!("Governs")}, ${joined!("Attributes")}, ${source("Attributes")})`,
+          ),
+        ),
+    },
   ],
 };
 
@@ -2806,6 +3099,8 @@ const JUDGMENTS: UngatedViewDefinition = {
   dedup: {
     keyColumns: ["TenantId", "RunId", "TraceId", "SpanId", "QuestionId"],
     versionColumn: "UpdatedAt",
+    // FINAL keeps the caller's WHERE on the table read, so partitions prune without a twin.
+    historyExemption: { kind: "bounded", reason: "FINAL: the caller's bound reaches the read" },
   },
   columns: [
     {
@@ -2999,6 +3294,13 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       NextAttemptAt: "omit",
       LastProcessedEventId: "omit",
       LastEventOccurredAt: "omit",
+      EvaluatorVersion: "inherit",
+      Origin: "inherit",
+      Engine: "inherit",
+      JudgedOn: "inherit",
+      Reason: { content: "output" },
+      ConversationId: "inherit",
+      CostUsd: { access: { allOf: ["cost:view"] } },
       _retention_days: "omit",
       _size_bytes: "omit",
       CapturedInputs: { source: "Inputs", content: "input" },
@@ -3126,6 +3428,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       // The fold's working state for trace_evaluation_analytics (goose 00129), not a trace fact.
       EvaluationOutcomes: "omit",
       EvaluationRowsDigest: "omit",
+      LastUsedPromptVersionId: "inherit",
+      AppVersion: "inherit",
     },
   }),
   trace_metrics_by_minute: defineTableCatalogue({
@@ -3450,6 +3754,16 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       RepositoryName: "inherit",
       Branch: "inherit",
       AiUnits: "omit",
+      AccountId: "inherit",
+      AccountName: "inherit",
+      AccountSource: "inherit",
+      AccountUsagePercent: "inherit",
+      AccountUsageWindow: "inherit",
+      AccountUsageResetsAt: "inherit",
+      AccountUsageReadAt: "inherit",
+      AccountLimitedUntil: "inherit",
+      // Read off the declaration rows of the same table, through the as-of join.
+      Attributes: "inherit",
     },
   }),
   coding_tool_results: defineTableCatalogue({
@@ -4233,6 +4547,8 @@ export const LWQL_CLICKHOUSE_CATALOGUE = defineLwqlCatalog({
       PassRateBps: "inherit",
       PassedCount: "inherit",
       GradedCount: "inherit",
+      // Run-view plumbing (the runs a capped suite run holds back), not an analytics fact.
+      HeldBackRuns: "omit",
       CreatedAt: "inherit",
       UpdatedAt: "inherit",
       StartedAt: "inherit",
@@ -4396,8 +4712,8 @@ export const LWQL_VIEW_CATALOG: readonly LangWatchQLViewDefinition[] = [
   // Deliberately excluded (absent = unqueryable), see specs/lwql/catalog-inclusion.feature:
   // the *_mv materialised-view objects, the *_id_index tables (read plumbing that maps an id to
   // its time range, dev/docs/plans/id-index-2026-10-10.md), goose_db_version (tooling, no tenant
-  // column), instant_eval_runs (read through the runs API) and lwql_api_key_tenant_map
-  // (access-control plumbing the row policy reads).
+  // column), instant_eval_runs (read through the runs API), lwql_api_key_tenant_map
+  // (access-control plumbing the row policy reads) and trace_removals (read only by the views).
   ...LWQL_POSTGRES_CATALOG,
 ];
 

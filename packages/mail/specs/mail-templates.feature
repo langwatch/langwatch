@@ -79,10 +79,55 @@ Feature: The transactional messages LangWatch sends
     And the frame and the card read as one dark surface
 
   @unit
-  Scenario: The studio shows every message at once
-    When the gallery is asked to render every registered template
-    Then it returns one entry for every registered fixture
-    And every entry carries a non-empty subject line and a non-empty rendered body
+  Scenario: The studio opens on the weekly digests, and old links still land
+    Given the studio has two tabs, Weekly digests and All other emails
+    When it opens with no view in its link
+    Then it shows Weekly digests
+    And an old Inspect or Gallery link opens All other emails
+
+  @unit
+  Scenario: The weekly digests sit only on their own tab
+    When the studio builds the All other emails list
+    Then no weekly digest is in it
+    And the automation trigger email stays in it, under Alerts
+
+  @unit
+  Scenario: The studio lists every message under a plain heading
+    When the studio groups the registered templates for its message list
+    Then each template sits under one fixed heading, in the headings' order
+    And a template no heading names sits under Other, last
+
+  @unit
+  Scenario: Digest review shows the one weekly digest that sends
+    Given the studio's Weekly digests tab
+    Then it lists the weekly digest alone, with every fixture: thin, moderate and flooded organisations read as an admin and as a member, and the edge cases
+    And it says who gets it, and shows version A, the simple stats email, beside version B, the feed (ADR-004)
+
+  @unit
+  Scenario: Digest review shows each digest as it would arrive today
+    Given a digest fixture with props the sender does not fill yet
+    When the Weekly digests tab renders it
+    Then those props are left out
+    And the subject starts with the organisation's name, as the sender writes it
+
+  @unit
+  Scenario: The studio's message list can be searched by name
+    Given the studio's message list
+    When a name is typed into the search box
+    Then only the emails whose name holds it, in any case, stay listed
+
+  @unit
+  Scenario: The hosted studio shows the LangWatch wordmark
+    Given the hosted studio only allows images from itself
+    When it shows a rendered email
+    Then the wordmark loads from the studio itself, taken from the app's own images
+
+  @unit
+  Scenario: The arrow keys step through each email's variants before the next email
+    Given an email with more than one variant is open in the studio
+    When the next stop in the message list is asked for
+    Then it is that email's next variant, then the next email under the headings
+    And stepping past either end of the list wraps to the other end
 
   @unit
   Scenario: The studio's shareable link survives a copy-paste
@@ -103,6 +148,23 @@ Feature: The transactional messages LangWatch sends
     Then it goes to that address, carrying the confirmation link
     And it says the address was added as a way to sign in, not that an account was created
     And it says to open the link in the browser the address was added from
+
+  @unit
+  Scenario: A sign-up for an address with an account mails a way in, not a link
+    Given somebody started a sign-up with an address that already has a confirmed account
+    When the account-exists email is sent
+    Then it goes to that address, with a sign-in link and a reset-password link
+    And it says no new account was made
+    And it carries no confirmation link
+
+  @unit
+  Scenario: An approved device sign-in tells the person where it came from and how to undo it
+    Given a person approved a CLI or app sign-in request on the device approval page
+    When the notice is sent
+    Then it goes to that person with the subject "A device was signed in to your LangWatch account"
+    And it names the app the request said it was, the address and country it came from and when it was approved
+    And it says what the sign-in can reach, including organizations joined later when it reaches all of them
+    And it links to the signed-in devices page to sign the device out
 
   @unit
   Scenario: A changed two-step requirement tells each member who changed it and what it means

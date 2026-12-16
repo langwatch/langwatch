@@ -1,4 +1,4 @@
-import { RedirectRefusedError } from "@langwatch/egress";
+import { egressRefusalReason, RedirectRefusedError } from "@langwatch/egress";
 import {
   MASKED_KEY_PLACEHOLDER,
   ProviderKeyMissingError,
@@ -9,7 +9,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpModelProviderCredentialProbeService } from "../http-model-provider-credential-probe.service.ts";
-import type { ModelProviderEgress } from "../ssrf-model-provider-egress.service.ts";
+import {
+  SsrfModelProviderEgressService,
+  type ModelProviderEgress,
+} from "../ssrf-model-provider-egress.service.ts";
 
 // Mocks the guarded egress port, not `global.fetch` — the real SSRF fence would make every
 // assertion about DNS. The redirect refusal still uses the egress's real error type.
@@ -17,6 +20,7 @@ const mockFetch = vi.fn();
 const egress: ModelProviderEgress = {
   fetch: (...args: unknown[]) => mockFetch(...args),
   isRedirectRefusal: (error: unknown) => error instanceof RedirectRefusedError,
+  endpointRefusal: (error: unknown) => egressRefusalReason(error) ?? "not_refused",
   assertDestination: async () => {},
 };
 
@@ -1229,6 +1233,121 @@ describe("given a check that never reached the provider", () => {
 
       expect(codeOf(result)).toBe("provider_endpoint_redirected");
       expect(codeOf(result)).not.toBe("provider_unreachable");
+    });
+  });
+
+  describe("given an Azure endpoint whose host the organization bound (ADR-203)", () => {
+    const binding = { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 };
+    const azureKeys = {
+      AZURE_OPENAI_API_KEY: "azure-key",
+      AZURE_OPENAI_ENDPOINT: "https://llm.internal.acme.test",
+    };
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses the probe before any request reaches the private endpoint", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        model: "D",
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses Test Connection, which names no model, before calling it unprobeable", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: azureKeys,
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
+    it("refuses saving the endpoint", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "azure",
+          customKeys: azureKeys,
+          privateEndpoints: [binding],
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_not_allowed" } });
+    });
+  });
+
+  describe("given a base URL the outbound policy refuses", () => {
+    // The real fence, not the stand-in: the refusal has to be recognised by the type the
+    // validator actually throws. Both URLs are refused before any DNS lookup.
+    const fenced = (blockLocal: boolean) =>
+      SsrfModelProviderEgressService.create({
+        policy: { blockLocal, allowedHosts: [], verifyTls: true },
+      });
+
+    /** @scenario "A base URL refused by the outbound policy is reported as refused, not as unreachable" */
+    it("reports a load balancer name on amazonaws.com as refused by the policy", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "openai",
+        customKeys: {
+          OPENAI_API_KEY: "sk-test",
+          OPENAI_BASE_URL: "http://gw-123.eu-central-1.elb.amazonaws.com/v1",
+        },
+        egress: fenced(false),
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "openai" });
+    });
+
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("reports a base URL that is not http or https as such, not as a policy refusal", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "custom",
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: "ftp://models.example/v1" },
+        egress: fenced(true),
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({
+        provider: "custom",
+        refusal: "invalid_url",
+      });
+    });
+
+    /** @scenario "A base URL that is not an http or https address says so" */
+    it("refuses saving a base URL that is not http or https with its own reason", async () => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress: fenced(true) });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "custom",
+          customKeys: { CUSTOM_BASE_URL: "ftp://models.example/v1" },
+        }),
+      ).rejects.toMatchObject({ meta: { reason: "endpoint_invalid_url" } });
+    });
+
+    /** @scenario "A refused base URL reads the same whatever the policy's reason" */
+    /** @scenario "A provider base URL refusal does not say why" */
+    it.each([
+      ["a private literal", "http://10.0.5.3/v1"],
+      ["a cloud provider domain", "http://gw-123.eu-central-1.elb.amazonaws.com/v1"],
+    ])("reports %s under blockLocal as a refusal with no reason", async (_, baseUrl) => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "custom",
+        customKeys: { CUSTOM_API_KEY: "sk-test", CUSTOM_BASE_URL: baseUrl },
+        egress: fenced(true),
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(result.valid ? undefined : result.domainError.meta).toEqual({ provider: "custom" });
     });
   });
 

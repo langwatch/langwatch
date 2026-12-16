@@ -21,6 +21,16 @@ export type RenderBatchEvaluatorResult = (input: { result: BatchEvaluatorResult 
 
 export type RenderTracePeek = (input: { traceId: string }) => ReactNode;
 
+/** The thumbs and what people said, beside the evaluator chips. */
+export type RenderResultFeedback = (input: {
+  rowIndex: number;
+  targetOutput: BatchTargetOutput;
+  /** The cell holds an output, no error, and is not running. */
+  isRatable: boolean;
+  /** Tells the cell a popover is open, so Escape closes only the popover. */
+  onOpenChange: (isOpen: boolean) => void;
+}) => ReactNode;
+
 export type RenderDatasetImage = (input: { src: string }) => ReactNode;
 
 export const formatScore = (score: number | null): string =>
@@ -132,6 +142,21 @@ export const disambiguateNames = (names: string[]): string[] => {
     numbered.set(name, ordinal);
     return `${name} (${ordinal})`;
   });
+};
+
+export type ExpandedCellPosition = { top: number; left: number; width: number };
+
+/**
+ * Where a cell's expanded overlay opens: over the cell itself (several values can share one td),
+ * at least as wide as its td, and pulled left when it would run off the viewport.
+ */
+export const expandedPositionOf = (cell: HTMLElement): ExpandedCellPosition => {
+  const rect = cell.getBoundingClientRect();
+  const tdWidth = cell.closest("td")?.getBoundingClientRect().width ?? rect.width;
+  const width = Math.max(rect.width, tdWidth) + 24;
+  const rightLimit = window.innerWidth - 32;
+  const left = Math.min(rect.left - 12, rightLimit - width);
+  return { top: rect.top, left, width };
 };
 
 export const useEscapeKey = ({

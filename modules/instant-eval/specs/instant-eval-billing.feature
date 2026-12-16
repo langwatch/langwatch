@@ -96,6 +96,42 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And a finish that lands after all bills the page no second time
       And a run row update that fails after the page's spend is written is retried, then logged at error
 
+  # ADR-174 decision 24. Rows that failed to judge are free unless a routed leg was already
+  # paid for them (ADR-190 decision 3): the finish bills what the run's judged pages summed.
+  Rule: A run that fails bills the pages it judged
+
+    @unit
+    Scenario: A run whose page fails on its last attempt bills the pages it judged
+      Given a run whose first two pages were judged and recorded
+      When its third page fails on its last attempt, or with an error the outbox will not retry
+      Then the page's failure is recorded, and the run is not marked finished by the page itself
+      And the run finishes as failed with the failure's code
+      And the finish records one spend record for the tokens and cost the two judged pages summed
+      And the run's free budget hold is released after that record
+      And a failure that cannot be recorded leaves the run to the stall wake, which bills the same totals
+
+    @unit
+    Scenario: A run stopped by a budget between pages bills the pages judged before it
+      Given a run whose judged pages took a blocking gateway budget to its limit
+      When the next page is refused with instant_eval_gateway_budget_exceeded
+      Then the run finishes as failed with instant_eval_gateway_budget_exceeded
+      And the finish bills the tokens and cost of the pages judged before the stop
+
+    @unit
+    Scenario: A run that judged nothing before it failed costs nothing
+      Given a run whose first page fails on its last attempt
+      When the run finishes as failed
+      Then the finish carries no tokens and no cost
+      And no spend record is written, and the run's free budget hold is still released
+
+    @unit
+    Scenario: A failure delivered again is still one spend record
+      Given a run whose page failure is recorded twice
+      When both records reach the run
+      Then both carry the same event key, so the second collapses
+      And the run asks for one failed finish, under the run's one finish key
+      And that finish records its spend under the run's own request id
+
   Rule: The spend page names the judged rows
 
     @unit
@@ -103,6 +139,12 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Given a spend row of request type instant_eval
       When the spend page names its key
       Then it says Instant Evals rather than nothing
+
+    @unit @integration
+    Scenario: A spend row with no virtual key and the own decision model request type reads as Own model
+      Given a spend row of request type instant_eval_decision_model
+      When the spend page names its key
+      Then it says Own model rather than nothing
 
   Rule: Instant Eval spend debits gateway budgets like any other spend
 
@@ -202,13 +244,14 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And a warning names the organization, the meter and the amount held
 
     @unit
-    Scenario: A Growth subscription in euros holds its Instant Eval usage
-      Given an organization whose active Growth subscription is in euros
+    Scenario: A Growth subscription in euros without the euro Instant Evals price holds its usage
+      Given an organization whose active Growth subscription is in euros with no Instant Evals price
       And Instant Eval spend this month
       When the month is reported
       Then no Instant Eval meter event is sent and its checkpoint is not advanced
       And the billable events meter is reported as usual
-      # The price is in dollars and no euro price exists, so the month is held until one does.
+      # One bought before GROWTH_INSTANT_EVAL_EUR existed; with that line it is reported
+      # (enterprise/modules/billing/specs/euro-usage-prices.feature).
 
     @unit
     Scenario: Usage is reported once the subscription carries the Instant Evals price
@@ -218,10 +261,64 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Then the Instant Eval meter event's value is 5.0428
 
     @unit
-    Scenario: The first report after the Instant Evals price is added carries the month from zero
+    Scenario: The first report after the Instant Evals price is added bills only from the line
       Given an organization whose usage was held for want of the Instant Evals price
+      And it has no cancelled subscription whose line hands it an earlier start
       When the price is added to its subscription and the month is reported
-      Then the Instant Eval meter event carries the month's total from zero
+      Then the spend is read from the moment the line was added, never the month's first day
+      # Charges start from the moment the line is added; a cancelled line that ended with no gap
+      # before it hands on its earlier start instead (ADR-174 decision 26).
+
+    # Up to the free dollar used before upgrading never reaches the first invoice (ADR-174 decision 23, proposed in v22).
+    @unit
+    Scenario: Free use before an upgrade mid-month is not reported
+      Given an organization whose usage-billed subscription started on the 10th of the month
+      And Instant Eval spend both before and after the 10th
+      When the month is reported
+      Then the spend is read from the subscription's start to the month's end
+      And the meter event carries only the spend since the upgrade
+
+    @unit
+    Scenario: A subscription older than the month reports the whole month
+      Given an organization whose usage-billed subscription started before the month
+      When the month is reported
+      Then the spend is read from the month's start to the month's end
+
+    @unit
+    Scenario: A subscription with no recorded start reports the whole month
+      Given an organization whose usage-billed subscription has no start date, or a connected account
+      When the month is reported
+      Then the spend is read from the month's start to the month's end
+
+    @unit
+    Scenario: A month that ended before the subscription started reports nothing
+      Given an organization whose usage-billed subscription started after the month ended
+      When that month is reported
+      Then the spend read covers no time at all
+      And no Instant Eval meter event is sent
+
+    @unit
+    Scenario: A month already reported is not lowered by the subscription window
+      Given a checkpoint that reported 1.5000 dollars, free use before the upgrade included
+      And the window from the subscription's start now reads 0.5000 dollars
+      When the month is reported
+      Then no Instant Eval meter event is sent and the checkpoint stays at 1.5000
+      And spend past 1.5000 since the upgrade is reported as a positive delta
+
+    @unit
+    Scenario: A subscription replaced mid-month keeps the month's window
+      Given an organization whose subscription was replaced by a new one on the 15th after the month was already reported
+      When the month is reported
+      Then the spend is read from the replaced subscription's start
+      And spend since the last report is sent as a positive delta
+      # The window only ever starts earlier within a month, so the floor never swallows new spend.
+
+    @integration
+    Scenario: The billing lookup reads every growth-seat period a month can overlap, newest first
+      Given an organization with a live subscription, an ended one with both dates, a cancelled one with no start and a pending one with no end
+      When its billing lookup is read from Postgres
+      Then the periods are the live one and the ended one, newest start first
+      And a live subscription with no recorded start comes before every dated one
 
     @unit
     Scenario: A subscription that cannot be read holds the Instant Eval usage and retries
@@ -266,7 +363,7 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     Scenario: Only a subscription with the Instant Evals price reaches the Stripe simulator
       Given three usage-billed organizations with Instant Eval spend this month
       And one has a Growth subscription in dollars with no Instant Evals price
-      And one has a Growth subscription in euros
+      And one has a Growth subscription in euros with no Instant Evals price
       And one has a Growth subscription in dollars with the Instant Evals price
       When the month is reported against the payment simulator
       Then the simulator holds no Instant Eval usage for the first two
@@ -277,6 +374,21 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Given an organization whose Instant Eval spend this month is zero
       When the month is reported
       Then no Instant Eval meter event is sent
+
+    @unit
+    Scenario: Instant Eval spend confirmed after the month's last trace is reported
+      Given an organization whose last trace this month was already reported
+      And a judged run whose spend gateway confirms after it, with no later trace
+      When billing receives the confirmed spend
+      Then the month's report runs and the Instant Eval meter receives the month's total
+      # ADR-174 decision 20: one billing subscriber on gateway's confirmed spend covers runs,
+      # judged queries, the routed judge and hosted Connect spend.
+
+    @unit
+    Scenario: Instant Evals no longer nudges the billing report itself
+      Given a hosted Connect call whose spend is recorded
+      Then Instant Evals dispatches nothing to billing
+      # Billing reports the month from gateway's confirmed spend instead.
 
   Rule: A free organization may spend one dollar in total
 
@@ -305,11 +417,11 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     # whole selection past the budget.
     @unit
     Scenario: A run under way stops when its own judging crosses the budget
-      Given a free organization whose ledger spend is under the budget
+      Given a free organization whose recorded spend is under the budget
       And a run whose judged rows have already taken it past the budget
       When the next page is asked for
       Then it is refused with instant_eval_free_budget_exhausted
-      And the refusal counts the run's own spend alongside the ledger's
+      And the refusal counts the run's own spend alongside the recorded spend
 
     @unit
     Scenario: A paid organization has no budget
@@ -343,7 +455,9 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
     Scenario: A hold is released when the run's spend lands
       Given a run whose spend was just recorded
       When it finishes, on any outcome
-      Then its hold is released after the record and the next check reads the ledger again
+      Then its record names its hold, which the judge's spend row releases once it counts the spend
+      And a run that spent nothing releases its hold at once
+      And the next check reads the spend again
 
     @unit
     Scenario: A hold the worker released does not admit the api's next run against a stale spend
@@ -363,7 +477,7 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       Given a free organization under its budget
       When a statement calling an eval function is run
       Then the price of the whole query token budget is held before anything is judged
-      And the hold is released once the query's spend is recorded
+      And the query's spend record names the hold, which the judge's spend row releases once it counts the spend
 
     @integration
     Scenario: Holds are shared across processes
@@ -371,17 +485,41 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       When each holds an amount against the same budget
       Then the second sees the first's hold, and a released hold no longer counts
 
+    # The judge's spend row lands before the gateway ledger's and releases the hold that stood
+    # for it, so a run or a judged query that read the ledger missed a single judge call's charge
+    # in between (ADR-174 decision 8). They read the judge's spend total instead.
     @unit
-    Scenario: The spend is read across every project of the organization
-      Given an organization with two projects that spent 0.60 and 0.50 dollars
-      When the budget is checked for either project
+    Scenario: The spend is the judge's spend total for the organization
+      Given an organization whose judge spend records 1.10 dollars across its projects
+      When the budget is checked for any of its projects
       Then the spend is 1.10 dollars and the run is refused
 
     @unit
-    Scenario: The spend is cached per organization for one minute
-      Given an organization whose spend was read a moment ago
-      When the budget is checked again
-      Then the ledger is not read a second time
+    Scenario: A run counts a single judge call's charge the ledger has not learned yet
+      Given a free organization whose judge spend counts a single call's charge the gateway ledger has not yet
+      When a run or a judged query asks to hold a price that would take that spend past the budget
+      Then it is refused with instant_eval_free_budget_exhausted
+      And a page of a run under way is refused the same way
+
+    @integration
+    Scenario: A judge call's row landing while a run takes its hold still counts
+      Given a free organization with a single judge call's charge held on a real Redis
+      When that call's spend row lands and releases its hold between the run reading the spend and taking its hold
+      Then the run is refused with instant_eval_free_budget_exhausted and holds nothing
+      And a page check that reads the spend while the row lands counts the charge
+
+    @unit
+    Scenario: A hold whose second spend read fails is given back
+      Given a free organization whose run has taken its hold
+      When the spend read after the hold fails
+      Then the hold is released and the read's failure is raised, so nothing is held for a day
+
+    @unit
+    Scenario: The free budget figure is cached per organization for one minute
+      Given an organization whose spend was read a moment ago for its standing
+      When its standing is asked again
+      Then the spend is not read a second time
+      And a budget check or a hold reads the spend afresh
 
     @unit
     Scenario: The estimate tells a free organization what is left

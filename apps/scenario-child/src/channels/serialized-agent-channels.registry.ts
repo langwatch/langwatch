@@ -3,11 +3,13 @@
  * class and stop signal in one row. A new runtime is a new row; `build` does not change.
  */
 
+import type { PrivateEndpointsHeaders } from "@langwatch/model-provider-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { AgentAdapter } from "@langwatch/scenario";
 import {
   CodeAgentDataSchema,
   ConnectedAgentDataSchema,
+  ConnectorAgentDataSchema,
   type ExecuteSyncRoute,
   HttpAgentDataSchema,
   type LiteLLMParams,
@@ -24,13 +26,16 @@ import {
 } from "@langwatch/scenario-contract";
 import type { z } from "zod";
 
+import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import type { ExecuteSyncTransport } from "./execute-sync.channel.ts";
+import { HttpConnectorBlockChannel } from "./http/http.connector-block.channel.ts";
 import { childExecuteSyncTransport } from "./http/http.execute-sync.channel.ts";
 import { HttpSerializedCodeAgentChannel } from "./http/http.serialized-code-agent.channel.ts";
 import {
   type ConnectedCallRun,
   HttpSerializedConnectedAgentChannel,
 } from "./http/http.serialized-connected-agent.channel.ts";
+import { HttpSerializedConnectorAgentChannel } from "./http/http.serialized-connector-agent.channel.ts";
 import {
   HttpSerializedHttpAgentChannel,
   type ScenarioHttp,
@@ -39,13 +44,18 @@ import { HttpSerializedPromptConfigChannel } from "./http/http.serialized-prompt
 import { HttpSerializedWorkflowAgentChannel } from "./http/http.serialized-workflow-agent.channel.ts";
 import type { NlpFetchTimeouts } from "./nlp-fetch.channel.ts";
 
-/** The job's route as a transport; a job queued before the route existed posts direct. */
+/**
+ * The job's route as a transport; a job queued before the route existed posts direct. Only a
+ * workflow target's LLM blocks take the organization's bindings, so a code target passes none.
+ */
 function executeSyncTransportOf({
   input,
   projectApiKey,
+  privateEndpointsHeaders,
 }: {
   input: AgentAdapterBuildInput;
   projectApiKey: string;
+  privateEndpointsHeaders?: PrivateEndpointsHeaders | undefined;
 }): ExecuteSyncTransport {
   const route = input.executeSyncRoute;
   return childExecuteSyncTransport({
@@ -53,6 +63,7 @@ function executeSyncTransportOf({
     nlpServiceUrl: route?.mode === "direct" ? route.nlpServiceUrl : input.nlpServiceUrl,
     nlpInternalSecret: input.nlpInternalSecret,
     projectApiKey,
+    privateEndpointsHeaders,
   });
 }
 
@@ -71,6 +82,14 @@ export type AgentAdapterBuildInput = {
   logger?: Logger;
   /** The scenario run a connected agent's calls belong to; absent outside a scenario run. */
   run?: ConnectedCallRun;
+  /** The conversation id the scenario plays its turns under, which a connector's hooks get too. */
+  threadId?: string;
+  /**
+   * The organization's signed private endpoint headers (ADR-203), for a prompt or workflow
+   * target's model calls.
+   * An HTTP agent target never receives them: a binding authorizes model calls only.
+   */
+  privateEndpointsHeaders?: PrivateEndpointsHeaders | undefined;
 };
 
 /**
@@ -133,6 +152,7 @@ export const SERIALIZED_AGENT_RUNTIMES = {
         nlpInternalSecret: input.nlpInternalSecret,
         parameters: input.parameters,
         logger: input.logger,
+        privateEndpointsHeaders: input.privateEndpointsHeaders,
       });
     },
   }),
@@ -181,8 +201,13 @@ export const SERIALIZED_AGENT_RUNTIMES = {
         nlpInternalSecret: input.nlpInternalSecret,
         projectApiKey: input.projectApiKey,
         parameters: input.parameters,
+        privateEndpointsHeaders: input.privateEndpointsHeaders,
         timeouts: nlpTimeouts,
-        transport: executeSyncTransportOf({ input, projectApiKey: input.projectApiKey }),
+        transport: executeSyncTransportOf({
+          input,
+          projectApiKey: input.projectApiKey,
+          privateEndpointsHeaders: input.privateEndpointsHeaders,
+        }),
       });
     },
   }),
@@ -211,12 +236,34 @@ export const SERIALIZED_AGENT_RUNTIMES = {
     // missing credential fails the run with the transport's own message.
     factory: ({ data, voiceAgents }) => voiceAgents(data),
   }),
+  connector: runtime({
+    schema: ConnectorAgentDataSchema,
+    resourceClass: TARGET_RESOURCE_CLASS.connector,
+    stopSignal: TARGET_STOP_SIGNAL.connector,
+    // Every block runs in the code runner, over the transport a code agent's turn uses (ADR-194).
+    factory: ({ data, input }) => {
+      if (!input.projectApiKey) {
+        throw new Error("Connector adapter requires projectApiKey");
+      }
+      const transport = executeSyncTransportOf({ input, projectApiKey: input.projectApiKey });
+      return HttpSerializedConnectorAgentChannel.create({
+        connector: ScenarioConnectorService.create({
+          config: data,
+          channel: HttpConnectorBlockChannel.create({ transport }),
+          projectApiKey: input.projectApiKey,
+          parameters: input.parameters,
+          run: input.run,
+          threadId: input.threadId,
+        }),
+      });
+    },
+  }),
 } as const satisfies Record<TargetAdapterData["type"], RuntimeRow>;
 
 /**
  * Creates an adapter from serialized data through the runtime table. @throws Error if the resolved
  * factory is missing the credential it needs (modelParams for prompt, projectApiKey for
- * workflow/code/connected).
+ * workflow/code/connected/connector).
  */
 export class SerializedAgentChannelRegistry {
   /**

@@ -7,6 +7,7 @@ import {
   OrganizationPermissionError,
 } from "@langwatch/api";
 import type { ApiKeyApi, ResolvedOrganizationApiKeyToken } from "@langwatch/api-key-contract";
+import { recordOrganizationCredential } from "@langwatch/api/rest";
 import type { AuthzPermission, PermissionDecision } from "@langwatch/authorization";
 import { AuthzScopeNotFoundError, type AuthzApi } from "@langwatch/authz-contract";
 import type { Logger } from "@langwatch/observability";
@@ -57,7 +58,11 @@ export class ApiOrganizationCredentialsService {
         scope: { type: "org", id: resolved.organizationId },
         permission,
       });
-      if (!allowed) throw new OrganizationPermissionError(permission);
+      if (!allowed) {
+        // The runtime trails a staff key's refusal and needs the key it refused (ADR-202).
+        if (resolved.isStaffAccessKey) recordOrganizationCredential(input.request, resolved);
+        throw new OrganizationPermissionError(permission);
+      }
     }
 
     return identified;
@@ -113,6 +118,29 @@ export class ApiOrganizationCredentialsService {
       userId,
       organizationId,
       scope: { type: "team", id: input.teamId },
+      permission: input.permission,
+    });
+
+    return { permitted, organizationRole: null };
+  }
+
+  /**
+   * A permission an input chose at the key's own organization: another organization is never
+   * the key's to answer for, so it is refused without asking the grants.
+   */
+  async authorizeOrganizationScopeRoute(input: {
+    credential: ResolvedOrganizationApiKeyToken;
+    permission: AuthzPermission;
+    organizationId: string;
+  }): Promise<PermissionDecision> {
+    const { apiKeyId, userId, organizationId } = input.credential;
+    if (input.organizationId !== organizationId)
+      return { permitted: false, organizationRole: null };
+    const permitted = await this.peers.authz.hasApiKeyPermission({
+      apiKeyId,
+      userId,
+      organizationId,
+      scope: { type: "org", id: organizationId },
       permission: input.permission,
     });
 

@@ -144,8 +144,8 @@ describe("given the scope chain of project web-app", () => {
   });
 
   describe("when an admin sets a length under the minimum", () => {
-    /** @scenario "Minimum retention enforced at 49 days" */
-    it("rejects it and names the 49-day minimum", async () => {
+    /** @scenario "Minimum retention enforced at 7 days" */
+    it("rejects it and names the 7-day minimum", async () => {
       const service = acme();
 
       await expect(
@@ -153,9 +153,9 @@ describe("given the scope chain of project web-app", () => {
           organizationId: ORGANIZATION,
           scope: PROJECT_SCOPE,
           category: "traces",
-          retentionDays: 14,
+          retentionDays: 3,
         }),
-      ).rejects.toThrow(/49 days/);
+      ).rejects.toThrow(/at least 7 days/);
     });
   });
 

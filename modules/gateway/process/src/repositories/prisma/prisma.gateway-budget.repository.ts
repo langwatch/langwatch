@@ -230,6 +230,7 @@ type BudgetCheckResult = {
  */
 export type GatewayBudgetDatabase = Pick<
   PrismaClient,
+  | "$queryRaw"
   | "$transaction"
   | "auditLog"
   | "gatewayBudget"

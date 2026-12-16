@@ -35,6 +35,24 @@ export const LWQL_PERIOD_GRANULARITY_PARAMETER = "dashboard_context_granularity_
 /** The trace origins a run is bound to (`Array(String)`), set by the surface from `sources`. */
 export const LWQL_SOURCES_PARAMETER = "dashboard_context_sources";
 
+/** SQL without its comments and with its string literals emptied: what a statement executes. */
+export function lwqlExecutedText(sql: string): string {
+  // One left-to-right pass, so `--` inside a literal and a quote inside a comment stay inert.
+  return sql.replace(/\/\*[\s\S]*?\*\/|--[^\n]*|'(?:[^'\\]|\\.|'')*'/g, (token) =>
+    token.startsWith("'") ? "''" : " ",
+  );
+}
+
+/** The sources placeholder, with the spacing inside its type the server's type check allows. */
+const SOURCES_PLACEHOLDER = new RegExp(
+  `\\{${LWQL_SOURCES_PARAMETER}:\\s*Array\\(\\s*String\\s*\\)\\s*\\}`,
+);
+
+/** Whether a statement reads the sources placeholder in an expression, not a comment or literal. */
+export function readsSourcesParameter(sql: string): boolean {
+  return SOURCES_PLACEHOLDER.test(lwqlExecutedText(sql));
+}
+
 /** The projects a run reads (`Array(String)`), set by the surface from `projects`. */
 export const LWQL_PROJECTS_PARAMETER = "dashboard_context_projects";
 
@@ -43,12 +61,67 @@ export const LWQL_LIST_PARAMETERS = [LWQL_SOURCES_PARAMETER, LWQL_PROJECTS_PARAM
 
 export type LangWatchQLListParameter = (typeof LWQL_LIST_PARAMETERS)[number];
 
-/** Reserved surface parameters: window bounds, granularity, sources and projects. */
+/**
+ * The viewer's IANA time zone (`String`), set by the surface from `timeZone`, so a statement can
+ * bucket and label by the reader's clock. "UTC" when the surface sends none.
+ */
+export const LWQL_TIME_ZONE_PARAMETER = "dashboard_context_timezone";
+
+/** The zone a run is bound to when the surface names none. */
+export const LWQL_DEFAULT_TIME_ZONE = "UTC";
+
+/** The characters an IANA zone name is made of; quotes, spaces and braces never pass. */
+const IANA_TIME_ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,3}$/;
+
+/** Zones `Intl.supportedValuesOf` leaves out though ClickHouse reads them. */
+const UNLISTED_TIME_ZONE = /^(?:UTC|Etc\/GMT[+-]\d{1,2})$/;
+
+/** Whether a value is written like an IANA zone name, known to this runtime or not. */
+export function isLangWatchQLTimeZoneName(value: string): boolean {
+  return value.length <= 64 && IANA_TIME_ZONE_NAME.test(value);
+}
+
+/** A zone this runtime knows, under the name ClickHouse reads too, or one it does not. */
+export type LangWatchQLTimeZoneReading =
+  | { readonly kind: "known"; readonly timeZone: string }
+  | { readonly kind: "unknown" };
+
+/**
+ * Reads a zone's name as Intl does: "america/los_angeles" is "America/Los_Angeles". A zone only
+ * ICU has, such as "SystemV/AST4", is unknown: no IANA list or ClickHouse carries it.
+ */
+export function readLangWatchQLTimeZone(value: string): LangWatchQLTimeZoneReading {
+  if (!isLangWatchQLTimeZoneName(value)) return { kind: "unknown" };
+  try {
+    const { timeZone } = new Intl.DateTimeFormat("en-US", { timeZone: value }).resolvedOptions();
+    const isListed =
+      UNLISTED_TIME_ZONE.test(timeZone) || Intl.supportedValuesOf("timeZone").includes(timeZone);
+    return isListed ? { kind: "known", timeZone } : { kind: "unknown" };
+  } catch {
+    return { kind: "unknown" };
+  }
+}
+
+/** Whether a value names a zone this runtime knows, such as "America/Los_Angeles". */
+export function isLangWatchQLTimeZone(value: string): boolean {
+  return readLangWatchQLTimeZone(value).kind === "known";
+}
+
+/** Exactly `String`: the zone binds as written. */
+const LWQL_TIME_ZONE_PARAMETER_TYPE = /^String$/;
+
+/** Whether a declared ClickHouse type can carry the time zone. */
+export function isLangWatchQLTimeZoneParameterType(type: string): boolean {
+  return LWQL_TIME_ZONE_PARAMETER_TYPE.test(type.trim());
+}
+
+/** Reserved surface parameters: window bounds, granularity, sources, projects and time zone. */
 export const LWQL_SURFACE_PARAMETERS = [
   LWQL_PERIOD_START_PARAMETER,
   LWQL_PERIOD_END_PARAMETER,
   LWQL_PERIOD_GRANULARITY_PARAMETER,
   ...LWQL_LIST_PARAMETERS,
+  LWQL_TIME_ZONE_PARAMETER,
 ] as const;
 
 /** Whether a parameter name is one of the two that carry a list. */
@@ -94,7 +167,8 @@ export type LangWatchQLGranularityStep = (typeof LWQL_GRANULARITY_STEPS)[number]
 
 /**
  * Every step any door accepts: the sub-day ones plus one day and one week, the
- * Dashboards grain choices (dashboards-v1.feature, AC13). Buckets are UTC.
+ * Dashboards grain choices (dashboards-v1.feature, AC13). Buckets are UTC unless
+ * the statement reads the time zone.
  */
 export const LWQL_ACCEPTED_GRANULARITY_STEPS = [
   ...LWQL_GRANULARITY_STEPS,
@@ -107,6 +181,36 @@ export const LWQL_ACCEPTED_GRANULARITY_STEPS = [
  * accepted step below a week divides it, so only week buckets move.
  */
 export const LWQL_BUCKET_ALIGNMENT_SECONDS = 345_600;
+
+/** Steps this long or longer bucket on the reader's wall clock; shorter ones on the instant. */
+export const LWQL_WALL_CLOCK_GRANULARITY_SECONDS = 86_400;
+
+/**
+ * The start of the bucket `column` falls in, as a UTC `DateTime`. With a `timeZone` placeholder a
+ * day or longer step floors on that zone's wall clock (a day starts at local midnight across DST)
+ * and a shorter one on the instant (a repeated hour stays two). `granularity` is SQL seconds.
+ */
+export function lwqlBucketStartSql({
+  column,
+  granularity,
+  timeZone,
+}: {
+  column: string;
+  granularity: string;
+  timeZone?: string;
+}): string {
+  const shift = LWQL_BUCKET_ALIGNMENT_SECONDS;
+  const floor = (time: string) =>
+    `addSeconds(toStartOfInterval(subtractSeconds(${time}, ${shift}), INTERVAL ${granularity} SECOND), ${shift})`;
+  if (timeZone === undefined) return floor(column);
+  const wall = `toDateTime(toString(toDateTime(${column}), ${timeZone}), 'UTC')`;
+  const wallFloor = `toTimeZone(toDateTime(toString(${floor(wall)}), ${timeZone}), 'UTC')`;
+
+  return (
+    `if(${granularity} >= ${LWQL_WALL_CLOCK_GRANULARITY_SECONDS}, ${wallFloor}, ` +
+    `toDateTime(${floor(column)}, 'UTC'))`
+  );
+}
 
 /** One of the accepted steps: the only values any door accepts. */
 export type LangWatchQLAcceptedGranularityStep = (typeof LWQL_ACCEPTED_GRANULARITY_STEPS)[number];

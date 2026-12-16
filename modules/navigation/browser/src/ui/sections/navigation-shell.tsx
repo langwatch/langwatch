@@ -11,10 +11,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 import {
   useNavigationShellState,
   type NavigationShellReadyState,
+  type NavigationShellSettledState,
   type NavigationShellState,
 } from "../../behavior/use-navigation-shell-state.ts";
+import { OpenBoardContext, useAreaBoardFallbackRedirect } from "../../behavior/use-open-board.ts";
 import { useOrglessAddressRedirect } from "../../behavior/use-orgless-address-redirect.ts";
 import { useProjectAddressRedirect } from "../../behavior/use-project-address-redirect.ts";
+import { useSidebarLayout } from "../../behavior/use-sidebar-layout.ts";
 import { APP_HEADER_HEIGHT } from "../../model/menu-widths.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import { LANGY_DOCK_TRANSITION, shellContentMaxWidth } from "../../model/shell-layout.ts";
@@ -52,18 +55,25 @@ export function NavigationShell({
     isOrgScope: orgScope,
   });
   useProjectAddressRedirect();
+  useAreaBoardFallbackRedirect();
   useOrglessAddressRedirect({ personalScope });
-  const lastReady = useRef<NavigationShellReadyState | null>(null);
+  const sidebarLayout = useSidebarLayout();
+  const lastReady = useRef<NavigationShellSettledState | null>(null);
   if (reading.status === "ready") lastReady.current = reading;
 
   if (reading.status === "not-found") return <>{host.notFound()}</>;
+  if (reading.status === "project-refused") {
+    const { organizationName, projectSlug } = reading;
+    return <>{host.teamAccessWaiting({ organizationName, projectSlug }) ?? host.notFound()}</>;
+  }
   // Only the first load waits on the splash: a scope or permission re-settle on
   // a later navigation keeps the last chrome and blanks just the page.
-  const state = reading.status === "loading" ? lastReady.current : reading;
-  if (state === null) return <>{host.waiting()}</>;
+  const settled = reading.status === "loading" ? lastReady.current : reading;
+  if (settled === null) return <>{host.waiting()}</>;
   const page =
     reading.status === "loading" ? null : <SeatGate state={reading}>{children}</SeatGate>;
-  if (state.status === "chromeless" || fullScreen) return <>{page}</>;
+  if (settled.status === "chromeless" || fullScreen) return <>{page}</>;
+  const state = { ...settled, ...sidebarLayout };
 
   const isIconRail = mode === "icon-rail";
 
@@ -71,41 +81,45 @@ export function NavigationShell({
   // a full-screen menu replace the sidebar and the rail in both modes.
   if (state.isMobile) {
     return (
-      <Box width="full" minHeight="100vh" background="bg.page">
-        <ShellTitle pageTitle={pageTitle} state={state} />
-        <MobileShell state={state}>
-          <ShellPageBody personalScope={personalScope}>{page}</ShellPageBody>
-        </MobileShell>
-      </Box>
+      <OpenBoardContext.Provider value={state.openBoard}>
+        <Box width="full" minHeight="100vh" background="bg.page">
+          <ShellTitle pageTitle={pageTitle} state={state} />
+          <MobileShell state={state}>
+            <ShellPageBody personalScope={personalScope}>{page}</ShellPageBody>
+          </MobileShell>
+        </Box>
+      </OpenBoardContext.Provider>
     );
   }
 
   return (
-    <Box
-      width="full"
-      minHeight="100vh"
-      background="bg.page"
-      overflowX={["auto", "auto", "hidden"]}
-      display="flex"
-      alignItems="stretch"
-    >
-      <ShellTitle pageTitle={pageTitle} state={state} />
+    <OpenBoardContext.Provider value={state.openBoard}>
+      <Box
+        width="full"
+        minHeight="100vh"
+        background="bg.page"
+        overflowX={["auto", "auto", "hidden"]}
+        display="flex"
+        alignItems="stretch"
+      >
+        <ShellTitle pageTitle={pageTitle} state={state} />
 
-      {isIconRail && (
-        <ProductIconRail
-          activeProductId={state.activeProductId}
-          isSettingsActive={state.isSettingsRoute}
-        />
-      )}
+        {isIconRail && (
+          <ProductIconRail
+            activeProductId={state.activeProductId}
+            isSettingsActive={state.isSettingsRoute}
+          />
+        )}
 
-      <Box flex={1} minWidth={0}>
-        <ShellTopBar state={state} shouldShowProductCluster={!isIconRail} />
+        <Box flex={1} minWidth={0}>
+          <ShellTopBar state={state} shouldShowProductCluster={!isIconRail} />
 
-        <ShellContentRow state={state} isIconRail={isIconRail}>
-          <ShellPageBody personalScope={personalScope}>{page}</ShellPageBody>
-        </ShellContentRow>
+          <ShellContentRow state={state} isIconRail={isIconRail}>
+            <ShellPageBody personalScope={personalScope}>{page}</ShellPageBody>
+          </ShellContentRow>
+        </Box>
       </Box>
-    </Box>
+    </OpenBoardContext.Provider>
   );
 }
 
@@ -158,7 +172,7 @@ function ShellContentRow({
   isIconRail: boolean;
   children: ReactNode;
 }) {
-  const { activeProductId, isCompactSidebar, menuWidth } = state;
+  const { activeProductId, isCompactSidebar, isSidebarCollapsible, menuWidth } = state;
   const host = useNavigationHost();
   // The rail is a sibling of this column, so its width is room the page does
   // not have, the same as the sidebar's.
@@ -178,6 +192,7 @@ function ShellContentRow({
         <ProductSidebar
           surface={activeProductId ?? detourSurface(host.pathname())}
           isCompact={isCompactSidebar}
+          isCollapsible={isSidebarCollapsible}
         />
 
         <Box

@@ -26,7 +26,7 @@ None.
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/api-key-client`, `@langwatch/organization-client`, `@langwatch/project-client`, `@langwatch/trace-client`.
+- Client packages (package.json): `@langwatch/api-key-client`, `@langwatch/onboarding-client`, `@langwatch/organization-client`, `@langwatch/project-client`, `@langwatch/trace-client`.
 - Lends: `SigningKeysPanelToken`.
 - Host APIs it requires: `ApiKeyHostApi`, `AuthorizeHostApi`.
 - Config slices: `api-key`.

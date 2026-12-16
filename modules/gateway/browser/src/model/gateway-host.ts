@@ -19,6 +19,9 @@ export type GatewayOrganization = {
 export type GatewayTeam = {
   id: string;
   name: string;
+  /** A member's personal workspace; absent reads as a shared team. */
+  isPersonal?: boolean;
+  ownerUserId?: string | null;
   projects: readonly GatewayProject[];
 };
 

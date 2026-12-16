@@ -15,6 +15,30 @@ if TYPE_CHECKING:
     from ..models.post_api_gateway_v1_virtual_keys_body_budget_type_0 import PostApiGatewayV1VirtualKeysBodyBudgetType0
     from ..models.post_api_gateway_v1_virtual_keys_body_config import PostApiGatewayV1VirtualKeysBodyConfig
     from ..models.post_api_gateway_v1_virtual_keys_body_metadata import PostApiGatewayV1VirtualKeysBodyMetadata
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_0 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType0,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_1 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType1,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_2 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType2,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_3 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType3,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_4 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType4,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_5 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType5,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_6 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType6,
+    )
+    from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_7 import (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType7,
+    )
     from ..models.post_api_gateway_v1_virtual_keys_body_scopes_item import PostApiGatewayV1VirtualKeysBodyScopesItem
 
 
@@ -39,6 +63,14 @@ class PostApiGatewayV1VirtualKeysBody:
         external_id (None | str | Unset):
         metadata (PostApiGatewayV1VirtualKeysBodyMetadata | Unset):
         purpose (Literal['user'] | Unset):
+        provider_credential (PostApiGatewayV1VirtualKeysBodyProviderCredentialType0 |
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType1 | PostApiGatewayV1VirtualKeysBodyProviderCredentialType2
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType3 |
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType4 | PostApiGatewayV1VirtualKeysBodyProviderCredentialType5
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType6 |
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType7 | Unset): The key's own provider credential. The key then
+            routes only to it, never to the project, team or organization providers. Write-only: reads show its kind, base
+            URL and models.
     """
 
     name: str
@@ -55,11 +87,43 @@ class PostApiGatewayV1VirtualKeysBody:
     external_id: None | str | Unset = UNSET
     metadata: PostApiGatewayV1VirtualKeysBodyMetadata | Unset = UNSET
     purpose: Literal["user"] | Unset = UNSET
+    provider_credential: (
+        PostApiGatewayV1VirtualKeysBodyProviderCredentialType0
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType1
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType2
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType3
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType4
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType5
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType6
+        | PostApiGatewayV1VirtualKeysBodyProviderCredentialType7
+        | Unset
+    ) = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.post_api_gateway_v1_virtual_keys_body_budget_type_0 import (
             PostApiGatewayV1VirtualKeysBodyBudgetType0,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_0 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType0,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_1 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType1,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_2 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType2,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_3 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType3,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_4 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType4,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_5 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType5,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_6 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType6,
         )
 
         name = self.name
@@ -125,6 +189,26 @@ class PostApiGatewayV1VirtualKeysBody:
 
         purpose = self.purpose
 
+        provider_credential: dict[str, Any] | Unset
+        if isinstance(self.provider_credential, Unset):
+            provider_credential = UNSET
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType0):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType1):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType2):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType3):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType4):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType5):
+            provider_credential = self.provider_credential.to_dict()
+        elif isinstance(self.provider_credential, PostApiGatewayV1VirtualKeysBodyProviderCredentialType6):
+            provider_credential = self.provider_credential.to_dict()
+        else:
+            provider_credential = self.provider_credential.to_dict()
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -158,6 +242,8 @@ class PostApiGatewayV1VirtualKeysBody:
             field_dict["metadata"] = metadata
         if purpose is not UNSET:
             field_dict["purpose"] = purpose
+        if provider_credential is not UNSET:
+            field_dict["provider_credential"] = provider_credential
 
         return field_dict
 
@@ -168,6 +254,30 @@ class PostApiGatewayV1VirtualKeysBody:
         )
         from ..models.post_api_gateway_v1_virtual_keys_body_config import PostApiGatewayV1VirtualKeysBodyConfig
         from ..models.post_api_gateway_v1_virtual_keys_body_metadata import PostApiGatewayV1VirtualKeysBodyMetadata
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_0 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType0,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_1 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType1,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_2 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType2,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_3 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType3,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_4 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType4,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_5 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType5,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_6 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType6,
+        )
+        from ..models.post_api_gateway_v1_virtual_keys_body_provider_credential_type_7 import (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType7,
+        )
         from ..models.post_api_gateway_v1_virtual_keys_body_scopes_item import PostApiGatewayV1VirtualKeysBodyScopesItem
 
         d = dict(src_dict)
@@ -271,6 +381,85 @@ class PostApiGatewayV1VirtualKeysBody:
         if purpose != "user" and not isinstance(purpose, Unset):
             raise ValueError(f"purpose must match const 'user', got '{purpose}'")
 
+        def _parse_provider_credential(
+            data: object,
+        ) -> (
+            PostApiGatewayV1VirtualKeysBodyProviderCredentialType0
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType1
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType2
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType3
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType4
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType5
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType6
+            | PostApiGatewayV1VirtualKeysBodyProviderCredentialType7
+            | Unset
+        ):
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_0 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType0.from_dict(data)
+
+                return provider_credential_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_1 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType1.from_dict(data)
+
+                return provider_credential_type_1
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_2 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType2.from_dict(data)
+
+                return provider_credential_type_2
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_3 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType3.from_dict(data)
+
+                return provider_credential_type_3
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_4 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType4.from_dict(data)
+
+                return provider_credential_type_4
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_5 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType5.from_dict(data)
+
+                return provider_credential_type_5
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                provider_credential_type_6 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType6.from_dict(data)
+
+                return provider_credential_type_6
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            if not isinstance(data, dict):
+                raise TypeError()
+            provider_credential_type_7 = PostApiGatewayV1VirtualKeysBodyProviderCredentialType7.from_dict(data)
+
+            return provider_credential_type_7
+
+        provider_credential = _parse_provider_credential(d.pop("provider_credential", UNSET))
+
         post_api_gateway_v1_virtual_keys_body = cls(
             name=name,
             description=description,
@@ -286,6 +475,7 @@ class PostApiGatewayV1VirtualKeysBody:
             external_id=external_id,
             metadata=metadata,
             purpose=purpose,
+            provider_credential=provider_credential,
         )
 
         post_api_gateway_v1_virtual_keys_body.additional_properties = d

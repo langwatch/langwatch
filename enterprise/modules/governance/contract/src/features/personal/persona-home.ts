@@ -26,6 +26,12 @@ const personaResolverInputSchemaDefinition = z
     isEnterprise: z.boolean(),
     hasGovernanceUi: z.boolean(),
     firstProjectSlug: z.string().nullable(),
+    /** The plan page for a Billing-only member (ADR-205); null for everyone else. */
+    planHome: z.enum(["/settings/subscription", "/settings/license"]).nullable(),
+    /** Holds the paid Developer seat (ADR-171): the one seat Coding agents is the home of. */
+    hasCodingAgentSeat: z.boolean(),
+    /** Where a member who reaches no team waits for one; null when the caller offers none. */
+    waitingRoom: z.string().nullable(),
   })
   .strict();
 export interface PersonaResolverInputSchema extends Named<
@@ -63,14 +69,35 @@ export class PersonaHomeResolverService {
   resolve(input: PersonaResolverInput): PersonaResolution {
     const persona = this.detectPersona(input);
 
-    if (input.organizationIntent) {
-      const projectHome = input.firstProjectSlug ? `/${input.firstProjectSlug}` : "/settings";
+    // A Billing-only member reaches nothing else (ADR-205): the plan page beats every other rule,
+    // and the browser's remembered product, which is why it answers as an override.
+    if (input.planHome) {
       return {
         persona,
-        destination:
-          input.organizationIntent === "AGENT_GOVERNANCE" && input.hasGovernanceUi
-            ? CODING_AGENTS_PATH
-            : projectHome,
+        destination: input.planHome,
+        isOverride: true,
+        governanceUiEnabled: input.hasGovernanceUi,
+        intentPinned: false,
+        firstProjectSlug: input.firstProjectSlug,
+      };
+    }
+
+    // A member who reaches no team has nothing to open: they wait for one, over intent and pin.
+    if (this.waitsForTeam(input)) {
+      return {
+        persona,
+        destination: input.waitingRoom,
+        isOverride: true,
+        governanceUiEnabled: input.hasGovernanceUi,
+        intentPinned: false,
+        firstProjectSlug: null,
+      };
+    }
+
+    if (input.organizationIntent) {
+      return {
+        persona,
+        destination: this.intentDestination(input),
         isOverride: false,
         governanceUiEnabled: input.hasGovernanceUi,
         intentPinned: true,
@@ -117,11 +144,14 @@ export class PersonaHomeResolverService {
         isEnterprise: input.isEnterprise ?? false,
         hasGovernanceUi: input.hasGovernanceUi ?? false,
         firstProjectSlug: input.firstProjectSlug,
+        planHome: input.planHome ?? null,
+        hasCodingAgentSeat: input.hasCodingAgentSeat ?? false,
+        waitingRoom: input.waitingRoom ?? null,
       });
     } catch {
       return {
         persona: "project_only",
-        destination: input.firstProjectSlug ? `/${input.firstProjectSlug}` : CODING_AGENTS_PATH,
+        destination: fallbackDestination(input),
         isOverride: false,
         governanceUiEnabled: input.hasGovernanceUi ?? false,
         intentPinned: false,
@@ -145,8 +175,35 @@ export class PersonaHomeResolverService {
     return "project_only";
   }
 
+  /** No plan page, no organization-wide reach, no Developer seat and no team's project. */
+  private waitsForTeam(
+    input: PersonaResolverInput,
+  ): input is PersonaResolverInput & { waitingRoom: string } {
+    return (
+      input.waitingRoom !== null &&
+      !input.hasOrganizationManagePermission &&
+      !input.hasCodingAgentSeat &&
+      input.firstProjectSlug === null
+    );
+  }
+
+  /** Coding agents is the home of the Developer seat only, and only where its pages exist. */
+  private landsOnCodingAgents(input: PersonaResolverInput): boolean {
+    return input.hasCodingAgentSeat && input.hasGovernanceUi;
+  }
+
+  private intentDestination(input: PersonaResolverInput): string {
+    if (this.landsOnCodingAgents(input)) return CODING_AGENTS_PATH;
+    const isGovernanceOrganization =
+      input.organizationIntent === "AGENT_GOVERNANCE" && input.hasGovernanceUi;
+    if (isGovernanceOrganization && input.hasOrganizationManagePermission) return "/governance";
+    return input.firstProjectSlug ? `/${input.firstProjectSlug}` : "/settings";
+  }
+
   private mapPersonaToDestination(persona: Persona, input: PersonaResolverInput): string {
-    const noProjectHome = input.hasGovernanceUi ? CODING_AGENTS_PATH : "/onboarding/welcome";
+    const noProjectHome = this.landsOnCodingAgents(input)
+      ? CODING_AGENTS_PATH
+      : "/onboarding/welcome";
     const projectHome = input.firstProjectSlug ? `/${input.firstProjectSlug}` : noProjectHome;
 
     if (!input.hasGovernanceUi) return projectHome;
@@ -155,9 +212,19 @@ export class PersonaHomeResolverService {
         return "/governance";
       case "personal_only":
       case "mixed":
-        return CODING_AGENTS_PATH;
+        return this.landsOnCodingAgents(input) ? CODING_AGENTS_PATH : projectHome;
       case "project_only":
         return projectHome;
     }
   }
+}
+
+/** Where a resolve that threw sends the person: their project, coding agents, or onboarding. */
+function fallbackDestination(input: {
+  firstProjectSlug: string | null;
+  hasCodingAgentSeat?: boolean;
+}): string {
+  if (input.firstProjectSlug) return `/${input.firstProjectSlug}`;
+  if (input.hasCodingAgentSeat) return CODING_AGENTS_PATH;
+  return "/onboarding/welcome";
 }

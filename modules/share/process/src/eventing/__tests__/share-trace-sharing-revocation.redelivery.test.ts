@@ -21,6 +21,7 @@ import {
   createShareTestAuthz,
   createShareTestDataRetention,
   createShareTestProjects,
+  createShareTestStoredObjects,
 } from "../../app/__tests__/share.fixture.ts";
 import { MemoryShareRepositories } from "../../repositories/memory/memory.share.repositories.ts";
 import { ShareService } from "../../services/share.service.ts";
@@ -87,6 +88,7 @@ async function revocationLane({ lane = LANE }: { lane?: string } = {}): Promise<
     permissions: createShareTestAuthz(),
     projects: createShareTestProjects(),
     cache: repositories.cache,
+    pictures: createShareTestStoredObjects(),
   });
   for (const [projectId, resourceId] of [
     ["project-1", "trace-1"],

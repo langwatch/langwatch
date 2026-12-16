@@ -1,19 +1,25 @@
-import type { AgentApi } from "@langwatch/agent-contract";
+import { type AgentApi, AgentNotFoundError } from "@langwatch/agent-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
+import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { PresenceApi } from "@langwatch/presence-contract";
 import type { ResourceOwnership } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
-import { scenarioCreateInputSchema, scenarioRestCreateSchema } from "@langwatch/scenario-contract";
+import {
+  ScenarioBatchStoppedError,
+  scenarioCreateInputSchema,
+  scenarioRestCreateSchema,
+} from "@langwatch/scenario-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   scenarioExecutorPeers,
@@ -22,6 +28,7 @@ import {
   scenarioTestConfig,
 } from "../../__tests__/support/scenario-app-setup.fixture.ts";
 import { MemoryScenarioChannels } from "../../channels/memory/memory.scenario.channels.ts";
+import { SimulationCommandDispatcherService } from "../../features/simulation/services/simulation-command-dispatcher.service.ts";
 import { MemoryScenarioRepositories } from "../../repositories/memory/memory.scenario.repositories.ts";
 import { ScenarioModule } from "../scenario.app.ts";
 
@@ -39,13 +46,22 @@ const CLOUD_FREE: Plan = {
   prices: { USD: 0, EUR: 0 },
   maxScenarios: 3,
   maxScenarioSets: 3,
+  maxScenarioRunsPerMonth: 100,
   maxEvaluators: 3,
 };
 
 const BY = { id: "user-1", label: "user" } as const;
 
 /** An organization on cloud Free whose two projects already hold 3 active scenarios. */
-async function organizationAtTheScenarioCap({ scenarios = 3 }: { scenarios?: number } = {}) {
+async function organizationAtTheScenarioCap({
+  scenarios = 3,
+  runCap = async () => {},
+  agents = createApiFixture<AgentApi>(),
+}: {
+  scenarios?: number;
+  runCap?: EntitlementApi["assertScenarioRunAllowed"];
+  agents?: AgentApi;
+} = {}) {
   const repositories = MemoryScenarioRepositories.create();
   for (let index = 0; index < scenarios; index++) {
     await repositories.scenarios.create({
@@ -63,14 +79,18 @@ async function organizationAtTheScenarioCap({ scenarios = 3 }: { scenarios?: num
     channels: MemoryScenarioChannels.create(),
     repositories,
     dependencies: {
-      agents: createApiFixture<AgentApi>(),
+      agents,
+      judges: createApiFixture<InstantEvalJudgeApi>(),
       evaluations: createApiFixture<EvaluationApi>(),
       users: createApiFixture<UserApi>(),
       projects: createApiFixture<ProjectApi>({
         getOrganizationId: async () => "organization-1",
         listIdsByOrganization: async () => ["project-1", "project-2"],
       }),
-      plans: createApiFixture<EntitlementApi>({ getActivePlan: async () => CLOUD_FREE }),
+      plans: createApiFixture<EntitlementApi>({
+        getActivePlan: async () => CLOUD_FREE,
+        assertScenarioRunAllowed: runCap,
+      }),
       modelProviders: createApiFixture<ModelProviderApi>(),
       presence: createApiFixture<PresenceApi>(),
       auditLog: createApiFixture<AuditLogApi>(),
@@ -304,6 +324,149 @@ describe("ScenarioModule on the cloud Free scenario cap", () => {
 
       expect(scenarioCreateInputSchema.validate(request)).toBe(false);
       expect(scenarioRestCreateSchema.validate(request)).toBe(false);
+    });
+  });
+});
+
+describe("ScenarioModule on the cloud Free scenario run cap", () => {
+  describe("given an organization past the month's run cap", () => {
+    /** @scenario Running a scenario from the app past the run cap opens the upgrade prompt */
+    it("refuses queueing a run with the upgrade shape", async () => {
+      const { app } = await organizationAtTheScenarioCap({
+        runCap: async () => {
+          throw new LimitExceededError("scenarioRuns", 100, 100);
+        },
+      });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-1",
+          batchRunId: "batch-1",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).rejects.toMatchObject({
+        code: "resource_limit_exceeded",
+        httpStatus: 403,
+        meta: { limitType: "scenarioRuns", current: 100, max: 100 },
+      });
+    });
+  });
+
+  describe("given a run whose connected target cannot be resolved", () => {
+    /** @scenario A run whose target cannot be resolved takes no run from the cap */
+    it("fails with the missing agent before asking the run cap", async () => {
+      const runCap = vi.fn<EntitlementApi["assertScenarioRunAllowed"]>(async () => {});
+      const agents = createApiFixture<AgentApi>({
+        getConnectedByNameAndEnvironment: async () => [],
+        getById: async ({ id, projectId }) => {
+          throw new AgentNotFoundError(id, projectId);
+        },
+      });
+      const { app } = await organizationAtTheScenarioCap({ runCap, agents });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-2",
+          batchRunId: "batch-1",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "connected", referenceId: "agent-missing" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).rejects.toMatchObject({ code: "agent_not_found" });
+      expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("ScenarioModule when a batch run is stopped", () => {
+  describe("given a run delivered after the stop, before any run fold shows it", () => {
+    /** @scenario "A run delivered just as its suite run is stopped is refused, not started" */
+    it("refuses to queue it, taking nothing from the run cap", async () => {
+      const runCap = vi.fn(async () => {});
+      const { app } = await organizationAtTheScenarioCap({ runCap });
+
+      await app.cancelBatchRun({
+        projectId: "project-1",
+        scenarioSetId: "set-1",
+        batchRunId: "batch-1",
+      });
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-3",
+          batchRunId: "batch-1",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).rejects.toBeInstanceOf(ScenarioBatchStoppedError);
+      expect(runCap).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given a stop that lands while the run is being queued", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** @scenario "A run queued just as its suite run is stopped is cancelled once it is queued" */
+    it("queues the run, then cancels it, without failing the queueing", async () => {
+      const { app } = await organizationAtTheScenarioCap();
+      // The simulation command port, faked: it records what reaches it, and Stop all lands while
+      // the run is in it, before any run fold shows the run to the stop's own sweep.
+      const sent: string[] = [];
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "queueRun").mockImplementation(
+        async (command) => {
+          await app.cancelBatchRun({
+            projectId: "project-1",
+            scenarioSetId: "set-1",
+            batchRunId: "batch-2",
+          });
+          sent.push(`queueRun:${command.scenarioRunId}`);
+        },
+      );
+      vi.spyOn(SimulationCommandDispatcherService.prototype, "cancelRun").mockImplementation(
+        async (command) => {
+          sent.push(`cancelRun:${command.scenarioRunId}`);
+        },
+      );
+
+      await expect(
+        app.queueSimulationRun({
+          projectId: "project-1",
+          scenarioId: "scenario-0",
+          scenarioRunId: "scenariorun-4",
+          batchRunId: "batch-2",
+          setId: "set-1",
+          name: "Scenario 0",
+          target: { type: "http", referenceId: "agent-1" },
+          parameters: {},
+          secretParameters: {},
+          note: undefined,
+          scenarioVersion: undefined,
+        }),
+      ).resolves.toBeUndefined();
+      expect(sent).toEqual(["queueRun:scenariorun-4", "cancelRun:scenariorun-4"]);
     });
   });
 });

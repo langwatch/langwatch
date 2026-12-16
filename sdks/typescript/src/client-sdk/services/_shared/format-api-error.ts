@@ -100,7 +100,8 @@ export function formatApiErrorMessage({
   error,
   options = {},
 }: FormatApiErrorMessageParams): string {
-  if (error == null) {
+  // A body-less response reaches here as "" from the HTTP client: nothing to quote, like null.
+  if (error == null || (typeof error === "string" && error.trim() === "")) {
     return options.status
       ? `Request failed with status ${options.status}`
       : "Unknown error occurred";

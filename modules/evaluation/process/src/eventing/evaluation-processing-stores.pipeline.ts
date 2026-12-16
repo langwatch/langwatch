@@ -9,6 +9,8 @@ import type {
 
 import type { EvaluationAnalyticsFoldCacheRepository } from "../repositories/evaluation-analytics-fold-cache.repository.ts";
 import type { EvaluationRunProjectionRepository } from "../repositories/evaluation-run-projection.repository.ts";
+import type { TraceRunsErasure } from "../repositories/evaluation.repository.ts";
+import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import type { EvaluationAnalyticsRollupRow } from "./evaluation-analytics-rollup.projection.ts";
 import type { EvaluationAnalyticsData } from "./evaluation-analytics-row.projection.ts";
 import {
@@ -45,6 +47,8 @@ export class EvaluationProcessingStoresAdapter {
       tenantRetention: RetentionPolicyResolver;
       /** Mints the own-only proof the run fold's read-back is fenced by. */
       authorizeFoldRead: FoldReadAuthorizer;
+      erasedTraces: EvaluationErasedTraceService;
+      eraseTraces: (input: TraceRunsErasure) => Promise<void>;
     },
   ) {}
 
@@ -55,6 +59,9 @@ export class EvaluationProcessingStoresAdapter {
     defaultRetentionDays: () => number;
     tenantRetention: RetentionPolicyResolver;
     authorizeFoldRead: FoldReadAuthorizer;
+    /** Keeps what is still queued of a trace deleted forever out of both folds (ADR-217 §9). */
+    erasedTraces: EvaluationErasedTraceService;
+    eraseTraces: (input: TraceRunsErasure) => Promise<void>;
   }): EvaluationProcessingStoresAdapter {
     return new EvaluationProcessingStoresAdapter(input);
   }
@@ -67,6 +74,8 @@ export class EvaluationProcessingStoresAdapter {
       defaultRetentionDays,
       tenantRetention,
       authorizeFoldRead,
+      erasedTraces,
+      eraseTraces,
     } = this.input;
 
     return {
@@ -74,9 +83,11 @@ export class EvaluationProcessingStoresAdapter {
         service: runs,
         defaultRetentionDays,
         authorize: authorizeFoldRead,
+        erasedTraces,
+        eraseTraces,
       }),
       evaluationAnalyticsStore: analyticsFoldCache.cached(
-        EvaluationAnalyticsStore.create({ analytics, defaultRetentionDays }),
+        EvaluationAnalyticsStore.create({ analytics, defaultRetentionDays, erasedTraces }),
       ),
       evaluationAnalyticsRollupAppendStore: EvaluationAnalyticsRollupStore.create({
         analytics,

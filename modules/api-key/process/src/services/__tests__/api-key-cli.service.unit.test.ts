@@ -72,7 +72,14 @@ function serviceWith(options: {
     },
   );
 
-  const lifecycle = createApiFixture<ApiKeyLifecycleService>({ create, revoke });
+  const createFollowingOwner = vi
+    .fn()
+    .mockResolvedValue({ token: "sk-lw-minted", apiKey: created });
+  const lifecycle = createApiFixture<ApiKeyLifecycleService>({
+    create,
+    createFollowingOwner,
+    revoke,
+  });
 
   const policy = createApiFixture<ApiKeyGrantPolicyService>(options.policy);
 
@@ -86,7 +93,7 @@ function serviceWith(options: {
     lifecycle,
   );
 
-  return { service, revoke, create, created, extendLoginKeyExpiry };
+  return { service, revoke, create, createFollowingOwner, created, extendLoginKeyExpiry };
 }
 
 describe("given an approval that asks for organization:delete", () => {
@@ -170,6 +177,29 @@ describe("given a CLI login key mint", () => {
         projectIds: [],
         permissions: ["project:manage", "traces:view"],
       });
+    });
+  });
+
+  describe("when the login follows its owner (ADR-212)", () => {
+    it("asks for a key that follows its owner and retires the device's previous key", async () => {
+      const { service, create, createFollowingOwner, revoke } = serviceWith({
+        findForUser: () => Promise.resolve([OLD_KEY]),
+      });
+
+      await service.mintCliLoginKey({
+        userId: "user-1",
+        organizationId: "org-1",
+        deviceLabel: "laptop",
+        selection: {
+          bindings: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+          permissions: ["traces:view"],
+        },
+        followsOwner: true,
+      });
+
+      expect(createFollowingOwner).toHaveBeenCalledTimes(1);
+      expect(create).not.toHaveBeenCalled();
+      expect(revoke.mock.calls.map(([input]) => input.id)).toEqual([OLD_KEY.id]);
     });
   });
 

@@ -23,6 +23,7 @@ import {
   startLangWatchQLPostgres,
   TENANT_A,
 } from "./lwql-clickhouse-harness.ts";
+import { mapConcurrently, startSideBySide } from "./lwql-concurrent-reads.ts";
 import { provisionFinalTwins, readingFinalTwins } from "./lwql-final-twins.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
@@ -60,6 +61,7 @@ const PARAMETERS = {
   dashboard_context_period_start: at(PERIOD_START),
   dashboard_context_period_end: at(PERIOD_END),
   dashboard_context_granularity_seconds: 86_400,
+  dashboard_context_timezone: "UTC",
 };
 
 type TraceSeed = {
@@ -180,7 +182,7 @@ function attributesOf(seed: TraceSeed): Record<string, string> {
 
 /**
  * A `trace_analytics` row. The goose 00126 columns are MATERIALIZED from `Attributes`; the
- * goose 00128 ones are the fold's to write, so the row carries them as the fold does.
+ * goose 00128 and 00133 ones are the fold's to write, so the row carries them as the fold does.
  */
 function analyticsRow(seed: TraceSeed): Record<string, unknown> {
   const version = seed.version ?? 1;
@@ -188,6 +190,7 @@ function analyticsRow(seed: TraceSeed): Record<string, unknown> {
     MetadataOutcomeReason: seed.metadata.outcome_reason ?? "",
     MetadataPromptVersion: seed.metadata.prompt_version ?? "",
     MetadataEnvironment: "",
+    LastUsedPromptVersionId: seed.promptVersion ?? "",
     TenantId: TENANT,
     TraceId: seed.trace,
     Version: String(version),
@@ -592,6 +595,148 @@ function annotationInserts(): string {
   );
 }
 
+// These write traces the earlier tests do not expect, so they run last.
+/** One judged trace's writes as the folds make them, each anchored and written on its day. */
+async function writeJudgedTrace({
+  harness,
+  trace,
+  writes,
+  evaluatedOn,
+}: {
+  harness: LangWatchQLClickHouseHarness;
+  trace: string;
+  writes: readonly { day: number; promptVersion: string; updated: number }[];
+  evaluatedOn: number;
+}): Promise<void> {
+  const facts = harness.factDatabase;
+  const id = `managed-${trace}`;
+  const seedOf = ({ day, promptVersion }: { day: number; promptVersion: string }): TraceSeed => ({
+    trace,
+    day,
+    origin: "application",
+    customer: "acme",
+    promptVersion,
+    metadata: {},
+  });
+  // The evaluation as the trace fold keeps it: each anchor move retracts the live revision.
+  const judged = (seed: TraceSeed, sign: 1 | -1, revision: number) => ({
+    TenantId: TENANT,
+    TraceId: trace,
+    EvaluationId: id,
+    OccurredAt: onDay(evaluatedOn),
+    UpdatedAt: onDay(evaluatedOn + revision * 0.01),
+    TraceOccurredAt: onDay(seed.day),
+    EvaluatorName: "Quality",
+    Status: "processed",
+    IsGuardrail: false,
+    Passed: true,
+    Label: null,
+    Origin: "application",
+    TraceOrigin: "application",
+    CustomerId: "acme",
+    TopicId: null,
+    Labels: [],
+    MetadataTopic: "",
+    MetadataDocumentType: "",
+    MetadataLanguage: "",
+    MetadataTeam: "",
+    MetadataFlow: "",
+    MetadataSegment: "",
+    MetadataPromptVersion: "",
+    Sign: sign,
+    Revision: revision,
+  });
+  const inserts: [string, Record<string, unknown>[]][] = [];
+  writes.forEach((write, index) => {
+    const seed = seedOf(write);
+    inserts.push(
+      ["trace_summaries", [{ ...summaryRow(seed), UpdatedAt: onDay(write.updated) }]],
+      ["trace_analytics", [{ ...analyticsRow(seed), UpdatedAt: onDay(write.updated) }]],
+    );
+    const previous = writes[index - 1];
+    if (previous)
+      inserts.push(["trace_evaluation_analytics", [judged(seedOf(previous), -1, index)]]);
+    inserts.push(["trace_evaluation_analytics", [judged(seed, 1, index + 1)]]);
+  });
+  inserts.push([
+    "evaluation_analytics",
+    [
+      {
+        TenantId: TENANT,
+        EvaluationId: id,
+        Version: "1",
+        OccurredAt: onDay(evaluatedOn),
+        CreatedAt: onDay(evaluatedOn),
+        UpdatedAt: onDay(evaluatedOn),
+        EvaluatorType: "llm",
+        EvaluatorName: "Quality",
+        Status: "processed",
+        IsGuardrail: false,
+        Passed: true,
+        Label: null,
+        TraceId: trace,
+        Origin: "application",
+      },
+    ],
+  ]);
+  for (const [table, values] of inserts) {
+    await harness.admin.insert({ table: `${facts}.${table}`, format: "JSONEachRow", values });
+  }
+}
+
+const MANAGED_FIXTURE_VERSIONS = ["pv-a", "pv-b", "pv-old", "pv-new"];
+
+/** att-change/units' rows for the fixtures' versions, sent floored and in main's form. */
+async function managedUnitRows({
+  client,
+  finalTwins,
+  sent,
+  list,
+}: {
+  client: ClickHouseClient;
+  finalTwins: string;
+  sent: (label: string) => string;
+  list: readonly string[];
+}): Promise<{ now: string[]; main: string[] }> {
+  const label = "att-change/units";
+  const rowsOf = async (sql: string) => {
+    const result = await client.query({
+      query: sql,
+      query_params: { ...PARAMETERS, dashboard_context_sources: list },
+      format: "JSONEachRow",
+    });
+    const rows = await result.json<Record<string, unknown>>();
+    return rows
+      .filter((row) => MANAGED_FIXTURE_VERSIONS.includes(String(row.version)))
+      .map((row) => JSON.stringify(row))
+      .toSorted();
+  };
+  return {
+    now: await rowsOf(sent(label)),
+    main: await rowsOf(readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins })),
+  };
+}
+
+/** Main keeps the trace's older row under [application] only; under other lists it has none. */
+function expectMainTraceRows({
+  main,
+  list,
+}: {
+  main: readonly string[];
+  list: readonly string[];
+}): void {
+  const keepsOld = list.includes("application");
+  expect(
+    main.some((row) => row.includes("pv-old")),
+    `under ${list.join(", ")}`,
+  ).toBe(keepsOld);
+  // The newest version is only dropped where main drops the trace (not under [application]).
+  expect(
+    main.filter((row) => row.includes("pv-new") && !keepsOld),
+    `under ${list.join(", ")}`,
+  ).toEqual([]);
+}
+
 describe("given trace evaluations with unmerged retraction pairs beside main's facts", () => {
   let harness: LangWatchQLClickHouseHarness;
   let postgres: LangWatchQLPostgresHarness;
@@ -645,15 +790,20 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   /** Every moved query reads the moved trace as its pre-move form reads it once, at its latest. */
   async function expectMovedQueriesMatchBaseline(): Promise<void> {
     const onePerTrace = (sql: string) => readingOneRowPerTrace({ sql, database: oneRowPerTrace });
+    const compared = await mapConcurrently({
+      items: LISTS.flatMap(({ list }) => BEFORE.map(({ label, sql }) => ({ label, sql, list }))),
+      run: async ({ label, sql: before, list }) => ({
+        label,
+        list,
+        now: await run({ sql: onePerTrace(sent(label)), list }),
+        moved: await run({ sql: onePerTrace(before), list }),
+      }),
+    });
     const differing: string[] = [];
-    for (const { list } of LISTS) {
-      for (const { label, sql: before } of BEFORE) {
-        const now = await run({ sql: onePerTrace(sent(label)), list });
-        const moved = await run({ sql: onePerTrace(before), list });
-        expect(now.error, `${label} now under ${list.join(", ")}`).toBeUndefined();
-        expect(moved.error, `${label} before the move under ${list.join(", ")}`).toBeUndefined();
-        if (now.rows !== moved.rows) differing.push(`${label} under ${list.join(", ")}`);
-      }
+    for (const { label, list, now, moved } of compared) {
+      expect(now.error, `${label} now under ${list.join(", ")}`).toBeUndefined();
+      expect(moved.error, `${label} before the move under ${list.join(", ")}`).toBeUndefined();
+      if (now.rows !== moved.rows) differing.push(`${label} under ${list.join(", ")}`);
     }
     expect(differing).toEqual([]);
   }
@@ -670,13 +820,21 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   }
 
   beforeAll(async () => {
-    postgres = await startLangWatchQLPostgres();
+    await startSideBySide({
+      postgres: startLangWatchQLPostgres(),
+      clickhouse: startLangWatchQLClickHouse({
+        suite: "trace-evaluations-rows",
+        facts: "migrated",
+      }),
+      keepPostgres: (started) => {
+        postgres = started;
+      },
+      keepClickHouse: (started) => {
+        harness = started;
+      },
+    });
     const annotated = await postgres.asAdmin(annotationInserts());
     if (annotated.exitCode !== 0) throw new Error(`annotations not seeded: ${annotated.stderr}`);
-    harness = await startLangWatchQLClickHouse({
-      suite: "trace-evaluations-rows",
-      facts: "migrated",
-    });
     const { names, factDatabase: facts } = harness;
     await mapPostgresIntoClickHouse({ harness, postgres });
     await harness.applyAsAdmin(
@@ -730,30 +888,34 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
   });
 
   const EACH_MOVED_QUERY = LISTS.flatMap(({ list }) => MOVED.map((label) => ({ label, list })));
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.each(EACH_MOVED_QUERY)(
-    "returns main's rows and the pre-move rows for $label under $list",
-    async ({ label, list }) => {
-      const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
-      const now = await run({ sql: sent(label), list });
-      const main = await run({
-        sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
-        list,
-      });
-      const moved = await run({ sql: before, list });
-      expect(now.error, "now").toBeUndefined();
-      expect(main.error, "main").toBeUndefined();
-      expect(moved.error, "before the move").toBeUndefined();
-      expect(now.rows, "against main").toBe(main.rows);
-      expect(now.rows, "against the pre-move form").toBe(moved.rows);
-    },
-  );
+  // These only read the seeded data, so they run side by side; the tests that move traces are
+  // sequential and run after this block.
+  describe.concurrent("when each moved query is read before any trace moves", () => {
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)(
+      "returns main's rows and the pre-move rows for $label under $list",
+      async ({ label, list }) => {
+        const before = BEFORE.find((query) => query.label === label)?.sql ?? "";
+        const now = await run({ sql: sent(label), list });
+        const main = await run({
+          sql: readingFinalTwins({ sql: MAIN.get(label) ?? "", database: finalTwins }),
+          list,
+        });
+        const moved = await run({ sql: before, list });
+        expect(now.error, "now").toBeUndefined();
+        expect(main.error, "main").toBeUndefined();
+        expect(moved.error, "before the move").toBeUndefined();
+        expect(now.rows, "against main").toBe(main.rows);
+        expect(now.rows, "against the pre-move form").toBe(moved.rows);
+      },
+    );
 
-  /** @scenario "Each moved stock query returns the rows main's form returned" */
-  it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
-    const { count, error } = await run({ sql: sent(label), list });
-    expect(error).toBeUndefined();
-    expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
+    /** @scenario "Each moved stock query returns the rows main's form returned" */
+    it.each(EACH_MOVED_QUERY)("seeds rows for $label under $list", async ({ label, list }) => {
+      const { count, error } = await run({ sql: sent(label), list });
+      expect(error).toBeUndefined();
+      expect(count, `${label} under ${list.join(", ")}`).toBeGreaterThan(0);
+    });
   });
 
   /** @scenario "An unmerged retraction pair counts the evaluation once, at its latest outcome" */
@@ -819,15 +981,20 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
     await expectTwoAnalyticsRows("mv1");
     const floored = MOVED.filter((label) => sent(label).includes("trace_metrics__floor("));
     expect(floored.length, "queries reading trace_metrics' twin").toBeGreaterThan(0);
+    const compared = await mapConcurrently({
+      items: LISTS.flatMap(({ list }) => floored.map((label) => ({ label, list }))),
+      run: async ({ label, list }) => ({
+        label,
+        list,
+        now: await run({ sql: sent(label), list }),
+        written: await run({ sql: STOCK.get(label) ?? "", list }),
+      }),
+    });
     const differing: string[] = [];
-    for (const { list } of LISTS) {
-      for (const label of floored) {
-        const now = await run({ sql: sent(label), list });
-        const written = await run({ sql: STOCK.get(label) ?? "", list });
-        expect(now.error, `${label} as sent under ${list.join(", ")}`).toBeUndefined();
-        expect(written.error, `${label} as written under ${list.join(", ")}`).toBeUndefined();
-        if (now.rows !== written.rows) differing.push(`${label} under ${list.join(", ")}`);
-      }
+    for (const { label, list, now, written } of compared) {
+      expect(now.error, `${label} as sent under ${list.join(", ")}`).toBeUndefined();
+      expect(written.error, `${label} as written under ${list.join(", ")}`).toBeUndefined();
+      if (now.rows !== written.rows) differing.push(`${label} under ${list.join(", ")}`);
     }
     expect(differing).toEqual([]);
   });
@@ -873,5 +1040,55 @@ describe("given trace evaluations with unmerged retraction pairs beside main's f
       closed_prev: outcomes.closed_prev - 1,
       resolved_prev: outcomes.resolved_prev,
     });
+  });
+
+  /** @scenario "A trace whose newest trace_metrics row changed its version reads the newest version" */
+  it("reads att-change/units' managed version from the trace's newest row, as main does", async () => {
+    await writeJudgedTrace({
+      harness,
+      trace: "u",
+      writes: [
+        { day: 3, promptVersion: "pv-a", updated: 3 },
+        { day: 5, promptVersion: "pv-b", updated: 5.5 },
+      ],
+      evaluatedOn: 5.6,
+    });
+
+    const application = await managedUnitRows({ client, finalTwins, sent, list: ["application"] });
+    expect(application.now).toEqual(application.main);
+    const rows = application.now.map((row) => JSON.parse(row) as Record<string, unknown>);
+    expect(rows).toEqual([expect.objectContaining({ unit: "acme", version: "pv-b" })]);
+    expect(Number(rows[0]?.judged)).toBe(1);
+    expect(String(rows[0]?.first_seen).startsWith(onDay(5))).toBe(true);
+    const langy = await managedUnitRows({ client, finalTwins, sent, list: ["langy"] });
+    expect(langy.now).toEqual(langy.main);
+  });
+
+  /**
+   * The trace's newest revision anchors it at day -10, before the window. trace_evaluation_metrics
+   * keeps the evaluation at that newest revision (analytics ADR-007), so the judged half drops the
+   * trace. Main still counts pv-old: traces' FINAL copy keeps the older in-window row in another
+   * weekly partition, and FINAL never merges across partitions. This move does not copy that row.
+   * @scenario "A judged trace whose newest row anchored before the window drops out of att-change/units, unlike main"
+   */
+  it("drops from att-change/units a judged trace whose newest row fell before the window, a deliberate split from main", async () => {
+    await writeJudgedTrace({
+      harness,
+      trace: "t",
+      writes: [
+        { day: 6.5, promptVersion: "pv-old", updated: 6.5 },
+        { day: -10, promptVersion: "pv-new", updated: 6.6 },
+      ],
+      evaluatedOn: 6.7,
+    });
+
+    for (const { list } of LISTS) {
+      const { now, main } = await managedUnitRows({ client, finalTwins, sent, list });
+      const isTraceRow = (row: string) => row.includes("pv-old") || row.includes("pv-new");
+      expect(now.filter(isTraceRow), `under ${list.join(", ")}`).toEqual([]);
+      // Trace "t" is application-only: main keeps pv-old under [application] but
+      // drops it under [langy].
+      expectMainTraceRows({ main, list });
+    }
   });
 });

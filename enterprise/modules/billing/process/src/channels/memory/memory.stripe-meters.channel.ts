@@ -5,6 +5,7 @@ import Stripe from "stripe";
 import {
   type StripeMeter,
   type StripeMeterEvent,
+  type StripeMeterEventOutcome,
   type StripeMeterEventSummary,
   type StripeMeterPage,
   StripeMetersChannel,
@@ -22,7 +23,7 @@ type HeldSummary = Readonly<{
 
 /**
  * Stripe's meters where no provider is composed: keeps every event recorded and
- * refuses a repeated identifier with `resource_already_exists`, as Stripe does;
+ * answers a repeated identifier as already recorded, keeping the first, as Stripe does;
  * answers seeded meters a page at a time and seeded summaries by window.
  */
 export class MemoryStripeMetersChannel extends StripeMetersChannel {
@@ -54,16 +55,13 @@ export class MemoryStripeMetersChannel extends StripeMetersChannel {
     this.refusals.set(operation, error);
   }
 
-  async createMeterEvent(event: StripeMeterEvent): Promise<void> {
+  async createMeterEvent(event: StripeMeterEvent): Promise<StripeMeterEventOutcome> {
     this.throwIfRefused("createMeterEvent");
     if (this.events.some((held) => held.identifier === event.identifier)) {
-      throw new Stripe.errors.StripeInvalidRequestError({
-        type: "invalid_request_error",
-        code: "resource_already_exists",
-        message: `An event already exists with identifier ${event.identifier}.`,
-      });
+      return "already_recorded";
     }
     this.events.push(event);
+    return "recorded";
   }
 
   async listEventSummaries({

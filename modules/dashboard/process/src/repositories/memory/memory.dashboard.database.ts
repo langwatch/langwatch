@@ -1,4 +1,8 @@
-import type { GraphLayout, SavedWorkbenchChartDefinition } from "@langwatch/dashboard-contract";
+import type {
+  DashboardSidebarPlacement,
+  GraphLayout,
+  SavedWorkbenchChartDefinition,
+} from "@langwatch/dashboard-contract";
 import { Temporal, toDate } from "@langwatch/time";
 
 import type { BoardRecord } from "../board.repository.ts";
@@ -31,9 +35,9 @@ export type StoredFavourite = {
 };
 
 /**
- * The dashboard module's five tables in memory, shared by its memory repositories so one's
- * write is the other's read, as in Postgres: Dashboard, CustomGraph, DashboardFavourite,
- * DashboardsV2 and DashboardWidget.
+ * The dashboard module's tables in memory, shared by its memory repositories so one's write is
+ * the other's read, as in Postgres: Dashboard, CustomGraph, DashboardFavourite, DashboardsV2,
+ * DashboardWidget, DashboardSidebarOrder and DashboardSidebarPlacement.
  */
 export class MemoryDashboardDatabase {
   dashboards: DashboardRecord[] = [];
@@ -41,6 +45,13 @@ export class MemoryDashboardDatabase {
   favourites: StoredFavourite[] = [];
   boards: BoardRecord[] = [];
   widgets: DashboardWidgetRow[] = [];
+  /** DashboardSidebarOrder, keyed by organization, member and product. */
+  sidebarOrders = new Map<string, readonly string[]>();
+  /** DashboardSidebarPlacement, keyed by organization, member, sidebar and board; oldest first. */
+  sidebarPlacements = new Map<
+    string,
+    Readonly<{ sidebarColumn: string; dashboardId: string; placement: DashboardSidebarPlacement }>
+  >();
   #clock = 0;
   #favouriteId = 0;
 

@@ -5,13 +5,16 @@
  */
 
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import chalk from "chalk";
 import type { Ora } from "ora";
 
 import { normalizeEndpoint } from "../../../internal/endpoint";
+import { askDefaultProjectAfterLogin, reachSummary } from "../defaultProject";
 import { rememberProjectName } from "../identityNotice";
+import { listProjectsWithKey, refreshProjectIndex } from "../loginTarget";
 import { writeSecretFile } from "../secret-file";
 import { createSpinner } from "../spinner";
 import {
@@ -43,6 +46,7 @@ import {
 } from "./device-flow";
 import { printIngestionKeyNotice } from "./ingestion-key-notice";
 import { expiryPhrase, formatLoginCeremony, type LoginCeremonyBudgetLine } from "./login-ceremony";
+import { isMultiOrganizationLogin, storeExchangeLogin } from "./login-organizations";
 import {
   clearPendingLogin,
   type PendingLoginRequest,
@@ -210,6 +214,7 @@ async function completeDeviceSession({
   spinner.succeed(`Logged in as ${result.user.email}`);
   persistDeviceSession(cfg, result);
   saveConfig(cfg);
+  if (isMultiOrganizationLogin(cfg)) await settleDefaultProject({ cfg, isQuiet });
 
   const bootstrap = await fetchBootstrapSafely(cfg);
 
@@ -269,6 +274,30 @@ async function completeDeviceSession({
   console.log(chalk.gray(`  Dashboard: ${cfg.control_plane_url}`));
 
   return cfg;
+}
+
+/**
+ * Says what the new login reaches and, in a terminal, asks once for a default project when it
+ * reaches more than one. Best-effort: a failed listing never fails the login.
+ */
+async function settleDefaultProject({
+  cfg,
+  isQuiet,
+}: {
+  cfg: GovernanceConfig;
+  isQuiet: boolean;
+}): Promise<void> {
+  try {
+    await refreshProjectIndex({ cfg, listProjects: listProjectsWithKey(cfg.control_plane_url) });
+    console.log(`  ${reachSummary(cfg)}`);
+    await askDefaultProjectAfterLogin({
+      cfg,
+      isInteractive: !isQuiet && process.stdin.isTTY === true && process.stdout.isTTY === true,
+    });
+    saveConfig(cfg);
+  } catch {
+    void 0;
+  }
 }
 
 /**
@@ -413,7 +442,11 @@ async function waitOnDeviceCode({
     resumed ??
     (await startDeviceCode(
       { baseUrl },
-      { credentialType: request.kind, management: request.management },
+      {
+        credentialType: request.kind,
+        management: request.management,
+        multiOrganization: request.kind === "device_session",
+      },
     ));
   if (!resumed) savePendingLogin({ request, deviceCode: dc });
   const verifyURL =
@@ -510,6 +543,7 @@ export function replacedSessionNotice({
 }
 
 function persistDeviceSession(cfg: GovernanceConfig, result: ExchangeDeviceSessionResult): void {
+  const previousUserId = cfg.user?.id;
   const replaced = replacedSessionNotice({ previous: cfg, next: result });
   if (replaced) {
     console.log();
@@ -573,6 +607,16 @@ function persistDeviceSession(cfg: GovernanceConfig, result: ExchangeDeviceSessi
   }
   if (result.endpoint) {
     cfg.control_plane_url = normalizeEndpoint(result.endpoint);
+  }
+  storeExchangeLogin({ cfg, login: result.login, previousUserId, device: deviceName() });
+}
+
+/** This machine's name, as the approval page showed it; empty on a locked-down sandbox. */
+function deviceName(): string | undefined {
+  try {
+    return os.hostname() || undefined;
+  } catch {
+    return undefined;
   }
 }
 

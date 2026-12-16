@@ -31,12 +31,12 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
       "The whole thread as one markdown transcript that reads like the chat view: the system prompt once, then each turn's user message and reply, with one line naming the tools the turn used. For questions about what was said; `llm_readable_thread` holds what the agent did.",
     parameters: [LWQL_THREAD_KEY_PARAMETER],
     keyKind: "thread",
+    reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       lwqlThreadExample({
-        database,
         call: "conversation(ConversationId)",
         alias: "transcript",
       }),
@@ -62,12 +62,12 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
       },
     ],
     keyKind: "thread",
+    reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       lwqlThreadExample({
-        database,
         call: `conversation_bounded(ConversationId, ${LWQL_DEFAULT_BUDGET_TOKENS}, '')`,
         alias: "transcript",
       }),
@@ -86,12 +86,12 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
       },
     ],
     keyKind: "thread",
+    reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       lwqlThreadExample({
-        database,
         call: `llm_readable_thread(ConversationId, ${LWQL_DEFAULT_BUDGET_TOKENS})`,
         alias: "text",
       }),
@@ -102,14 +102,30 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
       "The thread's trace ids, oldest first. Carries no captured content, so it needs no content permission.",
     parameters: [LWQL_THREAD_KEY_PARAMETER],
     keyKind: "thread",
+    reads: "thread-trace-ids",
     returns: "Array(String)",
     encoding: "text",
     gates: [],
-    example: (database) =>
+    example: () =>
       lwqlThreadExample({
-        database,
         call: "thread_traces(ConversationId)",
         alias: "trace_ids",
+      }),
+  },
+  {
+    name: "first_user_message",
+    description:
+      "The message that opened the thread: the earliest user text of its oldest trace that has one, falling back to that trace's LLM call input like `conversation` does. Null when no trace holds a user message.",
+    parameters: [LWQL_THREAD_KEY_PARAMETER],
+    keyKind: "thread",
+    reads: "thread-traces",
+    returns: "Nullable(String)",
+    encoding: "text",
+    gates: ["input"],
+    example: () =>
+      lwqlThreadExample({
+        call: "first_user_message(ConversationId)",
+        alias: "question",
       }),
   },
   {
@@ -129,9 +145,8 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     returns: "Nullable(String)",
     encoding: "text",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       lwqlTraceExample({
-        database,
         call: `llm_readable_trace(TraceId, ${LWQL_DEFAULT_BUDGET_TOKENS})`,
         alias: "text",
       }),
@@ -145,8 +160,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     returns: "Nullable(String)",
     encoding: "json",
     gates: ["input", "output"],
-    example: (database) =>
-      lwqlTraceExample({ database, call: "llm_messages(TraceId)", alias: "messages" }),
+    example: () => lwqlTraceExample({ call: "llm_messages(TraceId)", alias: "messages" }),
   },
   {
     name: "llm_input_messages",
@@ -157,9 +171,8 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     returns: "Nullable(String)",
     encoding: "json",
     gates: ["input"],
-    example: (database) =>
+    example: () =>
       lwqlTraceExample({
-        database,
         call: "llm_input_messages(TraceId)",
         alias: "messages",
       }),
@@ -173,9 +186,8 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     returns: "Nullable(String)",
     encoding: "json",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       lwqlTraceExample({
-        database,
         call: "llm_output_messages(TraceId)",
         alias: "messages",
       }),
@@ -190,19 +202,62 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
         name: "span_id",
         role: "key",
         type: "string",
-        description: "The span id, as `analytics.spans.SpanId` reports it.",
+        description: "The span id, as `spans.SpanId` reports it.",
       },
     ],
     keyKind: "span",
     returns: "Nullable(String)",
     encoding: "json",
     gates: ["input", "output"],
-    example: (database) =>
+    example: () =>
       `SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\n` +
-      `FROM ${database}.spans\n` +
+      `FROM spans\n` +
       `WHERE StartTime >= subtractDays(now(), 1)\n` +
       `ORDER BY StartTime DESC\n` +
       `LIMIT 20`,
+  },
+  {
+    name: "span_output",
+    description:
+      "The output of the trace's span with this exact name, read at a JSON path: `'$'` is the whole output, `'$.status'` or `'$.items[0].sku'` one field of it. When several spans share the name, the one that started last. Text comes back as it is, any other value as JSON text; a trace with no such span is an unresolved key.",
+    parameters: [
+      LWQL_TRACE_KEY_PARAMETER,
+      {
+        name: "span_name",
+        role: "option",
+        type: "string",
+        minLength: 1,
+        description: "The span's name, as `spans.SpanName` reports it.",
+      },
+      {
+        name: "json_path",
+        role: "option",
+        type: "string",
+        format: "json-path",
+        description:
+          "Where in the output to read: `$`, then `.name`, `['name']` and `[index]` steps, at most 256 characters.",
+      },
+    ],
+    keyKind: "trace",
+    returns: "Nullable(String)",
+    encoding: "text",
+    gates: ["output"],
+    example: () =>
+      lwqlTraceExample({
+        call: "span_output(TraceId, 'get_order', '$.status')",
+        alias: "order_status",
+      }),
+  },
+  {
+    name: "max_tool_repeats",
+    description:
+      "How many times the trace called one tool with the same input, for its most repeated call: tool spans grouped by name and input, inputs compared as JSON with sorted keys. 0 when the trace called no tool.",
+    parameters: [LWQL_TRACE_KEY_PARAMETER],
+    keyKind: "trace",
+    returns: "Nullable(UInt32)",
+    encoding: "text",
+    gates: ["input"],
+    example: () => lwqlTraceExample({ call: "max_tool_repeats(TraceId)", alias: "repeats" }),
   },
   {
     name: "trace_json",
@@ -213,8 +268,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     returns: "Nullable(String)",
     encoding: "json",
     gates: ["input", "output"],
-    example: (database) =>
-      lwqlTraceExample({ database, call: "trace_json(TraceId)", alias: "trace" }),
+    example: () => lwqlTraceExample({ call: "trace_json(TraceId)", alias: "trace" }),
   },
 ];
 
@@ -265,6 +319,11 @@ export function lwqlAppFunctionKeyParameters(
   definition: LangWatchQLAppFunctionDefinition,
 ): readonly LangWatchQLAppFunctionParameter[] {
   return definition.parameters.filter((parameter) => parameter.role === "key");
+}
+
+/** Whether the function's value is a number, which an eval function cannot judge. */
+export function isNumberValuedAppFunction(definition: LangWatchQLAppFunctionDefinition): boolean {
+  return /^(?:Nullable\()?(?:U?Int\d+|Float\d+)\)?$/.test(definition.returns);
 }
 
 /** How many distinct keys of this function's kind one execution may hydrate. */

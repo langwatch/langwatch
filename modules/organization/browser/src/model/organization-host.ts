@@ -41,6 +41,8 @@ export type OrganizationTeamReading = {
   id: string;
   name: string;
   slug: string;
+  /** A member's personal workspace; an administrator's graph holds everybody's. */
+  isPersonal?: boolean;
   projects: OrganizationProjectReading[];
 };
 
@@ -122,12 +124,18 @@ export abstract class OrganizationHostApi {
 
   abstract isPlanLoading(): boolean;
 
+  /** Whether the reader holds a Lite Member seat (role `EXTERNAL`) in this organization. */
+  abstract isLiteMember(): boolean;
+
   /**
    * Whether this deployment can send email. Without it, the members page
    * offers a copyable link rather than pretending a message went out.
    * Fail-safe is FALSE: a false positive costs a click, a false negative loses the invitation.
    */
   abstract hasEmailProvider(): boolean;
+
+  /** Auth's Turnstile site key where invitations ask a human check (ADR-211); else null. */
+  abstract turnstileSiteKey(): string | null;
 
   /** Whether a feature flag is on. Fail-closed while it is still arriving. */
   abstract isFeatureEnabled(flag: ReleaseFlagToken): boolean;
@@ -180,6 +188,11 @@ const OrganizationHostContext = createContext<OrganizationHostApi | undefined>(v
 
 /** Publishes the host to the screen and everything it renders. */
 export const OrganizationHostProvider = OrganizationHostContext.Provider;
+
+/** Whether an organization host is mounted above: a lent piece drawn outside it mounts its own. */
+export function useHasOrganizationHost(): boolean {
+  return useContext(OrganizationHostContext) !== void 0;
+}
 
 /**
  * The host this screen is mounted in. Missing means the screen was rendered

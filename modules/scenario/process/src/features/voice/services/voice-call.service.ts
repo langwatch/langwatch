@@ -5,6 +5,7 @@ import { HandledError } from "@langwatch/handled-error";
 import {
   type BrowserTranscriptTurn,
   type CallRecord,
+  type RunReporter,
   type VoiceSessionFinishResult,
   type VoiceSessionMintResult,
   type VoiceSessionTokenPayload,
@@ -54,6 +55,8 @@ export type VoiceCallFinishInput = {
   /** Set for a "Call it myself" run: the scenario the call is scored under
    *  (AC23). Absent for a drawer call, which is not written as a run (#8020). */
   scenarioId?: string;
+  /** The member who made the call; absent, grading reads the run as the public. */
+  reporter?: RunReporter;
 };
 
 export type VoiceCallPlaybackInput = {
@@ -122,7 +125,12 @@ export interface VoiceSessionInfrastructure {
     record: CallRecord;
     scenario: { scenarioId: string; scenarioSetId: string };
     turnTraceIds: readonly string[];
+    /** Who made the call: grading reads the run's traces as they see them. */
+    reporter?: RunReporter;
   }): Promise<void>;
+  /** Asks the Free run cap before a fresh "Call it myself" run is written, and counts it.
+   *  Throws `LimitExceededError` (`scenarioRuns`) past the cap. */
+  assertRunAllowed(input: { projectId: string; scenarioRunId: string }): Promise<void>;
   /** The set a scenario's runs are listed under, so a "Call it myself" run
    *  lands beside its simulated runs. Throws `scenario_not_found` when the
    *  scenario is gone. Absent when the deployment never runs scenario calls. */
@@ -403,6 +411,8 @@ async function finishVoiceSession(
   if (existing && WRITTEN_STATUSES.has(existing.status)) {
     return terminalRunResult({ scenarioRunId, token, existing });
   }
+  // A re-drive finishes a run already counted; only a fresh run asks the cap.
+  if (!existing) await ports.assertRunAllowed({ projectId: input.projectId, scenarioRunId });
 
   // A re-drive reuses the scenario the half-written run already landed under,
   // rather than re-resolving it: a scenario archived between the two attempts
@@ -436,6 +446,7 @@ async function finishVoiceSession(
     record,
     turnTraceIds,
     scenario: scenarioContext,
+    ...(input.reporter ? { reporter: input.reporter } : {}),
   });
 
   return {

@@ -50,9 +50,14 @@ export class MemoryTopicClusteringRepository extends TopicClusteringRepository {
     return Promise.resolve();
   }
 
-  findTopicModelCursor(projectId: string): Promise<{ id: string } | null> {
-    const cursorId = this.store.clustering.get(projectId)?.topicModelCursorId ?? null;
-    return Promise.resolve(cursorId === null ? null : { id: cursorId });
+  findTopicModelCursor(projectId: string): Promise<{ id: string; occurredAtMs: number } | null> {
+    const project = this.store.clustering.get(projectId);
+    const cursorId = project?.topicModelCursorId ?? null;
+    return Promise.resolve(
+      cursorId === null
+        ? null
+        : { id: cursorId, occurredAtMs: project?.topicModelCursorOccurredAtMs ?? 0 },
+    );
   }
 
   findSeedTopicRows(projectId: string): Promise<TopicClusteringSeedTopicRow[]> {

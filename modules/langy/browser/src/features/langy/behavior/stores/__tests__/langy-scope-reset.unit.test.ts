@@ -202,6 +202,9 @@ describe("the scope reset's coverage", () => {
     // What is mounted right now — a live count, not data.
     "dockShellClaims",
     "dockShifted",
+    "dockWidthPx",
+    // How wide this person likes each layout.
+    "panelWidths",
   ];
 
   describe("given every scoped field has been dirtied", () => {
@@ -256,6 +259,8 @@ describe("the scope reset's coverage", () => {
           // any announcement, so re-announcements of the same scope read as
           // heartbeats instead of sweeps.
           "scopeAnnounced",
+          // Arriving somewhere new is what lets the team opening rule choose (ADR-232 d10).
+          "awaitingOpeningChoice",
         ]);
         for (const [key, initialValue] of scoped) {
           if (owned.has(key)) continue;

@@ -88,6 +88,11 @@ const NO_ATTRIBUTION_CAPTURE = () => void 0;
 const useAttributionCapture =
   lentFirstTouchAttribution(installedUiDeclarations)?.useCapture ?? NO_ATTRIBUTION_CAPTURE;
 
+const lentAttribution = lentFirstTouchAttribution(installedUiDeclarations);
+const carryFirstTouch = lentAttribution
+  ? (path: string) => lentAttribution.carry({ path })
+  : undefined;
+
 function UiAttributionCapture({ children }: { children: ReactNode }) {
   useAttributionCapture();
   return <>{children}</>;
@@ -125,7 +130,7 @@ function browserUiHostServicesHook({
   }): UiSessionHostServices {
     const { pathname, search } = useLocation();
     const isPublicRoute = organization.isUiPublicRoute(pathname);
-    const sessionReading = auth.useUiSessionReading({ isPublicRoute });
+    const sessionReading = auth.useUiSessionReading({ isPublicRoute, carryFirstTouch });
     const scopeReading = organization.useUiScopeReading({ transport, session: sessionReading });
     const session = auth.useBrowserUiSession({
       transport,

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ..models.create_agent_body_type_3_config_inputs_item import CreateAgentBodyType3ConfigInputsItem
     from ..models.create_agent_body_type_3_config_outputs_item import CreateAgentBodyType3ConfigOutputsItem
     from ..models.create_agent_body_type_3_config_parameters_item import CreateAgentBodyType3ConfigParametersItem
+    from ..models.create_agent_body_type_3_config_run_parameters_item import CreateAgentBodyType3ConfigRunParametersItem
     from ..models.create_agent_body_type_3_config_scenario_mappings import CreateAgentBodyType3ConfigScenarioMappings
 
 
@@ -39,6 +40,10 @@ class CreateAgentBodyType3Config:
         outputs (list[CreateAgentBodyType3ConfigOutputsItem] | Unset):
         is_custom (bool | Unset):
         behave_as (Literal['evaluator'] | Unset):
+        run_parameters (list[CreateAgentBodyType3ConfigRunParametersItem] | Unset): The run parameters this agent
+            declares, up to 20: name, description, defaultValue, type, options and required. A run supplies values by name;
+            a scenario declaring the name too sets the default. Secret parameters stay on the scenario. Omitted on update
+            keeps the stored list; an empty list clears it.
         method (CreateAgentBodyType3ConfigMethod | Unset):  Default: CreateAgentBodyType3ConfigMethod.POST.
         headers (list[CreateAgentBodyType3ConfigHeadersItem] | Unset):
         auth (CreateAgentBodyType3ConfigAuthType0 | CreateAgentBodyType3ConfigAuthType1 |
@@ -61,6 +66,7 @@ class CreateAgentBodyType3Config:
     outputs: list[CreateAgentBodyType3ConfigOutputsItem] | Unset = UNSET
     is_custom: bool | Unset = UNSET
     behave_as: Literal["evaluator"] | Unset = UNSET
+    run_parameters: list[CreateAgentBodyType3ConfigRunParametersItem] | Unset = UNSET
     method: CreateAgentBodyType3ConfigMethod | Unset = CreateAgentBodyType3ConfigMethod.POST
     headers: list[CreateAgentBodyType3ConfigHeadersItem] | Unset = UNSET
     auth: (
@@ -117,6 +123,13 @@ class CreateAgentBodyType3Config:
         is_custom = self.is_custom
 
         behave_as = self.behave_as
+
+        run_parameters: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.run_parameters, Unset):
+            run_parameters = []
+            for run_parameters_item_data in self.run_parameters:
+                run_parameters_item = run_parameters_item_data.to_dict()
+                run_parameters.append(run_parameters_item)
 
         method: str | Unset = UNSET
         if not isinstance(self.method, Unset):
@@ -182,6 +195,8 @@ class CreateAgentBodyType3Config:
             field_dict["isCustom"] = is_custom
         if behave_as is not UNSET:
             field_dict["behave_as"] = behave_as
+        if run_parameters is not UNSET:
+            field_dict["runParameters"] = run_parameters
         if method is not UNSET:
             field_dict["method"] = method
         if headers is not UNSET:
@@ -214,6 +229,9 @@ class CreateAgentBodyType3Config:
         from ..models.create_agent_body_type_3_config_inputs_item import CreateAgentBodyType3ConfigInputsItem
         from ..models.create_agent_body_type_3_config_outputs_item import CreateAgentBodyType3ConfigOutputsItem
         from ..models.create_agent_body_type_3_config_parameters_item import CreateAgentBodyType3ConfigParametersItem
+        from ..models.create_agent_body_type_3_config_run_parameters_item import (
+            CreateAgentBodyType3ConfigRunParametersItem,
+        )
         from ..models.create_agent_body_type_3_config_scenario_mappings import (
             CreateAgentBodyType3ConfigScenarioMappings,
         )
@@ -261,6 +279,15 @@ class CreateAgentBodyType3Config:
         behave_as = cast(Literal["evaluator"] | Unset, d.pop("behave_as", UNSET))
         if behave_as != "evaluator" and not isinstance(behave_as, Unset):
             raise ValueError(f"behave_as must match const 'evaluator', got '{behave_as}'")
+
+        _run_parameters = d.pop("runParameters", UNSET)
+        run_parameters: list[CreateAgentBodyType3ConfigRunParametersItem] | Unset = UNSET
+        if _run_parameters is not UNSET:
+            run_parameters = []
+            for run_parameters_item_data in _run_parameters:
+                run_parameters_item = CreateAgentBodyType3ConfigRunParametersItem.from_dict(run_parameters_item_data)
+
+                run_parameters.append(run_parameters_item)
 
         _method = d.pop("method", UNSET)
         method: CreateAgentBodyType3ConfigMethod | Unset
@@ -354,6 +381,7 @@ class CreateAgentBodyType3Config:
             outputs=outputs,
             is_custom=is_custom,
             behave_as=behave_as,
+            run_parameters=run_parameters,
             method=method,
             headers=headers,
             auth=auth,

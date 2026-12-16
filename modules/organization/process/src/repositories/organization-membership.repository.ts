@@ -14,6 +14,7 @@ import type {
   TeamUserRole,
   User,
   OrganizationAdmission,
+  DirectorySeat,
 } from "@langwatch/organization-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -119,6 +120,8 @@ export interface OrganizationMemberSummary {
   createdAt: OrganizationUser["createdAt"];
   updatedAt: OrganizationUser["updatedAt"];
   user: { id: string; name: string | null; email: string | null };
+  /** A Billing-only member (ADR-205): no team, no seat. */
+  billingOnly?: boolean;
 }
 
 /**
@@ -174,6 +177,8 @@ export interface AdmitWaitingMemberInput {
   seat: SeatTransition;
   /** Who gave them the seat; null for a service credential or the system. */
   actorUserId?: string | null;
+  /** The seat they were held for: a Lite Member seat keeps the Lite role. Full by default. */
+  heldFor?: "full" | "lite";
 }
 
 /**
@@ -199,6 +204,24 @@ export interface UpdateMemberRoleInput {
   caller: AuthzGrantCaller;
   /** What the change does to the person's full seat; absent leaves it as it stands. */
   seat?: SeatTransition;
+  /** Writes only while the member's role version still reads this; else `RoleVersionMovedError`. */
+  expectedRoleVersion?: number;
+  /** The paid role change this write applies, stored with it; any other role write clears it. */
+  roleChangeId?: string;
+}
+
+/**
+ * A role write that expected a role version another role write already moved; nothing written.
+ * `appliedChangeId` names the paid role change the newest write applied, null for a direct one.
+ */
+export class RoleVersionMovedError extends Error {
+  constructor(
+    userId: string,
+    readonly appliedChangeId: string | null,
+  ) {
+    super(`The role of member ${userId} changed since the expected role version`);
+    this.name = "RoleVersionMovedError";
+  }
 }
 
 /** A membership as the seat hold rule reads it (seat-rotation.feature). */
@@ -210,8 +233,12 @@ export interface MemberSeatStanding {
   fullSeatSince: Instant | null;
   /** Set while admission keeps the person waiting for a seat. */
   seatPendingSince: Instant | null;
+  /** The person waits for a Lite Member seat, never a full one. */
+  seatPendingLite?: boolean;
   email: string | null;
   name: string | null;
+  /** A Billing-only member holds no seat (ADR-205). */
+  billingOnly?: boolean;
 }
 
 /** A person admission left waiting for a seat. */
@@ -335,6 +362,9 @@ export abstract class OrganizationMembershipRepository {
 
   abstract findActiveMemberUsers(organizationId: string): Promise<User[]>;
 
+  /** Whether an enabled membership of an active, confirmed person exists (ADR-220 decision 4). */
+  abstract hasConfirmedActiveMember(input: { organizationId: string }): Promise<boolean>;
+
   abstract findMemberUsersIncludingDeactivated(input: { organizationId: string }): Promise<User[]>;
 
   abstract findMembersWithDepartments(input: { organizationId: string }): Promise<
@@ -380,6 +410,16 @@ export abstract class OrganizationMembershipRepository {
     userId: string;
   }) => Promise<OrganizationMemberSummary>;
 
+  /** The member's role version: every role write moves it by one. Throws `MemberNotFoundError`. */
+  abstract getRoleVersion(params: { organizationId: string; userId: string }): Promise<number>;
+
+  /** Whether the member's newest role write applied this paid change (`lastRoleChangeId`). */
+  abstract isRoleChangeApplied(params: {
+    organizationId: string;
+    userId: string;
+    changeId: string;
+  }): Promise<boolean>;
+
   // listAllMembers and the members through updateTeamMemberRole below are
   // function-typed properties, not method shorthand, so test mocks can be
   // asserted on directly without tripping `unbound-method`.
@@ -393,6 +433,9 @@ export abstract class OrganizationMembershipRepository {
 
   /** Every member of the organization, disabled ones included. */
   abstract findMemberUserIds(params: { organizationId: string }): Promise<string[]>;
+
+  /** Every member who can act in the organization: disabled and seat-waiting ones left out. */
+  abstract findEnabledMemberUserIds(params: { organizationId: string }): Promise<string[]>;
 
   /** Which of these people arrived on an invitation this organization sent and they accepted. */
   abstract findInvitedMemberIds(params: {
@@ -420,6 +463,9 @@ export abstract class OrganizationMembershipRepository {
   /** The seat a joiner lands on when nobody decided one (ADR-171). */
   abstract readJoinerSeat: (input: { organizationId: string }) => Promise<"MEMBER" | "DEVELOPER">;
 
+  /** The seat a first single sign-on lands on while one is free (seat-limit-at-provisioning). */
+  abstract readDirectorySeat: (input: { organizationId: string }) => Promise<DirectorySeat>;
+
   /**
    * Writes the seat the service decided (ADR-171): a MEMBER carries the grant intent an
    * unfinished admission resumes from (ADR-129), any other seat none; `pending` writes it disabled.
@@ -432,6 +478,8 @@ export abstract class OrganizationMembershipRepository {
     via: DeveloperAdmissionVia;
     seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
     pending: boolean;
+    /** A pending row waits for a Lite Member seat only (admission-seat.ts). */
+    waitsForLite?: boolean;
     /** Where a join request was made, for the Developer admission audit row. */
     origin?: "web" | "cli";
     /** A full seat taken back from the person's hold: its date, and the hold goes. */

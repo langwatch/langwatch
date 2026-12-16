@@ -371,6 +371,76 @@ Feature: Credential Validation
     Then I am told the endpoint redirects somewhere else
     And I am not told the provider could not be reached
 
+  # A base URL the instance's outbound policy refuses was never asked at all.
+  # Calling that unreachable sends an operator to debug a network that works;
+  # what they need is to know a policy refused it, and which setting, if any,
+  # lifts the refusal.
+
+  @unit
+  Scenario: A base URL refused by the outbound policy is reported as refused, not as unreachable
+    Given a base URL on a cloud provider domain such as an AWS load balancer name
+    When validation runs
+    Then I am told the instance's outbound policy refused the base URL
+    And I am told to point a DNS name of my own at the endpoint instead
+    And I am not told the provider could not be reached
+
+  @unit
+  Scenario: A refused base URL reads the same whatever the policy's reason
+    Given the instance blocks local calls
+    When validation runs for a base URL on a cloud provider domain, one resolving to a private address and one that does not resolve
+    Then each is refused with no reason attached
+    And each is told the same thing, naming ALLOWED_PROXY_HOSTS for a self-hosted administrator
+
+  @unit
+  Scenario: A base URL that is not an http or https address says so
+    Given a base URL that does not parse or is not http or https
+    When validation runs or the provider is saved
+    Then the answer says to use a full http or https address
+    And it does not blame the outbound policy, since the address is what was written
+
+  @integration
+  Scenario: A base URL refused by the outbound policy offers no Save anyway
+    Given validation reported the base URL as refused by the outbound policy
+    When I look at the save button
+    Then it still says Save, since saving that base URL is refused too
+
+  @integration
+  Scenario: A save refused for its base URL says why in the form
+    Given the save of a provider is refused because its base URL is not allowed
+    When the refusal comes back
+    Then the form shows why the base URL cannot be used
+    And the provider form stays open
+
+  @unit
+  Scenario: A provider cannot be switched on with no credential it can reach
+    Given a provider that stores no API key and that the deployment supplies none for
+    When it is created switched on, or switched on later
+    Then the save is refused and nothing is stored
+    And a self-hosted deployment's own setting, a managed provider or a stored key still lets it save
+
+  @unit
+  # The module wires isSaas false today: the hosted deployment rests on its provider
+  # fallbacks holding base URLs, region and project but never an API key.
+  Scenario: On the hosted deployment only a stored key lets a provider be switched on
+    Given the hosted deployment, whose environment holds LangWatch's own provider keys
+    When a provider with no stored key is created switched on, or switched on later
+    Then the save is refused and nothing is stored
+    And a stored key or a managed provider still lets it save
+
+  @unit
+  Scenario: A managed marker does not switch on a provider LangWatch does not manage
+    Given an organization LangWatch does not manage the provider for
+    When the provider is created switched on with only the managed marker as its keys
+    Then the save is refused and nothing is stored
+    And only an organization LangWatch manages the provider for saves it with the marker alone
+
+  @integration
+  Scenario: A save refused for a missing key asks for it in the form
+    Given the save of a provider is refused because it has no API key
+    When the refusal comes back
+    Then the form asks for the API key beside the credential fields
+    And no toast is shown
+
   @unit
   Scenario: The API key is never sent in a URL
     Given a key to check

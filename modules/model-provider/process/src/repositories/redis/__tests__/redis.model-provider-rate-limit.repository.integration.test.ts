@@ -39,4 +39,17 @@ describe.skipIf(!redisUrl)("the connection-test counter over the process's Redis
       expect(await redis.get(`model-provider:rate-limit:${KEY}`)).toBe("3");
     });
   });
+
+  describe("when a counter lost its expiry", () => {
+    /** @scenario "A worker holding Redis counts its connection windows" */
+    it("gives it one again on the next count, so the window can never stay capped", async () => {
+      const key = `${KEY}-no-ttl`;
+      await redis.set(`model-provider:rate-limit:${key}`, "5");
+      const repository = RedisModelProviderRateLimitRepository.create(redis);
+
+      expect((await repository.consume({ key, windowSeconds: 60, max: 2 })).allowed).toBe(false);
+      expect(await redis.ttl(`model-provider:rate-limit:${key}`)).toBeGreaterThan(0);
+      await redis.del(`model-provider:rate-limit:${key}`);
+    });
+  });
 });

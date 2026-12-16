@@ -31,6 +31,8 @@ export class OrganizationsAdminApiError extends Error {
     message: string,
     public readonly operation: string,
     public readonly originalError?: unknown,
+    /** The HTTP status the platform answered with; a body-less refusal is read by it. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = "OrganizationsAdminApiError";
@@ -60,8 +62,8 @@ export class OrganizationsAdminApiService {
     this.#request = createManagementRequest({
       endpoint: resolveEndpoint(config?.endpoint),
       token: resolveInstanceAdminToken({ instanceKey: config?.instanceKey }),
-      errorFactory: ({ message, operation, body }) =>
-        new OrganizationsAdminApiError(message, operation, body),
+      errorFactory: ({ message, operation, body, status }) =>
+        new OrganizationsAdminApiError(message, operation, body, status),
     });
   }
 

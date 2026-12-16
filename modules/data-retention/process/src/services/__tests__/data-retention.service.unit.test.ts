@@ -172,9 +172,9 @@ describe("DataRetentionService", () => {
           organizationId: ORGANIZATION,
           scope: { scopeType: "PROJECT", scopeId: PROJECT },
           category: "traces",
-          retentionDays: 42,
+          retentionDays: 45,
         }),
-      ).rejects.toThrow(/only available as a fixed plan option/);
+      ).rejects.toThrow(/multiple of 7 days/);
     });
   });
 

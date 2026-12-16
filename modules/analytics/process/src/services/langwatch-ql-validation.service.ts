@@ -12,6 +12,7 @@ import {
 } from "../rules/langwatch-ql-parser.rules.ts";
 import {
   type LangWatchQLPolicy,
+  bareViewName,
   qualifyTableName,
   RESERVED_DATABASES,
   type ResolvedLangWatchQLPolicy,
@@ -31,6 +32,7 @@ import type {
   WalkContext,
 } from "../rules/langwatch-ql-validation-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS } from "../rules/langwatch-ql-violations.rules.ts";
+import { floorSiteRecordsOf, floorStatementFacts } from "../rules/lwql-dedup-floor.rules.ts";
 
 export interface ValidateLangWatchQLInput extends LangWatchQLPolicy {
   /** The SQL exactly as the caller submitted it. Never rewritten. */
@@ -71,6 +73,11 @@ export class LangWatchQLValidationService {
     if (ctx.violations.length > 0) {
       return { ok: false, violations: ctx.violations };
     }
+    const floorFacts = floorStatementFacts({
+      sql,
+      database: ctx.policy.defaultDatabase,
+      statements: [screened.statement],
+    });
 
     return {
       ok: true,
@@ -81,8 +88,12 @@ export class LangWatchQLValidationService {
         tables: [...block.tables],
         joins: [...block.joins],
         filteredColumns: [...block.filteredColumns],
+        lowerBoundedColumns: [...block.lowerBoundedColumns],
+        keyEqualities: [...block.keyEqualities],
+        floorSites: floorSiteRecordsOf({ select: block.select, facts: floorFacts }),
         groupByColumns: [...block.groupByColumns],
         referencedColumns: [...block.referencedColumns],
+        columnSetQualifiers: [...block.columnSetQualifiers],
         projectedColumns: [...block.projectedColumns],
         hasGroupBy: block.hasGroupBy,
         isAggregated: block.isAggregated,
@@ -105,7 +116,9 @@ export class LangWatchQLValidationService {
       reservedDatabases: new Set(RESERVED_DATABASES),
       defaultDatabase,
       limits: policy.limits ?? DEFAULT_LWQL_LIMITS,
-      availableViews: sortedUnique(policy.allowedTables),
+      availableViews: sortedUnique(
+        policy.allowedTables.map((entry) => bareViewName({ table: entry, defaultDatabase })),
+      ),
       viewColumns: new Map(
         Object.entries(policy.viewColumns ?? {}).map(([table, columns]) => [
           qualifyTableName({ table, defaultDatabase }),

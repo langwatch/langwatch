@@ -577,6 +577,14 @@ export class EventSourcingService<
     }
   }
 
+  /** Refolds these aggregates on this pipeline's fold lanes after an erasure (ADR-217 §12). */
+  async refoldAggregates(input: {
+    tenantId: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    await this.router.refoldAggregates(input);
+  }
+
   /**
    * Re-stages one recorded hand-off: reads the event back from the event log
    * and stages it onto the one lane that missed it. A throw leaves the row

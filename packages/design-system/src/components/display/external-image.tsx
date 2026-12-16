@@ -1,5 +1,5 @@
 import { Box, Image, type JsxStyleProps, Portal, Text } from "@chakra-ui/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { useEscapeKey } from "../../use-escape-key.ts";
 import { Tooltip } from "../overlays/tooltip.tsx";
@@ -71,13 +71,36 @@ export const getImageUrl = (str: unknown): string | null => {
   }
 };
 
+/**
+ * A path on this origin: one slash, not two. A browser drops tabs and newlines and reads a
+ * backslash as a slash, so `/\t/host` and `/\\host` leave the origin too.
+ */
+const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
+
 export const getProxiedImageUrl = (url: string): string => {
   if (!url) return url;
   if (url.startsWith("data:")) return url;
-  if (url.startsWith("/")) return url;
+  if (SAME_ORIGIN_PATH.test(url.replace(/[\t\n\r]/g, ""))) return url;
 
   return `/api/image-proxy?url=${encodeURIComponent(url)}`;
 };
+
+/** Signed proxy addresses by outside address; a share page provides those its viewer may load. */
+const SignedImageProxyUrlsContext = createContext<Readonly<Record<string, string>>>({});
+
+export const SignedImageProxyUrlsProvider = SignedImageProxyUrlsContext.Provider;
+
+/** Where to load an outside picture from: its signed address where one was handed over. */
+export function useProxiedImageUrl(): (url: string) => string {
+  const signed = useContext(SignedImageProxyUrlsContext);
+  return useCallback(
+    (url: string) => {
+      const address = url.trim();
+      return Object.hasOwn(signed, address) ? (signed[address] ?? url) : getProxiedImageUrl(url);
+    },
+    [signed],
+  );
+}
 
 function computeClampOffset({
   rect,
@@ -150,7 +173,7 @@ export const ExternalImage = ({
   const [isPositioned, setIsPositioned] = useState(false);
   const imageRef = useRef<HTMLImageElement>(null);
   const expandedRef = useRef<HTMLDivElement>(null);
-  const proxiedSrc = getProxiedImageUrl(src);
+  const proxiedSrc = useProxiedImageUrl()(src);
 
   const VIEWPORT_MARGIN = 32;
 

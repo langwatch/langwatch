@@ -1,6 +1,7 @@
 /** Inline error alert; says failure using host's explanation or generic fallback. */
 
 import { Alert, List, Text } from "@langwatch/design-system/primitives";
+import { supplementalTips } from "@langwatch/handled-error/presentation";
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -54,8 +55,11 @@ export function HandledErrorAlert({
     readAuthoredMessage(error) ??
     UNKNOWN_DESCRIPTION;
   // A tip that only repeats the description says it twice; main's toasts drop it the same way.
-  const sentence = typeof description === "string" ? description.trim() : null;
-  const tips = (handled?.tips ?? []).filter((tip) => tip.trim() !== sentence);
+  const serverTips = handled?.tips ?? [];
+  const tips =
+    typeof description === "string"
+      ? supplementalTips({ tips: serverTips, description })
+      : serverTips;
   const traceId = readErrorTraceId(error);
 
   return (

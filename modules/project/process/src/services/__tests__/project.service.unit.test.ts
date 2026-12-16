@@ -21,6 +21,7 @@ import {
   type InternalProject,
   type Project,
   type ProjectIdentity,
+  type ProjectLwqlKey,
   type ProjectWithTeam,
   type TraceDestinationProject,
 } from "@langwatch/project-contract";
@@ -31,6 +32,7 @@ import { describe, expect, it, vi } from "vitest";
 import type {
   ProjectBackfillEntry,
   ProjectRepository,
+  ProjectSlugMove,
 } from "../../repositories/project.repository.ts";
 import { ProjectCreatedNoticeService } from "../project-created-notice.service.ts";
 import { ProjectCredentials } from "../project-credentials.service.ts";
@@ -130,6 +132,8 @@ class StubRepository implements ProjectRepository {
   existing: InternalProject | null = null;
   findInternalByOrganization = vi.fn(async () => this.existing);
   findInternalBySlug = vi.fn(async (_slug: string): Promise<InternalProject | null> => null);
+  findSlugHolders = vi.fn(async () => []);
+  replaceSlug = vi.fn(async (): Promise<ProjectSlugMove> => "gone");
   findLiveInternalIds = vi.fn(async (_input: { kind: string }): Promise<string[]> => []);
   createInternalOrFindWinner = vi.fn(async () => project);
   isPresenceEnabled = vi.fn(async () => true);
@@ -150,9 +154,11 @@ class StubRepository implements ProjectRepository {
   listAllWithOrganization = vi.fn(async () => ({ projects: [], orphanIds: [], next: null }));
   listAllWithPrivateS3 = vi.fn(async () => ({ projects: [], next: null }));
   listLwqlKeys = vi.fn(async () => ({ projects: [], next: null }));
+  findLwqlKeysByOrganization = vi.fn(async (): Promise<ProjectLwqlKey[]> => []);
   create = vi.fn(async () => applicationProject);
   findById = vi.fn(async () => applicationProject);
   findOrganizationId = vi.fn<(projectId: string) => Promise<string | undefined>>(async () => "org");
+  findOrganizationIds = vi.fn(async () => []);
   findWithTeam = vi.fn<(id: string) => Promise<ProjectWithTeam | null>>(async () => null);
   findLiveWithTeamByIds = vi.fn<(ids: readonly string[]) => Promise<ProjectWithTeam[]>>(
     async () => [],
@@ -188,6 +194,8 @@ class StubRepository implements ProjectRepository {
   findLegacyApiKeyLastUsedAt = vi.fn(async () => null);
   findLiveLegacyKeys = vi.fn(async () => []);
   rotateLegacyApiKey = vi.fn(async () => true);
+  findLegacyKeyPage = vi.fn(async () => []);
+  storeLegacyKeyHash = vi.fn(async () => true);
   findPersonalProjectOwner = vi.fn(
     async (): Promise<{ ownerUserId: string | null } | null> => null,
   );

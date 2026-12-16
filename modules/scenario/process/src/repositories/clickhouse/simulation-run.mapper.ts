@@ -12,6 +12,7 @@ import {
   type ClickHouseEvaluationColumns,
   columnsToEvaluations,
 } from "../../rules/simulation-evaluation-columns.rules.ts";
+import { withoutUnattributedContent } from "../../rules/simulation-removed-traces.rules.ts";
 import { type ClickHouseCriteriaColumns, columnsToCriteria } from "./simulation-criteria.mapper.ts";
 
 /**
@@ -55,6 +56,8 @@ export interface ClickHouseSimulationRunRow
    * conversation. Absent on full-column reads, which already carry every message.
    */
   TotalMessageCount?: string;
+  /** 1 on a run that names a removed trace; its messages are already cut to the rest. */
+  HoldsRemovedTrace?: number;
 }
 
 export function mapStatus(status: string): SimulationRunStatus {
@@ -125,8 +128,9 @@ function readRunMetadata(raw: string | null): RunMetadataRead {
  * PENDING_EVALUATION are set by the watchdog and the fold, not derived here.
  */
 export function mapClickHouseRowToScenarioRunData(
-  row: ClickHouseSimulationRunRow,
+  stored: ClickHouseSimulationRunRow,
 ): SimulationRunData {
+  const row = stored.HoldsRemovedTrace === 1 ? withoutUnattributedContent(stored) : stored;
   const baseStatus = mapStatus(row.Status);
   const updatedAt = Number(row.UpdatedAt);
   const startedAt = row.StartedAt != null ? Number(row.StartedAt) : null;

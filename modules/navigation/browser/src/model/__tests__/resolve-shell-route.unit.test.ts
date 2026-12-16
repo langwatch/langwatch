@@ -12,12 +12,14 @@ function resolve(
     isOnOwnPersonalProject = false,
     organizationRole = "MEMBER",
     sidebarHint = null,
+    hasOrganizationLibrary = false,
   }: {
     isPersonalScope?: boolean;
     isOrgScope?: boolean;
     isOnOwnPersonalProject?: boolean;
     organizationRole?: string;
     sidebarHint?: "llm-ops" | "dashboards" | null;
+    hasOrganizationLibrary?: boolean;
   } = {},
 ) {
   return resolveShellRoute({
@@ -27,6 +29,7 @@ function resolve(
     isOnOwnPersonalProject,
     organizationRole,
     sidebarHint,
+    hasOrganizationLibrary,
   });
 }
 
@@ -77,6 +80,16 @@ describe("resolveShellRoute", () => {
         resolve("/personal-mia-abc123/dashboards", { isOnOwnPersonalProject: true })
           .activeProductId,
       ).toBe("dashboards");
+    });
+
+    /** @scenario "A board in my personal project opens at my personal project's address" */
+    it("draws Coding agents for a new board in the reader's own personal project, library on", () => {
+      expect(
+        resolve("/personal-mia-abc123/dashboards/new", {
+          isOnOwnPersonalProject: true,
+          hasOrganizationLibrary: true,
+        }).activeProductId,
+      ).toBe("me");
     });
   });
 
@@ -214,6 +227,68 @@ describe("resolveShellRoute", () => {
       expect(
         resolve("/gateway/virtual-keys", { organizationRole: "MEMBER" }).seatRefusal,
       ).toBeNull();
+    });
+  });
+});
+
+describe("resolveShellRoute with the organization's Dashboards library", () => {
+  const withLibrary = (pathname: string) =>
+    resolveShellRoute({
+      pathname,
+      isPersonalScope: false,
+      isOrgScope: false,
+      isOnOwnPersonalProject: false,
+      organizationRole: "MEMBER",
+      hasOrganizationLibrary: true,
+    });
+
+  describe("given a board at an area's address", () => {
+    /**
+     * @scenario "A board opens in the chrome of the sidebar I opened it from"
+     * @scenario "An area's address keeps its chrome through reload, a new tab and a shared link"
+     */
+    it.each([
+      { pathname: "/coding-agents/dashboards/board_1", product: "me", isOrgScope: false },
+      { pathname: "/gateway/dashboards/board_1", product: "gateway", isOrgScope: true },
+      { pathname: "/governance/dashboards/board_1", product: "governance", isOrgScope: true },
+      { pathname: "/shop/dashboards/board_1", product: "llm-ops", isOrgScope: false },
+    ])("draws $product at $pathname", ({ pathname, product, isOrgScope }) => {
+      const route = withLibrary(pathname);
+
+      expect(route.activeProductId).toBe(product);
+      expect(route.isOrgScopeRoute).toBe(isOrgScope);
+    });
+  });
+
+  describe("given a board at its own address", () => {
+    /** @scenario 'A board opened at "/dashboards/<id>" draws the Dashboards chrome' */
+    it.each(["/dashboards/board_1", "/dashboards/board_1/", "/dashboards/new"])(
+      "draws Dashboards at %s, as organization scope",
+      (pathname) => {
+        const route = withLibrary(pathname);
+
+        expect(route.activeProductId).toBe("dashboards");
+        expect(route.isOrgScopeRoute).toBe(true);
+      },
+    );
+
+    it("draws LLM Ops for a From LangWatch board, which reads the project in view", () => {
+      expect(withLibrary("/dashboards/curated/release").activeProductId).toBe("llm-ops");
+    });
+  });
+
+  describe("given a project's Dashboards pages", () => {
+    it.each(["/shop/dashboards", "/shop/dashboards/templates", "/shop/dashboards/board_1"])(
+      "draws LLM Ops at %s",
+      (pathname) => {
+        expect(withLibrary(pathname).activeProductId).toBe("llm-ops");
+      },
+    );
+  });
+
+  describe("given the library's own pages", () => {
+    it.each(["/dashboards", "/dashboards/templates"])("draws Dashboards at %s", (pathname) => {
+      expect(withLibrary(pathname).activeProductId).toBe("dashboards");
     });
   });
 });

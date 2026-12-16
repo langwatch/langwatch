@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
 import { MemoryElevenLabsConversationChannel } from "../../channels/memory/memory.elevenlabs-conversation.channel.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
@@ -20,6 +21,7 @@ import {
 import { GatewayRealtimeSessionSweepService } from "../../features/realtime-session/services/gateway-realtime-session-sweep.service.ts";
 import type { GatewaySpendConfirmation } from "../../features/realtime-session/services/gateway-realtime-session.service.ts";
 import { GatewayRealtimeSessionService } from "../../features/realtime-session/services/gateway-realtime-session.service.ts";
+import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "../../repositories/memory/memory.gateway-realtime-session.repository.ts";
 import { GatewayElevenLabsCredentialService } from "../../services/gateway-elevenlabs-credential.service.ts";
@@ -46,6 +48,7 @@ async function reconcileOnce(modelProviders: Pick<ModelProviderApi, "getCustomKe
     sessions,
     spendRating: ModelCatalogGatewaySpendRatingService.create(),
     spendConfirmation,
+    erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
     spanIngestion: { ingestNormalizedSpan: async () => {} },
   };
   const operations = GatewayRealtimeSessionService.create();

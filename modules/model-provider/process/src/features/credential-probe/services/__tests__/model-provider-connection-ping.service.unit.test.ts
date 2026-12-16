@@ -1,4 +1,5 @@
 import {
+  PrivateModelEndpointsUnavailableError,
   ProviderKeyInvalidError,
   type ModelProviderCredentialVerdict,
 } from "@langwatch/model-provider-contract";
@@ -28,6 +29,7 @@ function failed(overrides: Partial<Extract<ModelProviderPingReply, { outcome: "f
 function setup(
   reply?: ModelProviderPingReply,
   storedSecrets: Record<string, string> = { [LANGY_VK_SECRET_NAME]: "vk-langy" },
+  canSign = true,
 ) {
   const channel = MemoryModelProviderConnectionPingChannel.create(reply);
   const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(reply);
@@ -48,6 +50,15 @@ function setup(
       codexChannel,
       secrets,
       execution,
+      privateEndpoints: {
+        headersForProject: async ({ projectId }) => {
+          if (!canSign) throw new PrivateModelEndpointsUnavailableError();
+          return {
+            "X-LangWatch-Private-Endpoints": `signed-for-${projectId}`,
+            "X-LangWatch-Project-Id": projectId,
+          };
+        },
+      },
     }),
   };
 }
@@ -73,6 +84,47 @@ describe("ModelProviderConnectionPingService", () => {
           parameters: { api_key: "sk-stored" },
         });
         expect(channel.sent[0]?.model).toMatch(/^openai\//);
+        expect(channel.sent[0]?.privateEndpointsHeaders).toBeUndefined();
+      });
+    });
+
+    describe("when the organization bound private endpoints", () => {
+      it("sends nlpgo the bindings signed for the ping's project, never the raw list", async () => {
+        const { pings, channel } = setup();
+
+        await pings.verify({
+          row: ROW,
+          projectId: "project_1",
+          credential: VERIFIED,
+          privateEndpoints: [
+            { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 },
+          ],
+        });
+
+        expect(channel.sent[0]?.privateEndpointsHeaders).toEqual({
+          "X-LangWatch-Private-Endpoints": "signed-for-project_1",
+          "X-LangWatch-Project-Id": "project_1",
+        });
+        expect(JSON.stringify(channel.sent[0])).not.toContain("10.20.1.21");
+      });
+
+      /** @scenario "Without a signing key the app refuses a model call for an organization with bindings" */
+      it("refuses by name when this deployment cannot sign, sending nothing", async () => {
+        const { pings, channel } = setup(undefined, undefined, false);
+
+        const verdict = pings.verify({
+          row: ROW,
+          projectId: "project_1",
+          credential: VERIFIED,
+          privateEndpoints: [
+            { hostname: "llm.internal.acme.test", addresses: ["10.20.1.21"], port: 443 },
+          ],
+        });
+
+        await expect(verdict).rejects.toMatchObject({
+          code: "private_model_endpoints_unavailable",
+        });
+        expect(channel.sent).toHaveLength(0);
       });
     });
 

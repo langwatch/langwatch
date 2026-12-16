@@ -10,6 +10,7 @@ import { evaluationSchema } from "./trace-format.schemas.ts";
 export const SHARE_MAX_FULL_SPANS = 500;
 
 import type { Named } from "@langwatch/module";
+import { imageProxyUrlsSchema } from "@langwatch/stored-object-contract";
 
 import {
   spanDetailSchema,
@@ -213,6 +214,8 @@ const sharedTraceDtoSchemaDefinition = z.object({
    * otherwise assemble an unbounded response in memory. See ADR-057.
    */
   isSpanDetailTruncated: z.boolean(),
+  /** A short-lived signed image proxy address for each outside address the payload names. */
+  imageProxyUrls: imageProxyUrlsSchema,
 });
 export interface SharedTraceDtoSchema extends Named<typeof sharedTraceDtoSchemaDefinition> {}
 export const sharedTraceDtoSchema: SharedTraceDtoSchema = sharedTraceDtoSchemaDefinition;

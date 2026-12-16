@@ -26,6 +26,9 @@ services:
     pull_policy: always
     ports:
       - "5560:5560"
+    # Audio, images and documents lifted out of traces, shared with the workers.
+    volumes:
+      - stored-objects:/var/lib/langwatch/objects
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,6 +62,8 @@ services:
       - path: platform/app/.env
         required: false
     pull_policy: always
+    volumes:
+      - stored-objects:/var/lib/langwatch/objects
     depends_on:
       postgres:
         condition: service_healthy
@@ -88,6 +93,9 @@ services:
     environment:
       - LANGWATCH_ENDPOINT=http://app:5560
       - SERVER_ADDR=:5561
+      # The engine verifies private endpoint bindings and must never sign them (ADR-203):
+      # blank the signing key the shared .env files hold.
+      - LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY=
 
   langevals:
     image: langwatch/langevals:latest
@@ -97,6 +105,7 @@ services:
     pull_policy: always
     environment:
       - DISABLE_EVALUATORS_PRELOAD=true
+      - LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561
 
   postgres:
     image: postgres:16
@@ -153,3 +162,4 @@ volumes:
   db-data:
   redis-data:
   clickhouse-data:
+  stored-objects:

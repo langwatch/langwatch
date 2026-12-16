@@ -4,6 +4,7 @@
  */
 import { MemberNotFoundError, type OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { UserApi, UserProfile } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 import type { AuthDirectoryRepository } from "../../../../repositories/auth-directory.repository.ts";
@@ -22,21 +23,58 @@ const PROJECT = {
   kind: "application",
 };
 
+function personWith({ deactivatedAt }: { deactivatedAt: Date | null }): UserProfile {
+  return {
+    id: "u",
+    name: "Jane",
+    email: "jane@example.test",
+    emailVerified: true,
+    image: null,
+    pendingSsoSetup: false,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    lastLoginAt: null,
+    deactivatedAt,
+  };
+}
+
 function directoryOver({
   organizations = {},
   projects = {},
+  users = {},
 }: {
   organizations?: Partial<OrganizationApi>;
   projects?: Partial<CliDeviceProjects>;
+  users?: Partial<UserApi>;
 }) {
   return CliDeviceDirectoryService.create({
     people: createApiFixture<AuthDirectoryRepository>(),
+    users: createApiFixture<UserApi>(users),
     organizations: createApiFixture<OrganizationApi>(organizations),
     projects: createApiFixture<CliDeviceProjects>(projects),
   });
 }
 
 describe("CliDeviceDirectoryService", () => {
+  describe("when the CLI asks whether the account waits on sign-up review", () => {
+    /** @scenario "The CLI login mints no key for an account under review" */
+    /** @scenario "A review read that fails holds a credential mint and lets spending and sending through" */
+    it("asks organization fail-closed, as a CLI key is a credential mint", async () => {
+      const asked: Parameters<OrganizationApi["isUnderReview"]>[0][] = [];
+      const directory = directoryOver({
+        organizations: {
+          isUnderReview: async (input) => {
+            asked.push(input);
+            return true;
+          },
+        },
+      });
+
+      await expect(directory.isHeldForReview({ userId: "user_sam" })).resolves.toBe(true);
+      expect(asked).toEqual([{ userId: "user_sam", failClosed: true }]);
+    });
+  });
+
   describe("given no organization claims the domain", () => {
     it("refuses with organization_not_found", async () => {
       const directory = directoryOver({ organizations: { findBySsoDomain: async () => null } });
@@ -56,6 +94,52 @@ describe("CliDeviceDirectoryService", () => {
       await expect(directory.getOrganization("org_gone")).rejects.toMatchObject({
         code: "organization_not_found",
       });
+    });
+  });
+
+  describe("when asked whether a person still stands in the organization", () => {
+    it("answers true for an active person with an enabled seat", async () => {
+      const directory = directoryOver({
+        organizations: { isMember: async () => true },
+        users: { findById: async () => personWith({ deactivatedAt: null }) },
+      });
+
+      await expect(
+        directory.hasActiveMembership({ userId: "u", organizationId: "o" }),
+      ).resolves.toBe(true);
+    });
+
+    it("answers false for a deactivated person whose seat is still enabled", async () => {
+      const directory = directoryOver({
+        organizations: { isMember: async () => true },
+        users: { findById: async () => personWith({ deactivatedAt: new Date(1) }) },
+      });
+
+      await expect(
+        directory.hasActiveMembership({ userId: "u", organizationId: "o" }),
+      ).resolves.toBe(false);
+    });
+
+    it("answers false for a person the user module no longer holds", async () => {
+      const directory = directoryOver({
+        organizations: { isMember: async () => true },
+        users: { findById: async () => null },
+      });
+
+      await expect(
+        directory.hasActiveMembership({ userId: "u", organizationId: "o" }),
+      ).resolves.toBe(false);
+    });
+
+    it("answers false for a disabled or removed seat", async () => {
+      const directory = directoryOver({
+        organizations: { isMember: async () => false },
+        users: { findById: async () => personWith({ deactivatedAt: null }) },
+      });
+
+      await expect(
+        directory.hasActiveMembership({ userId: "u", organizationId: "o" }),
+      ).resolves.toBe(false);
     });
   });
 

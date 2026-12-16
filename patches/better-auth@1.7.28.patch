@@ -1,0 +1,16 @@
+diff --git a/dist/db/internal-adapter.mjs b/dist/db/internal-adapter.mjs
+index 6f8fad4dd9ee3664e313a0803dfe047511dfdbe0..faf4165ecd25561a0ca46c65b266ec6b461a1874 100644
+--- a/dist/db/internal-adapter.mjs
++++ b/dist/db/internal-adapter.mjs
+@@ -659,8 +659,9 @@ const createInternalAdapter = (adapter, ctx) => {
+ 				join: { ...options?.includeAccounts ? { account: true } : {} }
+ 			});
+ 			if (!result) return null;
+-			const normalize = (value) => value.normalize("NFC").toLowerCase();
+-			if (normalize(result.email) !== normalize(email)) return null;
++			// LangWatch: the identity storage adapter resolves a verified secondary address to its user
++			// (ADR-116), whose User.email is the primary, so the returned address is not compared here.
++			// Owned by identity; tested by modules/identity/process/src/__tests__/identity-storage-adapter-identity.unit.test.ts.
+ 			const { account: accounts, ...user } = result;
+ 			return {
+ 				user,

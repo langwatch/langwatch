@@ -25,6 +25,19 @@ describe("EvaluationSettingsRecoverySwitchService", () => {
       EvaluationSettingsRecoverySwitchService.create(flags([])).isDisabled(),
     ).resolves.toBe(false);
   });
+
+  /** @scenario The rollback flag failing to answer leaves recovery active */
+  it("leaves recovery on when the flag cannot be read", async () => {
+    const unreadable = createApiFixture<FeatureFlagApi>({
+      isEnabled: async () => {
+        throw new Error("flag service unreachable");
+      },
+    });
+
+    await expect(
+      EvaluationSettingsRecoverySwitchService.create(unreadable).isDisabled(),
+    ).resolves.toBe(false);
+  });
 });
 
 describe("FlaggedEvaluationInputsOffloadService", () => {

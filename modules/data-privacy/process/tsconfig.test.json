@@ -31,5 +31,9 @@
     {
       "path": "../../../packages/test-harness/tsconfig.build.json"
     }
+  ],
+  "exclude": [
+    "src/__tests__/testing.ts",
+    "src/__tests__/support/data-privacy-over-memory.test-fakes.ts"
   ]
 }

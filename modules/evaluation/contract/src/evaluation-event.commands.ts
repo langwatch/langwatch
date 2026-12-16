@@ -1,6 +1,8 @@
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluationOriginSchema } from "./evaluation.ts";
+
 /**
  * Command data for executing a single evaluation.
  * Sent by the evaluationTrigger subscriber — one per monitor.
@@ -38,6 +40,15 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
   computedOutput: z.string().nullable().optional(),
   // Which attempt this is, from 1; a retry after the evaluator service was not up sends the next
   attempt: z.number().int().positive().optional(),
+  // Sent by the one-minute micro-batch for a trace its statement matched (ADR-246)
+  microbatch: z
+    .object({
+      // The statement's selections for the trace; null when the plan selects no variable
+      variables: z.record(z.string(), z.unknown()).nullable(),
+      // The selections passed the size a command carries, so none were sent
+      isOversized: z.boolean().optional(),
+    })
+    .optional(),
 });
 export interface ExecuteEvaluationCommandDataSchema extends Named<
   typeof executeEvaluationCommandDataSchemaDefinition
@@ -117,6 +128,12 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   error: z.string().nullable().optional(),
   errorDetails: z.string().nullable().optional(),
   costId: z.string().nullable().optional(),
+  /** What the run cost in US dollars, when the sender reported a cost. */
+  costUsd: z.number().nonnegative().nullish(),
+  /** The evaluator version that judged the run, when the caller resolved one. */
+  evaluatorVersion: z.number().int().positive().nullish(),
+  /** Why the run happened, when the sender names it; an unknown origin is refused. */
+  origin: evaluationOriginSchema.nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<

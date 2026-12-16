@@ -9,6 +9,7 @@ import type { SimulationRepository } from "../../repositories/simulation.reposit
 const servedReads = {
   findScenarioSetsData: "getScenarioSetsData",
   findScenarioRunData: "findScenarioRunData",
+  hasRemovedTrace: "hasRemovedTrace",
   listBatchHistoryForScenarioSet: "getBatchHistoryForScenarioSet",
   findBatchSummary: "findBatchSummary",
   findRunDataForBatchRun: "getRunDataForBatchRun",
@@ -21,12 +22,15 @@ const servedReads = {
   findRunDataForAllSuites: "getRunDataForAllSuites",
   findLastUpdatedAt: "getLastUpdatedAt",
   findAllRunIdsForSet: "getRunIdsForSet",
-  findDistinctExternalSetIds: "getDistinctExternalSetIds",
   countRunsForExport: "countRunsForExport",
   countUsage: "countUsage",
   countOrganizationRuns: "countOrganizationRuns",
+  findRunCountsByProject: "findRunCountsByProject",
   listRunsForExport: "listRunsForExport",
-} as const satisfies Record<keyof SimulationRepository, keyof SimulationService>;
+} as const satisfies Record<
+  Exclude<keyof SimulationRepository, "findRunIdsOfTraces" | "eraseRuns">,
+  keyof SimulationService
+>;
 
 /** The writes simulation_processing sends, under the service's own names. */
 const sentWrites = [

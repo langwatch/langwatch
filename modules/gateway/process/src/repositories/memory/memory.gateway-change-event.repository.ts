@@ -2,6 +2,7 @@ import type {
   AppendGatewayChangeEventInput,
   GatewayChangeEvent,
   GatewayChangeEventsRepository,
+  GatewayChangeHead,
 } from "../gateway-change-event.repository.ts";
 
 /** The change feed in memory: one revision sequence across organizations, as the table's. */
@@ -54,5 +55,22 @@ export class MemoryGatewayChangeEventsRepository implements GatewayChangeEventsR
   async currentRevision(organizationId: string): Promise<bigint> {
     const ofOrganization = this.#events.filter((event) => event.organizationId === organizationId);
     return ofOrganization.at(-1)?.revision ?? 0n;
+  }
+
+  async latestRevision(): Promise<bigint> {
+    return this.#events.at(-1)?.revision ?? 0n;
+  }
+
+  async headsAfter({
+    after,
+    limit,
+  }: {
+    after: bigint;
+    limit: number;
+  }): Promise<GatewayChangeHead[]> {
+    return this.#events
+      .filter((event) => event.revision > after)
+      .slice(0, limit)
+      .map(({ organizationId, revision }) => ({ organizationId, revision }));
   }
 }

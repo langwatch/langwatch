@@ -12,10 +12,8 @@ import { createTenantId } from "@langwatch/eventing";
 import type { GatewayPricedSpend } from "@langwatch/gateway-contract";
 import {
   INSTANT_EVAL_REQUEST_TYPE,
-  InstantEvalFreeBudgetExhaustedError,
   type InstantEvalJudgeSpendPricedEventData,
 } from "@langwatch/instant-eval-judge-contract";
-import { instantEvalRunStartBudgetOver } from "@langwatch/instant-eval-process/testing";
 import type { ProjectWithTeam } from "@langwatch/project-contract";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -250,7 +248,7 @@ describe.skipIf(!enabled)("the spend record of an Instant Eval outcome (real Cli
         organizationId,
         projectId: judgedProject,
         requestId,
-        model: "langwatch/instant-evals",
+        model: "langwatch/instant-preview",
         rateVersion: "instant_eval@0.8x1.3",
         inputTokens: 900,
         priceNanoUsd,
@@ -266,8 +264,8 @@ describe.skipIf(!enabled)("the spend record of an Instant Eval outcome (real Cli
       });
     }, 120_000);
 
-    /** @scenario Judge spend in the ledger counts against a run */
-    it("holds one row per judge call, however often its fact arrives, and refuses the run", async () => {
+    /** @scenario Judge spend reaches the ledger once per call */
+    it("holds one row per judge call, however often its fact arrives, and totals them once", async () => {
       const spend = GatewayInstantEvalJudgeSpendService.create({
         projects: {
           findWithTeam: async (projectId) =>
@@ -311,18 +309,13 @@ describe.skipIf(!enabled)("the spend record of an Instant Eval outcome (real Cli
       expect(Number(firstRows[0]?.CostNanoUSD)).toBe(600_000_000);
       expect(await rows(second.requestId)).toHaveLength(1);
 
-      const budget = instantEvalRunStartBudgetOver({
-        peers: {
-          findOrganizationId: async () => organizationId,
-          listProjectIds: async () => [judgedProject],
-          isFreePlan: async () => true,
-          sumSpendNanoUsdByRequestType: ({ tenantIds, requestType }) =>
-            ledger.sumCostNanoUsdByRequestType({ tenantIds: [...tenantIds], requestType }),
-        },
-      });
-      await expect(budget.assertWithinBudget({ projectId: judgedProject })).rejects.toBeInstanceOf(
-        InstantEvalFreeBudgetExhaustedError,
-      );
+      // The billing report's read: the Instant Evals total counts each call once.
+      await expect(
+        ledger.sumCostNanoUsdByRequestType({
+          tenantIds: [judgedProject],
+          requestType: INSTANT_EVAL_REQUEST_TYPE,
+        }),
+      ).resolves.toBe(1_000_000_000);
     });
   });
 });

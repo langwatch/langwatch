@@ -3,6 +3,7 @@ import type {
   JoinRequestsApi,
   VerifiedEmailsResolution,
 } from "@langwatch/identity-contract";
+import { OrganizationNotFoundError } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi, UserFullProfile } from "@langwatch/user-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -59,10 +60,12 @@ function aDoor({
   joinRequests,
   verified = SAM_PROVED_ACME,
   profiles = [{ id: "user_sam", name: "Sam", email: "sam@acme.com", emailVerified: true }],
+  organizationNames = { org_acme: "Acme" },
 }: {
   joinRequests: Partial<JoinRequestsApi>;
   verified?: VerifiedEmailsResolution;
   profiles?: Pick<UserFullProfile, "id" | "name" | "email" | "emailVerified">[];
+  organizationNames?: Record<string, string>;
 }) {
   const getProfiles: UserApi["getProfiles"] = async ({ userIds }) =>
     profiles.filter(({ id }) => userIds.includes(id)).map(aProfile);
@@ -71,6 +74,13 @@ function aDoor({
     admissions: JoinAdmissionsService.create({ findApprovedForOrganization: async () => [] }),
     emails: { verifiedEmailsOf: async () => verified },
     users: createApiFixture<UserApi>({ getProfiles }),
+    organizations: {
+      getOrganizationName: async ({ organizationId }) => {
+        const name = organizationNames[organizationId];
+        if (name === undefined) throw new OrganizationNotFoundError(organizationId);
+        return name;
+      },
+    },
   });
 }
 
@@ -236,5 +246,33 @@ describe("given an administrator opening the pending list", () => {
       { joinRequestId: "jreq_cli", seat: "DEVELOPER" },
       { joinRequestId: "jreq_web", seat: "MEMBER" },
     ]);
+  });
+});
+
+describe("given somebody with requests waiting", () => {
+  describe("when they read their own requests", () => {
+    /** @scenario A request the domain lookup does not carry still shows as waiting */
+    /** @scenario Every waiting request is named */
+    it("names the organization of every request, and leaves out one whose organization is gone", async () => {
+      const door = aDoor({
+        joinRequests: {
+          pendingForUser: async () => [
+            aRequest({ joinRequestId: "jreq_acme", organizationId: "org_acme" }),
+            aRequest({ joinRequestId: "jreq_labs", organizationId: "org_labs" }),
+            aRequest({ joinRequestId: "jreq_gone", organizationId: "org_gone" }),
+          ],
+        },
+        organizationNames: { org_acme: "Acme", org_labs: "Acme Labs" },
+      });
+
+      const mine = await door.listOwn({ userId: "user_sam" });
+
+      expect(
+        mine.map(({ organizationId, organizationName }) => ({ organizationId, organizationName })),
+      ).toEqual([
+        { organizationId: "org_acme", organizationName: "Acme" },
+        { organizationId: "org_labs", organizationName: "Acme Labs" },
+      ]);
+    });
   });
 });

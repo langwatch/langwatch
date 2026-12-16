@@ -114,6 +114,21 @@ describe("canonical log preparation", () => {
     });
   });
 
+  /** @scenario "A log record that names the event in the older event.name attribute is read the same" */
+  it.each([{}, { eventName: "" }])(
+    "names the record from its event.name attribute when its own name is %j",
+    async (name) => {
+      const { accepted } = await prepare([
+        {
+          ...name,
+          attributes: [{ key: "event.name", value: { stringValue: "gen_ai.evaluation.result" } }],
+        },
+      ]);
+
+      expect(accepted[0]!.record.eventName).toBe("gen_ai.evaluation.result");
+    },
+  );
+
   /** @scenario "A protobuf log export is canonicalised like its JSON twin" */
   it("accepts a protobuf-decoded export, whose messages are class instances", async () => {
     const wire = request([

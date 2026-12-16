@@ -20,7 +20,7 @@
     "zod": "^4.0.14"
   },
   "devDependencies": {
-    "@langwatch/scenario": "^1.5.0",
+    "@langwatch/scenario": "^1.8.2",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
     "vitest": "^5.0.0"

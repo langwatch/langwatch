@@ -135,7 +135,7 @@ const runHook = ({
   env,
   path = [],
 }: {
-  hook: "session-context" | "session-guidance";
+  hook: "session-context" | "session-guidance" | "session-end";
   payload: unknown;
   env: Record<string, string>;
   path?: string[];
@@ -275,6 +275,31 @@ describe("the launcher running the session context hook", () => {
       expect(again.exitCode).toBe(0);
       expect(again.stdout).toBe("");
       expect(received).toHaveLength(1);
+    });
+  });
+
+  describe("given a tool's own claude run whose model call failed", () => {
+    /** @scenario "The end of a session without a transcript is reported in the background" */
+    it("marks the run auxiliary from its SessionEnd alone", async () => {
+      writeCliConfig();
+      const cwd = makeRepository("helpers");
+      const transcript_path = join(scratch, "never-written.jsonl");
+      const env = { CLAUDECODE: "1" };
+
+      await runHook({
+        hook: "session-context",
+        payload: { ...sessionStart(cwd), transcript_path },
+        env,
+      });
+      await runHook({
+        hook: "session-end",
+        payload: { ...sessionStart(cwd), transcript_path, hook_event_name: "SessionEnd" },
+        env,
+      });
+
+      await expect.poll(() => received.length, { timeout: 10_000 }).toBe(2);
+      expect(received[0]!.body).not.toContain("langwatch.session.auxiliary");
+      expect(received[1]!.body).toContain("langwatch.session.auxiliary");
     });
   });
 

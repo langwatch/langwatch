@@ -30,6 +30,8 @@ import type {
   UpdateProjectInput,
   UpdateProjectMetadataInput,
   ProjectKind,
+  LegacyApiKeysRetired,
+  RevokeLegacyApiKeysForSuspensionInput,
 } from "./project.ts";
 
 export type ProjectPath = { projectId: string; fullPath: string };
@@ -74,6 +76,13 @@ export interface ProjectLwqlKey {
   lwqlKey: string;
 }
 
+/** One keyset page of an organisation's projects: ids strictly after `afterId`, in id order. */
+export interface ProjectLwqlKeysByOrganizationInput {
+  organizationId: string;
+  afterId?: string | undefined;
+  limit: number;
+}
+
 export interface ProjectLwqlKeyPage {
   projects: ProjectLwqlKey[];
   next: string | null;
@@ -113,6 +122,8 @@ export interface ProjectApi {
     departmentId: string | null;
   }): Promise<boolean>;
   findOrganizationId(projectId: string): Promise<string | undefined>;
+  /** Each of `projectIds` that exists, archived included, with its organisation. */
+  findOrganizationIds(input: { projectIds: readonly string[] }): Promise<ProjectOrganizationRef[]>;
   isPresenceEnabled(input: { projectId: string }): Promise<boolean>;
   findSummaryById(projectId: string): Promise<{ name: string; slug: string } | null>;
   searchByQuery(input: {
@@ -135,6 +146,8 @@ export interface ProjectApi {
     includeGovernance?: boolean;
     /** Kinds left out as well, e.g. `projectKindsHiddenFrom(role)` for a non-admin caller. */
     hiddenKinds?: ProjectKind[];
+    /** Leaves out personal workspaces of anyone but this user; absent lists them all. */
+    personalWorkspacesOf?: string;
   }): Promise<PaginatedProjects>;
   listByTeam(input: {
     organizationId: string;
@@ -197,6 +210,13 @@ export interface ProjectApi {
   archive(input: Readonly<{ projectId: string }>): Promise<{ alreadyArchived: boolean }>;
   /** The live project a legacy `apiKey` column names, or nothing. */
   findIdByLegacyApiKey(input: Readonly<{ token: string }>): Promise<string | null>;
+  /**
+   * Rotates each live legacy key of these projects to a value no door resolves, and answers the
+   * keys it retired (ADR-209). Already revoked and governance projects are skipped; idempotent.
+   */
+  revokeLegacyApiKeysForSuspension(
+    input: RevokeLegacyApiKeysForSuspensionInput,
+  ): Promise<LegacyApiKeysRetired>;
   /** Stamps when the project's legacy `apiKey` last authenticated a request. */
   markLegacyApiKeyUsed(input: Readonly<{ projectId: string }>): Promise<void>;
   /**
@@ -268,6 +288,12 @@ export interface ProjectApi {
   listAllWithPrivateS3(input?: ProjectIdPageInput): Promise<ProjectPrivateS3Page>;
   /** Every project with its LangWatchQL key, paged like `listAllIds`, for the key-map backfill. */
   listLwqlKeys(input?: ProjectIdPageInput): Promise<ProjectLwqlKeyPage>;
+  /**
+   * An organisation's live (unarchived) projects with their LangWatchQL key, governance project
+   * included, ordered by id and read by keyset (`afterId`), never by offset. A short page is the
+   * last.
+   */
+  findLwqlKeysByOrganization(input: ProjectLwqlKeysByOrganizationInput): Promise<ProjectLwqlKey[]>;
   /** ADR-177: the aggregate with this id, or nothing when no aggregate project has it. */
   findAggregate(input: { aggregateProjectId: string }): Promise<StoredAggregateProject[]>;
   /** ADR-177: the organisation's live aggregates, ordered by id. */

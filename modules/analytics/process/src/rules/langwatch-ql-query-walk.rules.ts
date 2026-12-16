@@ -20,6 +20,7 @@ import { LWQL_MAX_RESULT_ROWS } from "@langwatch/analytics-contract/langwatch-ql
 import { readAppFunctionArguments } from "../features/app-functions/rules/langwatch-ql-app-function-arguments.rules.ts";
 import {
   findLangWatchQLAppFunctions,
+  isNumberValuedAppFunction,
   lwqlAppFunctionSignature,
 } from "../features/app-functions/rules/langwatch-ql-app-function-catalog.rules.ts";
 import type { LangWatchQLAppFunctionDefinition } from "../features/app-functions/rules/langwatch-ql-app-function-shapes.rules.ts";
@@ -44,6 +45,7 @@ import {
   type WalkContext,
 } from "./langwatch-ql-validation-shape.rules.ts";
 import { DEFAULT_VIOLATION_HINTS, echoIdentifier } from "./langwatch-ql-violations.rules.ts";
+import { keyEqualitiesOf, lowerBoundedColumnsOf } from "./lwql-lower-bound.rules.ts";
 
 /** The frame the outermost statement is walked in. */
 export const ROOT_FRAME: Frame = {
@@ -395,6 +397,13 @@ const APP_FUNCTION_POSITION_EVAL_ADVICE =
   "To keep only the matches, filter the rows it returns, " +
   "or run the statement as an Instant Eval and read `instant-eval results <run-id> --matched`.";
 
+function numberValuedSourceMessage(name: string): string {
+  return (
+    `The function "${echoIdentifier(name)}" returns a number, which an eval function cannot judge. ` +
+    "Project it as its own column and judge a text function instead."
+  );
+}
+
 function appFunctionPositionMessage(name: string): string {
   const advice = isEvalFunctionName(name)
     ? APP_FUNCTION_POSITION_EVAL_ADVICE
@@ -405,7 +414,7 @@ function appFunctionPositionMessage(name: string): string {
 const APP_FUNCTION_ALIAS_EVAL_ADVICE =
   "Its answer is decided after the query runs, so this clause would read the text it judges instead. " +
   "Run the statement as an Instant Eval first, then sort, group or filter the answers " +
-  "with a second query over analytics.judgments.";
+  "with a second query over judgments.";
 
 const APP_FUNCTION_ALIAS_EXTRACTION_ADVICE =
   "Its value is filled in after the query runs, so this clause would read the key it was called with instead. " +
@@ -647,7 +656,7 @@ function walkAppFunctionArguments({
 
 /**
  * Whether a nested call has the shape a source may take at all: one argument
- * list, and an extraction rather than another eval.
+ * list, and an extraction rather than another eval; a number-valued one says why.
  */
 function isNestedCallAdmitted({
   nested,
@@ -666,6 +675,16 @@ function isNestedCallAdmitted({
   }
   if (nested.kind !== "extraction") {
     reportAppFunctionPosition({ name: nested.name, node: key, frame, ctx });
+    return false;
+  }
+  if (isNumberValuedAppFunction(nested)) {
+    report({
+      ctx,
+      frame,
+      code: "APP_FUNCTION_POSITION",
+      message: numberValuedSourceMessage(nested.name),
+      node: key,
+    });
     return false;
   }
   return true;
@@ -787,7 +806,7 @@ function admitAppFunctionCall({
   if (definition.kind === "eval" && !ctx.policy.isInstantEvalsEnabled) {
     return refuse(
       "APP_FUNCTION_GATED",
-      `The function "${echoIdentifier(definition.name)}" is not available to you. A judgement is charged to one project, so it needs Instant Evals switched on for a key that reads a single project; ask an administrator to enable them, use a project key, or remove the call.`,
+      `The function "${echoIdentifier(definition.name)}" is not available to you. A judgement is charged to one project, so it runs only in a query from one project, and only where Instant Evals is switched on for the organization. Run the query from one project, switch Instant Evals on for the organization, or remove the call.`,
     );
   }
 
@@ -1008,11 +1027,15 @@ function enterSelectQuery({ node, frame, ctx }: NodeArgs): Frame {
   const isOutermostSelect = frame.isRootSelect === true;
   const { aliases, positions } = appFunctionColumns(node.select);
   const block: BlockAccumulator = {
+    select: node,
     tables: [],
     joins: [],
     filteredColumns: [],
+    lowerBoundedColumns: lowerBoundedColumnsOf(node),
+    keyEqualities: keyEqualitiesOf(node),
     groupByColumns: [],
     referencedColumns: [],
+    columnSetQualifiers: [],
     projectedColumns: [],
     appFunctionAliases: aliases,
     hasGroupBy:
@@ -1116,6 +1139,21 @@ function visitTableIdentifier({ node, frame, ctx }: NodeArgs): Frame | null {
     defaultDatabase: ctx.policy.defaultDatabase,
   });
   const isAllowedTable = ctx.policy.allowedTables.has(qualified);
+  const qualifiedHere = qualifyTableName({
+    table: reference.name,
+    defaultDatabase: ctx.policy.defaultDatabase,
+  });
+  if (!isAllowedTable && database !== undefined && ctx.policy.allowedTables.has(qualifiedHere)) {
+    report({
+      ctx,
+      frame,
+      code: "TABLE_NOT_ALLOWED",
+      message: `"${echoIdentifier(database)}" is not this deployment's database. Write the bare view name "${echoIdentifier(reference.name)}": a bare name resolves to the database each deployment serves, so the same statement runs everywhere.`,
+      node,
+      extra: { availableViews: ctx.policy.availableViews },
+    });
+    return null;
+  }
   if (!isAllowedTable) {
     const written = reference.database ? `${reference.database}.${reference.name}` : reference.name;
     report({
@@ -1292,10 +1330,23 @@ const WILDCARD_NOT_ALLOWED_MESSAGE =
  */
 function visitColumnSet({ node, frame, ctx }: NodeArgs): Frame | null {
   if (!UNRESOLVABLE_COLUMN_SETS.includes(node.type)) return frame;
-  if (ctx.policy.gatedColumns.size === 0) return frame;
   if (frame.isBareCountStarArgument === true) return frame;
+  noteColumnSet({ node, frame });
+  if (ctx.policy.gatedColumns.size === 0) return frame;
   report({ ctx, frame, code: "WILDCARD_NOT_ALLOWED", message: WILDCARD_NOT_ALLOWED_MESSAGE, node });
   return null;
+}
+
+/**
+ * Records that the block reads a whole column set, under its qualifier's leaf (`t` for `t.*`,
+ * `spans` for `analytics.spans.*`), or `*` when unqualified.
+ */
+function noteColumnSet({ node, frame }: { node: SqlAstNode; frame: Frame }): void {
+  if (!frame.block) return;
+  const { qualifier } = node;
+  const name = isNode(qualifier) && typeof qualifier.name === "string" ? qualifier.name : "*";
+  const leaf = name.split(".").at(-1)?.trim().toLowerCase();
+  addOnce(frame.block.columnSetQualifiers, leaf || "*");
 }
 
 /**
@@ -1303,12 +1354,13 @@ function visitColumnSet({ node, frame, ctx }: NodeArgs): Frame | null {
  * like any reference; refused like a wildcard when a member is not (`COLUMNS('a', 'b')`).
  */
 function visitColumnListMatcher({ node, frame, ctx }: NodeArgs): Frame | null {
-  if (ctx.policy.gatedColumns.size === 0) return frame;
   const members = node.columns;
   const isEveryMemberNamed =
     Array.isArray(members) &&
     members.every((member) => isNode(member) && member.type === "Identifier");
   if (isEveryMemberNamed) return frame;
+  noteColumnSet({ node, frame });
+  if (ctx.policy.gatedColumns.size === 0) return frame;
   report({ ctx, frame, code: "WILDCARD_NOT_ALLOWED", message: WILDCARD_NOT_ALLOWED_MESSAGE, node });
   return null;
 }

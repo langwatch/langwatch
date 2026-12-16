@@ -96,12 +96,19 @@ export class JoinRequestsService {
     const organizations = matched.filter(
       (organization) => !already.has(organization.organizationId),
     );
-    const decision = resolveJoinLookup({
-      email: verifiedEmail,
-      verified: true,
-      organizations,
-      autoJoinLicensed: await this.deps.autoJoinLicensed(),
-    });
+    // In the company the domain signs in to: nothing else on it is offered (#10158).
+    const inOwner = matched.some(
+      (organization) =>
+        organization.connectionAdmitsDomain && already.has(organization.organizationId),
+    );
+    const decision: JoinLookupDecision = inOwner
+      ? { outcome: "none" }
+      : resolveJoinLookup({
+          email: verifiedEmail,
+          verified: true,
+          organizations,
+          autoJoinLicensed: await this.deps.autoJoinLicensed(),
+        });
 
     // The domain and the decision, never the local part: a log line that
     // carried the address would be a directory of who works where written by
@@ -173,11 +180,17 @@ export class JoinRequestsService {
     origin?: JoinRequestOrigin;
   }): Promise<{ joinRequestId: string; state: "PENDING" | "APPROVED" }> {
     const domain = this.guards.provenDomainOrRefuse({ verifiedEmail });
-    const candidate = await this.deps.candidates.getCandidateOrganization({
-      organizationId,
-      domain,
-    });
-    if (!organizationAdmitsDomain({ organization: candidate, domain })) {
+    const candidates = await this.deps.candidates.findCandidateOrganizations({ domain });
+    const candidate = candidates.find(
+      (organization) => organization.organizationId === organizationId,
+    );
+    // Nothing is offered beside the domain's single sign-on owner, so nothing is asked (#10158).
+    const ownedBySso = candidates.some((organization) => organization.connectionAdmitsDomain);
+    if (
+      !candidate ||
+      ownedBySso ||
+      !organizationAdmitsDomain({ organization: candidate, domain })
+    ) {
       // The same refusal an organization that does not exist produces.
       throw new JoinNotAvailableError(`organization ${organizationId} is not open to ${domain}`);
     }

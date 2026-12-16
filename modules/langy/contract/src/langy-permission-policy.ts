@@ -1,5 +1,5 @@
 import { AUTHZ_RESOURCES, type AuthzPermission } from "@langwatch/authorization";
-import { bindingScopeCanGrantPermission } from "@langwatch/authz-contract";
+import { bindingScopeCanGrantPermission, builtinRolePermissions } from "@langwatch/authz-contract";
 
 /**
  * Partition of authz permissions: full access (ceiling), auth-scope
@@ -97,6 +97,7 @@ const AUTH_SCOPE_FAMILIES: Record<string, string> = {
     "`project:update` stores model-provider credentials and `project:manage` " +
     "regenerates the project's own API key",
   gatewayProviders: "stores provider credentials",
+  gatewayA2aTargets: "stores upstream credentials and opens egress to an outside agent",
   webhookEndpoints:
     "endpoints carry signing secrets and stream org-wide event families out " + "of the platform",
   // Not credentials, but the same shape of argument: an assistant that can
@@ -361,4 +362,25 @@ export function classifyForLangy(permission: string): LangyPermissionVerdict {
   }
 
   return { disposition: "granted" };
+}
+
+/**
+ * What a scope's team key holds, and so what a team member must hold (ADR-232 decisions 6 and 8).
+ * ADR-232 open question 1: until a product owner picks the set, it is a built-in Member's
+ * permissions inside Langy's policy, so a Member or an Admin is on the team and a Viewer is not.
+ */
+export const LANGY_TEAM_KEY_PERMISSIONS: readonly AuthzPermission[] = Object.freeze(
+  nonEmptyTeamKey(
+    langyCandidatePermissions().filter((permission) =>
+      builtinRolePermissions("member").has(permission),
+    ),
+  ),
+);
+
+/** Membership holds every permission of the set: an empty one would put everyone on every team. */
+function nonEmptyTeamKey(permissions: AuthzPermission[]): AuthzPermission[] {
+  if (permissions.length === 0) {
+    throw new Error("Langy's team key holds no permission; refusing to treat everyone as a member");
+  }
+  return permissions;
 }

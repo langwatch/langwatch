@@ -139,3 +139,54 @@ export const removeFault = ({ id }: { id: string }) =>
   send({ path: `/_sim/api/faults/${encodeURIComponent(id)}`, method: "DELETE" });
 
 export const clearFaults = () => send({ path: "/_sim/api/faults", method: "DELETE" });
+
+const slackMessageBase = z.object({
+  ts: z.string(),
+  text: z.string().default(""),
+  blocks: z.array(z.unknown()).optional(),
+  attachments: z.array(z.unknown()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  threadTs: z.string().optional(),
+  editedTs: z.string().optional(),
+});
+
+export const slackMessageSchema = z.object({
+  ...slackMessageBase.shape,
+  replies: slackMessageBase
+    .array()
+    .nullish()
+    .transform((replies) => replies ?? []),
+});
+export type SlackMessage = z.infer<typeof slackMessageSchema>;
+export type SlackReply = z.infer<typeof slackMessageBase>;
+
+export const slackChannelSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["channel", "webhook"]),
+  archived: z.boolean().default(false),
+  messages: z.number(),
+  lastTs: z.string().optional(),
+});
+export type SlackChannel = z.infer<typeof slackChannelSchema>;
+
+export const fetchSlackChannels = () =>
+  simFetch({
+    path: "/_sim/api/slack/channels",
+    schema: z.object({ app: z.string(), channels: slackChannelSchema.array().nullable() }),
+  });
+
+export const fetchSlackConversation = ({ id }: { id: string }) =>
+  simFetch({
+    path: `/_sim/api/slack/channels/${encodeURIComponent(id)}`,
+    schema: z.object({
+      app: z.string(),
+      channel: slackChannelSchema,
+      messages: slackMessageSchema
+        .array()
+        .nullable()
+        .transform((messages) => messages ?? []),
+    }),
+  });
+
+export const clearSlack = () => send({ path: "/_sim/api/slack/channels", method: "DELETE" });

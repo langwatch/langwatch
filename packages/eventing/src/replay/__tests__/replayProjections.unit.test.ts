@@ -1,5 +1,5 @@
-import IORedis from "ioredis";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { memoryRedisDouble, memoryRedisStore } from "@langwatch/test-harness/client-doubles/redis";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { defineAggregate } from "../../domain/definitions.ts";
@@ -7,6 +7,8 @@ import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import { sealPipelineDefinition } from "../../pipeline/sealedPipeline.ts";
 import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { MemoryFoldStore } from "../../projections/__tests__/memoryFoldStore.fixture.ts";
+import { decodeFoldCacheEntry } from "../../projections/foldCache/foldCacheEntry.ts";
 import type {
   FoldProjectionDefinition,
   FoldProjectionStore,
@@ -16,6 +18,7 @@ import { RedisCachedFoldStore } from "../../projections/redisCachedFoldStore.ts"
 import type { RetentionPolicyResolver } from "../../runtime.types.ts";
 import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
 import type { ReplayEvent } from "../replayEventSource.ts";
+import { FoldAccumulator } from "../replayExecutor.ts";
 import { replayLeanOf, replayProjectionsOf } from "../replayProjections.ts";
 
 const COUNTED = "test.counted";
@@ -26,14 +29,8 @@ const eventSchemas = [
 ] as const;
 type PipelineEvent = z.infer<(typeof eventSchemas)[number]>;
 
-// Never connects: the cached store only holds it, and replay must not reach it.
-const redis = new IORedis({ lazyConnect: true });
-afterAll(() => {
-  redis.disconnect();
-});
-
-function durableStore(): FoldProjectionStore<{ count: number }> {
-  return { get: vi.fn(), store: vi.fn() };
+function durableStore(): MemoryFoldStore<{ count: number }> {
+  return new MemoryFoldStore<{ count: number }>();
 }
 
 function countFold(
@@ -102,15 +99,32 @@ function eventOf(type: string, note: string): Event {
 describe("replayProjectionsOf()", () => {
   describe("when a fold's store is Redis-cached", () => {
     /** @scenario "A replay rebuilds a Redis-cached fold through its durable store" */
-    it("rebuilds through the durable tier behind the cache", () => {
+    it("rebuilds through the durable tier behind the cache and replaces the cached entry", async () => {
       const durable = durableStore();
+      const keyspace = memoryRedisStore();
+      const cacheKey = "fold:test:tenant-1:aggregate-1";
+      keyspace.strings.set(cacheKey, "stale");
+      const redis = memoryRedisDouble({ store: keyspace });
       const cached = new RedisCachedFoldStore(durable, redis, { keyPrefix: "test" });
       const { projections } = replayProjectionsOf([
         pipelineOver({ fold: countFold(cached), map: notesMap() }),
       ]);
+      const accumulator = projections[0]?.open((fold) => new FoldAccumulator(fold));
+      const replayed = ({ note, createdAt }: { note: string; createdAt: number }): ReplayEvent => ({
+        ...eventOf(COUNTED, note),
+        createdAt,
+        timestamp: createdAt,
+        idempotencyKey: `key-${note}`,
+      });
 
-      const writesDurable = projections[0]?.open((fold) => Object.is(fold.store, durable));
-      expect(writesDurable).toBe(true);
+      accumulator?.apply(replayed({ note: "late", createdAt: 2000 }));
+      accumulator?.apply(replayed({ note: "early", createdAt: 1000 }));
+      await accumulator?.flush();
+
+      const address = { tenantId: createTenantId("tenant-1"), aggregateId: "aggregate-1" };
+      const rebuilt = { state: { count: 2 }, appliedEventIds: ["key-early", "key-late"] };
+      expect(durable.versionsOf(address)).toEqual([{ ...rebuilt, isReplay: true }]);
+      expect(decodeFoldCacheEntry(keyspace.strings.get(cacheKey) ?? "")).toMatchObject(rebuilt);
     });
   });
 

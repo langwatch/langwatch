@@ -107,6 +107,47 @@ func TestFunctionLifecycle(t *testing.T) {
 	}
 }
 
+// @scenario "A project's runner is stopped and started again by its reserved concurrency"
+func TestReservedConcurrency(t *testing.T) {
+	s, _ := newStack(t, Config{})
+	send(t, s, "POST", "/2015-03-31/functions", createBody)
+	const get, put = "/2019-09-30/functions/langwatch_nlp-p1/concurrency", "/2017-10-31/functions/langwatch_nlp-p1/concurrency"
+	reserved := func() string {
+		t.Helper()
+		rec := send(t, s, "GET", get, "")
+		if rec.Code != 200 {
+			t.Fatalf("GetFunctionConcurrency answered %d %s", rec.Code, rec.Body)
+		}
+		return strings.TrimSpace(rec.Body.String())
+	}
+	if got := reserved(); got != "{}" {
+		t.Fatalf("a fresh function reads %s, want no reservation", got)
+	}
+	if rec := send(t, s, "PUT", put, `{"ReservedConcurrentExecutions":0}`); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"ReservedConcurrentExecutions":0}` {
+		t.Fatalf("PutFunctionConcurrency answered %d %s", rec.Code, rec.Body)
+	}
+	if got := reserved(); got != `{"ReservedConcurrentExecutions":0}` {
+		t.Fatalf("after the stop it reads %s", got)
+	}
+	if rec := send(t, s, "POST", "/2015-03-31/functions/langwatch_nlp-p1/invocations", event); rec.Code != 429 || rec.Header().Get("X-Amzn-ErrorType") != "TooManyRequestsException" {
+		t.Fatalf("an invoke of a stopped runner answered %d %q", rec.Code, rec.Header().Get("X-Amzn-ErrorType"))
+	}
+	if rec := send(t, s, "DELETE", put, ""); rec.Code != 204 {
+		t.Fatalf("DeleteFunctionConcurrency answered %d", rec.Code)
+	}
+	if got := reserved(); got != "{}" {
+		t.Fatalf("after the resume it reads %s", got)
+	}
+	if rec := send(t, s, "POST", "/2015-03-31/functions/langwatch_nlp-p1/invocations", event); rec.Code != 200 {
+		t.Fatalf("an invoke of a resumed runner answered %d", rec.Code)
+	}
+	for _, c := range [][2]string{{"GET", "/2019-09-30/functions/nope/concurrency"}, {"PUT", "/2017-10-31/functions/nope/concurrency"}, {"DELETE", "/2017-10-31/functions/nope/concurrency"}} {
+		if rec := send(t, s, c[0], c[1], `{"ReservedConcurrentExecutions":0}`); rec.Code != 404 || rec.Header().Get("X-Amzn-ErrorType") != "ResourceNotFoundException" {
+			t.Fatalf("%s on a missing function answered %d", c[0], rec.Code)
+		}
+	}
+}
+
 // splitPrelude is the adapter framing read back: the prelude's status and the body.
 func splitPrelude(t *testing.T, payload []byte) (int, string) {
 	t.Helper()

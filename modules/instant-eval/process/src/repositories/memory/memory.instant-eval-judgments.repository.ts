@@ -50,6 +50,14 @@ export class MemoryInstantEvalJudgmentsRepository implements InstantEvalJudgment
     ).length;
   }
 
+  async eraseTraces(input: { tenantId: string; traceIds: readonly string[] }): Promise<void> {
+    for (const [key, record] of this.records) {
+      if (record.projectId === input.tenantId && input.traceIds.includes(record.traceId)) {
+        this.records.delete(key);
+      }
+    }
+  }
+
   async insert(records: readonly InstantEvalJudgmentRecord[]): Promise<void> {
     for (const record of records) {
       this.records.set(keyOf(record), {

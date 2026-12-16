@@ -223,7 +223,7 @@ function LeaderboardBars({
             (payload?.[0]?.payload as { fullName?: string } | undefined)?.fullName ?? label
           }
         />
-        <Bar dataKey="score" name="Score" radius={[0, 4, 4, 0]}>
+        <Bar dataKey="score" name="Score" isAnimationActive={false} radius={[0, 4, 4, 0]}>
           <LabelList dataKey="score" content={ScoreValueLabel} />
           {chartData.map((d) => (
             <Cell key={d.key} fill={d.color} />

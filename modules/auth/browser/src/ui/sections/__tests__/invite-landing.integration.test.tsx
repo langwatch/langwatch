@@ -1,12 +1,12 @@
 /**
  * @vitest-environment jsdom
  * The invitation landing (D13 renders it, D11 owns the rules underneath).
- * Specs: specs/identity/signin-signup-screens.feature,
- *        specs/identity/resilient-invitations.feature
+ * Specs: specs/identity/signin-signup-screens.feature, …/resilient-invitations.feature,
+ *        modules/auth/specs/turnstile-invites.feature
  */
-import { renderWithDesignSystem } from "@langwatch/design-system/testing";
+import { installFakeTurnstile, renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { RoutingDecision } from "@langwatch/identity-contract";
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,9 @@ const {
   signOutMock,
   sessionRef,
   hardRedirectMock,
+  publicEnvRef,
 } = vi.hoisted(() => ({
+  publicEnvRef: { current: {} as Record<string, unknown> },
   landingRef: {
     current: {
       data: undefined as unknown,
@@ -88,6 +90,10 @@ vi.mock("../../../behavior/auth-client.tsx", async (importOriginal) => {
 
 vi.mock("../../../behavior/hard-redirect.ts", () => ({ hardRedirect: hardRedirectMock }));
 
+vi.mock("../../../behavior/use-public-env.ts", () => ({
+  usePublicEnv: () => ({ data: publicEnvRef.current }),
+}));
+
 import type * as authClientModule from "../../../behavior/auth-client.tsx";
 import { InviteLanding } from "../invite-landing.tsx";
 
@@ -109,6 +115,7 @@ const renderLanding = () => renderWithDesignSystem(<InviteLanding inviteCode={IN
 describe("given an invitation link", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    publicEnvRef.current = {};
     sessionRef.current = { data: null };
     acceptStateRef.current = { error: null, isPending: false };
     askStateRef.current = { error: null, isPending: false, isSuccess: false };
@@ -392,6 +399,79 @@ describe("given an invitation link", () => {
 
       expect(await screen.findByTestId("method-picker")).toBeTruthy();
       expect(screen.queryByTestId("invite-routing-retry")).toBeNull();
+    });
+  });
+});
+
+describe("given an invitation opened signed in, on a deployment with a Turnstile site key", () => {
+  const SITE_KEY = "1x00000000000000000000AA";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    publicEnvRef.current = { TURNSTILE_SITE_KEY: SITE_KEY };
+    sessionRef.current = { data: { user: { id: "u1", email: "dana@acme.test" } } };
+    acceptStateRef.current = { error: null, isPending: false };
+    landingRef.current = {
+      data: { organizationName: "Acme", inviterName: "Dana", alreadyAccepted: false },
+      error: null,
+      isLoading: false,
+    };
+  });
+
+  afterEach(() => cleanup());
+
+  describe("when they press Join, are refused, and press it again", () => {
+    /** @scenario "The invitation's accept button sends a fresh challenge token" */
+    it("sends the invisible challenge's token with each press, a fresh one each time", async () => {
+      const turnstile = installFakeTurnstile();
+      try {
+        renderLanding();
+
+        await userEvent.click(await screen.findByRole("button", { name: "Join Acme" }));
+        await waitFor(() =>
+          expect(acceptMock).toHaveBeenCalledWith({
+            inviteCode: INVITE_CODE,
+            captchaToken: "dummy-token-1",
+          }),
+        );
+        expect(turnstile.widgets[0]).toMatchObject({ appearance: "interaction-only" });
+
+        cleanup();
+        acceptStateRef.current = {
+          error: handled("auth_human_check_failed", 403),
+          isPending: false,
+        };
+        renderLanding();
+        expect(await screen.findByText("We could not confirm you are a person")).toBeTruthy();
+        await userEvent.click(screen.getByRole("button", { name: "Join Acme" }));
+        await waitFor(() => expect(acceptMock).toHaveBeenCalledTimes(2));
+        const [first, second] = acceptMock.mock.calls.map(([input]) => input.captchaToken);
+        expect(second).toMatch(/^dummy-token-\d+$/);
+        expect(second).not.toBe(first);
+      } finally {
+        turnstile.uninstall();
+      }
+    });
+  });
+
+  describe("when they press Join twice before the challenge issued its token", () => {
+    it("joins once, with the token the challenge then issues", async () => {
+      const turnstile = installFakeTurnstile({ issue: "on-demand" });
+      try {
+        renderLanding();
+        const join = await screen.findByRole("button", { name: "Join Acme" });
+
+        await userEvent.click(join);
+        await userEvent.click(join);
+        act(() => turnstile.issuePending());
+
+        await waitFor(() => expect(acceptMock).toHaveBeenCalled());
+        expect(acceptMock.mock.calls).toEqual([
+          [{ inviteCode: INVITE_CODE, captchaToken: "dummy-token-1" }],
+        ]);
+      } finally {
+        turnstile.uninstall();
+      }
     });
   });
 });

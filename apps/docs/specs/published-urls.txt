@@ -4,6 +4,11 @@
 /
 /agent-testing
 /agent-testing/authenticated-agents
+/agent-testing/best-practices/overview
+/agent-testing/best-practices/parameters-and-suites
+/agent-testing/best-practices/running-and-ci
+/agent-testing/best-practices/test-data
+/agent-testing/best-practices/writing-scenarios
 /agent-testing/compare-agents
 /agent-testing/connect-your-agent
 /agent-testing/environments
@@ -11,6 +16,7 @@
 /agent-testing/linking-your-traces
 /agent-testing/other-ways-to-connect
 /agent-testing/overview
+/agent-testing/owasp-red-team
 /agent-testing/red-team-open-source
 /agent-testing/red-team-templates
 /agent-testing/red-teaming
@@ -18,6 +24,7 @@
 /agent-testing/run-from-ci
 /agent-testing/run-parameters
 /agent-testing/run-plans
+/agent-testing/scenario-connector
 /agent-testing/scenarios
 /agent-testing/scenarios-in-code
 /agent-testing/setup-and-teardown-hooks
@@ -27,6 +34,7 @@
 /agent-testing/test-suites
 /agent-testing/voice-agents
 /ai-gateway
+/ai-gateway/a2a-proxy
 /ai-gateway/api
 /ai-gateway/api/audio
 /ai-gateway/api/chat-completions
@@ -115,6 +123,7 @@
 /ai-governance/api
 /ai-governance/cli
 /ai-governance/cli-debug
+/ai-governance/cloud-agent-discovery
 /ai-governance/compliance-architecture
 /ai-governance/control-plane
 /ai-governance/getting-started-admin
@@ -214,6 +223,11 @@
 /api-reference/dashboards/update-a-dashboard
 /api-reference/dashboards/update-a-widget-on-a-dashboard
 /api-reference/dashboards/update-dashboards
+/api-reference/data-privacy/delete-rules
+/api-reference/data-privacy/get-effective
+/api-reference/data-privacy/list-rules
+/api-reference/data-privacy/overview
+/api-reference/data-privacy/update-rules
 /api-reference/datasets
 /api-reference/datasets/action-records
 /api-reference/datasets/action-upload
@@ -304,6 +318,7 @@
 /api-reference/experiments/read-an-experiment-s-setup
 /api-reference/experiments/read-one-experiment
 /api-reference/experiments/read-run-results
+/api-reference/experiments/read-the-feedback-on-a-run
 /api-reference/experiments/report-dspy-optimizer-steps
 /api-reference/experiments/restore-an-experiment-version
 /api-reference/experiments/run-an-experiment
@@ -343,10 +358,12 @@
 /api-reference/governance-agent-registry/get-one-registry-agent
 /api-reference/governance-agent-registry/get-the-registry-as-an-ard-manifest
 /api-reference/governance-agent-registry/get-the-registry-s-json-schemas
+/api-reference/governance-agent-registry/get-the-registry-settings
 /api-reference/governance-agent-registry/list-one-registry-agent-s-versions
 /api-reference/governance-agent-registry/list-the-organisation-s-agent-registry
 /api-reference/governance-agent-registry/overview
 /api-reference/governance-agent-registry/read-the-registry-change-feed
+/api-reference/governance-agent-registry/save-the-registry-settings
 /api-reference/governance-agent-registry/search-the-registry-ard-search
 /api-reference/governance-kill-switch/approve-a-pending-stop
 /api-reference/governance-kill-switch/deny-a-pending-stop
@@ -416,8 +433,10 @@
 /api-reference/members/update-member
 /api-reference/model-providers
 /api-reference/model-providers/list-model-providers
+/api-reference/model-providers/list-organization
 /api-reference/model-providers/overview
 /api-reference/model-providers/update-model-providers
+/api-reference/model-providers/update-organization
 /api-reference/monitors
 /api-reference/monitors/action-toggle
 /api-reference/monitors/create-monitors
@@ -647,6 +666,7 @@
 /coding-agents/github-copilot-cli
 /coding-agents/grok-cli
 /coding-agents/headless-and-ci
+/coding-agents/measure-pull-requests
 /coding-agents/openai-codex
 /coding-agents/opencode
 /coding-agents/overview
@@ -666,6 +686,9 @@
 /cookbooks/evaluating-multi-turn-conversations
 /cookbooks/finetuning-agents
 /cookbooks/finetuning-embedding-models
+/cookbooks/scenario-testing-hybrid
+/cookbooks/scenario-testing-in-code
+/cookbooks/scenario-testing-in-the-app
 /cookbooks/tool-selection
 /cookbooks/vector-vs-hybrid-search
 /datasets
@@ -719,6 +742,11 @@
 /features/instant-evals/questions
 /features/instant-evals/results
 /features/instant-evals/targets
+/features/langwatchql/common-questions
+/features/langwatchql/extraction-functions
+/features/langwatchql/first-query
+/features/langwatchql/limits-and-cost
+/features/langwatchql/overview
 /features/querying-your-data
 /features/topic-clustering
 /features/webhooks
@@ -728,6 +756,7 @@
 /guardrails/setting-up-guardrails
 /hybrid-setup
 /hybrid-setup/overview
+/hybrid-setup/dashboards
 /improve-your-agent
 /improve-your-agent/algorithms
 /improve-your-agent/fix-tool-calls
@@ -893,10 +922,12 @@
 /platform/api-keys
 /platform/audit-log
 /platform/command-bar
+/platform/data-deletion
 /platform/data-privacy
 /platform/data-retention
 /platform/members-and-teams
 /platform/model-providers
+/platform/private-endpoints
 /platform/rbac
 /platform/roles-and-access
 /platform/scim

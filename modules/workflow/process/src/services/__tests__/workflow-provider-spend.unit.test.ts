@@ -11,8 +11,14 @@ import { describe, expect, it } from "vitest";
 import type { WorkflowNlpRuntime } from "../../app/workflow.app.ts";
 import { MemoryWorkflowProviderSpendChannel } from "../../channels/memory/memory.workflow-provider-spend.channel.ts";
 import type { WorkflowStudioStream } from "../../channels/nlp-lambda.channel.ts";
-import { WorkflowProviderSpendService } from "../workflow-provider-spend.service.ts";
+import {
+  WorkflowProviderSpendService,
+  type WorkflowProviderUsageHandOff,
+} from "../workflow-provider-spend.service.ts";
 import { WorkflowStudioDispatchService } from "../workflow-studio-dispatch.service.ts";
+
+/** The retry hand-off takes everything here; its own behaviour is the pipeline test's. */
+const acceptingHandOff: WorkflowProviderUsageHandOff = { requestWrite: () => Promise.resolve() };
 
 const metrics = {
   prompt_tokens: 1200,
@@ -72,7 +78,7 @@ function dispatchOver(events: readonly unknown[], spend: MemoryWorkflowProviderS
   return WorkflowStudioDispatchService.create({
     stream: streamOf(events),
     modelProviders: createApiFixture<ModelProviderApi>({ getForProject: async () => ({}) }),
-    spend: WorkflowProviderSpendService.create({ spend }),
+    spend: WorkflowProviderSpendService.create({ spend, handOff: acceptingHandOff }),
   });
 }
 
@@ -179,9 +185,10 @@ describe("given a studio workflow whose LLM node ran on stored provider credenti
           llm_call: { id: "llm_call", status: "success", metrics, duration_ms: 30 },
         },
       };
-      const runtime = WorkflowProviderSpendService.create({ spend }).meteredRuntime(
-        syncRuntime(answer),
-      );
+      const runtime = WorkflowProviderSpendService.create({
+        spend,
+        handOff: acceptingHandOff,
+      }).meteredRuntime(syncRuntime(answer));
 
       const response = await runtime.dispatch({
         projectId: "project-1",
@@ -218,9 +225,10 @@ describe("given a spend pipeline that refuses or fails on a node's usage", () =>
         answer: () => Promise.resolve({ status: "unattributed" }),
       });
       const answer = { trace_id: "trace-3", nodes: { llm_call: { metrics } } };
-      const runtime = WorkflowProviderSpendService.create({ spend }).meteredRuntime(
-        syncRuntime(answer),
-      );
+      const runtime = WorkflowProviderSpendService.create({
+        spend,
+        handOff: acceptingHandOff,
+      }).meteredRuntime(syncRuntime(answer));
 
       const response = await runtime.dispatch({
         projectId: "project-1",

@@ -7,6 +7,7 @@ import {
   refresh,
   logout,
   DeviceFlowError,
+  LogoutUnfinishedError,
 } from "../device-flow";
 
 /** Minimal Response shim for fetch mocks. */
@@ -416,6 +417,31 @@ describe("logout", () => {
     await logout({ baseUrl: "http://x", fetchImpl }, undefined, undefined);
 
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("reports an unfinished logout when the server says a key is still live", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      jsonResponse(503, {
+        error: "temporarily_unavailable",
+        error_description: "Could not sign out of every organization.",
+      }),
+    );
+    await expect(logout({ baseUrl: "http://x", fetchImpl }, "rt")).rejects.toBeInstanceOf(
+      LogoutUnfinishedError,
+    );
+  });
+
+  it("treats a 503 that is not the server's refusal as any other failure", async () => {
+    for (const body of [
+      "<html>Service Unavailable</html>",
+      "null",
+      JSON.stringify({ error: "x" }),
+    ]) {
+      const fetchImpl = vi.fn().mockResolvedValue(new Response(body, { status: 503 }));
+      await expect(logout({ baseUrl: "http://x", fetchImpl }, "rt")).rejects.toBeInstanceOf(
+        DeviceFlowError,
+      );
+    }
   });
 
   it("propagates other failures", async () => {

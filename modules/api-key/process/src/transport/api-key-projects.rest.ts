@@ -48,6 +48,7 @@ export interface ApiKeyProjectsDoorApi {
 type ProjectProvisioningRequest = Readonly<{
   organizationId: string;
   userId: string | null;
+  callerApiKeyId: string;
   teamId?: string | undefined;
   newTeamName?: string | undefined;
   name: string;
@@ -117,6 +118,7 @@ export const apiKeyProjectsRest = defineRestRouter(ApiKeyProjectsDoorApi)
 
   .post("/api/projects", "createProject")
   .keepsRecords()
+  .spends()
   .withSharedPath(PROJECTS_SHARED_PATH)
   .withInput(projectRestCreateSchema)
   .withPermission("project:create")
@@ -142,6 +144,7 @@ export const apiKeyProjectsRest = defineRestRouter(ApiKeyProjectsDoorApi)
       input: {
         organizationId: scope.id,
         userId: credential.userId,
+        callerApiKeyId: credential.apiKeyId,
         teamId: input.teamId,
         newTeamName: input.newTeamName,
         name: input.name,

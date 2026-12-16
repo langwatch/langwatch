@@ -9,6 +9,7 @@ import {
 } from "../src/module-namespace.ts";
 
 const EXPECTED_PUBLIC_NAMESPACES = {
+  "account-suspension": "account-suspensions",
   agent: "agents",
   analytics: "analytics",
   annotation: "annotations",
@@ -75,6 +76,7 @@ const EXPECTED_PUBLIC_NAMESPACES = {
   "demo-data": "demo-data",
   slack: "slack",
   sso: "sso",
+  "staff-access": "staff-accesses",
   webhook: "webhooks",
 } as const satisfies { [F in ModuleName]: PublicNamespace<F> };
 

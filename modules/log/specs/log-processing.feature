@@ -55,3 +55,16 @@ Feature: Canonical OTLP log processing
     When the Log pipeline processes it
     Then the record is stored normally
     And no Trace contribution is requested
+
+  @unit
+  Scenario: A log batch refused at shutdown answers unavailable with a warning
+    Given shutdown closed queue staging before the canonical batch was sent
+    When the log request finishes
+    Then it answers unavailable so the sender retries on a serving pod
+    And the refusal is logged as a warning, not an error
+
+  @unit
+  Scenario: Any other refusal of a log batch stays an error
+    Given the queue refuses the canonical batch for another reason
+    When the log request finishes
+    Then it answers unavailable and the failure is logged at error

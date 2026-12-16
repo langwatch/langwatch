@@ -79,6 +79,15 @@ function monitorWire(params: {
       projectSlug: params.projectSlug,
       path: monitorDrawerPath(monitor.id),
     }),
+    // Present only where the project has the query fields; the read left them out otherwise.
+    ...(monitor.query === undefined ? {} : { query: monitor.query }),
+    ...(monitor.endRule === undefined ? {} : { endRule: monitor.endRule }),
+    ...(monitor.schedule === undefined ? {} : { schedule: monitor.schedule }),
+    ...(monitor.dailyCapUsd === undefined ? {} : { dailyCapUsd: monitor.dailyCapUsd }),
+    ...(monitor.cappedUntil === undefined
+      ? {}
+      : { cappedUntil: monitor.cappedUntil ? monitor.cappedUntil.toISOString() : null }),
+    ...(monitor.matchPlan === undefined ? {} : { matchPlan: monitor.matchPlan }),
   };
 }
 
@@ -106,7 +115,7 @@ export function createMonitorsRest(): Readonly<{
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, scope }, project) =>
-        (await app.list({ projectId: scope.id })).map((monitor) =>
+        (await app.listForReaders({ projectId: scope.id })).map((monitor) =>
           monitorWire({ app, projectSlug: project.projectSlug, monitor }),
         ),
       )
@@ -125,7 +134,7 @@ export function createMonitorsRest(): Readonly<{
         monitorWire({
           app,
           projectSlug: project.projectSlug,
-          monitor: await app.getById({ id: input.id, projectId: scope.id }),
+          monitor: await app.getForReaders({ id: input.id, projectId: scope.id }),
         }),
       )
 
@@ -134,6 +143,8 @@ export function createMonitorsRest(): Readonly<{
       // hierarchy, so no existing caller loses access. Deletion stays on
       // `:manage` below, where the destructive line sits.
       .post("/", "postApiMonitors")
+      .spends()
+      .runsCode()
       .keepsRecords()
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
@@ -165,11 +176,17 @@ export function createMonitorsRest(): Readonly<{
               ? {}
               : { threadIdleTimeout: input.threadIdleTimeout }),
             ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+            ...(input.query === undefined ? {} : { query: input.query }),
+            ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+            ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+            ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
           }),
         }),
       )
 
       .patch("/:id", "patchApiMonitorsById")
+      .spends()
+      .runsCode()
       .withAudit("monitors.update")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestUpdateInputSchema)
@@ -195,6 +212,8 @@ export function createMonitorsRest(): Readonly<{
 
       // Enabling or disabling changes the monitor that already exists — an `:update`.
       .post("/:id/toggle", "postApiMonitorsByIdToggle")
+      .spends()
+      .runsCode()
       .withAudit("monitors.toggle")
       .withParams(monitorRestIdParamsSchema)
       .withInput(monitorRestToggleInputSchema)

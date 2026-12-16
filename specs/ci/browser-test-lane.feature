@@ -41,6 +41,16 @@ Feature: The real-browser test lane runs, and only where React is
       When its browser test script is read
       Then the script installs the browser it runs against
 
+    # The runner image already carries Chromium's system libraries. `--with-deps`
+    # would only add fonts through apt, so an Ubuntu mirror outage would fail lanes
+    # that need nothing from it.
+
+    @unit
+    Scenario: The browser lane installs no system packages
+      Given a package declaring the browser lane
+      When its browser test script is read
+      Then the script does not install Playwright's system packages
+
     @unit
     Scenario: A browser lane that collects no test files is a failure
       Given a package declaring the browser lane

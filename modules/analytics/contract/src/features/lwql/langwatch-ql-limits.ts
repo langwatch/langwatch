@@ -84,7 +84,7 @@ export interface LangWatchQLResourceLimits {
 /**
  * The shipped ceilings. `maxMemoryUsageBytes` was measured on `clickhouse-server:25.10.2.65`;
  * 60 s is the owner's cap for a slow widget, which the UI marks as slow (2026-11-11). The rest
- * refuse a runaway query, order-of-magnitude guesses proven accepted by the integration suites.
+ * refuse a runaway query, guesses proven accepted by the integration suites. Bytes: ADR-008.
  */
 export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxExecutionTimeSeconds: 60,
@@ -92,13 +92,36 @@ export const DEFAULT_LWQL_RESOURCE_LIMITS: LangWatchQLResourceLimits = {
   maxThreads: 4,
   maxConcurrentQueriesForUser: 10,
   maxRowsToRead: 1_000_000_000,
-  maxBytesToRead: 10_000_000_000,
+  maxBytesToRead: 30_000_000_000,
   maxResultRows: LWQL_MAX_RESULT_ROWS,
   maxResultBytes: LWQL_MAX_RESULT_BYTES,
   maxBytesBeforeExternalGroupBy: 500_000_000,
   maxBytesBeforeExternalSort: 500_000_000,
   joinAlgorithm: "grace_hash,parallel_hash,hash",
   maxBytesInJoin: 200_000_000,
+};
+
+/**
+ * A run whose database time passed this many milliseconds answers with a `SLOW_QUERY` note, and a
+ * widget still loading past it says so (`use-slow-loading.ts` reads the same constant).
+ */
+export const LWQL_SLOW_QUERY_MS = 5_000;
+
+/**
+ * A run that read this share of the row or byte ceiling answers with a `SLOW_QUERY` note even when
+ * it was quick: the same query over a busier period is the one that gets refused.
+ */
+export const LWQL_HEAVY_READ_SHARE = 1 / 3;
+
+/** When a finished run earns the `SLOW_QUERY` note; a test lowers them to judge a real run. */
+export interface LangWatchQLSlowQueryThresholds {
+  readonly slowQueryMs: number;
+  readonly heavyReadShare: number;
+}
+
+export const DEFAULT_LWQL_SLOW_QUERY_THRESHOLDS: LangWatchQLSlowQueryThresholds = {
+  slowQueryMs: LWQL_SLOW_QUERY_MS,
+  heavyReadShare: LWQL_HEAVY_READ_SHARE,
 };
 
 /** A widget holds at most this many queries, each naming its own projects. */

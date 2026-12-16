@@ -6,7 +6,7 @@ The server half of [stored-object](../README.md). Stored objects: uploads and st
 
 ## Installation
 
-`defineProcessModule("stored-object").withRepositories(storedObjectRepositories).withChannels(storedObjectChannels).withApi(StoredObjectModule).withTransports(storedObjectRest, storedObjectFileRest, storedObjectImageProxyRest, storedObjectTrpcTransport).withEventing(storedObjectEventing).withMigrations(…)`, `src/stored-object.module.ts:18`.
+`defineProcessModule("stored-object").withRepositories(storedObjectRepositories).withChannels(storedObjectChannels).withApi(StoredObjectModule).withTransports(storedObjectRest, storedObjectFileRest, storedObjectImageProxyRest, storedObjectTrpcTransport).withEventing(storedObjectRetentionEventing).withEventing(storedObjectEventing).withMigrations(…)`, `src/stored-object.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete process capability exposed by the stored-object feature.
 
-Peers call these through the token, declared at `../contract/src/stored-object.api.ts:118`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/stored-object.api.ts:147`; nothing else in this package is public.
 
 #### `storeFromBytes`
 
@@ -78,6 +78,22 @@ getStorageUsageByProject(input: { projectId: StoredObjectProjectId; purpose?: st
 deleteOwnedBy(input: { projectId: StoredObjectProjectId; }): Promise<DeleteProjectStoredObjectsResult>;
 ```
 
+#### `deleteOwnerObjects`
+
+Erases what these owners hold (ADR-217): ends their links, deletes each object no other owner holds. Safe to repeat; throws when an object could not be deleted, so the caller retries.
+
+```typescript
+deleteOwnerObjects(input: { projectId: StoredObjectProjectId; ownerKind: string; ownerIds: readonly string[]; }): Promise<{ deletedObjects: number }>;
+```
+
+#### `linkUnownedObjects`
+
+The owner's upgrade step: links objects stored before owner links (ADR-002 Consequences).
+
+```typescript
+linkUnownedObjects(input: LinkUnownedStoredObjectsInput): Promise<LinkUnownedStoredObjectsResult>;
+```
+
 #### `headById`
 
 Holds `by` to the permission the object's purpose names; the transport admits any file viewer first.
@@ -108,6 +124,30 @@ Internal: called only by the signed read route. The signature is the credential.
 
 ```typescript
 getSignedContent(input: { objectId: string; signature: string; }): Promise<StoredObjectSignedContent>;
+```
+
+#### `sealImageProxyAddresses`
+
+For share: a seal per outside web address, naming that address, link and project. Each lapses within the hour and never after `notAfter`. Share serves the picture route.
+
+```typescript
+sealImageProxyAddresses(input: ImageProxySealsInput): Promise<ImageProxyUrls>;
+```
+
+#### `openImageProxySeal`
+
+The link and project a seal names, counting the ask per link and caller first, so share's liveness read stays behind the limit. 401 if it does not open or has lapsed, 429 past it.
+
+```typescript
+openImageProxySeal(input: SignedImageProxyRequest & { callerAddress: string | null }): Promise<ImageProxySealOwner>;
+```
+
+#### `proxySignedImage`
+
+The outside picture a seal names, fetched behind the fence. It neither counts nor asks whether the link is live: call it only after `openImageProxySeal` and share's liveness check.
+
+```typescript
+proxySignedImage(input: SignedImageProxyRequest): Promise<Response>;
 ```
 
 #### `readById`
@@ -166,13 +206,13 @@ interface Params {
   storedObjectId: string;
   filename: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:59
+// Response: inline, src/transport/stored-object-file.rest.ts:60
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:projectId/:storedObjectId` · `readProjectStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:73`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:74`.
 
 Answers at `/api/files/:projectId/:storedObjectId`, `/api/v1/files/:projectId/:storedObjectId`.
 
@@ -186,13 +226,13 @@ interface Params {
 interface Query {
   filename?: string;
 }
-// Response: inline, src/transport/stored-object-file.rest.ts:77
+// Response: inline, src/transport/stored-object-file.rest.ts:79
 type Response = unknown;
 ```
 
 #### `GET,HEAD /api/files/:storedObjectId` · `readStoredObjectBytes`
 
-Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:91`.
+Authenticated: an object is addressed by its id, so the project that owns it is a read the module makes; the key is then refused unless that owner is its own project. Declared at `src/transport/stored-object-file.rest.ts:93`.
 
 Answers at `/api/files/:storedObjectId`, `/api/v1/files/:storedObjectId`.
 
@@ -202,7 +242,7 @@ interface Params {
   storedObjectId: string;
 }
 type Query = z.infer<typeof storedObjectFileRouteFilenameQuerySchema>; // ../contract/src/stored-object-file-route.ts:56
-// Response: inline, src/transport/stored-object-file.rest.ts:95
+// Response: inline, src/transport/stored-object-file.rest.ts:98
 type Response = unknown;
 ```
 
@@ -210,23 +250,23 @@ type Response = unknown;
 
 |             |                                                      |
 | ----------- | ---------------------------------------------------- |
-| Declared at | `src/transport/stored-object-image-proxy.rest.ts:17` |
+| Declared at | `src/transport/stored-object-image-proxy.rest.ts:22` |
 | Base URL    | none: each route's path is its address               |
 | Addressing  | literal                                              |
-| Credential  | project                                              |
+| Credential  | browser                                              |
 
 #### `GET /api/image-proxy` · `proxyExternalImage`
 
-Public: an <img> fires with no credential; every address is fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:22`.
+Authenticated: the address names no project or organization, so a signed-in session is the whole gate; every address is still fenced by the SSRF egress policy. Hidden from the OpenAPI document. Declared at `src/transport/stored-object-image-proxy.rest.ts:28`.
 
 Answers at `/api/image-proxy`.
 
 ```typescript
-// Query: imageProxyQuerySchema, ../contract/src/stored-object-file-route.ts:64
+// Query: imageProxyQuerySchema, ../contract/src/stored-object-file-route.ts:113
 interface Query {
   url?: string;
 }
-// Response: inline, src/transport/stored-object-image-proxy.rest.ts:30
+// Response: inline, src/transport/stored-object-image-proxy.rest.ts:39
 type Response = unknown;
 ```
 
@@ -343,16 +383,16 @@ type Response = z.infer<typeof storedObjectsGetOutputSchema>; // ../contract/src
 
 Delete a stored object
 
-Permission `project:manage`. Declared at `src/transport/stored-object.rest.ts:126`.
+Permission `project:manage`. Declared at `src/transport/stored-object.rest.ts:128`.
 
 Answers at `/api/stored-objects/:storedObjectId`, `/api/v1/stored-objects/:storedObjectId`; also, undocumented, `/api/stored-objects/2026-08-22/:storedObjectId`, `/api/v1/stored-objects/2026-08-22/:storedObjectId`, `/api/stored-objects/latest/:storedObjectId`, `/api/v1/stored-objects/latest/:storedObjectId`.
 
 ```typescript
-// Params: inline, src/transport/stored-object.rest.ts:129
+// Params: inline, src/transport/stored-object.rest.ts:131
 interface Params {
   storedObjectId: string;
 }
-// Body: inline, src/transport/stored-object.rest.ts:130
+// Body: inline, src/transport/stored-object.rest.ts:132
 interface Body {
   projectId: string;
   idempotencyKey: string;
@@ -371,12 +411,12 @@ interface Response {
 
 Contract `../contract/src/stored-object.trpc.ts:62`, router `src/transport/stored-object.trpc.ts:12`.
 
-| Procedure                     | Kind     | Gate                                                        | Input                                   | Output                                   |
-| ----------------------------- | -------- | ----------------------------------------------------------- | --------------------------------------- | ---------------------------------------- |
-| `storedObjects.headById`      | query    | Permission `traces:view or scenarios:view or datasets:view` | `storedObjectHeadInputSchema`           | `storedObjectHeadSchema`                 |
-| `storedObjects.getReadUrl`    | query    | Permission `traces:view or scenarios:view or datasets:view` | `storedObjectReadUrlInputSchema`        | `storedObjectReadUrlSchema`              |
-| `storedObjects.createUpload`  | mutation | Permission `project:update`                                 | `storedObjectsCreateUploadInputSchema`  | `storedObjectsCreateUploadOutputSchema`  |
-| `storedObjects.confirmUpload` | mutation | Permission `project:update`                                 | `storedObjectsConfirmUploadInputSchema` | `storedObjectsConfirmUploadOutputSchema` |
+| Procedure                     | Kind     | Gate                                                                      | Input                                   | Output                                   |
+| ----------------------------- | -------- | ------------------------------------------------------------------------- | --------------------------------------- | ---------------------------------------- |
+| `storedObjects.headById`      | query    | Permission `traces:view or scenarios:view or datasets:view or langy:view` | `storedObjectHeadInputSchema`           | `storedObjectHeadSchema`                 |
+| `storedObjects.getReadUrl`    | query    | Permission `traces:view or scenarios:view or datasets:view or langy:view` | `storedObjectReadUrlInputSchema`        | `storedObjectReadUrlSchema`              |
+| `storedObjects.createUpload`  | mutation | Permission `project:update`                                               | `storedObjectsCreateUploadInputSchema`  | `storedObjectsCreateUploadOutputSchema`  |
+| `storedObjects.confirmUpload` | mutation | Permission `project:update`                                               | `storedObjectsConfirmUploadInputSchema` | `storedObjectsConfirmUploadOutputSchema` |
 
 ```typescript
 // storedObjects.headById
@@ -437,6 +477,15 @@ Declared at `src/eventing/stored-object-maintenance.pipeline.ts:41`.
 | Kind            | Name                     | Handles                                                                            | Declared at                                             |
 | --------------- | ------------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | process manager | `storedObjectUploadReap` | every 15 min (`UPLOAD_REAP_INTERVAL_MS = 15 * 60 * 1000`); intents `reap` (outbox) | `src/eventing/stored-object-maintenance.pipeline.ts:46` |
+
+### Pipeline `stored_object_retention` (aggregate `global`)
+
+Declared at `src/eventing/stored-object-retention.pipeline.ts:43`.
+
+| Kind            | Name                          | Handles                                                                                                      | Declared at                                           |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| process manager | `storedObjectRetentionSweep`  | every 1 h (`STORED_OBJECT_RETENTION_SWEEP_INTERVAL_MS = 60 * 60 * 1000`); intents `sweep` (outbox)           | `src/eventing/stored-object-retention.pipeline.ts:48` |
+| peer subscriber | `storedObjectRetentionFollow` | `lw.data_retention.retention_applied_to_existing_data` from [data-retention](../../data-retention/README.md) | `src/eventing/stored-object-retention.pipeline.ts:65` |
 
 ## Configuration
 

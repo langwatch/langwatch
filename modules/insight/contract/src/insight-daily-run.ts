@@ -51,8 +51,9 @@ export const insightRunOutcomeSchema = z.enum(INSIGHT_RUN_OUTCOMES);
 export type InsightRunOutcome = z.infer<typeof insightRunOutcomeSchema>;
 
 /**
- * Why a run never reached Langy. `template_board`: no server can read a template's widgets
- * yet. `board_unreadable`: dashboards or custom charts are off for the project.
+ * Why a run never reached Langy. `board_unreadable`: dashboards or custom charts are off, or
+ * the catalogue no longer offers the From LangWatch board. `organization_unconfirmed`: nobody in
+ * the organisation has confirmed an address (ADR-220).
  */
 export const INSIGHT_RUN_SKIP_REASONS = [
   "flag_off",
@@ -60,10 +61,10 @@ export const INSIGHT_RUN_SKIP_REASONS = [
   "user_missing",
   "no_access",
   "langy_off",
+  "organization_unconfirmed",
   "board_deleted",
   "board_unreadable",
   "board_empty",
-  "template_board",
 ] as const;
 export type InsightRunSkipReason = (typeof INSIGHT_RUN_SKIP_REASONS)[number];
 
@@ -91,8 +92,18 @@ export type InsightRunFailureReason = (typeof INSIGHT_RUN_FAILURE_REASONS)[numbe
 export const INSIGHT_RUN_QUIET_REASONS = ["no_new_traces"] as const;
 export type InsightRunQuietReason = (typeof INSIGHT_RUN_QUIET_REASONS)[number];
 
-export const insightRunReasonSchema = z.enum([
+/** Reasons no run records any more, still read from runs recorded before they retired. */
+export const INSIGHT_RUN_RETIRED_REASONS = ["template_board"] as const;
+export type InsightRunRetiredReason = (typeof INSIGHT_RUN_RETIRED_REASONS)[number];
+
+/** Every reason a recorded `skipped` run can carry: the live ones and the retired. */
+export const INSIGHT_RUN_RECORDED_SKIP_REASONS = [
   ...INSIGHT_RUN_SKIP_REASONS,
+  ...INSIGHT_RUN_RETIRED_REASONS,
+] as const;
+
+export const insightRunReasonSchema = z.enum([
+  ...INSIGHT_RUN_RECORDED_SKIP_REASONS,
   ...INSIGHT_RUN_FAILURE_REASONS,
   ...INSIGHT_RUN_QUIET_REASONS,
 ]);
@@ -100,6 +111,23 @@ export type InsightRunReason = z.infer<typeof insightRunReasonSchema>;
 
 /** A schedule whose runs ended `skipped` on this many scheduled days in a row turns itself off. */
 export const INSIGHT_SCHEDULE_SKIPPED_DAYS_BEFORE_OFF = 7;
+
+/**
+ * Four tries: the held session key spans them, and an unlanded grant fails with `retryAfterMs`,
+ * which the outbox honours. Folds have no fixed lag; three 40 s waits give at least 120 s, which
+ * covered a proof run's 114 s (langwatch/langwatch#9506). A model call failing for good: no fifth.
+ */
+export const INSIGHT_DAILY_RUN_MAX_ATTEMPTS = 4;
+
+/** Longer than a run may wait for Langy, so a slow run is never handed to a second pod. */
+export const INSIGHT_DAILY_RUN_LEASE_MS = 20 * 60_000;
+
+/** A run's held Langy key must outlive the run's lease, with five minutes to settle. */
+export const INSIGHT_DAILY_RUN_HELD_KEY_MIN_REMAINING_MS = INSIGHT_DAILY_RUN_LEASE_MS + 5 * 60_000;
+
+/** A run that recorded no outcome within every attempt's lease is lost, and blocks no more. */
+export const INSIGHT_DAILY_RUN_EXPIRY_MS =
+  INSIGHT_DAILY_RUN_LEASE_MS * INSIGHT_DAILY_RUN_MAX_ATTEMPTS;
 
 /**
  * Why the system turned a schedule off. `board_deleted`: a run found its board gone.
@@ -125,6 +153,17 @@ const insightLastRunSchema = z.object({
   /** How many insights the run found still true and renewed; they are not new. */
   renewedCount: z.number().int().nonnegative(),
   conversationId: z.string().nullable(),
+});
+
+/**
+ * The last run as its own person reads it, by id: Run now waits for the run its request named.
+ * `startedAt` (epoch milliseconds) is when Langy took its turn; absent for a run that never
+ * reached Langy and for one settled before the row kept its start.
+ */
+const insightOwnLastRunSchema = z.object({
+  ...insightLastRunSchema.shape,
+  runId: z.string(),
+  startedAt: z.number().optional(),
 });
 
 /** One person's run on one board, as they read it: the board and how the last run ended. */
@@ -185,9 +224,16 @@ const insightDailyRunSettingSchemaDefinition = z.object({
   state: insightScheduleStateSchema,
   settings: insightRunSettingsSchema.nullable(),
   /** Null until a run settled. */
-  lastRun: insightLastRunSchema.nullable(),
+  lastRun: insightOwnLastRunSchema.nullable(),
   /** Why the system turned it off; null while it is on, and when the person turned it off. */
   offReason: insightScheduleOffReasonSchema.nullable(),
+  /**
+   * The run that started and has not settled, by id and Langy conversation. Null when none has,
+   * or it started longer ago than a run may take. `startedAt` is epoch milliseconds.
+   */
+  runInFlight: z
+    .object({ runId: z.string(), conversationId: z.string(), startedAt: z.number() })
+    .nullable(),
 });
 export interface InsightDailyRunSettingSchema extends Named<
   typeof insightDailyRunSettingSchemaDefinition
@@ -271,6 +317,32 @@ export interface RequestInsightDailyRunInputSchema extends Named<
 export const requestInsightDailyRunInputSchema: RequestInsightDailyRunInputSchema =
   requestInsightDailyRunInputSchemaDefinition;
 export type RequestInsightDailyRunInput = z.input<typeof requestInsightDailyRunInputSchema>;
+
+/** Run now: the caller asks for one run of their own on a board, the run a schedule asks for. */
+const runInsightDailyRunNowInputSchemaDefinition = requestInsightDailyRunInputSchemaDefinition.omit(
+  { userId: true },
+);
+export interface RunInsightDailyRunNowInputSchema extends Named<
+  typeof runInsightDailyRunNowInputSchemaDefinition
+> {}
+export const runInsightDailyRunNowInputSchema: RunInsightDailyRunNowInputSchema =
+  runInsightDailyRunNowInputSchemaDefinition;
+
+/**
+ * The id of the run to follow: the request's, which the run it starts carries as its `runId`,
+ * or the run already in flight on the board, when Run now requested nothing. `requestedAt` is
+ * epoch milliseconds on the clock that stamps a run's start, to follow a run that held it.
+ */
+const insightDailyRunRequestedSchemaDefinition = z.object({
+  requestId: z.string(),
+  requestedAt: z.number(),
+});
+export interface InsightDailyRunRequestedSchema extends Named<
+  typeof insightDailyRunRequestedSchemaDefinition
+> {}
+export const insightDailyRunRequestedSchema: InsightDailyRunRequestedSchema =
+  insightDailyRunRequestedSchemaDefinition;
+export type InsightDailyRunRequested = z.infer<typeof insightDailyRunRequestedSchema>;
 
 /** The fence tag of the block an answer ended with before the card; read for one release. */
 export const INSIGHT_RUN_FINDINGS_FENCE_TAG = "langwatch-insights";

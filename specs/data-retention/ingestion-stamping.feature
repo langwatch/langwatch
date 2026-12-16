@@ -63,6 +63,12 @@ Feature: Retention stamping at ingestion time
     Then their event_log records have _retention_days = 0
 
   @unit
+  Scenario: An erasure's facts outlive the project's retention, whichever module recorded them
+    Given traces deleted forever (GDPR) in a project whose traces expire after 30 days
+    When an owner records that it erased its rows of them, or that its erasure failed
+    Then that record has _retention_days = 0, also where the owner's other events expire
+
+  @unit
   Scenario: An aggregate type the policy does not list is retained indefinitely
     When an event of an aggregate type the policy does not list is recorded
     Then its event_log record has _retention_days = 0

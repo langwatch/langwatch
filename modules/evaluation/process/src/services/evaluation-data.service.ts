@@ -6,7 +6,6 @@
 import {
   defaultEvaluatorMappings,
   hasMappingEntries,
-  migrateLegacyMappings,
   mapTraceToDatasetEntry,
   type MappingState,
   SERVER_ONLY_THREAD_SOURCES,
@@ -14,10 +13,13 @@ import {
   THREAD_MAPPINGS,
   type TRACE_MAPPINGS,
 } from "@langwatch/dataset-contract";
-import { EvaluatorNotFoundError, TraceNotEvaluatableError } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorNotFoundError,
+  passesEvaluatorDataThrough,
+  TraceNotEvaluatableError,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
-  isCodeEvaluatorCheckType,
   isLlmJudgeEvaluator,
   type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
@@ -28,6 +30,10 @@ import type {
   DataForEvaluation,
   EvaluationExecutionDeps,
 } from "../features/execution/services/evaluation-execution.service.ts";
+import {
+  canonicalMappingsOf,
+  evaluatorDataOfVariables,
+} from "../rules/evaluation-dispatch.rules.ts";
 import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
@@ -77,7 +83,10 @@ export class EvaluationDataService {
       }
 
       if (config.source === "formatted_trace") {
-        mappedData[field] = await this.deps.spanDigest.format({ trace, maxTokens });
+        mappedData[field] = await this.deps.spanDigest.format({
+          trace,
+          maxTokens: digestBudget({ judgeBudget: maxTokens, mapping: config }),
+        });
       }
     }
   }
@@ -86,6 +95,8 @@ export class EvaluationDataService {
     evaluatorType: string;
     trace: Trace;
     mappings: MappingState | null;
+    /** The variables an online evaluation's statement selected; they replace the mappings. */
+    variables?: Record<string, unknown>;
     isThreadLevel: boolean;
     projectId: string;
     /** The reader's redactions over the thread's other traces; full access when none is named. */
@@ -101,6 +112,7 @@ export class EvaluationDataService {
       protections = INTERNAL_PROTECTIONS,
       renderBudgetTokens,
     } = params;
+    if (params.variables) return this.selectedData({ evaluatorType, variables: params.variables });
     const mappings = effectiveMappings({
       evaluatorType,
       mappings: params.mappings,
@@ -117,23 +129,38 @@ export class EvaluationDataService {
         })
       : await this.buildTraceData({ projectId, trace, mappings, protections, renderBudgetTokens });
 
-    // Workflow/code/custom evaluators pass data through as-is
-    if (
-      evaluatorType.startsWith("custom/") ||
-      evaluatorType === "workflow" ||
-      isCodeEvaluatorCheckType(evaluatorType)
-    ) {
-      return { type: "custom", data };
-    }
+    if (passesEvaluatorDataThrough(evaluatorType)) return { type: "custom", data };
 
     const evaluator = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
     if (!evaluator) {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    // An evaluator this install skipped is not a broken one. Say which it is,
-    // and how to get it, rather than letting the request reach an evaluator
-    // service with no route for it and come back as a bare 404.
+    this.assertInstalled(evaluatorType);
+
+    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
+
+    return { type: "default", data: filtered };
+  }
+
+  /** The statement's variables as the evaluator reads them; a selected empty string stays one. */
+  private selectedData({
+    evaluatorType,
+    variables,
+  }: {
+    evaluatorType: string;
+    variables: Record<string, unknown>;
+  }): DataForEvaluation {
+    if (!passesEvaluatorDataThrough(evaluatorType)) this.assertInstalled(evaluatorType);
+    return evaluatorDataOfVariables({ evaluatorType, variables });
+  }
+
+  /**
+   * An evaluator this install skipped is not a broken one: say which it is and how to get it,
+   * rather than letting the request reach an evaluator service with no route and a bare 404.
+   */
+  private assertInstalled(evaluatorType: string): void {
     const unavailable = findUnavailability({
       evaluatorType,
       environment: this.deps.installEnvironment,
@@ -143,11 +170,6 @@ export class EvaluationDataService {
         meta: { evaluatorType },
       });
     }
-
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
-    const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
-
-    return { type: "default", data: filtered };
   }
 
   private async buildTraceData({
@@ -288,7 +310,13 @@ export class EvaluationDataService {
     if ((SERVER_ONLY_TRACE_SOURCES as readonly string[]).includes(mappingConfig.source)) {
       if (mappingConfig.source !== "formatted_trace") return { resolved: false };
 
-      return { resolved: true, value: await this.deps.spanDigest.format({ trace, maxTokens }) };
+      return {
+        resolved: true,
+        value: await this.deps.spanDigest.format({
+          trace,
+          maxTokens: digestBudget({ judgeBudget: maxTokens, mapping: mappingConfig }),
+        }),
+      };
     }
 
     const traceMappingConfig: { source: string; key?: string; subkey?: string } = {
@@ -303,6 +331,12 @@ export class EvaluationDataService {
     })[0];
     return { resolved: true, value: mapped?.[targetField] };
   }
+}
+
+/** The readable trace's budget: the judge's, lowered to the mapping's own when it names one. */
+function digestBudget({ judgeBudget, mapping }: { judgeBudget: number; mapping: object }): number {
+  const own = "maxTokens" in mapping ? mapping.maxTokens : undefined;
+  return typeof own === "number" && own > 0 ? Math.min(judgeBudget, own) : judgeBudget;
 }
 
 /**
@@ -341,21 +375,11 @@ function mapTraceFields(
   trace: Trace,
   mapping_: MappingState,
 ): Record<string, string | number> | undefined {
-  const mapping: MappingState =
-    "mapping" in mapping_ ? mapping_ : migrateLegacyMappings(legacyMappingOf(mapping_));
+  const mapping = canonicalMappingsOf(mapping_);
 
   return mapTraceToDatasetEntry({
     trace,
     mapping: mapping.mapping as Record<string, { source: string; key?: string; subkey?: string }>,
     expansions: new Set(),
   })[0];
-}
-
-/** A pre-`MappingState` monitor mapping: each target field names its trace source. */
-function legacyMappingOf(value: object): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(value).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
 }

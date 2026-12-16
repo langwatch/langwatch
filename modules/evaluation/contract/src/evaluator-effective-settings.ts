@@ -2,9 +2,39 @@
  * Which settings a run hands the judge, as a pure rule both the runner and a
  * monitor's pre-save check read. The caller supplies the operator's rollback switch.
  */
+import { evaluatorTypeAliasOfVersion } from "@langwatch/evaluator-contract";
+
 import type { EvaluatorSettingsSource } from "./evaluation.responses.ts";
 
 const CONFIG_METADATA_KEYS = new Set(["evaluatorType", "settings"]);
+
+/**
+ * The `evaluatorType` a run calls: the resolved version's legacy name, else its engine's alias
+ * (ADR-234), else `checkType`. Without the evaluator row only the config's name is read.
+ */
+export function resolveEvaluatorEngine({
+  config,
+  checkType,
+  evaluator,
+}: {
+  config: unknown;
+  checkType: string;
+  evaluator?: {
+    id: string;
+    type: string;
+    workflowId?: string | null;
+    engine?: unknown;
+  } | null;
+}): string {
+  const alias = evaluatorTypeAliasOfVersion({
+    type: evaluator?.type ?? "evaluator",
+    config,
+    engine: evaluator?.engine,
+    evaluatorId: evaluator?.id,
+    workflowId: evaluator?.workflowId,
+  });
+  return alias.kind === "alias" ? alias.evaluatorType : checkType;
+}
 
 /** Nested settings win; a saved evaluator's top-level keys are recovered unless switched off. */
 export function resolveEvaluatorEffectiveSettings({

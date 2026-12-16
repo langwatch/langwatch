@@ -12,6 +12,12 @@ import {
   langyLocalWorkspaceStatusSchema,
 } from "./features/local-control/langy.local-control-http.ts";
 import {
+  langyAttachmentConfirmInputSchema,
+  langyAttachmentSchema,
+  langyAttachmentUploadInputSchema,
+  langyAttachmentUploadSchema,
+} from "./langy-attachments.ts";
+import {
   langyAnswerLocalPermissionInputSchema,
   langyAnswerQuestionInputSchema,
   langyClaimUiActionInputSchema,
@@ -47,6 +53,7 @@ import {
   langyConversationMessagesDtoSchema,
   langyConversationUpdateFrameSchema,
   langyModelsAllowedSchema,
+  langyTeamAccessDtoSchema,
   langyTurnStartedSchema,
   langyTurnStoppedSchema,
   langyUiActionClaimedSchema,
@@ -87,6 +94,15 @@ export const langyTrpc = defineTrpcContract("langy")
   .mutation("deleteConversation")
   .withInput(langyPanelConversationInputSchema)
   .withOutput(langyConversationDeletedSchema)
+
+  /** An image for the next message: a signed URL to PUT it to (ADR-158). */
+  .mutation("createAttachmentUpload")
+  .withInput(langyAttachmentUploadInputSchema)
+  .withOutput(langyAttachmentUploadSchema)
+
+  .mutation("confirmAttachmentUpload")
+  .withInput(langyAttachmentConfirmInputSchema)
+  .withOutput(langyAttachmentSchema)
 
   .mutation("renameConversation")
   .withInput(langyRenameInputSchema)
@@ -172,6 +188,11 @@ export const langyTrpc = defineTrpcContract("langy")
   .query("modelsAllowed")
   .withInput(langyProjectInputSchema)
   .withOutput(langyModelsAllowedSchema)
+
+  /** Whether the reader may start team conversations here, and who is on the team. */
+  .query("teamAccess")
+  .withInput(langyProjectInputSchema)
+  .withOutput(langyTeamAccessDtoSchema)
 
   .mutation("recordFeedback")
   .withInput(langyRecordFeedbackInputSchema)

@@ -147,6 +147,46 @@ Correspondingly, `commandShardKey.ts` moves back to
 `pipelines/trace-processing/commands/`, its only home again now that the
 grant lane no longer shares it.
 
+## Amendment (2026-12-10): a private ClickHouse has its own statement bound
+
+The statement bound was one per process, in front of the shared ClickHouse and every private
+route (`CLICKHOUSE_URL__<label>__<orgId>`). A private route crosses the customer's own network.
+When its gateway forgot connections without closing them, each read sat on a dead socket for the
+driver's whole request timeout (30 s), was retried in place five times while holding its slot,
+and so failed after about two and a half minutes. Those reads filled the one bound, and every
+tenant on the shared ClickHouse was shed as `clickhouse_overloaded`.
+
+Three rules now hold:
+
+- **One bound per target.** The shared ClickHouse keeps the `routed` bound. Each private
+  organisation gets a bound of its own, the same size, reported under its organisation id. The
+  client picks the bound by the same precedence the routing driver uses (tenant set,
+  organisation, tenant). A private ClickHouse that hangs fills only its own slots.
+- **A socket timeout is the answer, not a transient to retry in place**, on every endpoint, the
+  shared one included. The attempt already waited the whole request timeout. A read that hits it
+  fails once as the handled 503 `clickhouse_unavailable` (retryable) and releases its slot. A
+  command fails once with the driver's own error, so the id-index fill can still halve a batch
+  that timed out. The group queue still re-stages a job on either.
+- **In-flight capacity per pod grows with the private organisations.** A pod may now hold
+  (1 + private routes) x the bound in flight, the shared ClickHouse still at most one bound of
+  it. Not capped: each private bound only reaches that organisation's own server, whose own
+  `max_concurrent_queries` refuses the excess, and the routes are a short, fixed list from the
+  environment. Revisit if that list grows long. A private route that names the shared server
+  would add its bound to the shared one, so boot logs a warning for it.
+- **A private route opens a fresh connection per statement** (`keep_alive.enabled: false`), so
+  a socket its gateway forgot is never reused. That costs one handshake per statement on
+  private routes only, reads and inserts alike: one round trip to the private server (two more
+  for TLS without session resumption) and a client-side TIME_WAIT socket per statement, both
+  growing with that organisation's ingest. Measured locally the read path went from a 30 s
+  hang on a forgotten socket to about 0.07 s; the added handshake on a healthy loopback route
+  was within noise, and over a tunnel it is one round trip. Chosen over a shorter idle TTL or
+  `eagerly_destroy_stale_sockets` because the reported failure lasted hours with the vendor's
+  2.5 s idle TTL already in place, so idle expiry alone did not protect the route. If ingest
+  cost shows up, keep-alive can return for inserts only; reads are where a hang hurts. The
+  shared ClickHouse keeps its keep-alive pool.
+
+Spec: `specs/private-dataplane/clickhouse-routing.feature`.
+
 ## Decision
 
 ### 1. Every command about one grant rides one ordered lane

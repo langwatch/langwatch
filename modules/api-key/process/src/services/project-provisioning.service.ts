@@ -7,6 +7,8 @@ import {
   type ProjectApi,
 } from "@langwatch/project-contract";
 
+import type { ApiKeyLineageService } from "./api-key-lineage.service.ts";
+
 /** The page a listing asks for, and the key (and its owner's role) whose reach cuts it. */
 export type VisibleProjectsQuery = Readonly<{
   apiKeyId: string;
@@ -20,6 +22,8 @@ export type VisibleProjectsQuery = Readonly<{
 export type ProjectProvisioningRequest = Readonly<{
   organizationId: string;
   userId: string | null;
+  /** The key the request came in on, which the project's service key descends from (ADR-210). */
+  callerApiKeyId: string;
   teamId?: string | undefined;
   newTeamName?: string | undefined;
   name: string;
@@ -43,6 +47,7 @@ export class ProjectProvisioningService {
     apiKeys: Pick<ApiKeyApi, "create" | "resolveVisibleProjects">;
     organizations: Pick<OrganizationApi, "isMember" | "getMember">;
     projects: Pick<ProjectApi, "createInOrganization" | "listByOrganization">;
+    lineages: Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">;
   }): ProjectProvisioningService {
     return new ProjectProvisioningService(options);
   }
@@ -52,6 +57,7 @@ export class ProjectProvisioningService {
       apiKeys: Pick<ApiKeyApi, "create" | "resolveVisibleProjects">;
       organizations: Pick<OrganizationApi, "isMember" | "getMember">;
       projects: Pick<ProjectApi, "createInOrganization" | "listByOrganization">;
+      lineages: Pick<ApiKeyLineageService, "refuseInSuspendedOrganization">;
     },
   ) {}
 
@@ -67,6 +73,8 @@ export class ProjectProvisioningService {
       limit: input.limit,
       hiddenKinds: projectKindsHiddenFrom(await this.#ownerRole(input)),
       ...(visible.kind === "some" ? { projectIds: visible.ids } : {}),
+      // A person's key lists their own personal workspace, never another member's.
+      ...(input.userId ? { personalWorkspacesOf: input.userId } : {}),
     });
   }
 
@@ -79,12 +87,20 @@ export class ProjectProvisioningService {
     return (await this.options.organizations.getMember({ organizationId, userId })).role;
   }
 
-  async provisionProject(input: ProjectProvisioningRequest): Promise<ProvisionedProject> {
+  /** The key's create asks the same standing again; asking first leaves no project behind it. */
+  async provisionProject({
+    callerApiKeyId,
+    ...input
+  }: ProjectProvisioningRequest): Promise<ProvisionedProject> {
+    await this.options.lineages.refuseInSuspendedOrganization({
+      organizationId: input.organizationId,
+    });
     const project = await this.options.projects.createInOrganization(input);
     const created = await this.options.apiKeys.create({
       name: `${project.name} Service Key`,
       userId: null,
       createdByUserId: input.userId,
+      requestingApiKeyId: callerApiKeyId,
       organizationId: input.organizationId,
       permissionMode: "all",
       bindings: [{ role: "ADMIN", scopeType: "PROJECT", scopeId: project.id }],

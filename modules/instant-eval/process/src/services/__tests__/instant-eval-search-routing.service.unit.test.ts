@@ -1,0 +1,138 @@
+/**
+ * Whether a project's judged queries and runs send the search route: the queries-only flag, and
+ * the routed flag where the leaf says the questions route (ADR-190 decisions 13 and 14).
+ * @see specs/lwql/eval-functions.feature
+ */
+import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.service.ts";
+
+const SEARCH_FLAG = "release_instant_evals_search_router";
+const ROUTED_FLAG = "release_instant_evals_routed";
+const YES_NO: InstantEvalQuestion = { id: "q", kind: "boolean", instructions: "is it rude" };
+const SCORE: InstantEvalQuestion = {
+  id: "s",
+  kind: "score",
+  instructions: "how rude",
+  range: { min: 1, max: 5 },
+};
+
+function routingWith({
+  on = [],
+  organizationId = "org-1" as string | null,
+  isLeafRouted = true,
+  isOwnModel = false,
+}: {
+  on?: readonly string[];
+  organizationId?: string | null;
+  isLeafRouted?: boolean;
+  isOwnModel?: boolean;
+}) {
+  const isEnabled = vi.fn(async (key: string) => on.includes(key));
+  const routedSearchCall = vi.fn(
+    async ({ questions }: { questions: readonly InstantEvalQuestion[] }) =>
+      isLeafRouted && questions.every((question) => question.kind === "boolean")
+        ? ({ outcome: "routed", ceilingNanoUsd: 1_000 } as const)
+        : ({ outcome: "unrouted" } as const),
+  );
+  const routing = InstantEvalSearchRoutingService.create({
+    flags: { isEnabled },
+    projects: { findOrganizationId: async () => organizationId ?? undefined },
+    judges: { routedSearchCall },
+    ownModels: { isOwnDecisionModel: async () => isOwnModel },
+  });
+  return { routing, isEnabled, routedSearchCall };
+}
+
+const ask = { projectId: "project-1", questions: [YES_NO] };
+
+describe("InstantEvalSearchRoutingService", () => {
+  /** @scenario "With the search router flag on a judged query is routed under its cost ceiling" */
+  it("reads its own flag for the project within its organization", async () => {
+    const { routing, isEnabled } = routingWith({ on: [SEARCH_FLAG] });
+
+    expect(await routing.isQueryRouted(ask)).toBe(true);
+    expect(isEnabled).toHaveBeenCalledWith(SEARCH_FLAG, {
+      kind: "project",
+      projectId: "project-1",
+      organizationId: "org-1",
+    });
+  });
+
+  /** @scenario "With the search router flag off a judged query sends no route" */
+  it("is off where both flags are off", async () => {
+    const { routing } = routingWith({});
+
+    expect(await routing.isQueryRouted(ask)).toBe(false);
+  });
+
+  /** @scenario "With the search router flag off a judged query sends no route" */
+  it("is off for a project in no organization, without reading a flag", async () => {
+    const { routing, isEnabled } = routingWith({ on: [SEARCH_FLAG], organizationId: null });
+
+    expect(await routing.isQueryRouted(ask)).toBe(false);
+    expect(await routing.isRunRouted(ask)).toBe(false);
+    expect(isEnabled).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Either flag routes a judged query; the routed flag alone routes yes or no only" */
+  it("routes a query on the old flag whatever its questions, as before", async () => {
+    const { routing, routedSearchCall } = routingWith({ on: [SEARCH_FLAG] });
+
+    expect(await routing.isQueryRouted({ ...ask, questions: [YES_NO, SCORE] })).toBe(true);
+    expect(routedSearchCall).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Either flag routes a judged query; the routed flag alone routes yes or no only" */
+  it("routes a query on the routed flag only where the leaf says its questions route", async () => {
+    const { routing } = routingWith({ on: [ROUTED_FLAG] });
+
+    expect(await routing.isQueryRouted(ask)).toBe(true);
+    expect(await routing.isQueryRouted({ ...ask, questions: [SCORE] })).toBe(false);
+    expect(await routing.isQueryRouted({ ...ask, questions: [YES_NO, SCORE] })).toBe(false);
+  });
+
+  /** @scenario "A routed query or run needs a search table, or it keeps today's call" */
+  it("leaves a query on the routed flag unrouted when the leaf says there is no search table", async () => {
+    const { routing } = routingWith({ on: [ROUTED_FLAG], isLeafRouted: false });
+
+    expect(await routing.isQueryRouted(ask)).toBe(false);
+  });
+
+  /** @scenario "Runs route with the routed flag, never with the queries-only flag" */
+  it("routes a run on the routed flag alone", async () => {
+    expect(await routingWith({ on: [ROUTED_FLAG] }).routing.isRunRouted(ask)).toBe(true);
+    expect(await routingWith({ on: [SEARCH_FLAG] }).routing.isRunRouted(ask)).toBe(false);
+    expect(await routingWith({}).routing.isRunRouted(ask)).toBe(false);
+  });
+
+  /** @scenario "A run is never routed on an own decision model or a non-yes/no column" */
+  it("leaves a run unrouted on an own model, a non-yes/no column or no search table", async () => {
+    expect(
+      await routingWith({ on: [ROUTED_FLAG], isOwnModel: true }).routing.isRunRouted(ask),
+    ).toBe(false);
+    expect(
+      await routingWith({ on: [ROUTED_FLAG] }).routing.isRunRouted({ ...ask, questions: [SCORE] }),
+    ).toBe(false);
+    expect(
+      await routingWith({ on: [ROUTED_FLAG], isLeafRouted: false }).routing.isRunRouted(ask),
+    ).toBe(false);
+  });
+
+  /** @scenario "A flag or leaf read that fails leaves the run unrouted" */
+  it("reads a flag or leaf that throws as unrouted", async () => {
+    const throwing = InstantEvalSearchRoutingService.create({
+      flags: {
+        isEnabled: async () => {
+          throw new Error("flag store down");
+        },
+      },
+      projects: { findOrganizationId: async () => "org-1" },
+      judges: { routedSearchCall: async () => ({ outcome: "unrouted" }) },
+      ownModels: { isOwnDecisionModel: async () => false },
+    });
+
+    expect(await throwing.isRunRouted(ask)).toBe(false);
+  });
+});

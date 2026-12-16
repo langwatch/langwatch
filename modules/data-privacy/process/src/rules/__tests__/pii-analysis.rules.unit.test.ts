@@ -1,8 +1,53 @@
 import { describe, expect, it } from "vitest";
 
-import { redactSparingNamesAndPlaces } from "../pii-analysis.rules.ts";
+import {
+  analysisWindowsOf,
+  clearingOfAnswer,
+  redactSparingNamesAndPlaces,
+} from "../pii-analysis.rules.ts";
 
 const PHONE = { entity_type: "PHONE_NUMBER", start: 18, end: 29, score: 0.75 };
+
+describe("analysisWindowsOf", () => {
+  it("leaves a text of one window whole", () => {
+    const text = "x".repeat(250_000);
+
+    expect(analysisWindowsOf(text)).toEqual([text]);
+  });
+
+  it("cuts after whitespace, so no word is split, and joins back to the text", () => {
+    const text = "lorem ipsum ".repeat(50_000);
+
+    const windows = analysisWindowsOf(text);
+
+    expect(windows).toHaveLength(3);
+    expect(windows.join("")).toBe(text);
+    expect(windows.every((window) => window.length <= 250_000 && window.endsWith(" "))).toBe(true);
+  });
+
+  /** @scenario "A pass ends at the best separator before its limit" */
+  it.each([
+    ["an email address in JSON without spaces", '","email":"', "ana@example.com", '"}'],
+    ["an email address in a list without spaces", ",", "ana@example.com", ",next"],
+    ["a name in a list", "Rui Costa, ", "Ana Silva", ", next"],
+    ["a name in prose", "and then he left. ", "Ana Silva", " said so"],
+  ])("keeps %s in one window", (_what, before, value, after) => {
+    const padding = "x".repeat(249_995 - before.length);
+
+    const windows = analysisWindowsOf(`${padding}${before}${value}${after}`);
+
+    expect(windows).toEqual([`${padding}${before}`, `${value}${after}`]);
+  });
+
+  it("never cuts a surrogate pair in two", () => {
+    const text = `x${"\u{1F600}".repeat(130_000)}`;
+
+    const windows = analysisWindowsOf(text);
+
+    expect(windows.join("")).toBe(text);
+    expect(windows[0]).toHaveLength(249_999);
+  });
+});
 
 describe("redactSparingNamesAndPlaces", () => {
   describe("given only name and place findings", () => {
@@ -51,6 +96,11 @@ describe("redactSparingNamesAndPlaces", () => {
       ["surrounding whitespace", " claude-sonnet-4-6"],
       ["an escape the JSON unfolding would change", "model\\n4"],
       ["a character outside the BMP", "model-\u{1F600}"],
+      ["a leading next-line character", "\u0085claude-sonnet-4-6"],
+      ["a leading file separator", "\u001cclaude-sonnet-4-6"],
+      ["a leading unit separator", "\u001fclaude-sonnet-4-6"],
+      ["a trailing next-line character", "claude-sonnet-4-6\u0085"],
+      ["a space before a next-line character", " \u0085claude-sonnet-4-6"],
     ])("cannot place the findings when it has %s", (_why, text) => {
       expect(redactSparingNamesAndPlaces({ text, findings: [PHONE] })).toEqual({
         kind: "unplaceable",
@@ -68,5 +118,42 @@ describe("redactSparingNamesAndPlaces", () => {
         kind: "unplaceable",
       });
     });
+  });
+});
+
+describe("clearingOfAnswer", () => {
+  describe("given a spared text that starts with whitespace only Python strips", () => {
+    /** @scenario "A model name the analysis service would strip keeps the full redaction" */
+    it.each([
+      [
+        "a card",
+        "\u0085Card 4111111111111111",
+        "CREDIT_CARD",
+        "Card <CREDIT_CARD>",
+        "Card [CREDIT_CARD]",
+      ],
+      [
+        "an email",
+        "\u001cmail lucie@example.com",
+        "EMAIL_ADDRESS",
+        "mail <EMAIL_ADDRESS>",
+        "mail [EMAIL_ADDRESS]",
+      ],
+    ])(
+      "stores the service's own redaction of %s after a whitespace only Python strips",
+      (_what, input, entity, anonymized, stored) => {
+        // The model strips the leading character, so its finding starts at 5 of "Card …".
+        const clearing = clearingOfAnswer({
+          input,
+          rawResponse: {
+            results: [{ entity_type: entity, start: 5, end: input.length - 1, score: 1 }],
+            anonymized,
+          },
+          spareNamesAndPlaces: true,
+        });
+
+        expect(clearing).toEqual({ kind: "redacted", text: stored });
+      },
+    );
   });
 });

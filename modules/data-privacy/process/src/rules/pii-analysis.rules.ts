@@ -1,4 +1,8 @@
-import { formatPiiMarker, PRESIDIO_STRICT_ENTITIES } from "@langwatch/redaction";
+import {
+  formatPiiMarker,
+  normalizePresidioMarkers,
+  PRESIDIO_STRICT_ENTITIES,
+} from "@langwatch/redaction";
 import {
   matchesPiiException,
   type ProtectedRange,
@@ -8,12 +12,78 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { z } from "zod";
 
 import type { GoogleDlpFinding } from "../channels/google-dlp.channel.ts";
+import { isPythonSpace } from "./python-whitespace.rules.ts";
 
 /** One text through an analysis service: its redacted form, or left as it was. */
 export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchanged" };
 
-/** How much of one text an analysis service reads; the remainder is carried through untouched. */
-export const PII_ANALYSIS_TEXT_BUDGET = 250_000;
+/** The most of one text an analysis service reads at once; a longer text is read in windows. */
+const PII_ANALYSIS_WINDOW_CHARACTERS = 250_000;
+
+/** How far back from a window's end a cut is looked for. */
+const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
+
+/**
+ * Where a window may end, best first: what no name, address or number holds, the end of a clause,
+ * a space, then any character an email address or a number does not hold.
+ */
+const PII_ANALYSIS_CUTS = [
+  /[\n\r"{}[\]<>|;]/g,
+  /[.,!?:]\s/g,
+  /\s/g,
+  /[^\p{L}\p{M}\p{N}\p{Cs}._%+@-]/gu,
+];
+
+/**
+ * `text` as consecutive windows that join back to it, each ending at the last best cut of its last
+ * 1,000 characters. With no better cut there than a space, a name or a number may still be split.
+ */
+export function analysisWindowsOf(text: string): string[] {
+  const windows: string[] = [];
+  let start = 0;
+  while (text.length - start > PII_ANALYSIS_WINDOW_CHARACTERS) {
+    const end = windowEndOf({ text, limit: start + PII_ANALYSIS_WINDOW_CHARACTERS });
+    windows.push(text.slice(start, end));
+    start = end;
+  }
+  windows.push(text.slice(start));
+  return windows;
+}
+
+function windowEndOf({ text, limit }: { text: string; limit: number }): number {
+  const from = limit - PII_ANALYSIS_CUT_LOOKBACK;
+  const tail = text.slice(from, limit);
+  for (const cut of PII_ANALYSIS_CUTS) {
+    const last = [...tail.matchAll(cut)].at(-1);
+    if (last) return from + last.index + last[0].length;
+  }
+  return isLowSurrogate(text, limit) ? limit - 1 : limit;
+}
+
+function isLowSurrogate(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/** The most characters one Presidio request carries, so it answers inside the gateway timeout. */
+const PRESIDIO_REQUEST_CHARACTERS = 400_000;
+
+/** A batch's text indexes as [start, end) groups of one Presidio request each, in order. */
+export function presidioRequestsOf(texts: readonly string[]): { start: number; end: number }[] {
+  const requests: { start: number; end: number }[] = [];
+  let characters = 0;
+  texts.forEach((text, index) => {
+    const current = requests.at(-1);
+    if (current && characters + text.length <= PRESIDIO_REQUEST_CHARACTERS) {
+      current.end = index + 1;
+      characters += text.length;
+      return;
+    }
+    requests.push({ start: index, end: index + 1 });
+    characters = text.length;
+  });
+  return requests;
+}
 
 const STRICT_GOOGLE_DLP_INFO_TYPES = [
   "FIRST_NAME",
@@ -98,7 +168,7 @@ const DLP_NAME_AND_PLACE_INFO_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** Presidio's findings as the analysis service serializes them in `raw_response.results`. */
-const presidioFindingsSchema = z.array(
+export const presidioFindingsSchema = z.array(
   z.object({
     entity_type: z.string(),
     start: z.number().int(),
@@ -107,7 +177,7 @@ const presidioFindingsSchema = z.array(
   }),
 );
 
-type PresidioFinding = z.infer<typeof presidioFindingsSchema>[number];
+export type PresidioFinding = z.infer<typeof presidioFindingsSchema>[number];
 
 /** A spared redaction: the new text, nothing left to redact, or findings that cannot be placed. */
 type SparedRedaction =
@@ -117,8 +187,8 @@ type SparedRedaction =
 
 /**
  * `text` redacted from Presidio's findings, leaving name and place findings out. Findings index
- * the text Presidio analysed (trimmed, JSON escapes unfolded, codepoints), so a text either step
- * would change is unplaceable and the caller keeps Presidio's own full redaction.
+ * the text Presidio analysed (Python-stripped, JSON escapes unfolded, codepoints), so a text
+ * either step would change is unplaceable and the caller keeps Presidio's own full redaction.
  */
 export function redactSparingNamesAndPlaces({
   text,
@@ -129,7 +199,9 @@ export function redactSparingNamesAndPlaces({
 }): SparedRedaction {
   const parsed = presidioFindingsSchema.safeParse(findings);
   if (!parsed.success) return { kind: "unplaceable" };
-  if (text !== text.trim() || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
+  const strippedByEither =
+    text !== text.trim() || isPythonSpace(text[0]) || isPythonSpace(text.at(-1));
+  if (strippedByEither || /[\\\uD800-\uDFFF]/.test(text)) return { kind: "unplaceable" };
   const kept = parsed.data
     .filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type))
     .filter(
@@ -147,7 +219,7 @@ export function redactSparingNamesAndPlaces({
 }
 
 /** Overlapping findings merged into one span each, labelled by the higher-scoring finding. */
-function mergeOverlapping(findings: readonly PresidioFinding[]): PresidioFinding[] {
+export function mergeOverlapping(findings: readonly PresidioFinding[]): PresidioFinding[] {
   const merged: PresidioFinding[] = [];
   for (const finding of findings.toSorted((a, b) => a.start - b.start)) {
     const last = merged.at(-1);
@@ -165,7 +237,7 @@ function mergeOverlapping(findings: readonly PresidioFinding[]): PresidioFinding
 }
 
 /** DLP counts codepoints; a text without surrogate pairs indexes the same either way. */
-function codepointToCodeUnitConverter(text: string): (cp: number) => number {
+export function codepointToCodeUnitConverter(text: string): (cp: number) => number {
   if (!/[\uD800-\uDFFF]/.test(text)) return (cp) => cp;
   const offsets: number[] = [];
   let codeUnit = 0;
@@ -175,6 +247,21 @@ function codepointToCodeUnitConverter(text: string): (cp: number) => number {
   }
   offsets.push(codeUnit);
   return (cp) => offsets[Math.max(0, Math.min(cp, offsets.length - 1))] ?? codeUnit;
+}
+
+/** The way back: a UTF-16 offset of `text` as the code points before it. */
+export function codeUnitToCodepointConverter(text: string): (at: number) => number {
+  if (!/[\uD800-\uDFFF]/.test(text)) return (at) => at;
+  const before = new Uint32Array(text.length + 1);
+  let codePoint = 0;
+  let codeUnit = 0;
+  for (const char of text) {
+    before.fill(codePoint, codeUnit, codeUnit + char.length);
+    codeUnit += char.length;
+    codePoint++;
+  }
+  before[text.length] = codePoint;
+  return (at) => before[Math.max(0, Math.min(at, text.length))] ?? codePoint;
 }
 
 /**
@@ -215,4 +302,31 @@ export function maskGoogleDlpFindings(input: {
     }
   }
   return { redacted, masked };
+}
+
+/**
+ * How one analysed input was cleared from its answer. A flagged input whose findings cannot be
+ * placed keeps the service's own full redaction rather than going unredacted.
+ */
+export function clearingOfAnswer({
+  input,
+  rawResponse,
+  spareNamesAndPlaces,
+}: {
+  input: string;
+  rawResponse: unknown;
+  spareNamesAndPlaces: boolean;
+}): PiiClearing {
+  const response = typeof rawResponse === "object" && rawResponse !== null ? rawResponse : {};
+  if (spareNamesAndPlaces) {
+    const spared = redactSparingNamesAndPlaces({
+      text: input,
+      findings: "results" in response ? response.results : undefined,
+    });
+    if (spared.kind !== "unplaceable") return spared;
+  }
+  const anonymized = "anonymized" in response ? response.anonymized : undefined;
+  return typeof anonymized === "string" && anonymized
+    ? { kind: "redacted", text: normalizePresidioMarkers(anonymized) }
+    : { kind: "unchanged" };
 }

@@ -97,6 +97,31 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
     this.clickhouse = options.clickhouse;
   }
 
+  /**
+   * Deletes every evaluation_analytics row of these traces, waiting for every replica (ADR-217).
+   * The rollups carry no trace id; the EvaluationId index holds no trace content.
+   */
+  async eraseTraces({
+    tenantId,
+    traceIds,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<void> {
+    if (traceIds.length === 0) return;
+    if (!this.clickhouse) {
+      throw new Error("The evaluation analytics repository was built without its routed client");
+    }
+    await this.clickhouse.command({
+      tenantId,
+      table: "evaluation_analytics",
+      kind: "write",
+      sql: "ALTER TABLE evaluation_analytics DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+      params: { tenantId, traceIds: [...traceIds] },
+      settings: { mutations_sync: 2 },
+    });
+  }
+
   async upsert(input: AnalyticsEvaluationUpsertInput): Promise<void> {
     const parsed = analyticsEvaluationUpsertInputSchema.parse(input);
     this.validateTenant(parsed.row.tenantId, "upsert");

@@ -3,7 +3,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import type { OrganizationUserRole } from "./organization.rows.ts";
-import { auditChannelSchema } from "./organization.ts";
+import { auditChannelSchema, auditStaffAccessMetadataSchema } from "./organization.ts";
 
 /** A write with nothing else to report. */
 const organizationWriteAckSchemaDefinition = z.object({ success: z.literal(true) }).strict();
@@ -45,6 +45,8 @@ const organizationInviteRowSchema = z
     subscriptionId: z.string().nullable(),
     acceptedByUserId: z.string().nullable(),
     acceptedViaIdentifierId: z.string().nullable(),
+    /** The Billing grant and no seat (ADR-205). */
+    billingOnly: z.boolean().optional(),
     createdAt: z.date(),
     updatedAt: z.date(),
   })
@@ -120,6 +122,8 @@ const organizationInviteAcceptedSchemaDefinition = z.object({
     organization: z.object({ id: z.string().min(1), name: z.string() }),
   }),
   project: z.object({ slug: z.string().min(1) }).nullable(),
+  /** Billing only (ADR-205): the browser lands them on the plan page, they open no project. */
+  billingOnly: z.boolean().optional(),
 });
 export interface OrganizationInviteAcceptedSchema extends Named<
   typeof organizationInviteAcceptedSchemaDefinition
@@ -180,6 +184,17 @@ export interface OrganizationPendingInvitationsByEmailSchema extends Named<
 export const organizationPendingInvitationsByEmailSchema: OrganizationPendingInvitationsByEmailSchema =
   organizationPendingInvitationsByEmailSchemaDefinition;
 export type PendingInvitationsByEmail = z.infer<typeof organizationPendingInvitationsByEmailSchema>;
+
+/** One open invitation on an address: which organization holds it, and which invitation. */
+const organizationOpenInviteRefsSchemaDefinition = z.array(
+  z.object({ organizationId: z.string().min(1), inviteId: z.string().min(1) }),
+);
+export interface OrganizationOpenInviteRefsSchema extends Named<
+  typeof organizationOpenInviteRefsSchemaDefinition
+> {}
+export const organizationOpenInviteRefsSchema: OrganizationOpenInviteRefsSchema =
+  organizationOpenInviteRefsSchemaDefinition;
+export type OrganizationOpenInviteRefs = z.infer<typeof organizationOpenInviteRefsSchema>;
 
 /** The oldest pending invitation on each address the caller has proven (ADR-171 v6). */
 const organizationPendingInvitationsForCallerSchemaDefinition = z.array(
@@ -254,6 +269,8 @@ const organizationMemberRecordSchemaDefinition = z.object({
   updatedAt: z.date(),
   departmentId: z.string().nullable(),
   disabledAt: z.date().nullable(),
+  /** Billing only (ADR-205): the Billing grant, no team and no seat. */
+  billingOnly: z.boolean().optional(),
   user: z.object({
     id: z.string().min(1),
     name: z.string().nullable(),
@@ -286,6 +303,8 @@ const organizationMemberDirectorySchemaDefinition = z.object({
       updatedAt: z.date(),
       departmentId: z.string().nullable(),
       disabledAt: z.date().nullable(),
+      /** A Billing-only member: the Billing grant, no team and no seat (ADR-205). */
+      billingOnly: z.boolean().optional(),
       /** Set while the person waits for a full seat; such a row is disabled until admitted. */
       seatPendingSince: z.date().nullable(),
       user: z.object({
@@ -312,7 +331,9 @@ const organizationDirectoryCountsSchemaDefinition = z
     openInvites: z.number().int().nonnegative(),
     joinRequests: z.number().int().nonnegative(),
     groups: z.number().int().nonnegative(),
+    /** Shared teams only; personal workspaces are counted apart. */
     teams: z.number().int().nonnegative(),
+    personalWorkspaces: z.number().int().nonnegative(),
   })
   .strict();
 export interface OrganizationDirectoryCountsSchema extends Named<
@@ -371,6 +392,7 @@ const organizationAuditLogEntrySchema = z
       .nullable(),
     channel: auditChannelSchema.nullable(),
     apiKeyId: z.string().nullable(),
+    staffAccess: auditStaffAccessMetadataSchema.nullable(),
   })
   .strict();
 

@@ -1,4 +1,5 @@
 import {
+  NO_ACCOUNT_COLUMNS,
   codingAgentSessionEventRecordSchema,
   type CodingAgentSession,
   type CodingAgentSessionBranchRecord,
@@ -40,6 +41,7 @@ import type { Instant } from "@langwatch/time";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { CodingAgentBillingPolicy } from "../../services/coding-agent-cost-attribution.service.ts";
 import type { CodingAgentClock } from "../../services/coding-agent-clock.service.ts";
+import type { CodingAgentCumulativeMetrics } from "../../services/coding-agent-session-period-usage.service.ts";
 import type { CodingAgentStoredTraces } from "../../services/coding-agent-session-read.service.ts";
 import { CODING_AGENT_ID_INDEXES } from "../../repositories/clickhouse/clickhouse.coding-agent-id-indexes.database.ts";
 import { CodingAgentSessionEventRepository } from "../../repositories/coding-agent-session-event.repository.ts";
@@ -52,6 +54,10 @@ import {
   SessionMetricSeriesRepository,
   type SessionMetricTotal,
 } from "../../repositories/session-metric-series.repository.ts";
+import {
+  byLastActivityDesc,
+  isSessionActiveWithin,
+} from "../../rules/coding-agent-session-activity.rules.ts";
 
 export const TEST_NOW_MS = CODING_AGENT_TEST_NOW_MS;
 
@@ -305,6 +311,8 @@ export function sessionEventRecord(
     repositoryOwner: "",
     repositoryName: "",
     branch: "",
+    ...NO_ACCOUNT_COLUMNS,
+    attributes: {},
     ...overrides,
   });
 }
@@ -341,12 +349,6 @@ export class TestSessions extends CodingAgentSessionRepository {
   recentInputs: {
     tenantId: string;
     userId?: string;
-    fromMs: number;
-    toMs: number;
-    limit: number;
-  }[] = [];
-  fencedInputs: {
-    authorization: Authorization;
     fromMs: number;
     toMs: number;
     limit: number;
@@ -439,7 +441,6 @@ export class TestSessions extends CodingAgentSessionRepository {
     toMs: number;
     limit: number;
   }): Promise<CodingAgentSession[]> {
-    this.fencedInputs.push(input);
     const fence = fenceFor({ authorization: input.authorization, reads: "traces" });
     const rowsOf = (tenantId: string) => this.recentRowsByTenant.get(tenantId) ?? this.rows;
     const own = fence.own.flatMap((tenantId) =>
@@ -454,7 +455,10 @@ export class TestSessions extends CodingAgentSessionRepository {
       ),
     );
     return [...own, ...shared]
-      .filter((row) => row.startedAtMs >= input.fromMs && row.startedAtMs <= input.toMs)
+      .filter((row) =>
+        isSessionActiveWithin({ row, window: { fromMs: input.fromMs, toMs: input.toMs } }),
+      )
+      .toSorted(byLastActivityDesc)
       .slice(0, input.limit);
   }
 
@@ -479,8 +483,18 @@ export class TestSessions extends CodingAgentSessionRepository {
     return this.bySessionIdRows;
   }
 
+  async deleteSession(input: { tenantId: string; sessionId: string }): Promise<void> {
+    this.rows = this.rows.filter(
+      (row) => row.tenantId !== input.tenantId || row.sessionId !== input.sessionId,
+    );
+  }
+
   async countUsage(): Promise<{ sessions: number }> {
     return { sessions: this.rows.length };
+  }
+
+  async findDailySessionCounts(): Promise<[]> {
+    return [];
   }
 }
 
@@ -491,11 +505,24 @@ export function storedTracesFixture(
   return createApiFixture<CodingAgentStoredTraces>(overrides, "storedTraces");
 }
 
+/** The metrics peer of a project with no cumulative series, unless a test names some. */
+export function cumulativeMetricsFixture(
+  overrides: Partial<CodingAgentCumulativeMetrics> = {},
+): CodingAgentCumulativeMetrics {
+  return { findCumulativeIncreases: async () => [], ...overrides };
+}
+
 export class TestTraceSessions extends CodingAgentTraceSessionRepository {
   mapping: CodingAgentTraceSessionRecord | null = null;
   inputs: { tenantId: string; traceId: string }[] = [];
 
   async ensure(): Promise<void> {}
+
+  async eraseTraces(): Promise<void> {}
+
+  async sessionIdsOfTraces(): Promise<string[]> {
+    return this.mapping ? [this.mapping.sessionId] : [];
+  }
 
   async findByTraceId(input: {
     tenantId: string;
@@ -583,6 +610,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }[] = [];
   stampedSessions: { tenantId: string; sessionId: string }[] = [];
   stampedInputs: {
@@ -612,6 +640,7 @@ export class TestEvents extends CodingAgentSessionEventRepository {
     tenantIds: string[];
     sessionIds: string[];
     fromMs: number;
+    toMs?: number;
   }): Promise<
     {
       tenantId: string;

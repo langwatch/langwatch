@@ -127,18 +127,18 @@ Feature: Langy recognises its own CLI behind a shell tool call
       Then the card shows the platform's sentence naming the seat
       And it tells the reader to ask whoever manages seats, not for a permission
 
-    # The sandbox's `gh` has no login when the GitHub App is not installed, and
-    # it says so in its own words: "To get started with GitHub CLI, please run:
+    # The sandbox's `gh` has no login when Langy has no GitHub access, and it
+    # says so in its own words: "To get started with GitHub CLI, please run:
     # gh auth login". That is a shell the customer cannot reach. The manager's
-    # gate names the same condition, but it reads settled frames, so this card
-    # is already on screen by the time the turn stops.
+    # gate stops the turn on the same call, and the turn's GitHub connect card
+    # says what to do, so the step only records that GitHub was missing.
     @unit
     Scenario: The sandbox's own gh never tells the customer to log in
       When Langy's sandbox tool call fails because gh has no login
-      Then the card says the LangWatch GitHub App is not installed
-      And the card carries the code for a missing GitHub App
-      And the card points at Settings, under Integrations
-      And the card never repeats the instruction to run gh auth login
+      Then the step says Langy has no GitHub access here
+      And the step carries the code for a missing GitHub connection
+      And the step names no fix of its own, since the connect card owns it
+      And the step never repeats the instruction to run gh auth login
 
     @unit
     Scenario: The developer's own gh keeps its own instruction
@@ -178,6 +178,15 @@ Feature: Langy recognises its own CLI behind a shell tool call
     Scenario: A refused permission reads as a permissions problem
       When Langy's tool call is refused because the caller's access does not cover it
       Then the card says the access does not cover the action
+
+    # Langy runs inside a signed-in app, so a 403 with no error body is still
+    # missing access, never a reason to sign in (tasks#1132).
+    @unit
+    Scenario: A refusal the platform did not explain reads as missing access
+      When Langy's tool call is refused with a 403 that carries no error body
+      Then the CLI reads the failure as "forbidden", not "unauthorized"
+      And the card says the access does not cover the action
+      And it never tells the reader to sign in
 
     # 401 (unauthorized), missing_api_key and not_authenticated are Langy's own
     # sandbox key, which the reader cannot see or fix. 403 (forbidden) stays the

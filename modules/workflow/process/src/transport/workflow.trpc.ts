@@ -196,6 +196,7 @@ export const workflowTrpcTransport: TrpcRouterDeclaration<WorkflowBrowserApi, ty
     )
 
     .procedure("generateCommitMessage")
+    .spends()
     .withPermission("workflows:update")
     .handle(({ app, input }) => app.workflows().generateCommitMessage(input))
 

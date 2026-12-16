@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
+
 import { nowEpochMs, toEpochMs } from "@langwatch/time";
 
 import { isQueryMemoryLimitExceeded } from "../services/errorHandling.ts";
 import { pMapLimited } from "./pMapLimited.ts";
-import { isAtOrBeforeCutoff } from "./replayConstants.ts";
+import { REPLAY_LEASE_RENEW_MS } from "./replayConstants.ts";
 import { pauseProjection, unpauseProjection, waitForAllActiveJobs } from "./replayDrain.ts";
 import {
   type CutoffInfo,
@@ -11,7 +13,6 @@ import {
   REPLAY_ALL_TENANTS,
   type ReplayEvent,
   type ReplayEventSource,
-  maxEventPosition,
 } from "./replayEventSource.ts";
 import {
   FoldAccumulator,
@@ -29,8 +30,12 @@ import {
   markCompletedForProjections,
   markCutoffForProjections,
   markPendingForProjections,
+  releaseReplayLease,
+  renewReplayLease,
+  takeReplayLease,
   unmarkForProjections,
 } from "./replayMarkers.ts";
+import { applyAggregatePages } from "./replayPages.ts";
 import type {
   BatchPhase,
   ProjectionKind,
@@ -101,6 +106,11 @@ interface SelectedProjections {
     projectionName: string;
     kind: ProjectionKind;
   }[];
+}
+
+/** The run's context, with the id its markers and lease carry. */
+interface ReplayRunContext extends ReplayContext {
+  readonly runId: string;
 }
 
 /** Index the selected fold + map projections every phase needs to consult. */
@@ -302,7 +312,7 @@ export async function runFoldMapReplay({
  * aggregate → projections map, and the running totals every batch advances.
  */
 class FoldMapReplayRun {
-  private readonly ctx: ReplayContext;
+  private readonly ctx: ReplayRunContext;
   private readonly config: ReplayConfig;
   private readonly callbacks?: ReplayCallbacks & { log?: ReplayLogWriter };
   private readonly log: ReplayLogWriter;
@@ -320,6 +330,7 @@ class FoldMapReplayRun {
   private skippedCount = 0;
   private aggregatesCompleted = 0;
   private totalBatches = 0;
+  private leaseLost = false;
   private runTenantCount = 0;
 
   constructor({
@@ -331,7 +342,7 @@ class FoldMapReplayRun {
     config: ReplayConfig;
     callbacks?: ReplayCallbacks & { log?: ReplayLogWriter };
   }) {
-    this.ctx = ctx;
+    this.ctx = { ...ctx, runId: randomUUID() };
     this.config = config;
     this.callbacks = callbacks;
     this.log = callbacks?.log ?? nullLog;
@@ -342,6 +353,40 @@ class FoldMapReplayRun {
     // fold is the dominant kind).
     this.runProjectionKind =
       config.projections.length === 0 && (config.mapProjections ?? []).length > 0 ? "map" : "fold";
+  }
+
+  /** Takes the run's own lease on its projections and extends it until the returned stop. */
+  private async holdLease(): Promise<() => Promise<void>> {
+    const lease = { redis: this.ctx.redis, projectionNames: this.selected.allProjectionNames };
+    await takeReplayLease({ ...lease, runId: this.ctx.runId });
+    const timer = setInterval(() => {
+      renewReplayLease({ ...lease, runId: this.ctx.runId })
+        .then((held) => {
+          if (!held) this.leaseLost = true;
+        })
+        .catch((error: unknown) =>
+          this.log.write({ step: "lease-renew-failed", error: String(error) }),
+        );
+    }, REPLAY_LEASE_RENEW_MS);
+    timer.unref?.();
+    return async () => {
+      clearInterval(timer);
+      await releaseReplayLease({ ...lease, runId: this.ctx.runId });
+    };
+  }
+
+  /**
+   * Extends the lease right before a write and refuses the write once it lapsed, for good: by
+   * then live folds may have run past the cutoffs, and a write would land over them.
+   */
+  private async assertLeaseHeld(): Promise<void> {
+    if (!this.leaseLost) {
+      const lease = { redis: this.ctx.redis, projectionNames: this.selected.allProjectionNames };
+      this.leaseLost = !(await renewReplayLease({ ...lease, runId: this.ctx.runId }));
+    }
+    if (this.leaseLost) {
+      throw new Error("The replay's lease lapsed; the batch stops before writing.");
+    }
   }
 
   async run(): Promise<ReplayResult> {
@@ -378,11 +423,16 @@ class FoldMapReplayRun {
       remaining.map((key) => this.aggregateProjectionMap.get(key)!.tenantId),
     ).size;
 
-    for (const [index, batch] of batches.entries()) {
-      // A stop between batches keeps the completed sets, so the next run skips what finished.
-      this.callbacks?.signal?.throwIfAborted();
-      const completed = await this.runOneBatch({ ...batch, batchNum: index + 1 });
-      if (!completed) return this.result();
+    const stopLease = await this.holdLease();
+    try {
+      for (const [index, batch] of batches.entries()) {
+        // A stop between batches keeps the completed sets, so the next run skips what finished.
+        this.callbacks?.signal?.throwIfAborted();
+        const completed = await this.runOneBatch({ ...batch, batchNum: index + 1 });
+        if (!completed) return this.result();
+      }
+    } finally {
+      await stopLease();
     }
 
     for (const name of this.selected.allProjectionNames) {
@@ -488,6 +538,7 @@ class FoldMapReplayRun {
         emit,
         mapWrites,
         readEvents,
+        assertLeaseHeld: () => this.assertLeaseHeld(),
       });
     } catch (error) {
       if (!paged && isQueryMemoryLimitExceeded(error) && !mapWrites.started) {
@@ -751,7 +802,7 @@ async function markPauseAndDrain({
   log,
   emit,
 }: {
-  ctx: ReplayContext;
+  ctx: ReplayRunContext;
   groups: BatchGroups;
   selected: SelectedProjections;
   batchNum: number;
@@ -763,6 +814,7 @@ async function markPauseAndDrain({
   emit("mark");
   await markPendingForProjections({
     redis: ctx.redis,
+    runId: ctx.runId,
     aggKeysByProjection: groups.aggKeysByProjection,
   });
   log.write({
@@ -785,6 +837,7 @@ async function markPauseAndDrain({
   emit("drain");
   await waitForAllActiveJobs({
     redis: ctx.redis,
+    claims: ctx.claims,
     aggregates: groups.batchAggregates,
     projections: selected.pausedProjectionEntries,
   });
@@ -807,7 +860,7 @@ async function computeAndRecordCutoffs({
   concurrency,
   emit,
 }: {
-  ctx: ReplayContext;
+  ctx: ReplayRunContext;
   groups: BatchGroups;
   selected: SelectedProjections;
   concurrency: number;
@@ -858,7 +911,7 @@ async function computeAndRecordCutoffs({
     cutoffsByProjection.set(projName, projCutoffs);
     noEventKeysByProjection.set(projName, noEventKeys);
   }
-  await markCutoffForProjections({ redis: ctx.redis, cutoffsByProjection });
+  await markCutoffForProjections({ redis: ctx.redis, runId: ctx.runId, cutoffsByProjection });
   await unmarkForProjections({
     redis: ctx.redis,
     aggKeysByProjection: noEventKeysByProjection,
@@ -913,7 +966,7 @@ async function markDrainAndCutoff({
   log,
   emit,
 }: {
-  ctx: ReplayContext;
+  ctx: ReplayRunContext;
   groups: BatchGroups;
   selected: SelectedProjections;
   concurrency: number;
@@ -969,10 +1022,12 @@ function buildAccumulators({
   ctx,
   groups,
   selected,
+  beforeWrite,
 }: {
   ctx: ReplayContext;
   groups: BatchGroups;
   selected: SelectedProjections;
+  beforeWrite: () => Promise<void>;
 }): BatchAccumulators {
   const foldAccumulators = new Map<string, ReplayAccumulator>();
   const mapAccumulators = new Map<string, MapReplayAccumulator>();
@@ -982,7 +1037,11 @@ function buildAccumulators({
       foldAccumulators.set(
         projName,
         foldProj.open<ReplayAccumulator>(
-          (fold) => new FoldAccumulator(fold, accumulatorOptsFor({ ctx, projection: foldProj })),
+          (fold) =>
+            new FoldAccumulator(fold, {
+              ...accumulatorOptsFor({ ctx, projection: foldProj }),
+              beforeWrite,
+            }),
         ),
       );
     }
@@ -991,7 +1050,11 @@ function buildAccumulators({
       mapAccumulators.set(
         projName,
         mapProj.open<MapReplayAccumulator>(
-          (map) => new MapAccumulator(map, accumulatorOptsFor({ ctx, projection: mapProj })),
+          (map) =>
+            new MapAccumulator(map, {
+              ...accumulatorOptsFor({ ctx, projection: mapProj }),
+              beforeWrite,
+            }),
         ),
       );
     }
@@ -1107,51 +1170,25 @@ export async function pageAggregateEvents({
   log: ReplayLogWriter;
   page?: AggregatePage;
 }): Promise<{ eventsApplied: number }> {
-  const maxCutoff = maxEventPosition(cutoffs.values());
-  let cursor: CutoffInfo | undefined;
-  let eventsApplied = 0;
-  for (let pageNum = 1; ; pageNum++) {
-    signal?.throwIfAborted();
-    const pageStart = nowEpochMs();
-    const events = await eventSource.loadAggregateEvents({
-      tenantId,
-      aggregateIds,
-      eventTypes,
-      maxCutoff,
-      cursor,
-      batchSize: page.maxEvents,
-      maxPayloadBytes: page.maxPayloadBytes,
-      occurredAtBounds,
-    });
-    const last = events.at(-1);
-    if (!last) return { eventsApplied };
-    for (const event of events) {
-      // As the bulk stream skips a row past its aggregate's cutoff: live owns it.
-      const cutoff = cutoffs.get(aggregateKey(event));
-      if (
-        cutoff &&
-        !isAtOrBeforeCutoff({
-          eventTimestamp: event.timestamp,
-          eventId: event.id,
-          cutoffTimestamp: cutoff.timestamp,
-          cutoffEventId: cutoff.eventId,
-        })
-      ) {
-        continue;
-      }
-      const maybePromise = onEvent(event);
-      if (maybePromise instanceof Promise) await maybePromise;
-      eventsApplied++;
-    }
-    cursor = { timestamp: last.timestamp, eventId: last.id };
-    log.write({
-      step: "page-aggregate",
-      page: pageNum,
-      events: events.length,
-      ms: nowEpochMs() - pageStart,
-      totalEvents: eventsApplied,
-    });
-  }
+  const eventsApplied = await applyAggregatePages({
+    cutoffs,
+    loadPage: ({ maxCutoff, cursor }) => {
+      signal?.throwIfAborted();
+      return eventSource.loadAggregateEvents({
+        tenantId,
+        aggregateIds,
+        eventTypes,
+        maxCutoff,
+        cursor,
+        batchSize: page.maxEvents,
+        maxPayloadBytes: page.maxPayloadBytes,
+        occurredAtBounds,
+      });
+    },
+    onEvent,
+    onPage: (applied) => log.write({ step: "page-aggregate", ...applied }),
+  });
+  return { eventsApplied };
 }
 
 /**
@@ -1170,6 +1207,7 @@ async function streamApplyAndWrite({
   emit,
   mapWrites,
   readEvents,
+  assertLeaseHeld,
 }: {
   ctx: ReplayContext;
   groups: BatchGroups;
@@ -1181,9 +1219,11 @@ async function streamApplyAndWrite({
   emit: EmitFn;
   mapWrites: MapWrites;
   readEvents: ReadEvents;
+  assertLeaseHeld: () => Promise<void>;
 }): Promise<{ eventsProcessed: number }> {
   emit("replay", 0);
-  const accumulators = buildAccumulators({ ctx, groups, selected });
+  // Each store call is fenced by the run's lease: once live folds may run again, the batch stops.
+  const accumulators = buildAccumulators({ ctx, groups, selected, beforeWrite: assertLeaseHeld });
   const counter = { eventsProcessed: 0 };
   const abort = new AbortController();
   const onEvent = makeOnEvent({
@@ -1294,8 +1334,9 @@ async function replayBatch({
   emit,
   mapWrites,
   readEvents,
+  assertLeaseHeld,
 }: {
-  ctx: ReplayContext;
+  ctx: ReplayRunContext;
   batchKeys: string[];
   aggregateProjectionMap: AggregateProjectionMap;
   selected: SelectedProjections;
@@ -1305,6 +1346,7 @@ async function replayBatch({
   emit: EmitFn;
   mapWrites: MapWrites;
   readEvents: ReadEvents;
+  assertLeaseHeld: () => Promise<void>;
 }): Promise<{ eventsReplayed: number }> {
   const groups = groupBatch({ batchKeys, aggregateProjectionMap });
 
@@ -1335,6 +1377,7 @@ async function replayBatch({
     emit,
     mapWrites,
     readEvents,
+    assertLeaseHeld,
   });
 
   log.write({

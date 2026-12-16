@@ -3,6 +3,7 @@
  * real decisions and none of the datastores. An operation the test did not
  * stub refuses by name rather than answering undefined; ports are recording doubles.
  */
+import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   EvaluatorNotFoundError,
@@ -70,11 +71,25 @@ export class FakeMonitorEvaluators {
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
   readonly labelled: Record<string, Record<string, unknown>> = {};
 
-  async atLabelOrLatest(input: { evaluator: Evaluator; label: string }): Promise<Evaluator> {
-    const config = this.labelled[input.evaluator.id]?.[input.label];
-    return config === undefined
-      ? input.evaluator
-      : evaluatorSchema.parse({ ...input.evaluator, config });
+  /** The workflow each evaluator holds at a deploy label, as `labelledWorkflows[id][label]`. */
+  readonly labelledWorkflows: Record<string, Record<string, string>> = {};
+
+  /** Each version read asked for, as `[evaluatorId, label]`. */
+  readonly versionReads: [string, string | null][] = [];
+
+  async atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
+    const { label } = input;
+    this.versionReads.push([input.evaluator.id, label]);
+    const config = label === null ? undefined : this.labelled[input.evaluator.id]?.[label];
+    const workflowId =
+      label === null ? undefined : this.labelledWorkflows[input.evaluator.id]?.[label];
+    if (config === undefined && workflowId === undefined) return input.evaluator;
+
+    return evaluatorSchema.parse({
+      ...input.evaluator,
+      ...(config === undefined ? {} : { config }),
+      ...(workflowId === undefined ? {} : { type: "workflow", workflowId }),
+    });
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -84,13 +99,20 @@ export class FakeMonitorEvaluators {
   }
 }
 
-/** The operator's settings-recovery rollback switch, off until a test turns it on or breaks it. */
+/**
+ * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
+ * and release_online_evaluations_foundations, off until a test turns it on.
+ */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
+  onlineEvaluationsFoundations = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
+    if (flagKey === "release_online_evaluations_foundations") {
+      return this.onlineEvaluationsFoundations;
+    }
 
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
@@ -137,12 +159,16 @@ export function createMonitorTestApp(
     repositories?: MonitorRepositories;
     permissions?: AuthzApi;
     evaluators?: FakeMonitorEvaluators;
+    /** The real evaluator module, in place of the evaluators double, for version reads. */
+    evaluatorApi?: EvaluatorApi;
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
+    /** Describes a statement; absent, every describe refuses by name. */
+    analytics?: AnalyticsApi;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -156,22 +182,27 @@ export function createMonitorTestApp(
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
-      evaluators: createApiFixture<EvaluatorApi>({
-        getById: (scope) => evaluators.getById(scope),
-        findById: (scope) => evaluators.findById(scope),
-        atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
-        archive: (scope) => evaluators.archive(scope),
-        copy: (copy) => replication.copy(copy),
-      }),
+      evaluators:
+        input.evaluatorApi ??
+        createApiFixture<EvaluatorApi>({
+          getById: (scope) => evaluators.getById(scope),
+          findById: (scope) => evaluators.findById(scope),
+          atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
+          archive: (scope) => evaluators.archive(scope),
+          copy: (copy) => replication.copy(copy),
+        }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
       }),
-      projects: input.projects ?? createApiFixture<ProjectApi>(),
+      projects:
+        input.projects ??
+        createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
+      analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

@@ -4,7 +4,10 @@
  */
 import { HandledError, remediation } from "@langwatch/handled-error";
 
-import { isLangWatchQLListParameter } from "./analytics.lwql-time-window.ts";
+import {
+  isLangWatchQLListParameter,
+  LWQL_TIME_ZONE_PARAMETER,
+} from "./analytics.lwql-time-window.ts";
 
 /**
  * Feature flag disabled for this project; distinct from unavailable (no
@@ -68,22 +71,29 @@ export class LangWatchQLResultTooLargeError extends HandledError {
 
 /**
  * Executor not provisioned or catalog missing; ACCESS_DENIED is separate
- * ({@link LangWatchQLProvisioningIncompleteError}).
+ * ({@link LangWatchQLProvisioningIncompleteError}). `message` narrows it to one organization's
+ * private ClickHouse, never a URL. `retryable` names the cause: a retry clears it, or setup must.
  */
 export class LangWatchQLUnavailableError extends HandledError {
   declare readonly code: "lwql_unavailable";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
-    super(
-      "lwql_unavailable",
-      "The LangWatchQL analytics SQL API is not available on this deployment.",
-      {
-        httpStatus: 503,
-        fault: "platform",
-        ...remediation("lwql_unavailable"),
-        ...options,
-      },
-    );
+  constructor({
+    message = "The LangWatchQL analytics SQL API is not available on this deployment.",
+    retryable = false,
+    ...options
+  }: {
+    message?: string;
+    /** True where a retry can clear the cause: a key map filling in, a server not answering. */
+    retryable?: boolean;
+    reasons?: readonly Error[];
+  } = {}) {
+    super("lwql_unavailable", message, {
+      httpStatus: 503,
+      fault: "platform",
+      retryable,
+      ...remediation("lwql_unavailable", { retryable }),
+      ...options,
+    });
     this.name = "LangWatchQLUnavailableError";
   }
 }
@@ -334,14 +344,15 @@ export class LangWatchQLReservedParameterSuppliedError extends HandledError {
 /** What a reserved name declared with the wrong type should have been, for each kind named. */
 function reservedTypeMessage(mistyped: readonly string[]): string {
   const lists = mistyped.filter(isLangWatchQLListParameter);
-  if (lists.length === 0) {
-    return "The query declares a time-window parameter with a type that is not a date-time.";
-  }
-  const listFault = `The query declares ${lists.join(", ")} with a type other than Array(String).`;
+  const zone = mistyped.filter((name) => name === LWQL_TIME_ZONE_PARAMETER);
+  const windows = mistyped.length - lists.length - zone.length;
+  const faults = [
+    ...(lists.length > 0 ? [`${lists.join(", ")} with a type other than Array(String)`] : []),
+    ...(zone.length > 0 ? [`${LWQL_TIME_ZONE_PARAMETER} with a type other than String`] : []),
+    ...(windows > 0 ? ["a time-window parameter with a type that is not a date-time"] : []),
+  ];
 
-  return lists.length === mistyped.length
-    ? listFault
-    : `${listFault} It also declares a time-window parameter with a type that is not a date-time.`;
+  return `The query declares ${faults.join(", and ")}.`;
 }
 
 /**
@@ -572,6 +583,24 @@ export class LangWatchQLTableModifierError extends HandledError {
 }
 
 /**
+ * A pushed organisation's own server has no PostgreSQL engine link, so a dataset that lives in
+ * PostgreSQL cannot be read there. Refused by name before any SQL runs (ADR-200). A customer
+ * fault, 422.
+ */
+export class LangWatchQLDatasetNotOnServerError extends HandledError {
+  declare readonly code: "lwql_dataset_not_on_server";
+
+  constructor(input: { dataset: string }) {
+    super(
+      "lwql_dataset_not_on_server",
+      `The dataset ${input.dataset} is not available on this organisation's own server.`,
+      { httpStatus: 422, fault: "customer", meta: { dataset: input.dataset } },
+    );
+    this.name = "LangWatchQLDatasetNotOnServerError";
+  }
+}
+
+/**
  * A `WITH` name spelt like a view the read keeps to a window. The rewrite finds views by name, so
  * a name declared in one subquery could hide the view another part of the statement reads.
  */
@@ -604,5 +633,24 @@ export class LangWatchQLBusyError extends HandledError {
       ...options,
     });
     this.name = "LangWatchQLBusyError";
+  }
+}
+
+/**
+ * A table the statement reads from the application database could not be reached
+ * (POSTGRESQL_CONNECTION_FAILURE): a connection was not free in time, or the database refused
+ * one. Nothing is wrong with the query, so the caller's retry is the remedy.
+ */
+export class LangWatchQLSourceUnavailableError extends HandledError {
+  declare readonly code: "lwql_source_unavailable";
+
+  constructor(options: { reasons?: readonly Error[] } = {}) {
+    super("lwql_source_unavailable", "A table this query reads could not be reached right now.", {
+      httpStatus: 503,
+      retryable: true,
+      fault: "platform",
+      ...options,
+    });
+    this.name = "LangWatchQLSourceUnavailableError";
   }
 }

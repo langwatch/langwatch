@@ -1,6 +1,7 @@
 /**
  * Running the same scenario again from the run detail drawer: straight
  * against the remembered target, or through the modal when there is none.
+ * A connector run's modal opens on its own connector.
  */
 
 import { createLogger } from "@langwatch/observability/browser";
@@ -16,6 +17,18 @@ import { useScenarioTarget } from "../use-scenario-target.ts";
 
 const logger = createLogger("langwatch:scenario:run-again");
 
+/** The modal opens on the remembered target; a connector run falls back to its own connector. */
+function firstTarget({
+  persistedTarget,
+  runTarget,
+}: {
+  persistedTarget?: TargetValue;
+  runTarget?: TargetValue;
+}): TargetValue {
+  if (runTarget?.type === "connector") return persistedTarget ?? runTarget;
+  return persistedTarget ?? null;
+}
+
 export function useRunAgainActions({
   scenarioId,
   projectId,
@@ -26,7 +39,7 @@ export function useRunAgainActions({
   scenarioId: string | undefined;
   projectId: string | undefined;
   projectSlug: string | undefined;
-  /** The target this run was pointed at; "Rerun and keep data" reruns against it. */
+  /** The run's own target: keep data reruns it, and a connector run's modal opens on it. */
   runTarget?: TargetValue;
   /** Where a finished run goes; the drawer's runs-list navigation when absent. */
   runCallbacks?: RunSettledCallbacks;
@@ -82,7 +95,7 @@ export function useRunAgainActions({
     isRunning,
     runModalOpen,
     setRunModalOpen,
-    persistedTarget,
+    runAgainTarget: firstTarget({ persistedTarget, runTarget }),
     handleRunAgain,
     handleRunAgainClick,
     handleRunAgainKeepingData,

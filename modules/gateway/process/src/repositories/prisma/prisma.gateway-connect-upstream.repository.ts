@@ -36,6 +36,11 @@ export class PrismaGatewayConnectUpstreamRepository extends GatewayConnectUpstre
     }));
   }
 
+  async existsForOrganization(organizationId: string): Promise<boolean> {
+    const count = await this.prisma.gatewayConnectUpstream.count({ where: { organizationId } });
+    return count > 0;
+  }
+
   async save(slot: StoredGatewayConnectUpstream): Promise<void> {
     const { organizationId, token, ...rest } = slot;
     const fields = { ...rest, encryptedToken: this.cipher.encrypt(token) };

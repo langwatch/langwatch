@@ -60,6 +60,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("create")
+  .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
@@ -70,10 +72,14 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       type: input.type,
       config: input.config,
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
     }),
   )
 
   .procedure("update")
+  .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
@@ -81,6 +87,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       projectId: input.projectId,
       caller: evaluatorCallerOf({ actor }),
       ...(input.commitMessage !== void 0 && { commitMessage: input.commitMessage }),
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       data: {
         ...(input.name !== void 0 && { name: input.name }),
         ...(input.type !== void 0 && { type: input.type }),
@@ -144,6 +152,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   )
 
   .procedure("copy")
+  .spends()
+  .runsCode()
   .withPermission("evaluations:manage")
   .handle(async ({ app, actor, input }) =>
     app.evaluators().copy({
@@ -193,6 +203,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
 
   /** A workflow is an evaluator or a component, never both; the switch sets both flags. */
   .procedure("toggleSaveAsEvaluator")
+  .runsCode()
   .withPermission("workflows:update")
   .handle(async ({ app, input }) => {
     await app.toggleSaveAsEvaluator(input);

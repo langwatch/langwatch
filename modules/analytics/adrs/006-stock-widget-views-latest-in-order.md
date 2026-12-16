@@ -28,7 +28,7 @@ new MATERIALIZED column.
    whole rows, newest version first, one per key. The order matches the table's, so `optimize_read_in_order` merges the parts
    as a stream with no hash state. A caller's filter on a key column does not reach the primary
    key or the partitions through `LIMIT 1 BY`; only a floored twin's bound, read inside the
-   subquery, prunes (amended 2026-11-16). An earlier form, `GROUP BY` the key with `argMax` per column under
+   subquery, prunes (amended 2026-11-16), or a trace-ids twin's cut for a pass (amended 2026-11-24). An earlier form, `GROUP BY` the key with `argMax` per column under
    `optimize_aggregation_in_order`, measured far worse (below) and was replaced; the profile pins
    no `optimize_aggregation_in_order`, so it stays the server default. Eight views pin the strategy:
    `trace_metrics`, `traces`, `evaluations`, `simulations`, `experiment_run_results`, `experiment_items`,
@@ -119,6 +119,8 @@ days, two `evaluation_metrics` coverage queries that also fail on main) in every
   their `traces` read (999 vs 788 MB); one fails on both (`ext-field-accuracy/wrong`, 997 MB). One is a proof-data artefact: `up-step-latency/operations`
   reads `span_metrics` (85M rows over 60 days) where main read `spans` (42M rows, 30 days
   seeded); FINAL on either table reads every part, since `StartTime` is not in the sort key.
+  (For `spans`, a read bounded below on `StartTime` now merges only the versions from the bound:
+  ADR-005, amendment 2026-12-14.)
   Three were real regressions in the ADR-004 rewrite (`att-change/change`,
   `ck-trend/changes`, `ext-cost-per-doc/changes`, 0 of 3, out of memory): their anti-join held
   3.5M trace id strings. They now hold `cityHash64` of the id and pass 5 of 5 at 595 to 780 MB
@@ -128,6 +130,9 @@ days, two `evaluation_metrics` coverage queries that also fail on main) in every
   149/286, 47/95. `scenarios/trend` 29/30, 453/457, 40/44, 30/33. `fd-gateway/main` 66/62,
   639/624, 134/131, 66/72. `LIMIT 1 BY` costs about twice FINAL: it carries every column the view
   exposes through the ordered merge, where FINAL carries only the columns the query reads.
+  (Corrected 2026-12-11: the subquery's unused columns are pruned. `LIMIT 1 BY` reads only the
+  columns the query reads, plus the key and version, but over every version of the tenant's
+  history. See the 2026-12-11 amendment, step 0 (a).)
 - **Why `argMax` was worse.** The in-order plan runs one aggregation stream per part read (16 on
   30 days of `trace_analytics`, 36 on `trace_summaries`), each buffering up to
   `aggregation_in_order_max_block_bytes` (50 MB). At 1 MB `traffic/main` still took 217 MB; hash
@@ -188,7 +193,8 @@ an earlier floor column than an older one (ADR-005, decision 2). Per view:
   `OccurredAt` of the span it meets first, which can be earlier than the stored anchor. That newer
   version sits before the floor while the older one sits after it: the twin would drop the newer
   version and return the stale row, where the view returns none. `traces` keeps reading its whole
-  history until the anchor cannot fall.
+  history until the anchor cannot fall. (Superseded 2026-12-11: `traces` takes a keyed floor, which
+  is exact without a monotone column. See that amendment.)
 - **`evaluations`, `ScheduledAt`: not monotone, not floored.** The row writes
   `scheduledAt ?? createdAt` (`evaluation-run-write.repository.ts`), and only the scheduled event
   sets `scheduledAt`. No producer of that event was found after #2248 replaced the two-step
@@ -198,10 +204,217 @@ an earlier floor column than an older one (ADR-005, decision 2). Per view:
   version can write a later version with an earlier `ScheduledAt` than the one before it. The twin
   would then return that stale earlier version where the view returns no row. `evaluations` keeps
   reading its whole history; its stock reads bounded on `ScheduledAt` are sent as written.
+  (Superseded 2026-12-11: `evaluations` and `simulations` take a keyed floor. See that amendment.)
 
-Not floored: `simulations` (its row is stamped `StartedAt ?? CreatedAt`, the fold's clock, until
+Not floored (superseded 2026-12-11 for `simulations` and `coding_sessions`, which take a keyed
+floor): `simulations` (its row is stamped `StartedAt ?? CreatedAt`, the fold's clock, until
 the started event brings an earlier time; a snapshot before the started event does the same) and
 `coding_sessions` (`StartedAt` is the minimum of the session's signals, ADR-071). `spans` keeps
 `FINAL`, through which the caller's bound already reaches the read (`MinMax` on `StartTime`).
 `lwql-dedup-floor.rules.unit.test.ts` lists every deduplicated view without a floor and the reason,
 so a new one cannot ship reading its whole history unremarked.
+
+## Amendment 2026-11-24: a trace-ids twin for the Instant Evals passes
+
+The key and sample passes picked a page of trace ids first, then read the thread id (a lookup
+into `Attributes`) only for those traces (#9858). Through `traces` that bounded nothing: no filter
+reaches below `LIMIT 1 BY`, so `TraceId IN (page)` still read every trace's attribute map across
+every part (1.5 GB at the test seed of 198,000 traces in about 108 parts, against a 100 MB cap).
+`EXPLAIN PIPELINE` puts the filter after `LimitByTransform`. Settings do not help: smaller blocks,
+`read_in_order_use_buffering = 0`, smaller read buffers, `optimize_read_in_order = 0` with external
+sort all still hit the cap. A parameterised view's argument must be a literal or a query
+parameter (a scalar subquery, a `WITH` alias or `arrayMap` is refused, Code 456), so the page's
+ids cannot be handed to a twin within one query.
+
+1. **The twin.** Every `latest-in-order` view whose dedup keys include `TraceId` (`traces`,
+   `trace_metrics`, `simulation_trace_metrics`) gets `<view>__ids`: the view with
+   `WHERE TraceId IN ({lwql_trace_ids:Array(String)})` inside the subquery, before `ORDER BY` and
+   `LIMIT 1 BY`, where a floored twin puts its floor. `TraceId` is a `LIMIT 1 BY` key, so the cut
+   keeps or drops a key's versions together and the twin returns exactly the view's rows of those
+   traces. Provisioned, granted and rebuilt beside the view, like a floored twin.
+2. **The passes.** A key or sample pass that projects more than the row ids sends two queries:
+   the page's row ids over the statement as written, then the page's keys under the same
+   condition, order and limit, restricted to those traces and read through the twin. Exact: a
+   further row of those traces that meets the condition sorts after the page's last row. A page
+   (hydration) pass reads the twin cut by its own trace ids. `LangWatchQLPassRunService` holds
+   this; `executePass` and the memory test both run passes through it.
+3. **Only where the cut cannot change a row.** The statement is sent to the twin only when it is
+   one SELECT over one twin-able view with no join, array join, grouping, window, aggregate,
+   `LIMIT`, `LIMIT BY`, `DISTINCT`, column set or transformer (`COLUMNS`, `REPLACE`, `APPLY`,
+   `EXCEPT`, a qualified star), no reference that would resolve past the twin's alias (the view's
+   name beside an alias, or `db.view.column`), its result's `TraceId` is the view's own, and it
+   does not declare the key step's own parameter. Anything else is read as before, unbounded. A
+   twin refused as missing or not granted is read as written, only when the refusal names it.
+4. **The page stays exact.** Each step evaluates `now()` on its own, so a moving window can drop
+   a picked row before step two. When step two returns other row ids than step one picked, both
+   steps are read again (twice at most), then the page is read as one query. The pass reports the
+   rows and bytes every query read.
+
+Measured on the test seed (ClickHouse 25.8, 100 MB cap, `max_threads = 4`), peak per query: the
+sample pass 70 MiB (row ids) and 21 MiB (keys over the twin, 45,900 rows read); a later key page
+73 MiB and 26 MiB. Before, both passes failed at the cap; uncapped they peaked at 1.5 GB.
+
+**Trade-offs.** One more parameterised view per twin-able view to provision, grant and keep in
+step with its view, read only by passes. A two-step pass costs a second round trip. The row-ids
+step still reads `TraceId` for the tenant's whole history through `LIMIT 1 BY` (70 to 75 MiB
+here), so it still grows with history, though no longer with the attribute maps. `FINAL` stays
+ruled out (decision 1).
+
+## Amendment 2026-12-11: a keyed floored twin for traces
+
+One `Attributes` key on `traces` over one day peaked at 382 MiB on the long-history test seed
+(8.9 MiB with `FINAL`), and a 30-day read of it is refused at the 1 GB cap on a history four times
+that seed (langwatch/langwatch#10227). The stable floor of the 2026-11-16 amendment cannot apply:
+a newer version can carry an earlier `OccurredAt`.
+
+**Step 0, measured before the code** (local harness, seed of the memory suite, 30,000 history rows
+of two versions over 182 days, 2 KiB payloads):
+
+- (a) Unused view columns are pruned inside the `LIMIT 1 BY` subquery. A one-day scalar read
+  (`TraceId, TotalDurationMs`) read 4.9 MiB and peaked at 11.3 MiB; one `Attributes` key read
+  130.3 MiB and peaked at 377.5 MiB. `system.query_log.columns` names only the columns read, the
+  key and the version. The cost is the whole history of the columns the query reads.
+- (b) The hashed condition below lands in `Prewhere` by itself (`EXPLAIN actions = 1`), so it
+  needs no `PREWHERE` slot of its own.
+- (c) A 30-day read of one `Attributes` key: the view 378.2 MiB peak and 130.3 MiB read, the
+  hand-written keyed twin 83.3 MiB and 26.3 MiB, the same rows.
+- (d) `TraceId = '<literal>'` does not narrow `traces`: it reads all 60,106 rows, as the
+  whole-history read does. It is no bound for this view. `SessionId = '<literal>'` does narrow
+  `coding_session_events` (7,225 rows read against 120,209).
+
+**Decision.**
+
+1. **A keyed floor.** `dedup.floorKind: "keyed"` (beside `floorColumn`; `stable`, the default,
+   is the floor of ADR-005) makes the twin keep, inside the subquery and before `ORDER BY ...
+LIMIT 1 BY`, every version of each key that has any version at or after the bound:
+   `sipHash128(TenantId, TraceId) IN (SELECT sipHash128(TenantId, TraceId) FROM trace_summaries
+WHERE OccurredAt >= {lwql_floor})`, ADR-005's 16-byte hash on the `LIMIT 1 BY` keys. Only
+   `latest-in-order` and `in-tuple` (see `coding_sessions` below) render it; under any other
+   strategy no twin is provisioned, so a bounded read is sent to the view as written.
+2. **Exact without a monotone column.** A key whose latest version is at or after the bound is in
+   the set, so all its versions are read and the same latest version wins. A key outside the set
+   has no version at or after the bound, so the caller's own filter drops it anyway. A hash
+   collision only adds a key, which the same argument makes harmless. This holds when the
+   caller's bound is on the same exposed column with no transform (the rewrite requires it), each
+   view read gets its own floor (the rewrite floors each reference), and the set is cut on the
+   `LIMIT 1 BY` keys or a coarser list.
+3. **The tenant leads the hash.** The set is read as the invoker, under the same row policy as
+   the rows, and the tenant column is the hash's first input, so one tenant's key never admits
+   another's version. Provisioning refuses a keyed floor whose tenant column is not a dedup key.
+4. **Behind per-project release flags.** Each keyed view names the flag that opens it
+   (`dedup.floorFlag`, `release_lwql_keyed_floor` when absent): `traces` is on
+   `release_lwql_keyed_floor`; `evaluations`, `simulations` and `coding_sessions` are on
+   `release_lwql_keyed_floor_more_views`. The rewrite sends a bounded read of a keyed view to its
+   twin only when that view's flag is on for every project the run reads; a run asks only the
+   flags of the keyed views its statement names. A lookup that throws, or answers after one
+   second, reads as off and logs one warning. Off, every read of those views is sent as written,
+   as before. The twin is provisioned and granted either way, so switching a flag needs no deploy.
+5. **The twins' parameters are reserved.** A request that supplies `lwql_floor` or
+   `lwql_trace_ids` in `parameters`, declares either, or assigns either by alias, `WITH` or `SET`
+   is refused as `lwql_reserved_parameter_supplied` (HTTP 400) before anything runs, so no read
+   depends on how the server resolves a view argument against a query parameter of the same name.
+
+**Measured** (`lwql-latest-in-order-memory`, `lwql-keyed-floor-scale`, shipped limits,
+`max_threads = 4`, median of three):
+
+| Read                                   | As written                 | Keyed floor               |
+| -------------------------------------- | -------------------------- | ------------------------- |
+| 1 day, `TraceId, TotalDurationMs`      | 12.1 MiB, 4.9 MiB read     | 6.1 MiB, 3.6 MiB read     |
+| 1 day, one `Attributes` key            | 382.3 MiB, 130.3 MiB read  | 7.5 MiB, 6.3 MiB read     |
+| same, history twice as long            | not measured               | 8.1 MiB, 10.1 MiB read    |
+| 30 days, one key, 120,000 history rows | refused (241) at 947.6 MiB | 264.8 MiB, 104.8 MiB read |
+
+Doubling the history grew the attribute read's bytes by 3.96 MB, against 3.77 MB the added
+history's `TenantId`, `TraceId` and `OccurredAt` hold. The 30-day keyed read returns the view's
+18,512 rows (`EXCEPT ALL` empty both ways).
+
+`FINAL` is no reference for these rows. Over keys whose anchor moved, `lwql-keyed-floor` counts
+the view's rows per window: the twin matches the view for every floor and for both `>=` and `>`,
+while `FINAL` returned 6 rows where the view returned 4: partition pruning drops the partition
+that holds a newer version an anchor moved back.
+
+**Trade-offs.** The key check reads `TenantId` and `TraceId` over the tenant's whole history, so a
+scalar read saves about a quarter of its bytes, not more; its peak halves. The key set cannot
+spill (ADR-005); a month of a busy tenant's traces is about 32 MB of hashes. An insert landing
+between the set and the read can leave a brand-new key out of one read: milliseconds, no worse
+than ingestion lag. The trace id index (`trace_summaries_id_index`, migration 00110) would give an
+exact partition floor, but needs a grant on the index, a readiness check, and a `GROUP BY` or
+`FINAL` over the tenant's index; not taken. An unhashed `(TenantId, TraceId) IN (...)` set prunes
+no more (trace ids are random, so a window's keys touch nearly every granule) and costs more
+memory; not taken. The other unfloored views keep reading as written until a measured failure
+puts them on a keyed floor.
+
+**`evaluations` and `simulations`** take the same keyed floor, behind
+`release_lwql_keyed_floor_more_views`:
+`evaluations` on `ScheduledAt`, keyed by `(TenantId, EvaluationId)`, and `simulations` on
+`StartedAt`, keyed by `(TenantId, ScenarioRunId)`. A newer version of either can carry an earlier
+time (the 2026-11-16 amendment), which a keyed floor keeps exact. `lwql-keyed-floor-runs` checks
+both twins against their views for every window, `>=` and `>`, and with that flag off.
+
+**`coding_sessions`** takes a keyed floor on `StartedAt`, behind
+`release_lwql_keyed_floor_more_views`. `StartedAt` is the
+minimum of the session's signals (ADR-071), so a newer version can carry an earlier one, and the
+in-tuple dedup groups by `(TenantId, SessionId)`, not `StartedAt`, so a plain floor would return
+an older version the view never does. `in-tuple` now renders a keyed floor too: the
+`GROUP BY ... max(UpdatedAt)` subquery reads only the sessions in the hashed key set, and the
+outer match on `(keys, latest version)` drops the rest. Its limit: this shrinks the dedup set,
+not the outer scan, which still reads every row of the tenant's history and checks it against the
+set; the latest-in-order twins, by contrast, cut the rows before `LIMIT 1 BY`.
+
+`evaluations`, `simulations` and `coding_sessions` were added after an audit of the view
+catalogue, not after a measured failure, so they sit on their own flag,
+`release_lwql_keyed_floor_more_views`, off by default and kept off until a memory measurement
+like the one for `traces`; `traces` stays alone on `release_lwql_keyed_floor`.
+`lwql-keyed-floor-runs` logs each twin's rows read and peak memory beside its view's: the key set
+prunes no part of the outer read, so the saving to look for is memory, not rows read.
+
+## Amendment 2026-12-14: the traces keyed floor has no switch
+
+2026-12-14: the owner asked for no switch; `release_lwql_keyed_floor` is deleted and traces' keyed
+floor is always on; `release_lwql_keyed_floor_more_views` still gates the other keyed views.
+Decision 4 of the 2026-12-11 amendment now holds only for views that declare `dedup.floorFlag`: a
+keyed view without one is floorable on every run, so a run that names only `traces` asks no flag,
+and a missing lookup, a flag off or a lookup that fails still sends a bounded `traces` read to
+`traces__floor`. A deployment whose twin is not readable yet still answers as written.
+
+## Amendment 2026-12-15: keyed by default, and the keyed twin by set
+
+Reason: the derived views read their whole history on every bounded read, and the review of the
+keyed floors found the 2026-12-11 shape and its measurements no longer match what ships.
+
+1. **Keyed is the default floor for derived views, with no flag.** A derived view that is not a
+   rollup gets `floorKind: "keyed"` and the rows-read debt unless its override says `stable` or
+   states its own exemption. `traces` is keyed with no flag (amendment 2026-12-14).
+   `evaluations`, `simulations` and `coding_sessions` stay behind
+   `release_lwql_keyed_floor_more_views` until a follow-up removes it.
+2. **Keyed is exact whatever the writer does; stable only where it provably never moves.** An
+   override says `stable` only beside the writer code that shows the floor column is written once
+   per key or never falls between versions.
+3. **Tenant-qualified grain.** A keyed floor hashes the tenant first: a derived view's grain
+   leaves the tenant out, since the row policy scopes it, but the hash set must not let one
+   tenant's key admit another's.
+4. **The keyed latest-in-order twin is a two-stage set.** The inner query groups the hashed keys'
+   rows by the keys and keeps `max(version)` and `argMax(tie, (version, ties...))`. The outer
+   query reads the view's columns `WHERE (keys..., version, ties...) IN (inner)`, then
+   `LIMIT 1 BY keys`, with no `ORDER BY` and no `SETTINGS` (the restricted profile is
+   `readonly = 1`). The tuple leads with the keys, which are the table's full sort key, so the
+   set prunes granules. It is exact: the set holds each kept key's newest (version, ties) tuple,
+   which is the row the plain view keeps. On a full tie it returns one whole row, as the plain
+   view does. This supersedes decision 1's "before `ORDER BY ... LIMIT 1 BY`" shape. A one-pass
+   `argMax(tuple)` form was measured worse: 447 to 532 MiB against 168 to 196 MiB plain.
+5. **Debts and waivers (#10583).** `coding_tool_results`' exact body join owes rows read and
+   memory. `coding_session_events` waives memory: its declarations copy is unpartitioned and
+   ordered by hashed session, so its join reads the copy whole. `governance_cost_restatements`
+   owes rows read: ordered by restatement key and unpartitioned, its `Day` bound prunes no
+   granule. A rows-read debt waives the bytes slope, but its twin may read at most 1.5 times the
+   plain view's bytes. Over 90 days a twin may peak at most 1.1 times its plain view's memory,
+   since identical SQL measured within 6% run to run. A twin whose debt waives memory may peak at
+   most 1.5 times; `coding_session_events` measured up to 1.06 times. A peak at or under 16 MiB is
+   the query's fixed cost, so `billing_events`' twin is not failed for peaking above its view
+   there.
+6. **Memory, measured in CI on 1103bc1ab0d** (`lwql-history-bounded`, 90-day read, twin against
+   plain MiB): `traces` 43.9 / 201.9, `evaluations` 39.5 / 172.1, `simulations` 45.1 / 180.5,
+   `experiment_run_results` 52.1 / 936.2, `gateway_request_spend` 59.9 / 926.1. `traces` peaks
+   5.9 MiB on both the short and the long history. The #10525 numbers above measured the old
+   shape. A limit-refusal hint on a month time column now writes the bound as
+   `toYear(X) * 100 + toMonth(X)`, closing #10596.

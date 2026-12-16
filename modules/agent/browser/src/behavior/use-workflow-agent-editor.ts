@@ -7,6 +7,15 @@ import {
 import { isScenarioMappingValid } from "@langwatch/scenario-contract";
 import { useEffect, useReducer, useRef } from "react";
 
+import {
+  editedRunParameterRows,
+  NO_RUN_PARAMETERS,
+  runParameterRowsFrom,
+  runParametersToSave,
+  type RunParameterRow,
+  type RunParameterRows,
+} from "../model/run-parameter-rows.ts";
+
 /** The workflow agent agent's workflow editor edits, and what it saves. */
 export type WorkflowAgentEditorOptions = {
   open: boolean;
@@ -24,6 +33,7 @@ interface WorkflowDraft {
   name: string;
   mappings: Record<string, AgentInputBinding>;
   outputField?: string;
+  runParameters: RunParameterRows;
   dirty: boolean;
 }
 
@@ -35,6 +45,7 @@ type DraftChange =
     }
   | { type: "name"; value: string }
   | { type: "output"; value: string | undefined }
+  | { type: "runParameters"; rows: RunParameterRow[] }
   | { type: "mapping"; identifier: string; value: AgentInputBinding | undefined };
 
 function updateDraft(draft: WorkflowDraft, change: DraftChange): WorkflowDraft {
@@ -46,6 +57,7 @@ function updateDraft(draft: WorkflowDraft, change: DraftChange): WorkflowDraft {
         name: change.agent.name,
         mappings: Object.keys(mappings).length > 0 ? mappings : change.defaults,
         outputField: config.scenarioOutputField,
+        runParameters: runParameterRowsFrom({ stored: config.runParameters }),
         dirty: false,
       };
     }
@@ -53,6 +65,12 @@ function updateDraft(draft: WorkflowDraft, change: DraftChange): WorkflowDraft {
       return { ...draft, name: change.value, dirty: true };
     case "output":
       return { ...draft, outputField: change.value, dirty: true };
+    case "runParameters":
+      return {
+        ...draft,
+        runParameters: editedRunParameterRows({ rows: change.rows }),
+        dirty: true,
+      };
     case "mapping": {
       const mappings = { ...draft.mappings };
       if (change.value) mappings[change.identifier] = change.value;
@@ -63,7 +81,12 @@ function updateDraft(draft: WorkflowDraft, change: DraftChange): WorkflowDraft {
 }
 
 export function useWorkflowAgentEditor(options: WorkflowAgentEditorOptions) {
-  const [draft, dispatch] = useReducer(updateDraft, { name: "", mappings: {}, dirty: false });
+  const [draft, dispatch] = useReducer(updateDraft, {
+    name: "",
+    mappings: {},
+    runParameters: NO_RUN_PARAMETERS,
+    dirty: false,
+  });
   const { name, mappings, outputField } = draft;
   const initializedAgent = useRef("");
 
@@ -85,9 +108,10 @@ export function useWorkflowAgentEditor(options: WorkflowAgentEditorOptions) {
     options.workflowInputs.length > 0 &&
     options.workflowOutputs.length > 0 &&
     isScenarioMappingValid({ mappings });
+  const runParameters = runParametersToSave({ state: draft.runParameters });
 
   function save() {
-    if (!options.agent || !isValid || options.isSaving) return;
+    if (!options.agent || !isValid || !runParameters.ok || options.isSaving) return;
 
     const config = workflowAgentConfigSchema.parse(options.agent.config);
     options.onUpdate({
@@ -98,6 +122,7 @@ export function useWorkflowAgentEditor(options: WorkflowAgentEditorOptions) {
         name: name.trim(),
         scenarioMappings: mappings,
         scenarioOutputField: outputField,
+        ...runParameters.patch,
       },
     });
   }
@@ -113,6 +138,8 @@ export function useWorkflowAgentEditor(options: WorkflowAgentEditorOptions) {
     mappings,
     outputField,
     isValid,
+    runParameters: draft.runParameters.rows,
+    runParameterErrors: runParameters.ok ? void 0 : runParameters.errors,
     save,
     close,
     changeMapping: (identifier: string, value: AgentInputBinding | undefined) => {
@@ -123,6 +150,9 @@ export function useWorkflowAgentEditor(options: WorkflowAgentEditorOptions) {
     },
     changeOutputField: (value: string | undefined) => {
       dispatch({ type: "output", value });
+    },
+    changeRunParameters: (rows: RunParameterRow[]) => {
+      dispatch({ type: "runParameters", rows });
     },
   };
 }

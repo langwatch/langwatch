@@ -143,7 +143,7 @@ describe("given a statement that does not read the sources parameter", () => {
     expect(result.params).not.toHaveProperty("dashboard_context_sources");
     expect(result.diagnostics).toContainEqual({
       code: "SOURCES_IGNORED",
-      message: "This query doesn't read {dashboard_context_sources}, so it counts every origin.",
+      message: "This query doesn't read the sources you picked, so they change nothing it counts.",
     });
   });
 
@@ -215,6 +215,23 @@ describe("given a reserved list name", () => {
     const refusal = await refusalOf({ sql });
 
     expect(refusal).toMatchObject({ code: "lwql_reserved_parameter_supplied" });
+  });
+
+  /** @scenario "QP15b SQL that assigns or aliases a reserved name is refused at every door" */
+  it.each([
+    ["a backtick", "SELECT 1 AS `dashboard\\x5fcontext_projects`", "dashboard_context_projects"],
+    [
+      "a double-quoted",
+      'SELECT 1 AS "dashboard\\x5fcontext_projects"',
+      "dashboard\\x5fcontext_projects",
+    ],
+  ])("refuses %s alias spelt with an escape", async (_quote, sql, named) => {
+    const refusal = await refusalOf({ sql });
+
+    expect(refusal).toMatchObject({
+      code: "lwql_reserved_parameter_supplied",
+      meta: { parameters: [named] },
+    });
   });
 
   /** @scenario "AC205b Params: a query cannot assign or alias a reserved name" */

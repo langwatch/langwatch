@@ -67,9 +67,9 @@ export const redisPredep: Predep = {
 
     task.output = "extracting";
     // Tarball has redis-server + redis-cli (readiness probe needs both).
-    // sync: true — async extraction once raced chmodSync with cli still
+    // Sync (extractSync) — async extraction once raced chmodSync with cli still
     // in-flight (CI hit ENOENT); sync blocks until every entry is on disk.
-    tar.x({ sync: true, file: tmp, cwd: paths.bin });
+    tar.extractSync({ file: tmp, cwd: paths.bin });
     const serverBin = join(paths.bin, "redis-server");
     const cliBin = join(paths.bin, "redis-cli");
     const extractedIncompletely = !existsSync(serverBin) || !existsSync(cliBin);

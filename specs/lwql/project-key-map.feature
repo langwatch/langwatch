@@ -14,6 +14,9 @@ Feature: A new project can query LangWatchQL as soon as it exists
   # side, idempotently, retried until it lands. The row lands within seconds; a query in that gap
   # reads zero rows, as main answers for an empty project, never an error. Each path below is
   # proven up to project's event; the analytics scenario proves the event becomes the row.
+  # Amended 2026-12-02 (ADR-200): on an organisation whose key map is pushed to its own ClickHouse,
+  # the gap is refused lwql_unavailable until the row lands (specs/lwql/isolation.feature); on
+  # every other server it is unchanged.
 
   Background:
     Given LangWatchQL is configured for this deployment

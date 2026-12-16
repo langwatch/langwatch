@@ -1,5 +1,6 @@
 import {
   type EvaluationRunData,
+  type EvaluationResultColumns,
   type EvaluationAttemptFailedEvent,
   type EvaluationCompletedEvent,
   type EvaluationReportedEvent,
@@ -19,6 +20,18 @@ import {
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
+
+/** The result columns a terminal event carries; an event written before them records none. */
+function resultColumnsOf(data: EvaluationResultColumns) {
+  return {
+    origin: data.origin ?? null,
+    engine: data.engine ?? null,
+    judgedOn: data.judgedOn ?? null,
+    reason: data.reason ?? null,
+    conversationId: data.conversationId ?? null,
+    costUsd: data.costUsd ?? null,
+  };
+}
 
 const evaluationRunEvents = [
   evaluationScheduledEventSchema,
@@ -95,6 +108,8 @@ export class EvaluationRunFoldProjection
       nextAttemptAt: null,
       // A run never stored mints its id in the corrected layout (#9575)
       idLayout: "v2",
+      evaluatorVersion: null,
+      ...resultColumnsOf({}),
     };
   }
 
@@ -151,6 +166,7 @@ export class EvaluationRunFoldProjection
       errorDetails: event.data.errorDetails ?? null,
       completedAt: event.occurredAt,
       costId: event.data.costId ?? null,
+      ...resultColumnsOf(event.data),
       nextAttemptAt: null,
     };
   }
@@ -178,6 +194,8 @@ export class EvaluationRunFoldProjection
       error: event.data.error ?? null,
       errorDetails: event.data.errorDetails ?? null,
       costId: event.data.costId ?? null,
+      evaluatorVersion: event.data.evaluatorVersion ?? null,
+      ...resultColumnsOf(event.data),
       startedAt: event.occurredAt,
       completedAt: event.occurredAt,
       nextAttemptAt: null,
