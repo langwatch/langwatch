@@ -55,6 +55,7 @@ describe("LangyTurnErrors.fromFrame", () => {
         const error = LangyTurnErrors.fromFrame(frameCode);
         expect(error).toBeInstanceOf(LangyTurnTimeoutError);
         expect(error).toMatchObject({ code: "langy_turn_timeout" });
+        expect(error).not.toHaveProperty("meta.timeoutMs");
       }
     });
 

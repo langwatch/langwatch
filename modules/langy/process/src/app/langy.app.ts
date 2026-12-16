@@ -728,6 +728,7 @@ export class LangyModule implements LangyApiContract {
     senders.connect(commands);
     this.dependencies.conversationProcessing.connectCommands({
       failAgentResponse: (data) => senders.failAgentResponse(data),
+      recordTurnHandoff: (data) => senders.recordTurnHandoff(data),
       generateConversationTitle: (data) => senders.generateConversationTitle(data),
     });
   }

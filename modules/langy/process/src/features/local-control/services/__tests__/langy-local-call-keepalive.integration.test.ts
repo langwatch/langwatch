@@ -112,6 +112,7 @@ function subscriberOver({
     },
     failTurn: { failTurn },
     turnDispatch: { dispatchTurn: vi.fn().mockResolvedValue(undefined) },
+    recordHandoff: { recordTurnHandoff: vi.fn().mockResolvedValue(undefined) },
     handoffStore: { read: async () => ({ kind: "miss" as const }) },
     clock: () => now,
   });

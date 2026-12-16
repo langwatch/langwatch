@@ -76,10 +76,12 @@ describe("agentTurnLiveness redelivery", () => {
           liveness: vi.fn(async () => ({ stale: true })),
           appendStatus: vi.fn(async () => undefined),
           markError: vi.fn(async () => undefined),
+          markEnd: vi.fn(async () => undefined),
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
         turnDispatch: { dispatchTurn: vi.fn(async () => undefined) },
+        recordHandoff: { recordTurnHandoff: vi.fn(async () => undefined) },
         clock: () => OCCURRED_AT,
       });
 
@@ -107,10 +109,12 @@ describe("agentTurnLiveness redelivery", () => {
           liveness: vi.fn(async () => ({ stale: true })),
           appendStatus: vi.fn(async () => undefined),
           markError: vi.fn(async () => undefined),
+          markEnd: vi.fn(async () => undefined),
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
         turnDispatch: { dispatchTurn },
+        recordHandoff: { recordTurnHandoff: vi.fn(async () => undefined) },
         clock: () => OCCURRED_AT,
       });
 

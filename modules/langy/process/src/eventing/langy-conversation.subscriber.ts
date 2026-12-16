@@ -18,6 +18,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
+import { LANGY_HANDOFF_TTL_SECONDS } from "../repositories/langy-live-turn.repository.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 
 const livenessLogger = createLogger("langwatch:langy:agent-turn-liveness-subscriber");
@@ -25,6 +26,8 @@ const broadcastLogger = createLogger("langwatch:langy:conversation-update-broadc
 
 export const LANGY_HEARTBEAT_GRACE_MS = 30_000;
 const MAX_STALL_MS = LANGY_HEARTBEAT_GRACE_MS * 3;
+/** How long a checkpoint is revived for: it moves to the conversation before its handoff lapses. */
+const PARKED_REVIVE_WINDOW_MS = LANGY_HANDOFF_TTL_SECONDS * 1000 - LANGY_HEARTBEAT_GRACE_MS * 2;
 const LIVENESS_EVENT_TYPES = [
   LANGY_CONVERSATION_EVENT_TYPES.AGENT_TURN_ACCEPTED,
   LANGY_CONVERSATION_EVENT_TYPES.TOOL_CALL_INITIATED,
@@ -62,6 +65,16 @@ interface LangyLivenessBuffer {
   }): Promise<{ stale: boolean }>;
   appendStatus(params: { conversationId: string; turnId: string; status: string }): Promise<void>;
   markError(params: { conversationId: string; turnId: string; error: string }): Promise<void>;
+  markEnd(params: { conversationId: string; turnId: string }): Promise<unknown>;
+}
+/** Keeps a checkpoint on the conversation, so the next message resumes it. */
+export interface LangyRecordHandoffCommand {
+  recordTurnHandoff(params: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+    token: string;
+  }): Promise<void>;
 }
 /** The outbox's turn dispatch: reads the handoff and mints a fresh key when the worker asks. */
 interface LangyTurnDispatch {
@@ -79,6 +92,7 @@ interface LangyTurnHandoffRecord {
   credentials: LangyCredentials;
   runToken: string;
   resumeToken?: string;
+  resumeParkedAt?: number;
   imageRefs?: readonly LangyAttachmentRef[];
 }
 type LangyTurnHandoffRecordLookup =
@@ -92,6 +106,7 @@ interface AgentTurnLivenessSubscriberDeps {
   conversations: LangyConversationLivenessReader;
   failTurn: LangyFailTurnCommand;
   turnDispatch: LangyTurnDispatch;
+  recordHandoff: LangyRecordHandoffCommand;
   handoffStore: LangyTurnHandoffReader;
   clock?: () => number;
 }
@@ -167,14 +182,19 @@ export function createAgentTurnLivenessSubscriber(
       }
       const stalledMs =
         turn.lastActivityAtMs === null ? MAX_STALL_MS + 1 : now - turn.lastActivityAtMs;
-      // A parked handoff outlives the worker by its TTL, which a pod restart
-      // slower than the stall window still fits inside: it decides first.
       const [handoff] = await findMatchingHandoff({ deps, turn });
-      if (!handoff) {
-        if (stalledMs > MAX_STALL_MS) {
-          await failStalledTurn({ deps, turn, stalledMs });
+      // A checkpoint is revived past the stall window, since a pod restart can
+      // take longer; before its handoff lapses it moves to the conversation.
+      if (handoff?.resumeToken) {
+        const parkedForMs = now - (handoff.resumeParkedAt ?? now);
+        if (parkedForMs > PARKED_REVIVE_WINDOW_MS) {
+          await keepCheckpointForNextMessage({ deps, turn, token: handoff.resumeToken });
           return;
         }
+      } else if (stalledMs > MAX_STALL_MS) {
+        await failStalledTurn({ deps, turn, stalledMs });
+        return;
+      } else if (!handoff) {
         throw new DispatchError({
           message: `langy turn ${turn.turnId} has no handoff but is still active (${stalledMs}ms); re-checking liveness`,
           retryable: true,
@@ -266,6 +286,25 @@ async function failStalledTurn({
   const error = LangyTurnErrors.serialize(new LangyWorkerStoppedError());
   await deps.buffer.markError({ conversationId, turnId, error }).catch(() => undefined);
   await deps.failTurn.failTurn({ projectId, conversationId, turnId, error });
+}
+
+/** No worker took the checkpoint in time: it waits on the conversation for the next message. */
+async function keepCheckpointForNextMessage({
+  deps,
+  turn,
+  token,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  token: string;
+}): Promise<void> {
+  const { projectId, conversationId, turnId } = turn;
+  livenessLogger.warn(
+    { projectId, conversationId, turnId, reason: "revive_window_expired" },
+    "no worker revived the langy checkpoint; the next message resumes it",
+  );
+  await deps.buffer.markEnd({ conversationId, turnId }).catch(() => undefined);
+  await deps.recordHandoff.recordTurnHandoff({ projectId, conversationId, turnId, token });
 }
 
 /** Says it is reconnecting, then dispatches the parked handoff again. */

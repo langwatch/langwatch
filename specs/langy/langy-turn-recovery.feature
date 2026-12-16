@@ -362,9 +362,25 @@ Feature: Langy recovers from a failed turn without making the user re-ask
   @unit
   Scenario: A turn whose worker restarted slower than the stall window is revived
     Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
-    And the turn's revival record is still parked
+    And the turn's revival record is still parked with the worker's checkpoint
     When the liveness timer fires
     Then the turn is re-dispatched from its revival record
+    And the turn is not failed
+
+  @unit
+  Scenario: A worker that died without a checkpoint is still failed after the stall window
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And the turn's revival record is parked without a checkpoint
+    When the liveness timer fires
+    Then the turn fails as a stopped worker
+    And it is not re-dispatched
+
+  @unit @integration
+  Scenario: A checkpoint no worker took in time waits for the next message
+    Given a running turn that the worker handed off with a resume token on shutdown
+    And no worker took the checkpoint before its revival record was about to lapse
+    When the liveness timer fires
+    Then the checkpoint is kept on the conversation for the next message
     And the turn is not failed
 
   @unit

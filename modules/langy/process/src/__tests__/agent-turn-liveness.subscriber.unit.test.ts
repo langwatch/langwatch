@@ -14,7 +14,10 @@ import {
   LANGY_HEARTBEAT_GRACE_MS,
   type LangyConversationLivenessRecord,
 } from "../eventing/langy-conversation.subscriber.ts";
-import { type LangyTurnHandoff } from "../repositories/langy-live-turn.repository.ts";
+import {
+  LANGY_HANDOFF_TTL_SECONDS,
+  type LangyTurnHandoff,
+} from "../repositories/langy-live-turn.repository.ts";
 import { LANGY_LIVENESS } from "../rules/langy-streaming-constants.rules.ts";
 
 const NOW = 1_752_600_100_000;
@@ -91,6 +94,7 @@ function makeDeps(params?: {
       ),
       appendStatus: vi.fn().mockResolvedValue(undefined),
       markError: vi.fn().mockResolvedValue(undefined),
+      markEnd: vi.fn().mockResolvedValue(undefined),
     },
     handoffStore: {
       read: vi
@@ -100,6 +104,7 @@ function makeDeps(params?: {
         ),
     },
     turnDispatch: { dispatchTurn: vi.fn().mockResolvedValue(undefined) },
+    recordHandoff: { recordTurnHandoff: vi.fn().mockResolvedValue(undefined) },
     failTurn: { failTurn: vi.fn().mockResolvedValue(undefined) },
     clock: () => NOW,
   };
@@ -237,7 +242,7 @@ describe("agent turn liveness subscriber", () => {
       conversation: makeRecord({
         lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 3 - 1,
       }),
-      handoff: makeHandoff({ resumeToken: "opaque-resume" }),
+      handoff: makeHandoff({ resumeToken: "opaque-resume", resumeParkedAt: NOW - 60_000 }),
     });
     const subscriber = createAgentTurnLivenessSubscriber(deps);
 
@@ -249,6 +254,52 @@ describe("agent turn liveness subscriber", () => {
       turnId: "turn_1",
     });
     expect(deps.buffer.markError).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A worker that died without a checkpoint is still failed after the stall window" */
+  it("fails a turn stalled past the stall window whose handoff carries no checkpoint", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({
+        lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 3 - 1,
+      }),
+      handoff: makeHandoff(),
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await subscriber.handle(makeEvent(), context);
+
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+    expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
+  });
+
+  /** @scenario "A checkpoint no worker took in time waits for the next message" */
+  it("keeps a checkpoint no worker took before its handoff lapses for the next message", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({
+        lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10,
+      }),
+      handoff: makeHandoff({
+        resumeToken: "opaque-resume",
+        resumeParkedAt: NOW - LANGY_HANDOFF_TTL_SECONDS * 1000 + LANGY_HEARTBEAT_GRACE_MS,
+      }),
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await subscriber.handle(makeEvent(), context);
+
+    expect(deps.recordHandoff.recordTurnHandoff).toHaveBeenCalledWith({
+      projectId: "project_1",
+      conversationId: "conv_1",
+      turnId: "turn_1",
+      token: "opaque-resume",
+    });
+    expect(deps.buffer.markEnd).toHaveBeenCalledWith({
+      conversationId: "conv_1",
+      turnId: "turn_1",
+    });
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 

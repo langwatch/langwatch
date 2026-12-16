@@ -52,8 +52,15 @@ import {
   type LangyWebPushSubscriberDeps,
 } from "./langy-web-push.subscriber.ts";
 
-/** The two command senders this pipeline's own effects need back. */
+/** The command senders this pipeline's own effects need back. */
 interface RedisLangyConversationRuntimeRepository {
+  recordTurnHandoff(data: {
+    tenantId: string;
+    occurredAt: number;
+    conversationId: string;
+    turnId: string;
+    token: string;
+  }): Promise<void>;
   failAgentResponse(data: {
     tenantId: string;
     occurredAt: number;
@@ -88,7 +95,10 @@ interface EventingLangyConversationAdapterOptions {
   broadcast: LangyConversationUpdateChannel;
   /** Postgres-authoritative logical-send receipts and active-turn claims. */
   admissions: Pick<LangyTurnAdmissionCapability, "confirmAccepted" | "release">;
-  buffer: Pick<LangyTokenBufferRedisRepository, "liveness" | "appendStatus" | "markError">;
+  buffer: Pick<
+    LangyTokenBufferRedisRepository,
+    "liveness" | "appendStatus" | "markError" | "markEnd"
+  >;
   handoffStore: Pick<LangyTurnHandoffRedisRepository, "read" | "stash" | "isStopped">;
   worker: LangyWorker;
   titleGenerator: LangyTitleGenerator;
@@ -115,6 +125,15 @@ export class EventingLangyConversationAdapter {
   ): EventingLangyConversationAdapter {
     return new EventingLangyConversationAdapter(options);
   }
+
+  private readonly recordHandoff = new Deferred<
+    (args: {
+      projectId: string;
+      conversationId: string;
+      turnId: string;
+      token: string;
+    }) => Promise<void>
+  >("langyRecordTurnHandoff");
 
   private readonly failTurn = new Deferred<
     (args: {
@@ -190,6 +209,7 @@ export class EventingLangyConversationAdapter {
       conversations: conversationReader,
       failTurn: { failTurn: (args) => this.failTurn.fn(args) },
       turnDispatch: effectPorts.workerDispatch,
+      recordHandoff: { recordTurnHandoff: (args) => this.recordHandoff.fn(args) },
       handoffStore: options.handoffStore,
     });
     const broadcastSubscriber = createLangyConversationUpdateBroadcastSubscriber({
@@ -243,6 +263,15 @@ export class EventingLangyConversationAdapter {
   }
 
   connectCommands(commands: RedisLangyConversationRuntimeRepository): void {
+    this.recordHandoff.resolve(({ projectId, conversationId, turnId, token }) =>
+      commands.recordTurnHandoff({
+        tenantId: projectId,
+        occurredAt: nowInstant().epochMilliseconds,
+        conversationId,
+        turnId,
+        token,
+      }),
+    );
     this.failTurn.resolve((args) =>
       commands.failAgentResponse({
         tenantId: args.projectId,

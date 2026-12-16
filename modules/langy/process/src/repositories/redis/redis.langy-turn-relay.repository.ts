@@ -16,6 +16,7 @@ import {
   type LangyWorkerCredentials,
   wordCapabilityProgress,
 } from "@langwatch/langy-contract";
+import { nowInstant } from "@langwatch/time";
 
 import {
   extractShellCommand,
@@ -1072,6 +1073,7 @@ function handoffResumeTokenParker(
         ...lookup.handoff,
         credentials: withoutWorkerSessionKey(lookup.handoff.credentials),
         resumeToken,
+        resumeParkedAt: nowInstant().epochMilliseconds,
       });
       return true;
     },

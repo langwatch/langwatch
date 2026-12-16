@@ -15,11 +15,8 @@ import { LangyAgentUnavailableError, LangyModelNotConfiguredError } from "./lang
 /** How long we give the manager to answer one turn before we give up. */
 export const AGENT_CHAT_TIMEOUT_MS = 120_000;
 
-/** The manager's default turn limit (`LANGY_MAX_TURN_MS`, services/langyagent/config.go). */
+/** The most `LANGY_MAX_TURN_MS` may be; the manager refuses more (langyagent/config.go). */
 export const LANGY_MAX_TURN_MS = 4 * 60 * 60 * 1000;
-
-/** The manager's default idle limit (`LANGY_TURN_IDLE_MS`): only heartbeats, no tool call open. */
-export const LANGY_TURN_IDLE_MS = 20 * 60 * 1000;
 
 /**
  * Every Langy worker slot is taken (`ErrMaxWorkers` → the manager's
@@ -156,12 +153,14 @@ export class LangyAgentErroredError extends HandledError {
 export class LangyTurnTimeoutError extends HandledError {
   declare readonly code: "langy_turn_timeout";
 
-  constructor(timeoutMs: number) {
-    super("langy_turn_timeout", `agent turn timed out after ${timeoutMs}ms`, {
+  /** Without `timeoutMs` the limit is the operator's, which this side does not know. */
+  constructor(timeoutMs?: number) {
+    const after = timeoutMs === undefined ? "" : ` after ${timeoutMs}ms`;
+    super("langy_turn_timeout", `agent turn timed out${after}`, {
       httpStatus: 504,
       fault: "platform",
       ...remediation("langy_turn_timeout"),
-      meta: { timeoutMs },
+      ...(timeoutMs === undefined ? {} : { meta: { timeoutMs } }),
     });
     this.name = "LangyTurnTimeoutError";
   }
@@ -320,9 +319,8 @@ export class LangyTurnErrors {
         return new LangyAgentErroredError();
       // The manager's turn watchdog (services/langyagent/app/turnwatchdog.go).
       case "turn_timeout":
-        return new LangyTurnTimeoutError(LANGY_MAX_TURN_MS);
       case "turn_idle":
-        return new LangyTurnTimeoutError(LANGY_TURN_IDLE_MS);
+        return new LangyTurnTimeoutError();
       // The manager's GitHub gate (services/langyagent/app/githubgate.go) stopped
       // the turn: the agent reached for GitHub without the access this turn
       // carried. Not connected ⇒ the install card (render: suppress); repo not

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	testIdle = 40 * time.Millisecond
+	testIdle = 400 * time.Millisecond
 	testMax  = time.Hour
 )
 
@@ -31,7 +31,7 @@ func TestTurnWatchdog_HeartbeatsAloneDoNotKeepATurnAlive(t *testing.T) {
 	deadline := time.Now().Add(4 * testIdle)
 	for time.Now().Before(deadline) {
 		w.Observe(okf(frames.Heartbeat()))
-		time.Sleep(testIdle / 4)
+		time.Sleep(testIdle / 20)
 	}
 
 	_, code, tripped := w.Tripped()
@@ -50,7 +50,7 @@ func TestTurnWatchdog_OutputKeepsATurnAlive(t *testing.T) {
 	deadline := time.Now().Add(4 * testIdle)
 	for time.Now().Before(deadline) {
 		w.Observe(okf(frames.Delta("still working")))
-		time.Sleep(testIdle / 4)
+		time.Sleep(testIdle / 20)
 	}
 
 	if _, _, tripped := w.Tripped(); tripped {
@@ -70,7 +70,7 @@ func TestTurnWatchdog_AnOpenToolCallPausesTheIdleClock(t *testing.T) {
 	deadline := time.Now().Add(4 * testIdle)
 	for time.Now().Before(deadline) {
 		w.Observe(okf(frames.Heartbeat()))
-		time.Sleep(testIdle / 4)
+		time.Sleep(testIdle / 20)
 	}
 	if _, _, tripped := w.Tripped(); tripped {
 		t.Fatalf("an open tool call must pause the idle watchdog")
@@ -91,7 +91,7 @@ func TestTurnWatchdog_TheTurnLimitStopsEvenABusyTurn(t *testing.T) {
 	deadline := time.Now().Add(6 * testIdle)
 	for time.Now().Before(deadline) {
 		w.Observe(okf(frames.Delta("still working")))
-		time.Sleep(testIdle / 4)
+		time.Sleep(testIdle / 20)
 	}
 
 	_, code, tripped := w.Tripped()
@@ -117,7 +117,7 @@ func TestTurnWatchdog_StopDisarmsBothClocks(t *testing.T) {
 type heartbeatOnlyWorker struct{ fakeWorker }
 
 func (w *heartbeatOnlyWorker) StreamEvents(ctx context.Context, sink ChatSink) error {
-	ticker := time.NewTicker(testIdle / 4)
+	ticker := time.NewTicker(testIdle / 20)
 	defer ticker.Stop()
 	for {
 		select {
