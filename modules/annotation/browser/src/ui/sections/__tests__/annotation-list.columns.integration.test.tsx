@@ -36,6 +36,11 @@ const mocks = vi.hoisted(() => ({
     personalWorkspaceFeatures: { get: { invalidate: vi.fn() } },
   },
   queueReadArgs: null as Record<string, unknown> | null,
+  langy: { canAsk: false, ask: vi.fn() },
+}));
+
+vi.mock("@langwatch/langy-client", () => ({
+  useAskLangy: () => ({ canAsk: mocks.langy.canAsk, ask: mocks.langy.ask }),
 }));
 
 vi.mock("../../../behavior/use-annotation-queues.ts", () => ({
@@ -235,6 +240,7 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.deleteMutate.mockReset();
   mocks.downloadCsv.mockReset();
+  mocks.langy = { canAsk: false, ask: vi.fn() };
   mocks.utils.annotation.getOptimizedAnnotationQueues.invalidate.mockClear();
   mocks.scoreTypes = [];
 
@@ -445,7 +451,7 @@ describe("given the annotations list shows rows", () => {
   });
 
   /** @scenario "Export describes the visible list" */
-  it("exports the rows on screen with the table's own columns", () => {
+  it("exports the rows on screen with the table's own columns", async () => {
     mocks.scoreTypes = [{ id: "score-1", name: "Helpfulness", active: true }];
 
     setItems([
@@ -464,7 +470,8 @@ describe("given the annotations list shows rows", () => {
 
     renderQueuePage();
 
-    fireEvent.click(screen.getByRole("button", { name: /Export/ }));
+    await user.click(screen.getByRole("button", { name: /Export/ }));
+    await user.click(await screen.findByText("Download CSV"));
 
     const call = mocks.downloadCsv.mock.calls[0]?.[0];
 
@@ -746,5 +753,153 @@ describe("given the all annotations page", () => {
     view.onAddress({ route: { params: {}, query: { pageOffset: "25" } } });
 
     expect(screen.getAllByRole("row")).toHaveLength(6);
+  });
+});
+
+describe("given an all-items row whose note sits on a span", () => {
+  /** @scenario Opening an all-items row writes the focused drawer address */
+  it("opens the trace view on that span", () => {
+    const { host } = renderAllPage([
+      {
+        traceId: "trace-1",
+        annotations: [
+          annotation({ comment: "wrong tool", anchorKind: "span", anchorId: "span-7" }),
+        ],
+      },
+    ]);
+
+    fireEvent.click(screen.getAllByText("<empty>")[0]!);
+
+    expect(host.lastQuery).toEqual({
+      "drawer.open": "traceV2Details",
+      "drawer.traceId": "trace-1",
+      "drawer.mode": "trace",
+      "drawer.span": "span-7",
+    });
+  });
+});
+
+describe("given a queue list with nothing pending", () => {
+  /** @scenario An empty queue list links to All items */
+  it("offers the way to all items", async () => {
+    setItems([]);
+    const { host } = renderQueuePage();
+
+    expect(screen.getByText("Nothing is waiting for you")).toBeInTheDocument();
+    await user.click(screen.getByText("See all items"));
+
+    expect(host.navigations).toEqual(["/test-project/annotations/all"]);
+  });
+});
+
+describe("given the export menu", () => {
+  const openExport = async () => {
+    await user.click(screen.getByRole("button", { name: /Export/ }));
+  };
+
+  /** @scenario Download CSV keeps the list's own export */
+  it("downloads what the screen hands it on all items", async () => {
+    const onDownloadCsv = vi.fn();
+    renderList({
+      view: "all",
+      rows: groupedAnnotationsToRows([{ traceId: "trace-1", annotations: [] }]),
+      onDownloadCsv,
+    });
+
+    await openExport();
+    await user.click(await screen.findByText("Download CSV"));
+
+    expect(onDownloadCsv).toHaveBeenCalledTimes(1);
+    expect(mocks.downloadCsv).not.toHaveBeenCalled();
+  });
+
+  /** @scenario Add to dataset hands every listed trace to the dataset drawer */
+  it("hands every listed trace to the dataset drawer once", async () => {
+    const groups = Array.from({ length: 30 }, (_, index) => ({
+      traceId: `trace-${index}`,
+      annotations: [],
+    }));
+    const { host } = renderAllPage(groups);
+
+    await openExport();
+    await user.click(await screen.findByText("Add to dataset"));
+
+    await vi.waitFor(() =>
+      expect(host.lastQuery).toMatchObject({
+        "drawer.open": "addDatasetRecord",
+        "drawer.selectedTraceIds": groups.map((group) => group.traceId).join(","),
+      }),
+    );
+  });
+
+  /** @scenario Create dataset makes a dataset first and then adds the traces to it */
+  it("opens the dataset editor, then the hand-off on the dataset it saved", async () => {
+    setItems([
+      { id: "item-1", traceId: "trace-1" },
+      { id: "item-2", traceId: "trace-1" },
+      { id: "item-3", traceId: "trace-2" },
+    ]);
+    const { host } = renderQueuePage();
+
+    await openExport();
+    await user.click(await screen.findByText("Create dataset"));
+
+    await vi.waitFor(() => expect(host.drawers.at(-1)?.name).toBe("addOrEditDataset"));
+    const params = host.drawers.at(-1)!.params as {
+      onSuccess: (saved: { datasetId: string }) => void;
+      onClose: () => void;
+    };
+    params.onSuccess({ datasetId: "dataset-9" });
+    params.onClose();
+
+    expect(host.lastQuery).toMatchObject({
+      "drawer.open": "addDatasetRecord",
+      "drawer.selectedTraceIds": "trace-1,trace-2",
+      "drawer.datasetId": "dataset-9",
+    });
+  });
+
+  /** @scenario Create dataset makes a dataset first and then adds the traces to it */
+  it("only closes when the editor closes without saving", async () => {
+    const { host } = renderQueuePage({}, { route: { params: {}, query: { period: "30d" } } });
+
+    await openExport();
+    await user.click(await screen.findByText("Create dataset"));
+
+    await vi.waitFor(() => expect(host.drawers.at(-1)?.name).toBe("addOrEditDataset"));
+    (host.drawers.at(-1)!.params as { onClose: () => void }).onClose();
+
+    expect(host.lastQuery).toEqual({ period: "30d" });
+  });
+
+  /** @scenario Create scenario asks Langy with the annotated traces attached */
+  it("asks Langy about these annotations with each trace attached", async () => {
+    mocks.langy.canAsk = true;
+    setItems([
+      { id: "item-1", traceId: "trace-1" },
+      { id: "item-2", traceId: "trace-2" },
+    ]);
+    renderQueuePage();
+
+    await openExport();
+    await user.click(await screen.findByText("Create scenario from these annotations"));
+
+    expect(mocks.langy.ask).toHaveBeenCalledWith({
+      question: expect.stringContaining("these annotations"),
+      context: [
+        { kind: "trace", ref: "trace-1", label: "Trace trace-1" },
+        { kind: "trace", ref: "trace-2", label: "Trace trace-2" },
+      ],
+    });
+  });
+
+  /** @scenario Create scenario is not offered where Langy cannot be asked */
+  it("does not offer a scenario where Langy cannot be asked", async () => {
+    renderQueuePage();
+
+    await openExport();
+
+    expect(await screen.findByText("Create dataset")).toBeInTheDocument();
+    expect(screen.queryByText("Create scenario from these annotations")).not.toBeInTheDocument();
   });
 });

@@ -28,6 +28,8 @@ const renderFunnel = (column: string) =>
         onOpen: vi.fn(),
         onApply: vi.fn(),
         onRemove: vi.fn(),
+        sort: undefined,
+        onSortChange: vi.fn(),
       }}
     >
       <ColumnFilterHeaderExtra column={column} />

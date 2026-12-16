@@ -247,7 +247,6 @@ function AllAnnotationsList({ host }: { host: AnnotationHostApi }) {
       host={host}
       rows={rows}
       rowsLoading={annotationsLoading || traces.isLoading}
-      exportLabel="Export all"
       {...(filtered && walk.isError
         ? {
             emptyNotice: {
@@ -257,7 +256,7 @@ function AllAnnotationsList({ host }: { host: AnnotationHostApi }) {
             },
           }
         : {})}
-      onExport={() => {
+      onDownloadCsv={() => {
         const { fields, rows: exportRows } = allAnnotationsExport({
           annotations,
           traces: traces.data ?? [],

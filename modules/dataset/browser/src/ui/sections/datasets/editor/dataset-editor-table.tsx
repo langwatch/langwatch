@@ -11,6 +11,7 @@ import { datasetClient } from "@langwatch/dataset-client";
 import {
   type DatasetColumns,
   type DatasetRecordEntry,
+  type DatasetRowSort,
   datasetCellText,
   type InMemoryDataset,
 } from "@langwatch/dataset-contract";
@@ -62,7 +63,6 @@ import { useStore } from "zustand";
 import { useDatasetRecordSync } from "../../../../behavior/datasets/editor/use-dataset-record-sync.ts";
 import {
   CHECKBOX_WIDTH_PX,
-  CHECKBOX_WITH_OPEN_WIDTH_PX,
   useRowPanel,
   useShownRead,
 } from "../../../../behavior/datasets/editor/use-open-row.ts";
@@ -182,6 +182,20 @@ function EditorTableHeading({
   return <>{title}</>;
 }
 
+/** A search or a sort the server refused: the rows on screen were never read that way. */
+function isNarrowedReadRefused({
+  isSearching,
+  sort,
+  error,
+}: {
+  isSearching: boolean;
+  sort: DatasetRowSort | undefined;
+  error: unknown;
+}): boolean {
+  if (!error) return false;
+  return isSearching || sort !== undefined;
+}
+
 function displayedRowCount({
   hasSearchFailed,
   showAddRow,
@@ -244,6 +258,7 @@ function useEditorDatasetPage({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DATASET_EDITOR_PAGE_SIZE);
   const [columnFilters, setColumnFilters] = useState<ColumnFilter[]>([]);
+  const [sort, setSort] = useState<DatasetRowSort | undefined>(undefined);
 
   // Row search via paged read; saved datasets only (in-memory selection by position).
   const [searchInput, setSearchInput] = useState("");
@@ -280,6 +295,7 @@ function useEditorDatasetPage({
     setOpenDatasetId(datasetId);
     setSearchInput("");
     setColumnFilters([]);
+    setSort(undefined);
     setPage(1);
     pageBeforeSearch.current = undefined;
     unsearchedRecordCount.current = undefined;
@@ -291,6 +307,7 @@ function useEditorDatasetPage({
   // equivalent — it is already gated on the term belonging to this dataset.)
   const requestedPage = datasetChanged ? 1 : page;
   const requestedFilters = datasetChanged ? [] : columnFilters;
+  const requestedSort = datasetChanged ? undefined : sort;
 
   const databaseDataset = datasetClient.datasetRecord.listPaginated.useQuery(
     {
@@ -301,6 +318,7 @@ function useEditorDatasetPage({
       search: activeSearch,
       // Sent only when set, so an unfiltered read keeps its query key.
       ...(requestedFilters.length > 0 ? { columnFilters: requestedFilters } : {}),
+      ...(requestedSort ? { sort: requestedSort } : {}),
     },
     {
       // Gated on `readEnabled` so a still-preparing/failed dataset is never read
@@ -378,6 +396,8 @@ function useEditorDatasetPage({
     setPage,
     setPageSize,
     setSearchInput,
+    sort,
+    setSort,
     unsearchedRecordCount,
   };
 }
@@ -542,14 +562,11 @@ function buildTableColumns({
   selectAllRows,
   toggleRowSelection,
   withFilterControl = false,
-  onOpenRow,
 }: {
   columnHelper: ReturnType<typeof createColumnHelper<DatasetTableRowData>>;
   columns: EditorColumn[];
-  /** Draws the filter funnel after each column's name (the dataset page). */
+  /** Draws the sort arrows and filter funnel after each column's name (the dataset page). */
   withFilterControl?: boolean;
-  /** Draws an open-row button beside each saved row's checkbox (the dataset page). */
-  onOpenRow?: (row: number) => void;
   allSelected: boolean;
   rowCount: number;
   selectedRows: Set<number>;
@@ -575,18 +592,13 @@ function buildTableColumns({
         </Checkbox.Root>
       ),
       cell: (info) => (
-        <HStack gap={1}>
-          <RowCheckbox
-            rowIndex={info.row.index}
-            checked={selectedRows.has(info.row.index)}
-            onToggle={toggleRowSelection}
-          />
-          {onOpenRow && info.row.index < rowCount && (
-            <OpenRowButton rowIndex={info.row.index} onOpen={onOpenRow} />
-          )}
-        </HStack>
+        <RowCheckbox
+          rowIndex={info.row.index}
+          checked={selectedRows.has(info.row.index)}
+          onToggle={toggleRowSelection}
+        />
       ),
-      size: onOpenRow ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
+      size: CHECKBOX_WIDTH_PX,
       enableResizing: false,
       meta: { columnType: "checkbox", columnId: "__checkbox__" },
     }) as ColumnDef<DatasetTableRowData>,
@@ -871,6 +883,8 @@ export function DatasetEditorTable({
     setPage,
     setPageSize,
     setSearchInput,
+    sort,
+    setSort,
     unsearchedRecordCount,
   } = useEditorDatasetPage({ datasetId, readEnabled, project });
   const hasReviewTools = reviewToolsApply({ reviewTools, datasetId });
@@ -1008,7 +1022,7 @@ export function DatasetEditorTable({
   // previous page in place. Those rows were never matched against the search,
   // and leaving them under a search box reads as "here is what matched" — a
   // complete, confident, false answer. Withdraw them and say what happened.
-  const hasSearchFailed = isSearching && !!databaseDatasetError;
+  const hasSearchFailed = isNarrowedReadRefused({ isSearching, sort, error: databaseDatasetError });
   // Match count only reportable once search settles; avoid false counts during in-flight or error.
   const isMatchCountKnown = !hasSearchFailed && !holdingPreviousData;
   const displayRowCount = displayedRowCount({ hasSearchFailed, showAddRow, rowCount });
@@ -1061,6 +1075,13 @@ export function DatasetEditorTable({
     hasPendingWrites,
     hiddenColumns: visibility.hidden,
     setSelectedCell,
+    sort,
+    onSortChange: (next) => {
+      // A new order puts the reader back on page 1; the selection was made on the old order.
+      setSort(next);
+      setPage(1);
+      clearRowSelection();
+    },
   });
 
   const getRecords = useCallback(() => store.getState().records, [store]);
@@ -1104,7 +1125,6 @@ export function DatasetEditorTable({
         selectAllRows,
         toggleRowSelection,
         withFilterControl: hasFilterControl,
-        onOpenRow: rowPanel.onOpenRowFromButton,
       }),
     [
       columnHelper,
@@ -1116,8 +1136,12 @@ export function DatasetEditorTable({
       selectAllRows,
       toggleRowSelection,
       hasFilterControl,
-      rowPanel.onOpenRowFromButton,
     ],
+  );
+  const onOpenRowFromButton = rowPanel.onOpenRowFromButton;
+  const renderRowAction = useMemo(
+    () => openRowActionRenderer({ onOpen: onOpenRowFromButton, rowCount }),
+    [onOpenRowFromButton, rowCount],
   );
 
   const table = useReactTable({
@@ -1149,9 +1173,11 @@ export function DatasetEditorTable({
       toggleRowSelection,
       renderImage,
       renderAttachment,
+      renderRowAction,
       editorPortalRef,
     }),
     [
+      renderRowAction,
       rowHeightMode,
       expandedCells,
       editingCell,
@@ -1627,6 +1653,19 @@ function RowPanelView({
       canClose={() => !isEditing}
     />
   );
+}
+
+/** Each saved row's open control, drawn over its last cell; the trailing add-row gets none. */
+function openRowActionRenderer({
+  onOpen,
+  rowCount,
+}: {
+  onOpen: ((row: number) => void) | undefined;
+  rowCount: number;
+}): ((rowIndex: number) => ReactNode) | undefined {
+  if (!onOpen) return undefined;
+  return (rowIndex) =>
+    rowIndex < rowCount ? <OpenRowButton rowIndex={rowIndex} onOpen={onOpen} /> : null;
 }
 
 function OpenRowButton({ rowIndex, onOpen }: { rowIndex: number; onOpen: (row: number) => void }) {

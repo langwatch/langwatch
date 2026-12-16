@@ -261,7 +261,6 @@ export function useOpenRow({
 
 /** The first column: the checkbox, with the open-row button beside it on the dataset page. */
 export const CHECKBOX_WIDTH_PX = 36;
-export const CHECKBOX_WITH_OPEN_WIDTH_PX = 64;
 
 /** The width the row panel is drawn at, so the grid can leave that much room at its end. */
 export const ROW_PANEL_WIDTH_KEY = "dataset-row";
@@ -326,7 +325,7 @@ export function useRowPanel({
     onOpenRow: enabled ? openRowAt : undefined,
     /** The same, for the row's own button: it also clears the selected cell. */
     onOpenRowFromButton: enabled ? openRowFromButton : undefined,
-    firstColumnWidth: enabled ? CHECKBOX_WITH_OPEN_WIDTH_PX : CHECKBOX_WIDTH_PX,
+    firstColumnWidth: CHECKBOX_WIDTH_PX,
     selectCell,
     /** Pixels to keep clear at the grid's end while the panel is open, from `md` up. */
     reservedWidth: enabled && row.record ? panelWidth : 0,

@@ -857,3 +857,154 @@ describe("the editor's page read (datasetRecord.listPaginated)", () => {
     });
   });
 });
+
+describe("dataset sort", () => {
+  const sortedPage = ({
+    service,
+    dataset,
+    sort,
+    columnFilters,
+    page = 1,
+    limit = 50,
+  }: {
+    service: DatasetService;
+    dataset: Record<string, unknown>;
+    sort: { column: string; direction: "asc" | "desc" };
+    columnFilters?: { column: string; operator: "contains" | "is"; value: string }[];
+    page?: number;
+    limit?: number;
+  }) => {
+    activeDataset = datasetSchema.parse({
+      archivedAt: null,
+      mapping: null,
+      useS3: dataset.contentLayout === "s3_jsonl",
+      s3RecordCount: null,
+      stagingKey: null,
+      uploadFilename: null,
+      sizeBytes: null,
+      ...dataset,
+    });
+    return service.listRecords({
+      slugOrId: activeDataset.id,
+      projectId: "p1",
+      page,
+      limit,
+      sort,
+      ...(columnFilters ? { columnFilters } : {}),
+    });
+  };
+
+  describe("given a dataset whose rows are stored out of order", () => {
+    describe("when a page is read sorted by one column", () => {
+      /** @scenario Rows sort by one column across every page */
+      it("lists the rows that come first in that order, counting every row", async () => {
+        mockChunks();
+        const service = makeService({});
+
+        const first = await sortedPage({
+          service,
+          dataset: baseS3Dataset,
+          sort: { column: "text", direction: "asc" },
+          limit: 2,
+        });
+
+        expect(first.data.map((r) => r.entry.text)).toEqual([
+          "billing question",
+          "escalation follow-up",
+        ]);
+        expect(first.pagination.total).toBe(6);
+        expect(first.pagination.totalPages).toBe(3);
+      });
+    });
+  });
+
+  describe("given a column of numbers, words and an empty cell", () => {
+    const rows = [
+      { value: "10" },
+      { value: "" },
+      { value: "9" },
+      { value: "item 10" },
+      { value: "item 2" },
+    ];
+    const pgDataset = {
+      ...baseS3Dataset,
+      columnTypes: [{ name: "value", type: "string" }],
+      contentLayout: "postgres",
+      rowCount: null,
+      chunkCount: null,
+      chunkOffsets: null,
+    };
+    const recordRepository = () => {
+      const stored = rows.map((entry, i) => record(`rec_${i}`, entry));
+      return {
+        count: vi.fn().mockResolvedValue(stored.length),
+        findPage: vi.fn(({ limit, cursorId }: { limit: number; cursorId?: string }) => {
+          const start = cursorId ? stored.findIndex((r) => r.id === cursorId) + 1 : 0;
+          return Promise.resolve(stored.slice(start, start + limit));
+        }),
+      };
+    };
+
+    /** @scenario Numbers sort as numbers and empty cells go last */
+    it("compares numbers as numbers and keeps the empty cell last both ways", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const ascending = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "asc" },
+      });
+      const descending = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "desc" },
+      });
+
+      expect(ascending.data.map((r) => r.entry.value)).toEqual([
+        "9",
+        "10",
+        "item 2",
+        "item 10",
+        "",
+      ]);
+      expect(descending.data.map((r) => r.entry.value)).toEqual([
+        "item 10",
+        "item 2",
+        "10",
+        "9",
+        "",
+      ]);
+    });
+
+    /** @scenario A sort combines with the column filters */
+    it("lists only the filtered rows, in the sorted order", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const page = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "value", direction: "desc" },
+        columnFilters: [{ column: "value", operator: "contains", value: "item" }],
+      });
+
+      expect(page.data.map((r) => r.entry.value)).toEqual(["item 10", "item 2"]);
+      expect(page.pagination.total).toBe(2);
+    });
+  });
+
+  describe("given a dataset with more rows than one search will read", () => {
+    /** @scenario A dataset too large to search refuses a sort */
+    it("refuses the sorted read with dataset_too_large_to_search", async () => {
+      mockChunks();
+      const service = makeService({});
+
+      await expect(
+        sortedPage({
+          service,
+          dataset: { ...baseS3Dataset, rowCount: DATASET_SEARCH_MAX_ROWS + 1 },
+          sort: { column: "text", direction: "asc" },
+        }),
+      ).rejects.toMatchObject({ code: "dataset_too_large_to_search" });
+    });
+  });
+});

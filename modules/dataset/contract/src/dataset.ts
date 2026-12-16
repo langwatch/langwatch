@@ -500,11 +500,21 @@ export const datasetColumnFilterSchema: DatasetColumnFilterSchema =
   datasetColumnFilterSchemaDefinition;
 export type DatasetColumnFilter = z.infer<typeof datasetColumnFilterSchema>;
 
+const datasetRowSortSchemaDefinition = z.object({
+  column: z.string().min(1),
+  direction: z.enum(["asc", "desc"]),
+});
+export interface DatasetRowSortSchema extends Named<typeof datasetRowSortSchemaDefinition> {}
+/** The order a page read lists rows in: one column's cell text, numbers compared as numbers. */
+export const datasetRowSortSchema: DatasetRowSortSchema = datasetRowSortSchemaDefinition;
+export type DatasetRowSort = z.infer<typeof datasetRowSortSchema>;
+
 const datasetPageInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   page: z.number().int().positive().default(1),
   limit: z.number().int().positive().max(DATASET_PAGE_LIMIT_MAX).default(50),
   search: z.string().optional(),
   columnFilters: z.array(datasetColumnFilterSchema).max(DATASET_COLUMN_FILTERS_MAX).optional(),
+  sort: datasetRowSortSchema.optional(),
 });
 export interface DatasetPageInputSchema extends Named<typeof datasetPageInputSchemaDefinition> {}
 export const datasetPageInputSchema: DatasetPageInputSchema = datasetPageInputSchemaDefinition;

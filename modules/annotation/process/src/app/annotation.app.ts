@@ -475,7 +475,7 @@ export class AnnotationModule implements AnnotationApi {
 
     const created = await this.create({
       userId: input.actorId,
-      id: generate(ANNOTATION_KSUID_RESOURCE).toString(),
+      id: input.id ?? generate(ANNOTATION_KSUID_RESOURCE).toString(),
       projectId: input.projectId,
       traceId: input.traceId,
       comment: input.comment ?? "",

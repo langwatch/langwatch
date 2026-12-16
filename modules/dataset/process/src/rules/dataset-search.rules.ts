@@ -3,6 +3,7 @@ import {
   DatasetTooLargeToSearchError,
   stripJsonWhitespace,
   type DatasetColumnFilter,
+  type DatasetRowSort,
 } from "@langwatch/dataset-contract";
 
 /** Row search by cell content value (not columns). Predicate shared to keep
@@ -37,6 +38,8 @@ export const normalizeDatasetSearch = (search: string | undefined | null): strin
 export type DatasetRowSearch = {
   text?: string;
   columnFilters?: readonly DatasetColumnFilter[];
+  /** Orders the matched rows; reading every row to do so, it runs under the search caps. */
+  sort?: DatasetRowSort;
 };
 
 /**
@@ -46,9 +49,11 @@ export type DatasetRowSearch = {
 export const buildDatasetRowSearch = ({
   search,
   columnFilters,
+  sort,
 }: {
   search?: string | null;
   columnFilters?: readonly DatasetColumnFilter[] | null;
+  sort?: DatasetRowSort | null;
 }): DatasetRowSearch => {
   const text = normalizeDatasetSearch(search);
   const filters: DatasetColumnFilter[] = [];
@@ -60,12 +65,51 @@ export const buildDatasetRowSearch = ({
     const value = filter.value.trim();
     if (value) filters.push({ ...filter, value });
   }
-  return { text, columnFilters: filters.length > 0 ? filters : undefined };
+  return {
+    text,
+    columnFilters: filters.length > 0 ? filters : undefined,
+    ...(sort ? { sort } : {}),
+  };
 };
 
-/** Whether a search asks for anything: text, or at least one column filter. */
+/** Whether a search asks for anything: text, at least one column filter, or an order. */
 export const isDatasetRowSearchActive = (search: DatasetRowSearch): boolean =>
-  !!search.text || (search.columnFilters?.length ?? 0) > 0;
+  !!search.text || (search.columnFilters?.length ?? 0) > 0 || !!search.sort;
+
+const NUMBER_TEXT = /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+/** A cell's sort key: its text, and its number when the whole text is one. */
+const sortKeyOf = (entry: unknown, column: string): { text: string; number: number | null } => {
+  const cell =
+    entry !== null && typeof entry === "object" && Object.hasOwn(entry, column)
+      ? (entry as Record<string, unknown>)[column]
+      : undefined;
+  const text = datasetCellText(cell).trim();
+  return { text, number: NUMBER_TEXT.test(text) ? Number(text) : null };
+};
+
+/**
+ * Orders rows by one column. Numbers compare as numbers, text naturally ("item 2" before
+ * "item 10"); empty cells go last in either direction. Equal rows keep their stored order.
+ */
+export const sortDatasetRecords = <T extends { entry: unknown }>({
+  records,
+  sort,
+}: {
+  records: readonly T[];
+  sort: DatasetRowSort;
+}): T[] => {
+  const sign = sort.direction === "asc" ? 1 : -1;
+  const keyed = records.map((record) => ({ record, key: sortKeyOf(record.entry, sort.column) }));
+  keyed.sort((a, b) => {
+    if (!a.key.text || !b.key.text) return Number(!a.key.text) - Number(!b.key.text);
+    if (a.key.number !== null && b.key.number !== null) {
+      return sign * (a.key.number - b.key.number);
+    }
+    return sign * a.key.text.localeCompare(b.key.text, undefined, { numeric: true });
+  });
+  return keyed.map(({ record }) => record);
+};
 
 const matchesColumnFilter = (
   entry: Record<string, unknown>,

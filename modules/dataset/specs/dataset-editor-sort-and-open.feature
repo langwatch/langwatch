@@ -1,0 +1,49 @@
+Feature: Sorting a dataset's rows and opening one row from the grid
+  The dataset page sorts its rows by one column, next to the column filters, and
+  the order holds across every page, not only the one on screen. Each row offers
+  an open control at its far end on hover, without moving any column.
+
+  Rule: A page read orders the whole dataset by one column
+
+    @unit
+    Scenario: Rows sort by one column across every page
+      Given a dataset whose rows are stored out of order
+      When a page is read sorted by one column ascending
+      Then the page holds the rows that come first in that order, not the first stored rows
+      And the total still counts every row
+
+    @unit
+    Scenario: Numbers sort as numbers and empty cells go last
+      Given a column holding "10", "9", an empty cell and "item 2" and "item 10"
+      When the rows are sorted ascending and then descending
+      Then "9" comes before "10" ascending and "item 2" before "item 10"
+      And the empty cell is last in both directions
+
+    @unit
+    Scenario: A sort combines with the column filters
+      Given a filter on one column and a sort on another
+      When a page is read
+      Then only matching rows are listed, in the sorted order
+
+    @unit
+    Scenario: A dataset too large to search refuses a sort
+      Given a dataset with more rows than one search will read
+      When a page is read sorted by a column
+      Then the read is refused with dataset_too_large_to_search
+
+  Rule: The header offers the sort beside the filter
+
+    @integration
+    Scenario: The sort control cycles ascending, descending and off
+      Given the dataset page shows its column headers
+      When the user clicks a column's sort control three times
+      Then the read asks for that column ascending, then descending, then no order
+
+  Rule: The open control floats over the row's last cell
+
+    @integration
+    Scenario: The open control sits at the row's far end and opens only that row
+      Given the dataset page with the row panel available
+      When the user clicks the open control of the second row
+      Then the row panel opens on the second row
+      And the selection column is no wider than the checkbox

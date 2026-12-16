@@ -50,7 +50,14 @@ vi.mock("@langwatch/dataset-client", () => ({
 
 type Row = { id: string; entry: Record<string, string> };
 type Filter = { column: string; operator: "contains" | "is"; value: string };
-type Request = { page?: number; limit?: number; search?: string; columnFilters?: Filter[] };
+type Sort = { column: string; direction: "asc" | "desc" };
+type Request = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  columnFilters?: Filter[];
+  sort?: Sort;
+};
 
 const defaultColumns: DatasetColumns = [
   { name: "label", type: "string" },
@@ -79,15 +86,28 @@ const serve = (
     const page = input?.page ?? 1;
     const search = input?.search?.trim().toLowerCase();
     const filters = input?.columnFilters ?? [];
-    const key = JSON.stringify([page, search, filters, columnTypes]);
-    requests.push({ page, search: input?.search, columnFilters: input?.columnFilters });
+    const key = JSON.stringify([page, search, filters, columnTypes, input?.sort]);
+    requests.push({
+      page,
+      search: input?.search,
+      columnFilters: input?.columnFilters,
+      sort: input?.sort,
+    });
     const cached = cache.get(key);
     if (cached) return cached;
-    const matching = records.filter(
+    const filtered = records.filter(
       (r) =>
         filters.every((filter) => matchesFilter(r.entry, filter)) &&
         (!search || Object.values(r.entry).some((v) => v.toLowerCase().includes(search))),
     );
+    const sort = input?.sort;
+    const matching = sort
+      ? filtered.toSorted(
+          (a, b) =>
+            (sort.direction === "asc" ? 1 : -1) *
+            (a.entry[sort.column] ?? "").localeCompare(b.entry[sort.column] ?? ""),
+        )
+      : filtered;
     const result = {
       data: {
         id: "ds",
@@ -956,5 +976,78 @@ describe("given the grid is lent with a dataset but without the reading tools", 
     expect(screen.queryByRole("button", { name: "Show or hide columns" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Open row/ })).toBeNull();
     expect(screen.getByTestId("dataset-row-search")).toBeInTheDocument();
+  });
+});
+
+describe("given the column sort", () => {
+  /** @scenario The sort control cycles ascending, descending and off */
+  it("asks the read for the column ascending, then descending, then no order", async () => {
+    const user = userEvent.setup();
+    const requests = serve(manyRows);
+    renderEditor();
+
+    await user.click(await screen.findByTestId("column-sort-text"));
+    await waitFor(() =>
+      expect(requests.at(-1)?.sort).toEqual({ column: "text", direction: "asc" }),
+    );
+    expect(requests.at(-1)?.page).toBe(1);
+
+    await user.click(screen.getByTestId("column-sort-text"));
+    await waitFor(() =>
+      expect(requests.at(-1)?.sort).toEqual({ column: "text", direction: "desc" }),
+    );
+
+    await user.click(screen.getByTestId("column-sort-text"));
+    await waitFor(() => expect(requests.at(-1)?.sort).toBeUndefined());
+  });
+
+  /** @scenario The sort control cycles ascending, descending and off */
+  it("moves the order to another column when that column's control is clicked", async () => {
+    const user = userEvent.setup();
+    const requests = serve(smallRows);
+    renderEditor();
+
+    await user.click(await screen.findByTestId("column-sort-text"));
+    await user.click(screen.getByTestId("column-sort-label"));
+
+    await waitFor(() =>
+      expect(requests.at(-1)?.sort).toEqual({ column: "label", direction: "asc" }),
+    );
+    expect(screen.getByTestId("column-sort-label")).toHaveAccessibleName(
+      "Sorted by label, A to Z. Sort Z to A",
+    );
+  });
+});
+
+describe("given the open control on each row", () => {
+  /** @scenario The open control sits at the row's far end and opens only that row */
+  it("sits in the row's last cell and opens that row alone", async () => {
+    const user = userEvent.setup();
+    serve(smallRows);
+    renderEditor();
+
+    const button = await screen.findByRole("button", { name: "Open row 2" });
+    const row = button.closest("tr")!;
+    const cells = row.querySelectorAll("td");
+    expect(cells[cells.length - 1]!.contains(button)).toBe(true);
+    expect(cells[0]!.contains(button)).toBe(false);
+
+    await user.click(button);
+
+    expect(await screen.findByText("Row 2 of 3")).toBeInTheDocument();
+    expect(row).toHaveAttribute("aria-current", "true");
+    const otherRow = screen.getByTestId("cell-0-label_0").closest("tr");
+    expect(otherRow).not.toHaveAttribute("aria-current");
+    expect(screen.getByLabelText("Select row 2")).not.toBeChecked();
+  });
+
+  /** @scenario The open control sits at the row's far end and opens only that row */
+  it("keeps the selection column no wider than its checkbox", async () => {
+    serve(smallRows);
+    renderEditor();
+
+    const grid = await screen.findByTestId("dataset-editor-grid");
+    const firstCol = grid.querySelector("colgroup col");
+    expect(firstCol).toHaveStyle({ width: "36px" });
   });
 });

@@ -52,6 +52,8 @@ export type DatasetTableContextValue = {
   renderImage: (value: string) => ReactNode | null;
   /** Absent on a table nobody uploads into; its image cells use `renderImage`. */
   renderAttachment?: (slot: DatasetAttachmentSlot) => ReactNode;
+  /** A control drawn over each row's last cell, shown on hover; absent, rows carry none. */
+  renderRowAction?: (rowIndex: number) => ReactNode;
   /** Where the floating cell editor portals to. Required when the table is
    *  hosted inside a modal dialog: portaling to document.body would land
    *  outside the dialog's pointer-events scope and the editor would be
