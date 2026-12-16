@@ -331,7 +331,13 @@ export function llmJudgeRequestOf({
   const content = contentOf(perTrace);
   const judgeable = stable.some(({ name }) => !contextOnly.includes(name));
   if (!content.input && !content.output && content.contexts.length === 0 && !judgeable) {
-    return { kind: "skip", details: "No content to evaluate" };
+    const dropped = stableSections.some(({ name }) => !contextOnly.includes(name));
+    return {
+      kind: "skip",
+      details: dropped
+        ? `The maximum of ${budget} tokens leaves no room for the stable content`
+        : "No content to evaluate",
+    };
   }
   const named = namedContentOf(settings.prompt);
   const stableText = stable.length > 0 ? stableContextTextOf(stable) : "";

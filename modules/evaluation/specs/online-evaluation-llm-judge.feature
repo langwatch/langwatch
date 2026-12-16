@@ -305,3 +305,10 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a judge whose only content is stable
     When it judges a trace
     Then it asks the model instead of skipping with "No content to evaluate"
+
+  @unit
+  Scenario: A stable-only judge whose budget leaves no room for the stable content says so
+    Given a judge whose only content is stable
+    And a token budget that leaves no room for any of its stable values
+    When it judges a trace
+    Then it skips with a reason naming the token budget, not "No content to evaluate"

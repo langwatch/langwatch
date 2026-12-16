@@ -439,6 +439,26 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
 
       expect(request.kind).toBe("ask");
     });
+
+    /** @scenario A stable-only judge whose budget leaves no room for the stable content says so */
+    it("skips naming the token budget when no stable value fits", () => {
+      const tiny = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { model: "anthropic/claude-sonnet-4-5", prompt: "Judge it", max_tokens: 120 },
+      });
+
+      const request = llmJudgeRequestOf({
+        resultType: "pass_fail",
+        settings: tiny,
+        data: { rubric: "Never promise refunds. ".repeat(200) },
+        stableVariables: ["rubric"],
+      });
+
+      expect(request).toEqual({
+        kind: "skip",
+        details: "The maximum of 120 tokens leaves no room for the stable content",
+      });
+    });
   });
 
   describe("given a stable value larger than the judge's whole budget", () => {
