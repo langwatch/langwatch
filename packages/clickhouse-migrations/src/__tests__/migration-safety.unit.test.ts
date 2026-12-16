@@ -41,7 +41,9 @@ function newestReleasedMigration({
       maxBuffer: 64 * 1024 * 1024,
     });
   let cause: unknown;
+  let found: { tag: string; newest: string; lost: string | undefined } | undefined;
   try {
+    const newestOnDisk = [...onDisk].toSorted().at(-1) ?? "";
     const tags = git(["tag", "--list", "langwatch@v*", "--sort=-v:refname"])
       .split("\n")
       .filter((name) => /^langwatch@v\d+\.\d+\.\d+$/.test(name));
@@ -51,18 +53,29 @@ function newestReleasedMigration({
         .flatMap(
           (path) => /clickhouse[^/]*\/migrations\/(\d{5}_[^/]+\.sql)$/.exec(path)?.[1] ?? [],
         );
-      // A tag cut from main beside a release branch ships what the branch lacks: not its line.
-      if (released.length > 0 && released.every((name) => onDisk.has(name))) {
-        const newest = released.toSorted().at(-1);
-        if (newest) return newest;
-      }
+      const missing = released.filter((name) => !onDisk.has(name));
+      // Missing files all newer than the branch: a tag cut from main beside a release branch.
+      if (
+        released.length === 0 ||
+        (missing.length > 0 && missing.every((name) => name > newestOnDisk))
+      )
+        continue;
+      found = { tag, newest: released.toSorted().at(-1) ?? "", lost: missing[0] };
+      break;
     }
   } catch (error) {
     // Not a clone, or git is missing: the same answer as a clone without tags, cause kept.
     cause = error;
   }
+  if (found?.lost) {
+    throw new Error(
+      `${found.tag} released ${found.lost}, which is not on disk: a released migration was ` +
+        "deleted or renamed. Restore it under its released name.",
+    );
+  }
+  if (found) return found.newest;
   throw new Error(
-    "No langwatch@v* release tag whose goose files are all on disk, so released migrations " +
+    "No langwatch@v* release tag of this line with goose files, so released migrations " +
       "cannot be told from new ones. Fetch the tags: git fetch --tags origin (CI: " +
       "git fetch --depth=1 origin '+refs/tags/langwatch@v*:refs/tags/langwatch@v*').",
     { cause },
@@ -96,7 +109,7 @@ function cloneWithNewerTagFromMain({ own, foreign }: { own: string; foreign: str
 
 const RELEASED_THROUGH = newestReleasedMigration({
   cwd: import.meta.dirname,
-  onDisk: new Set(readdirSync(MIGRATIONS_DIR)),
+  onDisk: new Set(readdirSync(MIGRATIONS_DIR).filter((name) => /^\d{5}_.*\.sql$/.test(name))),
 });
 
 /** The code-step ids a `-- background step:` note may name. */
@@ -483,6 +496,20 @@ describe("ClickHouse migration safety", () => {
       expect(
         history.flatMap(scanTree).filter((finding) => GRACEFUL_RULES.has(finding.rule)),
       ).toEqual([]);
+    });
+
+    /** @scenario "A released migration missing from disk fails the guard" */
+    it("fails when a release tag of this line ships a migration no longer on disk", () => {
+      const own = "00001_own_line.sql";
+      const foreign = "00002_from_main.sql";
+      const clone = cloneWithNewerTagFromMain({ own, foreign });
+      try {
+        expect(() =>
+          newestReleasedMigration({ cwd: clone, onDisk: new Set([foreign, "00003_later.sql"]) }),
+        ).toThrow(/langwatch@v2\.0\.0 released 00001_own_line\.sql, which is not on disk/);
+      } finally {
+        rmSync(clone, { recursive: true, force: true });
+      }
     });
 
     /** @scenario "A release branch reads the newest release tag of its own line" */

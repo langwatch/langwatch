@@ -400,6 +400,13 @@ Feature: Migration safety
     Then it skips those tags and reads the newest tag whose migrations are all on disk
 
   @unit
+  Scenario: A released migration missing from disk fails the guard
+    Given a langwatch@v* release tag of this line that ships a Postgres migration or goose file
+    And that file is no longer on disk, though newer ones are
+    When the Postgres or ClickHouse migration-safety test reads the released cutoff
+    Then it fails and names the tag and the missing file, never moving the cutoff back
+
+  @unit
   Scenario: A clone without release tags fails the guard with the command that fetches them
     Given a checkout where no langwatch@v* release tag is readable, as in a shallow CI clone
     When the Postgres or ClickHouse migration-safety test reads the released cutoff

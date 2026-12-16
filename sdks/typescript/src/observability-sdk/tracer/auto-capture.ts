@@ -57,7 +57,7 @@ export function recordAutoInput({ span, args }: { span: Span; args: readonly unk
  */
 export function recordAutoOutput({ span, result }: { span: Span; result: unknown }): void {
   if (result === undefined || result === null || !span.isRecording()) return;
-  if (hasLangWatchOutput(span)) return;
+  if (isConsumedLater(result) || hasLangWatchOutput(span)) return;
   if (recordedAttributes(span)?.[ATTR_LANGWATCH_OUTPUT] !== undefined) return;
   span.setAttribute(ATTR_LANGWATCH_OUTPUT, serialiseSpanInputOutput(result));
 }
@@ -68,4 +68,20 @@ function recordedAttributes(span: Span): Attributes | undefined {
   return typeof attributes === "object" && attributes !== null
     ? (attributes as Attributes)
     : undefined;
+}
+
+/** An iterator, a stream or a fetch Response serialises to "{}": its values come later. */
+function isConsumedLater(result: unknown): boolean {
+  if (typeof result !== "object" || result === null || Array.isArray(result)) return false;
+  try {
+    if (typeof Response !== "undefined" && result instanceof Response) return true;
+    const iterator = "next" in result && typeof result.next === "function";
+    return (
+      Symbol.asyncIterator in result ||
+      (iterator && Symbol.iterator in result) ||
+      ("getReader" in result && typeof result.getReader === "function")
+    );
+  } catch {
+    return false; // a shape that throws when read is left to the serialiser's fallback
+  }
 }
