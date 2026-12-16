@@ -73,6 +73,15 @@ export function fakeDataPrivacyApi(): Api {
       removeForScope: createApiFixture<Procedures["removeForScope"]>({
         useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
       }),
+      getOrganizationSnapshot: createApiFixture<Procedures["getOrganizationSnapshot"]>({
+        useQuery: (() => ({ data: undefined, isLoading: false })) as never,
+      }),
+      setForOrganizationScope: createApiFixture<Procedures["setForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
+      removeForOrganizationScope: createApiFixture<Procedures["removeForOrganizationScope"]>({
+        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+      }),
       acceptPiiRedactionModel: createApiFixture<Procedures["acceptPiiRedactionModel"]>({
         useMutation: (() => ({
           mutateAsync: api.acceptPiiRedactionModel,
@@ -84,7 +93,12 @@ export function fakeDataPrivacyApi(): Api {
   );
   return createApiFixture<Api>(
     {
-      useUtils: (() => ({ dataPrivacy: { getSnapshot: { invalidate: api.invalidate } } })) as never,
+      useUtils: (() => ({
+        dataPrivacy: {
+          getSnapshot: { invalidate: api.invalidate },
+          getOrganizationSnapshot: { invalidate: api.invalidate },
+        },
+      })) as never,
       dataPrivacy: procedures,
       plan: createApiFixture<Api["plan"]>(
         {
@@ -131,6 +145,8 @@ export function snapshotWith({
     audienceOptions: { groups: [], apiKeys: [], canAddApiKeys: false },
     effective: resolved(level, entities),
     effectiveTeam: resolved(level, entities),
+    effectiveTeams: {},
+    effectiveProjects: {},
     effectiveOrganization: resolved(level, entities),
     rules,
     piiRedactionModelAccepted: accepted,

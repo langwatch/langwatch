@@ -16,7 +16,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { DataPrivacyDirectoryReader } from "../../app/data-privacy.app.ts";
+import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { DataPrivacyPermissionsService } from "../data-privacy-permissions.service.ts";
+import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacySnapshotService } from "../data-privacy-snapshot.service.ts";
 
 /** The policy reads the snapshot stands on, as `create` names them. */
@@ -85,6 +87,9 @@ function snapshotAs(role: "admin" | "member") {
       "snapshot policies",
     ),
     directory,
+    scopes: DataPrivacyProjectScopeService.create({
+      repository: MemoryDataPrivacyProjectScopeRepository.create(),
+    }),
     permissions: DataPrivacyPermissionsService.create({ authz }),
     apiKeys: { listAll: async () => [] },
     acceptance: { isAccepted: async () => true },
