@@ -91,7 +91,7 @@ test_prod_and_ha_profiles_when_enabled() {
       fail "$profile" "renders no PII redaction model Deployment"
       continue
     fi
-    got_replicas=$(printf '%s\n' "$deploy" | awk '/^  replicas:/ { print $2; exit }')
+    got_replicas=$(awk '/^  replicas:/ { print $2; exit }' <<<"$deploy")
     if [ "$got_replicas" != "$replicas" ]; then
       fail "$profile" "replicas is '$got_replicas', expected $replicas"
       continue
@@ -134,7 +134,7 @@ test_enabled_wires_app_and_workers_only() {
     return
   fi
   svc=$(only "$out" "pii_redaction_model/service")
-  port=$(printf '%s\n' "$svc" | awk '/- port:/ { print $3; exit }')
+  port=$(awk '/- port:/ { print $3; exit }' <<<"$svc")
   if ! printf '%s\n' "$svc" | grep -q '^  name: lw-pii-redaction-model$' || [ "$port" != "8080" ]; then
     fail "service" "no Service lw-pii-redaction-model on port 8080"
     return
@@ -198,7 +198,7 @@ test_image_secrets_probes() {
   # The release publishes langwatch/pii-redaction-model:<appVersion>, as for the app.
   release=$(awk '/^appVersion:/ { gsub(/["'\'']/, "", $2); print $2 }' Chart.yaml)
   deploy=$(only "$(render "$ON")" "pii_redaction_model/deployment")
-  image=$(printf '%s\n' "$deploy" | awk '/^ *image: / { gsub(/"/, "", $2); print $2; exit }')
+  image=$(awk '/^ *image: / { gsub(/"/, "", $2); print $2; exit }' <<<"$deploy")
   if [ -z "$release" ] || [ "$image" != "langwatch/pii-redaction-model:$release" ]; then
     fail "default image" "'$image' is not langwatch/pii-redaction-model:$release, the chart's release"
     return
@@ -222,7 +222,7 @@ test_image_secrets_probes() {
     fail "probes" "$probes probes on /healthz, expected 3"
     return
   fi
-  if [ "$(printf '%s\n' "$deploy" | awk '/startupProbe:/ { s=1 } s && /failureThreshold:/ { print $2; exit }')" != "36" ]; then
+  if [ "$(awk '/startupProbe:/ { s=1 } s && /failureThreshold:/ { print $2; exit }' <<<"$deploy")" != "36" ]; then
     fail "startup probe" "failureThreshold is not 36 (180 s at 5 s)"
     return
   fi
