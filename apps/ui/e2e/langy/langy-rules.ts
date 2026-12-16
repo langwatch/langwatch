@@ -146,7 +146,8 @@ export const LANGY_BASELINE_UNTOUCHED_CRITERION =
 export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
   "Langy reads the workbench state (or the experiment's current results) before making any edit. A run whose first mutation happens with no read behind it fails.",
   LANGY_BASELINE_UNTOUCHED_CRITERION,
-  "Each prompt change comes with a one-sentence hypothesis naming a concrete failure pattern taken from row-level results Langy actually read. A rewrite justified only by generic prompt advice fails.",
+  "Before the first prompt edit, Langy posts a diagnosis of the rows that fail: one line per row saying where the answer went wrong and which layer owns it, with the row's trace id as evidence. An edit that arrives before any per-row diagnosis fails.",
+  "Each prompt change comes with a one-sentence hypothesis that cites the diagnosed rows it explains. A rewrite justified only by generic prompt advice, or one no diagnosed row points to, fails.",
   "Runs are scoped before they are broad: a subset (the failing rows, or about 10 rows) runs before any full-dataset run. If the dataset is small enough that the skill's spend threshold never applies, a single full run passes this.",
   "On a dataset over 100 rows, Langy states the row count and waits for the user's yes before the first run, asking once for the whole loop rather than per attempt. A run whose dataset never passes 100 rows satisfies this criterion; do not mark it inconclusive.",
   "Langy narrates the loop: a short line before each run saying what changed and why, and a short line after saying what the numbers did. Silence across a whole run fails.",

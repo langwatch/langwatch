@@ -32,6 +32,7 @@ describe("Langy prompt optimization: the improvement loop", () => {
     /** @scenario Langy duplicates the baseline target and never edits the original */
     /** @scenario The duplicate carries evaluator mappings that resolve for the copy */
     /** @scenario Langy grounds its hypothesis in actual failing rows */
+    /** @scenario Langy diagnoses each consistently failing row from its trace before the first edit */
     /** @scenario Langy runs a subset before the full dataset */
     /** @scenario Progress is narrated before and after each run */
     /** @scenario The user steps away and the loop continues on the backend */

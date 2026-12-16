@@ -44,6 +44,13 @@ Feature: Langy runs the prompt improvement loop on the workbench
     And a change with no named pattern does not happen
 
   @e2e
+  Scenario: Langy diagnoses each consistently failing row from its trace before the first edit
+    When Langy has read the failing rows
+    Then Langy posts one line per consistently failing row naming where the answer went wrong, the owning layer and the trace id
+    And this diagnosis reaches the user before any prompt edit
+    And the hypothesis cites those lines
+
+  @e2e
   Scenario: Langy runs a subset before the full dataset
     When Langy tests a new prompt draft
     Then the first run covers the failing rows or a small subset
