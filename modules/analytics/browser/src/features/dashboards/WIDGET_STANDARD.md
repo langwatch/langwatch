@@ -109,8 +109,8 @@ frame turns that refusal into this state. No widget handles it itself.
   as one of them is refused for access.
 - **It comes first.** Before a failure, before "missing": a person who may not see cost is not
   told to retry, or to send cost.
-- **It follows the reader, not the board.** The same board shows cost to a Member and this state
-  to a Viewer or a Lite member, who do not hold `cost:view`.
+- **It follows the reader, not the board.** The same board shows cost to a Member or a Lite
+  member and this state to a Viewer, who does not hold `cost:view`.
 
 The words are in `model/dashboard-widget/widget-access.ts`. Cost has its own line; any other
 gate, such as captured input or output hidden by the project's data privacy settings, reads

@@ -395,6 +395,7 @@ export class ProjectionRouter<
           deduplication?: DeduplicationStrategy<EventType>;
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
+          onExhausted?: ExhaustedOutcome;
           spanAttributes: (event: EventType) => Record<string, string | number | boolean>;
         };
       }
@@ -412,6 +413,7 @@ export class ProjectionRouter<
           deduplication: subscriber.options?.deduplication,
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
+          onExhausted: subscriber.options?.onExhausted,
           spanAttributes: (event) => ({
             "subscriber.name": name,
             "event.type": event.type,
@@ -478,6 +480,7 @@ export class ProjectionRouter<
           options: {
             disabled: subscriber.options?.disabled,
             delay: subscriber.options?.delay,
+            onExhausted: subscriber.options?.onExhausted,
             deduplication:
               subscriber.options?.deduplication ??
               (subscriber.options?.makeJobId
