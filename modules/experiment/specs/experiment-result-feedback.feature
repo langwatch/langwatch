@@ -535,6 +535,13 @@ Feature: People rate a stored output with a thumb and a comment
     Then the same annotation holds the new thumb and keeps its comment and scores
 
   @unit
+  Scenario: Flipping the thumb keeps a comment edited in the annotation drawer
+    Given a person's rating whose annotation comment they later changed in the annotation drawer
+    When they flip the thumb without sending a comment
+    Then the annotation keeps the drawer comment
+    And a comment sent with a later rating replaces it
+
+  @unit
   Scenario: Two people rating one traced output leave one annotation each
     Given two people who rate the same traced output
     Then the trace holds one annotation per person

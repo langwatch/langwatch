@@ -198,6 +198,54 @@ describe("ExperimentResultFeedbackService on the trace's annotations", () => {
     ]);
   });
 
+  /** @scenario "Flipping the thumb keeps a comment edited in the annotation drawer" */
+  it("keeps the drawer comment when the flip sends none", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+    const first = await rate(service, ANA, { comment: "Too curt" });
+    await annotations.api.updateReview({
+      id: first.id,
+      projectId: PROJECT,
+      traceId: "trace_1",
+      actorId: ANA.id,
+      comment: "Too curt, and it skipped the greeting",
+      isThumbsUp: false,
+      scoreOptions: {},
+    });
+
+    await rate(service, ANA, { verdict: "up" });
+
+    expect(annotations.all()).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        isThumbsUp: true,
+        comment: "Too curt, and it skipped the greeting",
+      }),
+    ]);
+  });
+
+  /** @scenario "Flipping the thumb keeps a comment edited in the annotation drawer" */
+  it("writes the comment a later rating sends over the drawer comment", async () => {
+    const annotations = annotationsDouble();
+    const { service } = await build({ cells: [cell()], annotations: annotations.api });
+    const first = await rate(service, ANA, { comment: "Too curt" });
+    await annotations.api.updateReview({
+      id: first.id,
+      projectId: PROJECT,
+      traceId: "trace_1",
+      actorId: ANA.id,
+      comment: "Edited in the drawer",
+      isThumbsUp: false,
+      scoreOptions: {},
+    });
+
+    await rate(service, ANA, { verdict: "up", comment: "Fine now" });
+
+    expect(annotations.all()).toEqual([
+      expect.objectContaining({ id: first.id, isThumbsUp: true, comment: "Fine now" }),
+    ]);
+  });
+
   /** @scenario "Two people rating one traced output leave one annotation each" */
   it("gives each person their own annotation", async () => {
     const annotations = annotationsDouble();

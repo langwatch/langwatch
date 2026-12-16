@@ -95,7 +95,7 @@ export class ExperimentResultFeedbackService {
       await this.options.feedback.removeOwn({ projectId, experimentId, id: row.id, userId: by.id });
       throw new ExperimentResultNotStoredError({ runId, rowIndex: input.rowIndex });
     }
-    await this.#annotateTrace({ row, by });
+    await this.#annotateTrace({ row, by, isCommentSent: comment !== undefined });
     // An erasure that finished while the annotation was written did not see it: take both back.
     if (row.traceId && !(await this.#isStillStored(input))) {
       await this.#unannotateTrace({ projectId, id: row.id, by }).catch((error: unknown) => {
@@ -249,7 +249,15 @@ export class ExperimentResultFeedbackService {
    * Keeps the verdict as the person's annotation of the trace, under the verdict's own id, so a
    * change rewrites the same annotation. The verdict is already saved: a failure here is logged.
    */
-  async #annotateTrace({ row, by }: { row: ResultFeedbackRow; by: Author }): Promise<void> {
+  async #annotateTrace({
+    row,
+    by,
+    isCommentSent,
+  }: {
+    row: ResultFeedbackRow;
+    by: Author;
+    isCommentSent: boolean;
+  }): Promise<void> {
     const annotations = this.options.traceAnnotations;
     if (!annotations || !row.traceId) return;
     const review = {
@@ -264,10 +272,12 @@ export class ExperimentResultFeedbackService {
       // Only the person's own annotation, which this rating made, is ever written.
       if (existing && existing.userId !== by.id) return;
       if (existing) {
-        // Scores the person added on the Annotations page stay.
+        // Scores the person added on the Annotations page stay, and so does a comment edited
+        // there when this rating sent none.
         const scores = annotationApiScoreOptionsSchema.safeParse(existing.scoreOptions);
         await annotations.updateReview({
           ...review,
+          comment: isCommentSent ? review.comment : existing.comment,
           id: row.id,
           scoreOptions: scores.success ? scores.data : {},
         });
