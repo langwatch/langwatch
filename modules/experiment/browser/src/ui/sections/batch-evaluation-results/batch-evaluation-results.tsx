@@ -21,6 +21,10 @@ import { TraceIdPeek } from "../../../behavior/lent-trace.tsx";
 import { ResultFeedbackScope } from "../../../behavior/result-feedback-scope.tsx";
 import { useComparisonMode } from "../../../behavior/use-comparison-mode.ts";
 import { useResultDisplayPreferences } from "../../../behavior/use-result-display-preferences.ts";
+import {
+  comparedRunsOf,
+  withoutRatings,
+} from "../../../model/batch-evaluation-results.row-selection.ts";
 import { getRunDisplayName } from "../../../model/batch-evaluation-results.run-display-name.ts";
 import { describeCellFailure } from "../../../model/cell-failure.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
@@ -412,6 +416,9 @@ export function BatchEvaluationResults({
     () => (compareMode ? comparisonDataOf(multiRunData.runs, runNameMap) : null),
     [compareMode, multiRunData.runs, runNameMap],
   );
+  // Compare mode with one run left selected shows that run alone, ratings and all.
+  const comparing = comparedRunsOf(comparisonData) !== null;
+  const shownRowView = comparing ? { ...rowView, view: withoutRatings(rowView.view) } : rowView;
 
   // Determine if charts are available:
   // 1. In compare mode with 2+ runs selected
@@ -505,7 +512,7 @@ export function BatchEvaluationResults({
       <ResultFeedbackScope
         projectId={project?.id}
         experimentId={experiment?.id}
-        runId={compareMode ? undefined : selectedRunId}
+        runId={comparing ? undefined : selectedRunId}
         storedOnly
       >
         <VStack flex={1} minWidth={0} height="full" gap={0} align="stretch" overflow="auto">
@@ -540,8 +547,9 @@ export function BatchEvaluationResults({
                 onToggle={toggleColumn}
               />
             }
-            rowView={rowView.view}
-            comparisonData={comparisonData}
+            rowView={shownRowView.view}
+            comparisonData={comparing ? comparisonData : null}
+            groupBy={groupBy}
           />
 
           {/* Charts (comparison or single-run with multiple targets) - auto height.
@@ -581,7 +589,7 @@ export function BatchEvaluationResults({
                   <FeedbackReadError />
                   <BatchEvaluationResultsTable
                     data={transformedData}
-                    isLoading={runDataQuery.isLoading && !compareMode}
+                    isLoading={runDataQuery.isLoading && !comparing}
                     hiddenColumns={hiddenColumns}
                     onToggleColumn={toggleColumn}
                     comparisonData={comparisonData}
@@ -594,10 +602,10 @@ export function BatchEvaluationResults({
                     describeFailure={describeCellFailure}
                     renderEvaluatorResult={renderEvaluatorResult}
                     renderTracePeek={renderTracePeek}
-                    renderFeedback={compareMode ? undefined : renderResultFeedback}
+                    renderFeedback={comparing ? undefined : renderResultFeedback}
                     onOpenTrace={(traceId) => openDrawer("traceV2Details", { traceId })}
                     renderDatasetImage={renderDatasetImage}
-                    rowView={rowView}
+                    rowView={shownRowView}
                   />
                 </Card.Body>
               </Card.Root>

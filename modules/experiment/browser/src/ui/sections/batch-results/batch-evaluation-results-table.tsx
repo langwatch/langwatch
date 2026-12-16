@@ -21,6 +21,7 @@ import {
   ROW_HEIGHT_OPTIONS,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
+import { comparedRunsOf } from "../../../model/batch-evaluation-results.row-selection.ts";
 import type {
   BatchDatasetColumn,
   BatchEvaluationData,
@@ -312,9 +313,7 @@ export function BatchEvaluationResultsTable({
   rowView,
 }: BatchEvaluationResultsTableProps) {
   // Determine if we're in comparison mode
-  const isComparisonMode = !!comparisonData && comparisonData.length > 1;
-
-  if (isComparisonMode) {
+  if (comparisonData && comparedRunsOf(comparisonData)) {
     return (
       <ComparisonTable
         comparisonData={comparisonData}

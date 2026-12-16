@@ -7,6 +7,10 @@ import {
   resultsAsDataset,
 } from "../batch-evaluation-results.dataset-export.ts";
 import {
+  viewComparisonPositions,
+  withoutRatings,
+} from "../batch-evaluation-results.row-selection.ts";
+import {
   applyRowView,
   EMPTY_ROW_VIEW,
   type ResultRowView,
@@ -277,9 +281,47 @@ describe("rating result rows", () => {
     expect(sortBy("desc")).toEqual(["liked", "split", "disliked", "unrated"]);
     expect(sortBy("asc")).toEqual(["disliked", "split", "liked", "unrated"]);
   });
+
+  /** @scenario "A comparison leaves out rating filters, which apply again on a single run" */
+  it("keeps a comparison's rows as if no rating filter or sort were set", () => {
+    const runA = [0, 1].map((index) => ({ ...row({ id: `a${index}`, output: "x" }), index }));
+    const runB = [0, 1].map((index) => ({ ...row({ id: `b${index}`, output: "y" }), index }));
+    const byRating = (outcome: string): ResultRowView =>
+      view({
+        filters: [{ column, type: "outcome", outcome }],
+        sort: { column, field: "value", direction: "asc" },
+      });
+    expect(viewComparisonPositions({ runs: [runA, runB], view: byRating("up") })).toEqual([0, 1]);
+    expect(viewComparisonPositions({ runs: [runA, runB], view: byRating("none") })).toEqual([0, 1]);
+    const ratingView = byRating("up");
+    expect(withoutRatings(ratingView)).toEqual({ ...ratingView, filters: [], sort: null });
+    expect(ratedAs("up")).toEqual(["liked", "split"]);
+  });
 });
 
 describe("results as dataset rows", () => {
+  /** @scenario "A result column whose values mix types is exported as text" */
+  it("types a mixed column as text and stores every value as text", () => {
+    const exported = resultsAsDataset({
+      datasetColumns: [],
+      targetColumns: [{ id: "t1", name: "GPT", outputFields: ["answer"] }],
+      evaluatorNames: {},
+      rows: [
+        row({ id: "a", output: { answer: 4 } }),
+        row({ id: "b", output: { answer: "four" } }),
+        row({ id: "c", output: { answer: { value: 4 } } }),
+        row({ id: "d", output: {} }),
+      ],
+    });
+    expect(exported.columns).toEqual([{ name: "answer", type: "string" }]);
+    expect(exported.records).toEqual([
+      { answer: "4" },
+      { answer: "four" },
+      { answer: '{"value":4}' },
+      { answer: null },
+    ]);
+  });
+
   /** @scenario "Result columns map onto a dataset's columns by name and type" */
   it("builds columns, matches them by name and stores values by type", () => {
     const exported = resultsAsDataset({

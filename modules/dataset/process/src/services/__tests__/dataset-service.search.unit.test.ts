@@ -1,5 +1,6 @@
 import {
   DATASET_DEFAULT_LIMITS,
+  datasetPageInputSchema,
   datasetSchema,
   DatasetChunkCountMissingError,
   DatasetTooLargeToSearchError,
@@ -968,12 +969,25 @@ describe("dataset sort", () => {
         "",
       ]);
       expect(descending.data.map((r) => r.entry.value)).toEqual([
-        "item 10",
-        "item 2",
         "10",
         "9",
+        "item 10",
+        "item 2",
         "",
       ]);
+    });
+
+    /** @scenario A sort on a column the rows do not have keeps the stored order */
+    it("lists the rows as stored when no row has the column", async () => {
+      const service = makeService({ recordRepository: recordRepository() });
+
+      const page = await sortedPage({
+        service,
+        dataset: pgDataset,
+        sort: { column: "gone", direction: "desc" },
+      });
+
+      expect(page.data.map((r) => r.entry.value)).toEqual(rows.map((row) => row.value));
     });
 
     /** @scenario A sort combines with the column filters */
@@ -989,6 +1003,66 @@ describe("dataset sort", () => {
 
       expect(page.data.map((r) => r.entry.value)).toEqual(["item 10", "item 2"]);
       expect(page.pagination.total).toBe(2);
+    });
+  });
+
+  describe("given rows that tie on the sorted column", () => {
+    const tied = Array.from({ length: 7 }, (_, i) => ({ group: i % 2 === 0 ? "a" : "b", n: i }));
+    const pgDataset = {
+      ...baseS3Dataset,
+      columnTypes: [
+        { name: "group", type: "string" },
+        { name: "n", type: "number" },
+      ],
+      contentLayout: "postgres",
+      rowCount: null,
+      chunkCount: null,
+      chunkOffsets: null,
+    };
+
+    /** @scenario Rows that tie keep their stored order across pages */
+    it("pages through every row once, ties in stored order", async () => {
+      const stored = tied.map((entry, i) => record(`rec_${i}`, entry));
+      const service = makeService({
+        recordRepository: {
+          count: vi.fn().mockResolvedValue(stored.length),
+          findPage: vi.fn(({ limit, cursorId }: { limit: number; cursorId?: string }) => {
+            const start = cursorId ? stored.findIndex((r) => r.id === cursorId) + 1 : 0;
+            return Promise.resolve(stored.slice(start, start + limit));
+          }),
+        },
+      });
+
+      const pages = [];
+      for (const page of [1, 2, 3]) {
+        const read = await sortedPage({
+          service,
+          dataset: pgDataset,
+          sort: { column: "group", direction: "desc" },
+          page,
+          limit: 3,
+        });
+        pages.push(...read.data.map((r) => r.entry.n));
+      }
+
+      expect(pages).toEqual([1, 3, 5, 0, 2, 4, 6]);
+    });
+  });
+
+  describe("given a sort the read cannot take", () => {
+    /** @scenario A sort with no column or an unknown direction is refused */
+    it("refuses an empty column and a direction other than asc or desc", () => {
+      const base = { projectId: "p1", slugOrId: "d1" };
+
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "", direction: "asc" } }),
+      ).toBe(false);
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "a", direction: "up" } }),
+      ).toBe(false);
+      expect(
+        datasetPageInputSchema.validate({ ...base, sort: { column: "a", direction: "desc" } }),
+      ).toBe(true);
     });
   });
 

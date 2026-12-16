@@ -46,6 +46,21 @@ export class MemoryExperimentResultFeedbackRepository extends ExperimentResultFe
     return isOwn;
   }
 
+  async hasOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean> {
+    const row = this.#rows.get(input.id);
+    return (
+      row !== undefined &&
+      row.projectId === input.projectId &&
+      row.experimentId === input.experimentId &&
+      row.userId === input.userId
+    );
+  }
+
   async findOfExperiment(input: {
     projectId: string;
     experimentId: string;

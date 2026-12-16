@@ -32,6 +32,13 @@ export abstract class ExperimentResultFeedbackRepository {
     id: string;
     userId: string;
   }): Promise<boolean>;
+  /** Whether this verdict exists in this experiment and this person wrote it. */
+  abstract hasOwn(input: {
+    projectId: string;
+    experimentId: string;
+    id: string;
+    userId: string;
+  }): Promise<boolean>;
   /** The experiment's newest verdicts first, at most `limit`. */
   abstract findOfExperiment(input: {
     projectId: string;

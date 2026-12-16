@@ -546,6 +546,12 @@ Feature: People rate a stored output with a thumb and a comment
     And clearing someone else's rating is refused and leaves their annotation
 
   @unit
+  Scenario: Clearing a rating names the experiment it was given in
+    Given a person's rating in one experiment that is also an annotation on the trace
+    When they ask to remove it while naming another experiment of the project
+    Then the removal is refused and both the rating and its annotation stay
+
+  @unit
   Scenario: Clearing a rating keeps the scores its annotation gained
     Given a person's rating whose annotation they later gave scores in the annotation drawer
     When they remove the rating
@@ -601,6 +607,7 @@ Feature: People rate a stored output with a thumb and a comment
     When the SDK reads the run's results
     Then the rows carry the verdicts read from the feedback route and the run says they are truncated
     And a key the feedback read refuses still gets its results, with the verdicts marked unavailable
+    And a feedback read that does not answer in time is given up, with the verdicts marked unavailable
 
   @unit
   Scenario: The Python SDK's DataFrame carries the thumbs people gave on each output
@@ -614,3 +621,9 @@ Feature: People rate a stored output with a thumb and a comment
     Given a run whose feedback read is capped or refused
     When the SDK reads the run's results
     Then the DataFrame's attrs say "truncated" or "unavailable" and the results still come back
+
+  @unit
+  Scenario: The Python SDK matches verdicts by the run's own row, whatever the dataset holds
+    Given an untraced output whose dataset entry has its own "index" field
+    When the DataFrame is built with a verdict on that output
+    Then the verdict lands on the output's row, not on the row the dataset field names

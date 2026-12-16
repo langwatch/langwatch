@@ -28,6 +28,8 @@ type BatchEvaluationResultsHeaderProps = {
   rowView?: ResultRowView;
   /** The compared runs while comparing, so the export keeps the comparison's rows. */
   comparisonData?: ComparisonRunData[] | null;
+  /** The dataset column the comparison groups rows by, which the export also follows. */
+  groupBy?: string | null;
 };
 
 const ExperimentTitle = ({
@@ -118,6 +120,7 @@ export const BatchEvaluationResultsHeader = ({
   columnControls,
   rowView,
   comparisonData,
+  groupBy,
 }: BatchEvaluationResultsHeaderProps) => {
   return (
     <PageLayout.Header paddingX={2} withBorder={false} flexShrink={0}>
@@ -146,6 +149,7 @@ export const BatchEvaluationResultsHeader = ({
         projectId={project?.id}
         view={rowView}
         comparisonData={comparisonData}
+        groupBy={groupBy}
       />
       <ExperimentLinks project={project} experiment={experiment} />
     </PageLayout.Header>

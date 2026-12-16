@@ -280,6 +280,19 @@ describe("ExperimentResultFeedbackService on the trace's annotations", () => {
     expect(annotations.all()).toEqual([]);
   });
 
+  /** @scenario "Clearing a rating names the experiment it was given in" */
+  it("leaves the annotation when the clearing names another experiment", async () => {
+    const annotations = annotationsDouble();
+    const { service, feedback } = await build({ cells: [cell()], annotations: annotations.api });
+    const saved = await rate(service, ANA);
+
+    await expect(
+      service.remove({ projectId: PROJECT, experimentId: "experiment_other", id: saved.id }, ANA),
+    ).rejects.toBeInstanceOf(ExperimentResultFeedbackNotFoundError);
+    expect(feedback.findEvery()).toHaveLength(1);
+    expect(annotations.all()).toEqual([expect.objectContaining({ id: saved.id })]);
+  });
+
   /** @scenario "A rating on an output without a trace adds no annotation" */
   it("stores the verdict and writes no annotation", async () => {
     const annotations = annotationsDouble();

@@ -17,7 +17,26 @@ Feature: Sorting a dataset's rows and opening one row from the grid
       Given a column holding "10", "9", an empty cell and "item 2" and "item 10"
       When the rows are sorted ascending and then descending
       Then "9" comes before "10" ascending and "item 2" before "item 10"
+      And the numbers come before the words in both directions
       And the empty cell is last in both directions
+
+    @unit
+    Scenario: A sort on a column the rows do not have keeps the stored order
+      Given a sort on a column no row holds
+      When a page is read
+      Then the rows are listed as they are stored
+
+    @unit
+    Scenario: Rows that tie keep their stored order across pages
+      Given rows that share the sorted value
+      When the pages are read one after another
+      Then every row is listed once, ties in stored order
+
+    @unit
+    Scenario: A sort with no column or an unknown direction is refused
+      Given a read asking a sort with an empty column or a direction other than asc or desc
+      When the input is checked
+      Then the read is refused before any row is read
 
     @unit
     Scenario: A sort combines with the column filters

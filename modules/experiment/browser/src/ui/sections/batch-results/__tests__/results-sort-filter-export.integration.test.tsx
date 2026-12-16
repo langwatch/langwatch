@@ -5,12 +5,15 @@ import "@testing-library/jest-dom/vitest";
  * @vitest-environment jsdom
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useResultRowView } from "../../../../behavior/batch-evaluation-results/use-result-row-view.ts";
-import type { DatasetEntry } from "../../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
+import {
+  type DatasetEntry,
+  useResultsDatasetExport,
+} from "../../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
 import { ResultFeedbackProvider } from "../../../../behavior/result-feedback-context.ts";
 import type { ResultFeedbackHandle } from "../../../../behavior/use-result-feedback.ts";
 import {
@@ -28,7 +31,15 @@ import { ResultsExportMenu } from "../results-export-menu.tsx";
 
 const openDrawer = vi.fn();
 type CreateRecordsInput = { datasetId: string; entries: Record<string, unknown>[] };
-const createRecords = vi.fn(async (_input: CreateRecordsInput) => ({}));
+const writes: string[] = [];
+const createRecords = vi.fn(async (_input: CreateRecordsInput) => {
+  writes.push("create");
+  return {};
+});
+const deleteRecords = vi.fn(async (_input: { recordIds: string[] }) => {
+  writes.push("delete");
+  return { count: 0 };
+});
 const downloadCsv = vi.fn();
 
 vi.mock("@langwatch/browser-host/drawer", () => ({
@@ -43,7 +54,10 @@ vi.mock("@langwatch/dataset-client", () => ({
   AddOrEditDatasetRoutedDrawerToken: "addOrEditDataset",
   SelectDatasetDrawerToken: "selectDataset",
   datasetClient: {
-    datasetRecord: { create: { useMutation: () => ({ mutateAsync: createRecords }) } },
+    datasetRecord: {
+      create: { useMutation: () => ({ mutateAsync: createRecords }) },
+      deleteMany: { useMutation: () => ({ mutateAsync: deleteRecords }) },
+    },
     useUtils: () => ({ dataset: { getAll: { invalidate: async () => undefined } } }),
   },
 }));
@@ -382,19 +396,93 @@ describe("export follows the table", () => {
     expect(exported.rows.every((row) => row.targets.t1?.evaluatorResults[0]?.passed)).toBe(true);
   });
 
+  /** @scenario "While comparing, the export takes the rows the comparison keeps" */
+  it("exports a grouped comparison in the groups' order", async () => {
+    const user = userEvent.setup();
+    const topics = ["billing", "account", "billing"];
+    const withTopics = (run: BatchEvaluationData): BatchEvaluationData => ({
+      ...run,
+      rows: run.rows.map((row, index) => ({
+        ...row,
+        datasetEntry: { ...row.datasetEntry, topic: topics[index] },
+      })),
+    });
+    const runA = withTopics(data);
+    const runB = withTopics({ ...data, runId: "run-2" });
+    renderWithDesignSystem(
+      <ResultsExportMenu
+        data={runA}
+        experimentName="Support"
+        projectId="proj-1"
+        view={EMPTY_ROW_VIEW}
+        groupBy="topic"
+        comparisonData={[
+          { runId: "run-1", runName: "A", color: "red", data: runA, isLoading: false },
+          { runId: "run-2", runName: "B", color: "blue", data: runB, isLoading: false },
+        ]}
+      />,
+    );
+    await user.click(screen.getByTestId("results-export-menu"));
+    await user.click(await screen.findByTestId("results-export-csv"));
+
+    await waitFor(() => expect(downloadCsv).toHaveBeenCalledTimes(1));
+    const [exported] = downloadCsv.mock.calls[0] as [BatchEvaluationData];
+    expect(exported.rows.map((row) => row.datasetEntry.question)).toEqual([
+      "where is it",
+      "refund please",
+      "refund now",
+    ]);
+  });
+
+  /** @scenario "Compare mode with one run left exports that run as the table shows it" */
+  it("exports the one selected run as a single run's table keeps it", async () => {
+    const user = userEvent.setup();
+    renderWithDesignSystem(
+      <ResultsExportMenu
+        data={data}
+        experimentName="Support"
+        projectId="proj-1"
+        view={failedOnly}
+        comparisonData={[{ runId: "run-1", runName: "A", color: "red", data, isLoading: false }]}
+      />,
+    );
+    await user.click(screen.getByTestId("results-export-menu"));
+    expect(await screen.findByTestId("results-export-csv")).toHaveTextContent(
+      "Download CSV (2 rows)",
+    );
+  });
+
+  /** @scenario "Adding to a dataset that fails partway adds only the missing rows on retry" */
+  it("removes the failed request's ids before it sends the rows again", async () => {
+    writes.length = 0;
+    const { result } = renderHook(() => useResultsDatasetExport({ projectId: "proj-1" }));
+    await result.current.addRecords({
+      datasetId: "ds-1",
+      entries: [{ id: "record-2", q: "again" }],
+      unconfirmedIds: ["record-2"],
+      onSaved: () => undefined,
+    });
+    expect(writes).toEqual(["delete", "create"]);
+    expect(deleteRecords.mock.calls[0]?.[0].recordIds).toEqual(["record-2"]);
+  });
+
   /** @scenario "Adding to a dataset that fails partway adds only the missing rows on retry" */
   it("says what was saved and sends only the rest, with the same record ids", async () => {
     const user = userEvent.setup();
     const sent: DatasetEntry[][] = [];
+    const unconfirmed: string[][] = [];
     const onAdd = vi.fn(
       async ({
         entries,
+        unconfirmedIds,
         onSaved,
       }: {
         entries: DatasetEntry[];
+        unconfirmedIds: string[];
         onSaved: (count: number) => void;
       }) => {
         sent.push(entries);
+        unconfirmed.push(unconfirmedIds);
         if (sent.length > 1) return;
         onSaved(1_000);
         throw new Error("the second request failed");
@@ -426,5 +514,6 @@ describe("export follows the table", () => {
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(2));
     expect(sent[1]).toHaveLength(1);
     expect(sent[1]?.[0]).toEqual(sent[0]?.[1_000]);
+    expect(unconfirmed).toEqual([[], [sent[0]?.[1_000]?.id]]);
   });
 });

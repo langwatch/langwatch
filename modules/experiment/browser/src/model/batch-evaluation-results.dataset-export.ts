@@ -31,14 +31,27 @@ const isChatMessages = (value: unknown) =>
   value[0] !== null &&
   "role" in value[0];
 
-/** A column's type from its first value that is set. */
-export const columnTypeOf = (values: unknown[]): DatasetColumnType => {
-  const value = values.find((v) => v !== null && v !== undefined && v !== "");
+const typeOfValue = (value: unknown): DatasetColumnType => {
   if (typeof value === "boolean") return "boolean";
   if (typeof value === "number") return "number";
   if (isChatMessages(value)) return "chat_messages";
   if (typeof value === "object" && value !== null) return "json";
   return "string";
+};
+
+/**
+ * A column's type from the values that are set: their one type when they agree, JSON when they
+ * are all JSON or chat messages, text when they mix anything else.
+ */
+export const columnTypeOf = (values: unknown[]): DatasetColumnType => {
+  const types = new Set(
+    values.filter((v) => v !== null && v !== undefined && v !== "").map(typeOfValue),
+  );
+  const [only] = types;
+  if (types.size <= 1) return only ?? "string";
+  return [...types].every((type) => type === "json" || type === "chat_messages")
+    ? "json"
+    : "string";
 };
 
 const outputFieldOf = (output: unknown, field: string): unknown =>
@@ -151,13 +164,23 @@ export const resultsAsDataset = (source: ResultExportSource): ResultDatasetExpor
       }),
     );
   const plans = uniqueNames([...inputs, ...generated]);
-  const records = source.rows.map((row) =>
-    Object.fromEntries(plans.map((plan) => [plan.name, plan.read(row) ?? null])),
-  );
   const columns = plans.map((plan) => ({
     name: plan.name,
-    type: columnTypeOf(records.map((record) => record[plan.name])),
+    type: columnTypeOf(source.rows.map((row) => plan.read(row))),
   }));
+  // Each value stored as its column's type, so a mixed column holds text and never a stray object.
+  const records = source.rows.map((row) =>
+    Object.fromEntries(
+      plans.map((plan, index) => {
+        const value = plan.read(row);
+        const type = columns[index]?.type ?? "string";
+        return [
+          plan.name,
+          value === null || value === undefined ? null : valueForColumn({ value, type }),
+        ];
+      }),
+    ),
+  );
   return { columns, records };
 };
 

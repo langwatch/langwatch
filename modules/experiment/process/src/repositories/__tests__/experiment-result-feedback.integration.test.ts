@@ -150,6 +150,16 @@ describe.skipIf(!databaseUrl)("Experiment result feedback persistence", () => {
       mine.map((row) => row.userId).toSorted((a, b) => String(a).localeCompare(String(b))),
     ).toEqual(["user_ana", "user_ben"]);
 
+    const own = { projectId, experimentId: "experiment_1", id: first.id, userId: "user_ana" };
+    expect(
+      await Promise.all([
+        repository.hasOwn(own),
+        repository.hasOwn({ ...own, experimentId: "experiment_2" }),
+        repository.hasOwn({ ...own, userId: "user_ben" }),
+        repository.hasOwn({ ...own, projectId: otherProjectId }),
+      ]),
+    ).toEqual([true, false, false, false]);
+
     const refused = await repository.removeOwn({
       projectId: otherProjectId,
       experimentId: "experiment_1",

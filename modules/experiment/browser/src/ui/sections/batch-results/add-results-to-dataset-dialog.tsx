@@ -10,6 +10,7 @@ import { useState } from "react";
 import {
   type DatasetEntry,
   type PickedDataset,
+  RECORDS_PER_REQUEST,
   withRecordIds,
 } from "../../../behavior/batch-evaluation-results/use-results-dataset-export.ts";
 import {
@@ -24,12 +25,19 @@ type AddResultsToDatasetDialogProps = {
   onAdd: (input: {
     datasetId: string;
     entries: DatasetEntry[];
+    unconfirmedIds: string[];
     onSaved: (count: number) => void;
   }) => Promise<void>;
   onClose: () => void;
 };
 
 const rowsText = (count: number) => `${count} ${count === 1 ? "row" : "rows"}`;
+
+type FailedAttempt = { entries: DatasetEntry[]; saved: number; unconfirmedIds: string[] };
+
+/** The ids of the request that failed: the one after the rows confirmed saved. */
+const unconfirmedIdsOf = ({ entries, saved }: { entries: DatasetEntry[]; saved: number }) =>
+  entries.slice(saved, saved + RECORDS_PER_REQUEST).map((entry) => entry.id);
 
 export const AddResultsToDatasetDialog = ({
   dataset,
@@ -42,12 +50,15 @@ export const AddResultsToDatasetDialog = ({
   );
   const [busy, setBusy] = useState(false);
   const [nothingMapped, setNothingMapped] = useState(false);
-  // Once a failed add saved some rows, the mapping and record ids stay, and a retry sends the rest.
-  const [partial, setPartial] = useState<{ entries: DatasetEntry[]; saved: number } | null>(null);
+  // A failed add keeps what it sent: rows saved so far are not sent again, and the request that
+  // failed is removed before the retry in case it was stored with its answer lost.
+  const [failed, setFailed] = useState<FailedAttempt | null>(null);
+  const partial = failed && failed.saved > 0 ? failed : null;
   const mappedCount = Object.values(mapping).filter(Boolean).length;
-  const total = exported.records.length;
+  const total = partial?.entries.length ?? exported.records.length;
 
   const add = async () => {
+    if (busy) return;
     if (mappedCount === 0) {
       setNothingMapped(true);
       return;
@@ -64,6 +75,7 @@ export const AddResultsToDatasetDialog = ({
       await onAdd({
         datasetId: dataset.datasetId,
         entries: entries.slice(before),
+        unconfirmedIds: failed?.unconfirmedIds ?? [],
         onSaved: (count) => {
           saved = before + count;
         },
@@ -71,7 +83,10 @@ export const AddResultsToDatasetDialog = ({
       toaster.create({ title: `Added ${rowsText(total)} to ${dataset.name}`, type: "success" });
       onClose();
     } catch {
-      if (saved > 0) setPartial({ entries, saved });
+      // With no request through this time, the earlier unconfirmed ids may not be removed yet.
+      const carried = saved === before ? (failed?.unconfirmedIds ?? []) : [];
+      const unconfirmedIds = [...new Set([...carried, ...unconfirmedIdsOf({ entries, saved })])];
+      setFailed({ entries, saved, unconfirmedIds });
       toaster.create({
         title: `Couldn't add the rows to ${dataset.name}`,
         description:
@@ -90,7 +105,7 @@ export const AddResultsToDatasetDialog = ({
     <Dialog
       open
       onClose={onClose}
-      title={`Add ${rowsText(exported.records.length)} to ${dataset.name}`}
+      title={`Add ${rowsText(total)} to ${dataset.name}`}
       description="Pick the result column that fills each dataset column."
       size="md"
       busy={busy}

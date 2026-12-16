@@ -695,7 +695,7 @@ type Output = z.infer<typeof processAnswerSchema>; // ../contract/src/workflow-o
 
 ### `workflow`
 
-Contract `../contract/src/workflow.trpc.ts:48`, router `src/transport/workflow.trpc.ts:39`.
+Contract `../contract/src/workflow.trpc.ts:57`, router `src/transport/workflow.trpc.ts:39`.
 
 | Procedure                        | Kind     | Gate                            | Input                                         | Output                          |
 | -------------------------------- | -------- | ------------------------------- | --------------------------------------------- | ------------------------------- |
@@ -751,11 +751,11 @@ type Output = z.infer<typeof workflowWithNewVersionSchema>; // ../contract/src/w
 interface Input {
   projectId: string;
 }
-// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:67)
+// Output: workflowListRowSchema.array() (inline, ../contract/src/workflow.trpc.ts:76)
 
 // workflow.hasStandalone
 type Input = z.infer<typeof workflowApiProjectInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:27
-// Output: inline, ../contract/src/workflow.trpc.ts:77
+// Output: inline, ../contract/src/workflow.trpc.ts:89
 type Output = boolean;
 
 // workflow.getCopies
@@ -764,7 +764,7 @@ interface Input {
   projectId: string;
   workflowId: string;
 }
-// Output: inline, ../contract/src/workflow.trpc.ts:81
+// Output: inline, ../contract/src/workflow.trpc.ts:93
 type Output = {
   id: string;
   name: string;
@@ -791,7 +791,7 @@ interface Input {
   workflowId: string;
   returnDSL?: boolean | "previousVersion";
 }
-// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:89)
+// Output: workflowVersionHistoryEntrySchema.array() (inline, ../contract/src/workflow.trpc.ts:101)
 
 // workflow.restoreVersion
 // Input: workflowApiRestoreVersionInputSchema, ../contract/src/workflow.trpc-schemas.ts:90
@@ -824,7 +824,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.syncFromSource
 type Input = z.infer<typeof workflowApiWorkflowInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:38
-// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:46
+// Output: syncedFromSourceSchema, ../contract/src/workflow.trpc.ts:55
 type Output = unknown;
 
 // workflow.pushToCopies
@@ -861,7 +861,7 @@ type Output = z.infer<typeof workflowSchema>; // ../contract/src/workflow.ts:84
 
 // workflow.generateCommitMessage
 type Input = z.infer<typeof workflowApiGenerateCommitMessageInputSchema>; // ../contract/src/workflow.trpc-schemas.ts:159
-// Output: inline, ../contract/src/workflow.trpc.ts:133
+// Output: inline, ../contract/src/workflow.trpc.ts:145
 type Output = string;
 
 // workflow.copyAgent
@@ -897,13 +897,14 @@ Declared at `src/eventing/workflow-agent-archive-cascade.pipeline.ts:29`.
 
 ### Pipeline `workflow_lifecycle` (aggregate `workflow`)
 
-Declared at `src/eventing/workflow-lifecycle.pipeline.ts:37`. Events: `workflowCreatedEventSchema`, `workflowVersionSavedEventSchema`, `workflowArchivedEventSchema`.
+Declared at `src/eventing/workflow-lifecycle.pipeline.ts:41`. Events: `workflowCreatedEventSchema`, `workflowVersionSavedEventSchema`, `workflowArchivedEventSchema`, `workflowChangedEventSchema`.
 
 | Kind    | Name                         | Handles | Declared at                                      |
 | ------- | ---------------------------- | ------- | ------------------------------------------------ |
-| command | `recordWorkflowCreated`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:46` |
-| command | `recordWorkflowVersionSaved` | –       | `src/eventing/workflow-lifecycle.pipeline.ts:47` |
-| command | `recordWorkflowArchived`     | –       | `src/eventing/workflow-lifecycle.pipeline.ts:48` |
+| command | `recordWorkflowCreated`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:51` |
+| command | `recordWorkflowVersionSaved` | –       | `src/eventing/workflow-lifecycle.pipeline.ts:52` |
+| command | `recordWorkflowArchived`     | –       | `src/eventing/workflow-lifecycle.pipeline.ts:53` |
+| command | `recordWorkflowChanged`      | –       | `src/eventing/workflow-lifecycle.pipeline.ts:54` |
 
 ### Pipeline `workflow_nlp_lambda_cleanup` (aggregate `global`)
 
@@ -934,9 +935,9 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                         | Environment variable                      | Declared at                              |
 | ------ | ---------------------------- | ----------------------------------------- | ---------------------------------------- |
-| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:532`            |
-| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:533`            |
-| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:534`            |
+| secret | `nlpLambdaFleet`             | `LANGWATCH_NLP_LAMBDA_CONFIG`             | `src/app/workflow.app.ts:535`            |
+| secret | `nlpInternal`                | `LANGWATCH_NLP_INTERNAL_SECRET`           | `src/app/workflow.app.ts:536`            |
+| secret | `s3KeySalt`                  | `S3_KEY_SALT`                             | `src/app/workflow.app.ts:537`            |
 | config | `nlpServiceUrl`              | `LANGWATCH_NLP_SERVICE`                   | `../contract/src/workflow.config.ts:127` |
 | config | `stagingThresholdBytes`      | `LANGEVALS_STAGING_THRESHOLD_BYTES`       | `../contract/src/workflow.config.ts:129` |
 | config | `stagingTtlSeconds`          | `LANGEVALS_STAGING_TTL_SECONDS`           | `../contract/src/workflow.config.ts:130` |

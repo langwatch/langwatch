@@ -71,6 +71,13 @@ Feature: Annotations list opens the note it lists and exports what it holds
       And once it saves, the dataset hand-off opens on the new dataset with the listed traces
       But closing it without saving only closes it
 
+    @unit
+    Scenario: The dataset hand-off takes a bounded number of traces and says what it left out
+      Given the list holds more traces than one dataset hand-off takes
+      When the reviewer picks Add to dataset or Create dataset
+      Then only the first traces up to the limit go to the dataset drawer
+      And a notice says how many of the listed traces were added
+
     @integration
     Scenario: Create scenario asks Langy with the annotated traces attached
       Given Langy can be asked

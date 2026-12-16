@@ -61,14 +61,100 @@ export const viewComparisonPositions = ({
   runs: readonly (readonly SelectableRow[] | null)[];
   view: ResultRowView | undefined;
 }): number[] => {
-  const rowsAt = (position: number): SelectableRow[] =>
-    runs.flatMap((rows) => {
-      const row = rows?.[position];
-      return row && !row.notInRun ? [row] : [];
-    });
+  const rowsAt = comparedRowsAt(runs);
   const length = Math.max(0, ...runs.map((rows) => rows?.length ?? 0));
   const positions = Array.from({ length }, (_, position) => position).filter(
     (position) => rowsAt(position).length > 0,
   );
-  return view ? applyRowView({ items: positions, view, rowsOf: rowsAt }) : positions;
+  if (!view) return positions;
+  return applyRowView({ items: positions, view: withoutRatings(view), rowsOf: rowsAt });
+};
+
+/** The rows the compared runs hold at one dataset position, in the runs' order. */
+const comparedRowsAt =
+  (runs: readonly (readonly SelectableRow[] | null)[]) =>
+  (position: number): SelectableRow[] =>
+    runs.flatMap((rows) => {
+      const row = rows?.[position];
+      return row && !row.notInRun ? [row] : [];
+    });
+
+/** The runs the table compares, or null when fewer than two are compared and one run shows. */
+export const comparedRunsOf = <T>(runs: readonly T[] | null | undefined): readonly T[] | null =>
+  runs && runs.length > 1 ? runs : null;
+
+/**
+ * The view without its rating filters and sort. A comparison has no ratings, so it reads this
+ * view; the rating criteria apply again when a single run shows.
+ */
+export const withoutRatings = (view: ResultRowView): ResultRowView => ({
+  ...view,
+  sort: view.sort?.column.kind === "rating" ? null : view.sort,
+  filters: view.filters.filter((filter) => filter.column.kind !== "rating"),
+});
+
+/** The group of rows with no usable value, always listed last. */
+export const GROUP_UNSPECIFIED = "Unspecified";
+
+const groupValueOf = (entries: readonly Record<string, unknown>[], groupBy: string): string => {
+  for (const entry of entries) {
+    const value = entry[groupBy];
+    if (value === null || value === undefined || value === "" || typeof value === "object") {
+      continue;
+    }
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+  return GROUP_UNSPECIFIED;
+};
+
+const compareGroups = (a: string, b: string): number => {
+  if (a === GROUP_UNSPECIFIED) return 1;
+  if (b === GROUP_UNSPECIFIED) return -1;
+  const left = Number(a);
+  const right = Number(b);
+  if (!Number.isNaN(left) && !Number.isNaN(right)) return left - right;
+  return a.localeCompare(b);
+};
+
+/**
+ * Items bucketed by a dataset column's value: groups by value (numbers numerically), the
+ * unspecified group last, items in their order inside a group. The comparison table draws
+ * these groups and the export follows the same order.
+ */
+export const bucketByGroup = <T>({
+  items,
+  groupBy,
+  entriesOf,
+}: {
+  items: readonly T[];
+  groupBy: string;
+  entriesOf: (item: T) => readonly Record<string, unknown>[];
+}): { value: string; rows: T[] }[] => {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const value = groupValueOf(entriesOf(item), groupBy);
+    buckets.set(value, [...(buckets.get(value) ?? []), item]);
+  }
+  return [...buckets.entries()]
+    .map(([value, rows]) => ({ value, rows }))
+    .toSorted((a, b) => compareGroups(a.value, b.value));
+};
+
+/** Kept comparison positions in the order the table draws them, grouped when it groups. */
+export const groupedComparisonPositions = ({
+  runs,
+  positions,
+  groupBy,
+}: {
+  runs: readonly (readonly SelectableRow[] | null)[];
+  positions: number[];
+  groupBy: string | null;
+}): number[] => {
+  if (!groupBy) return positions;
+  const rowsAt = comparedRowsAt(runs);
+  return bucketByGroup({
+    items: positions,
+    groupBy,
+    entriesOf: (position) => rowsAt(position).map((row) => row.datasetEntry),
+  }).flatMap((group) => group.rows);
 };

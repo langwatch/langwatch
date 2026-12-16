@@ -20,7 +20,10 @@ vi.mock("@langwatch/browser-host/use-router", () => ({
 vi.mock("@langwatch/browser-host/drawer", () => ({ useDrawer: () => ({ openDrawer: vi.fn() }) }));
 vi.mock("@langwatch/dataset-client", () => ({
   datasetClient: {
-    datasetRecord: { create: { useMutation: () => ({ mutateAsync: vi.fn() }) } },
+    datasetRecord: {
+      create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      deleteMany: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+    },
     useUtils: () => ({}),
   },
 }));

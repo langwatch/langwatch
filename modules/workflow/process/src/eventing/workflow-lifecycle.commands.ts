@@ -9,9 +9,11 @@ import {
 } from "@langwatch/eventing";
 import {
   WORKFLOW_ARCHIVED_EVENT_TYPE,
+  WORKFLOW_CHANGED_EVENT_TYPE,
   WORKFLOW_CREATED_EVENT_TYPE,
   WORKFLOW_VERSION_SAVED_EVENT_TYPE,
   workflowArchivedEventDataSchema,
+  workflowChangedEventDataSchema,
   workflowCreatedEventDataSchema,
   workflowVersionSavedEventDataSchema,
 } from "@langwatch/workflow-contract";
@@ -53,10 +55,22 @@ export const workflowArchivedEventSchema = z.object({
   data: workflowArchivedEventDataSchema,
 });
 type WorkflowArchivedEvent = z.infer<typeof workflowArchivedEventSchema>;
+
+export const WORKFLOW_CHANGED_EVENT_VERSION = "2026-12-16" as const;
+const RECORD_WORKFLOW_CHANGED_COMMAND_TYPE = "lw.workflow.record_changed" as const;
+
+export const workflowChangedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(WORKFLOW_CHANGED_EVENT_TYPE),
+  version: z.literal(WORKFLOW_CHANGED_EVENT_VERSION),
+  data: workflowChangedEventDataSchema,
+});
+type WorkflowChangedEvent = z.infer<typeof workflowChangedEventSchema>;
 export type WorkflowLifecycleEvent =
   | WorkflowCreatedEvent
   | WorkflowVersionSavedEvent
-  | WorkflowArchivedEvent;
+  | WorkflowArchivedEvent
+  | WorkflowChangedEvent;
 
 const recordWorkflowCreatedCommandDataSchema = withCommandEnvelope(workflowCreatedEventDataSchema);
 export type RecordWorkflowCreatedCommandData = z.infer<
@@ -172,6 +186,43 @@ export class RecordWorkflowArchivedCommand implements CommandHandler<
   }
 
   static getAggregateId(payload: RecordWorkflowArchivedCommandData): string {
+    return payload.workflowId;
+  }
+}
+
+const recordWorkflowChangedCommandDataSchema = withCommandEnvelope(workflowChangedEventDataSchema);
+export type RecordWorkflowChangedCommandData = z.infer<
+  typeof recordWorkflowChangedCommandDataSchema
+>;
+
+/** Records one change of a workflow's place in its project; a change sent again is one event. */
+export class RecordWorkflowChangedCommand implements CommandHandler<
+  Command<RecordWorkflowChangedCommandData>,
+  WorkflowChangedEvent
+> {
+  static readonly schema = defineCommandSchema(
+    RECORD_WORKFLOW_CHANGED_COMMAND_TYPE,
+    recordWorkflowChangedCommandDataSchema,
+    "Record that a workflow's place in its project changed",
+  );
+
+  handle(command: Command<RecordWorkflowChangedCommandData>): WorkflowChangedEvent[] {
+    const data = stripEnvelope(command.data);
+    return [
+      EventUtils.createEvent<WorkflowChangedEvent>({
+        aggregateType: WORKFLOW_AGGREGATE_TYPE,
+        aggregateId: data.workflowId,
+        tenantId: createTenantId(command.tenantId),
+        type: WORKFLOW_CHANGED_EVENT_TYPE,
+        version: WORKFLOW_CHANGED_EVENT_VERSION,
+        data: { ...data, occurredAt: command.data.occurredAt },
+        occurredAt: command.data.occurredAt,
+        idempotencyKey: `${command.tenantId}:${data.workflowId}:changed:${data.changeId}`,
+      }),
+    ];
+  }
+
+  static getAggregateId(payload: RecordWorkflowChangedCommandData): string {
     return payload.workflowId;
   }
 }

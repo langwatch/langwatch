@@ -128,6 +128,20 @@ Feature: People sort, filter and export experiment results column by column
     Given two compared runs where only the second failed a row's check
     When "Failed checks only" is on and the reader exports the shown run
     Then the export holds that run's version of the row, in the comparison's order
+    And when the comparison groups its rows by a dataset column, the export follows the groups' order
+
+  @integration
+  Scenario: Compare mode with one run left exports that run as the table shows it
+    Given compare mode where only one run is still selected, so the table shows that run alone
+    When "Failed checks only" is on and the reader exports
+    Then the export holds the rows that run's table keeps, not a comparison's
+
+  @unit
+  Scenario: A comparison leaves out rating filters, which apply again on a single run
+    Given a target filtered to thumbs up, or to not rated, while a single run shows
+    When the reader starts comparing runs, which have no ratings
+    Then the comparison keeps its rows as if no rating filter or rating sort were set
+    And the rating filter and sort apply again once a single run shows
 
   @integration
   Scenario: Adding to a dataset that fails partway adds only the missing rows on retry
@@ -135,6 +149,7 @@ Feature: People sort, filter and export experiment results column by column
     When the reader adds them to a dataset
     Then the dialog says how many rows are already in the dataset and keeps the mapping
     And adding again sends only the rows that were not saved, with the same record ids
+    And the request that failed is removed first, so a request stored with its answer lost is not added twice
 
   @integration
   Scenario: An experiment that never ran says how to start a run
@@ -150,6 +165,12 @@ Feature: People sort, filter and export experiment results column by column
     Then same-named columns match, ignoring case and punctuation, unmatched ones stay empty
     And each value is stored as its dataset column's type
     And a blank or a JSON value mapped onto a number column stays empty
+
+  @unit
+  Scenario: A result column whose values mix types is exported as text
+    Given an output field holding a number on one row and text on another
+    When the results become dataset columns
+    Then the column is text and every value in it is stored as text
 
   @unit
   Scenario: Exported column names are unique and never a dataset's reserved names

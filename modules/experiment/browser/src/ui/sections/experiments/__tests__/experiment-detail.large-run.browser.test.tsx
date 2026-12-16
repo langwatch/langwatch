@@ -122,6 +122,7 @@ vi.mock("../../../../behavior/batch-evaluation-results/use-results-dataset-expor
     isAdding: false,
   }),
   withRecordIds: (records: Record<string, unknown>[]) => records,
+  RECORDS_PER_REQUEST: 1_000,
 }));
 vi.mock("../../../../behavior/lent-trace.tsx", () => ({
   TraceIdPeek: () => null,

@@ -12,6 +12,8 @@ import type { WorkflowRepositories } from "../repositories/workflow-repositories
 import {
   RecordWorkflowArchivedCommand,
   type RecordWorkflowArchivedCommandData,
+  RecordWorkflowChangedCommand,
+  type RecordWorkflowChangedCommandData,
   RecordWorkflowCreatedCommand,
   type RecordWorkflowCreatedCommandData,
   RecordWorkflowVersionSavedCommand,
@@ -19,6 +21,7 @@ import {
   WORKFLOW_AGGREGATE_TYPE,
   WORKFLOW_LIFECYCLE_PIPELINE_NAME,
   workflowArchivedEventSchema,
+  workflowChangedEventSchema,
   type WorkflowLifecycleEvent,
   workflowCreatedEventSchema,
   workflowVersionSavedEventSchema,
@@ -30,6 +33,7 @@ export type WorkflowLifecyclePipeline = StaticPipelineDefinition<
   | { name: "recordWorkflowCreated"; payload: RecordWorkflowCreatedCommandData }
   | { name: "recordWorkflowVersionSaved"; payload: RecordWorkflowVersionSavedCommandData }
   | { name: "recordWorkflowArchived"; payload: RecordWorkflowArchivedCommandData }
+  | { name: "recordWorkflowChanged"; payload: RecordWorkflowChangedCommandData }
 >;
 
 /** The api sends the commands; peers (nurturing, agent) react from their own side (§9). */
@@ -42,10 +46,12 @@ export function buildWorkflowLifecyclePipeline(): WorkflowLifecyclePipeline {
       workflowCreatedEventSchema,
       workflowVersionSavedEventSchema,
       workflowArchivedEventSchema,
+      workflowChangedEventSchema,
     ])
     .withCommand("recordWorkflowCreated", RecordWorkflowCreatedCommand)
     .withCommand("recordWorkflowVersionSaved", RecordWorkflowVersionSavedCommand)
     .withCommand("recordWorkflowArchived", RecordWorkflowArchivedCommand)
+    .withCommand("recordWorkflowChanged", RecordWorkflowChangedCommand)
     .build();
 }
 

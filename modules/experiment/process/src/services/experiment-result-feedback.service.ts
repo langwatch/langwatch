@@ -102,6 +102,11 @@ export class ExperimentResultFeedbackService {
   async remove(input: RemoveResultFeedbackInput, by: Author): Promise<void> {
     const { projectId, experimentId, id } = input;
     await this.options.experiments.getById({ projectId, id: experimentId });
+    const own = { projectId, experimentId, id, userId: by.id };
+    // Checked before the trace is touched: only the caller's verdict in this experiment counts.
+    if (!(await this.options.feedback.hasOwn(own))) {
+      throw new ExperimentResultFeedbackNotFoundError(id);
+    }
     // Taken off the trace first: a failure refuses the removal, so asking again finishes it.
     await this.#unannotateTrace({ projectId, id, by });
     const isRemoved = await this.options.feedback.removeOwn({

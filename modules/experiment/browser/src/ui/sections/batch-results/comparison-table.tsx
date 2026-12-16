@@ -20,7 +20,10 @@ import {
   ESTIMATED_ROW_HEIGHT_PX,
   type RowHeight,
 } from "../../../model/batch-evaluation-results.row-height.ts";
-import { viewComparisonPositions } from "../../../model/batch-evaluation-results.row-selection.ts";
+import {
+  bucketByGroup,
+  viewComparisonPositions,
+} from "../../../model/batch-evaluation-results.row-selection.ts";
 import {
   evaluatorsOfTarget,
   type ResultColumn,
@@ -86,8 +89,6 @@ type ComparisonRow = {
   targetsByRun: Record<string, Record<string, BatchResultRow["targets"][string]>>;
   runColors: Record<string, string>;
 };
-
-const GROUP_UNSPECIFIED = "Unspecified";
 
 // Column helper for comparison rows
 const comparisonColumnHelper = createColumnHelper<ComparisonRow>();
@@ -348,54 +349,12 @@ const buildComparisonRows = (comparisonData: ComparisonRunData[]): ComparisonRow
   return rows;
 };
 
-/**
- * Pick the group value for a row from whichever run carries it.
- * Falls back to "Unspecified" if no run has a usable value.
- */
-const getGroupValueForRow = (row: ComparisonRow, groupBy: string): string => {
-  for (const runId of Object.keys(row.datasetEntries)) {
-    const entry = row.datasetEntries[runId];
-    const value = entry?.[groupBy];
-    if (value === null || value === undefined || value === "") continue;
-    if (typeof value === "object") continue;
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-  return GROUP_UNSPECIFIED;
-};
-
-/**
- * Bucket rows by group value, preserving first-seen order and pushing
- * the "Unspecified" bucket to the end so users notice the catch-all.
- */
+/** Rows bucketed by a dataset column, in the order the export also follows. */
 const bucketRowsByGroup = (
   rows: ComparisonRow[],
   groupBy: string,
-): { value: string; rows: ComparisonRow[] }[] => {
-  const buckets = new Map<string, ComparisonRow[]>();
-  for (const row of rows) {
-    const value = getGroupValueForRow(row, groupBy);
-    const existing = buckets.get(value) ?? [];
-    existing.push(row);
-    buckets.set(value, existing);
-  }
-  const ordered = Array.from(buckets.entries()).map(([value, rows]) => ({
-    value,
-    rows,
-  }));
-  // Insertion order is whatever the rows happened to arrive in, so the same
-  // data could group differently between two loads. Sort by value, numerically
-  // when both sides are numbers so "10" does not land between "1" and "2".
-  // Unspecified always sinks: it is the absence of a value, not one of them.
-  ordered.sort((a, b) => {
-    if (a.value === GROUP_UNSPECIFIED) return 1;
-    if (b.value === GROUP_UNSPECIFIED) return -1;
-    const na = Number(a.value);
-    const nb = Number(b.value);
-    if (!Number.isNaN(na) && !Number.isNaN(nb)) return na - nb;
-    return a.value.localeCompare(b.value);
-  });
-  return ordered;
-};
+): { value: string; rows: ComparisonRow[] }[] =>
+  bucketByGroup({ items: rows, groupBy, entriesOf: (row) => Object.values(row.datasetEntries) });
 
 type GroupAggregates = Record<
   string, // runId

@@ -380,6 +380,37 @@ class TestBuildDfFeedback:
         ]
         assert list(df["_thumbs_up"]) == [1, 0, 0]
 
+    # @scenario "The Python SDK matches verdicts by the run's own row, whatever the dataset holds"
+    def test_a_dataset_index_field_does_not_move_a_verdict(self):
+        data = {
+            "dataset": [
+                {
+                    "index": 0,
+                    "entry": {"index": 99},
+                    "traceId": None,
+                    "predicted": {"output": "a"},
+                },
+                {
+                    "index": 1,
+                    "entry": {"index": 98},
+                    "traceId": None,
+                    "predicted": {"output": "b"},
+                },
+            ],
+            "evaluations": [],
+        }
+        verdict = {
+            "id": "f1",
+            "rowIndex": 0,
+            "targetId": "t",
+            "traceId": None,
+            "verdict": "up",
+        }
+
+        df = Experiment._build_df_from_platform(data, feedback=[verdict])
+
+        assert list(df["thumbs_up"]) == [1, 0]
+
     # @scenario "The Python SDK says when the verdicts are partial or could not be read"
     def test_says_when_only_the_newest_verdicts_were_read(self):
         df = Experiment._build_df_from_platform(

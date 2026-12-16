@@ -6,6 +6,7 @@
 import { createTenantId } from "@langwatch/eventing";
 import {
   WORKFLOW_ARCHIVED_EVENT_TYPE,
+  WORKFLOW_CHANGED_EVENT_TYPE,
   WORKFLOW_CREATED_EVENT_TYPE,
   WORKFLOW_VERSION_SAVED_EVENT_TYPE,
 } from "@langwatch/workflow-contract";
@@ -13,9 +14,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   RecordWorkflowArchivedCommand,
+  RecordWorkflowChangedCommand,
   RecordWorkflowCreatedCommand,
   RecordWorkflowVersionSavedCommand,
   WORKFLOW_ARCHIVED_EVENT_VERSION,
+  WORKFLOW_CHANGED_EVENT_VERSION,
   WORKFLOW_CREATED_EVENT_VERSION,
   WORKFLOW_VERSION_SAVED_EVENT_VERSION,
   type WorkflowCreatedEvent,
@@ -102,6 +105,33 @@ describe("the workflow lifecycle pipeline", () => {
         aggregateType: "workflow",
         aggregateId: "workflow-1",
         idempotencyKey: "project-1:workflow-1:archived:1700000000000",
+      });
+    });
+  });
+
+  describe("when the record-changed command is handled", () => {
+    /** @scenario "A copy, a restore or an evaluator flag change records the workflow's changed fact" */
+    it("appends one changed event keyed by the workflow and the change", () => {
+      const [event] = new RecordWorkflowChangedCommand().handle({
+        tenantId: createTenantId("project-1"),
+        type: "lw.workflow.record_changed",
+        aggregateId: "workflow-1",
+        data: {
+          tenantId: "project-1",
+          occurredAt: 1_700_000_000_000,
+          workflowId: "workflow-1",
+          projectId: "project-1",
+          changeId: "change-1",
+        },
+      });
+
+      expect(event).toMatchObject({
+        type: WORKFLOW_CHANGED_EVENT_TYPE,
+        version: WORKFLOW_CHANGED_EVENT_VERSION,
+        aggregateType: "workflow",
+        aggregateId: "workflow-1",
+        data: { workflowId: "workflow-1", projectId: "project-1", changeId: "change-1" },
+        idempotencyKey: "project-1:workflow-1:changed:change-1",
       });
     });
   });

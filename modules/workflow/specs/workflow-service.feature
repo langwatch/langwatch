@@ -593,7 +593,14 @@ Feature: Workflow service boundary
     And no agent is asked
 
   @unit
-  Scenario: The standalone-workflow answer goes stale when a workflow is created or archived
+  Scenario: The standalone-workflow answer goes stale on every write that can change it
     Given the menu has read whether the project has a standalone workflow
-    When a workflow in that project is created or archived
-    Then that read is refreshed for the project
+    When a workflow in that project is created, copied in, archived, restored, or flagged as an evaluator or not, or an agent in that project changes or is archived
+    Then that read is refreshed for that project only
+
+  @unit
+  Scenario: A copy, a restore or an evaluator flag change records the workflow's changed fact
+    Given a workflow in a project
+    When it is copied into another project, brought back from the archive, or flagged as an evaluator or not
+    Then a changed fact is recorded for the project the workflow now sits in
+    And the created fact stays for workflows created from scratch

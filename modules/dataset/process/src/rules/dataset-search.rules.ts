@@ -88,9 +88,16 @@ const sortKeyOf = (entry: unknown, column: string): { text: string; number: numb
   return { text, number: NUMBER_TEXT.test(text) ? Number(text) : null };
 };
 
+/** Numbers, then text, then empty cells, whichever way the column is ordered. */
+const groupOf = (key: { text: string; number: number | null }): number => {
+  if (!key.text) return 2;
+  return key.number === null ? 1 : 0;
+};
+
 /**
  * Orders rows by one column. Numbers compare as numbers, text naturally ("item 2" before
- * "item 10"); empty cells go last in either direction. Equal rows keep their stored order.
+ * "item 10"); a column mixing both lists its numbers first. Empty cells, and every cell of a
+ * column the rows do not have, go last. Equal rows keep their stored order, so pages agree.
  */
 export const sortDatasetRecords = <T extends { entry: unknown }>({
   records,
@@ -102,7 +109,8 @@ export const sortDatasetRecords = <T extends { entry: unknown }>({
   const sign = sort.direction === "asc" ? 1 : -1;
   const keyed = records.map((record) => ({ record, key: sortKeyOf(record.entry, sort.column) }));
   keyed.sort((a, b) => {
-    if (!a.key.text || !b.key.text) return Number(!a.key.text) - Number(!b.key.text);
+    const group = groupOf(a.key) - groupOf(b.key);
+    if (group !== 0) return group;
     if (a.key.number !== null && b.key.number !== null) {
       return sign * (a.key.number - b.key.number);
     }

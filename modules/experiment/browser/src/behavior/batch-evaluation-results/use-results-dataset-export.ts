@@ -15,7 +15,7 @@ import type { ResultDatasetExport } from "../../model/batch-evaluation-results.d
 
 const RECORD_KSUID_RESOURCE = "record";
 /** Below the smallest plan's limit on entries in one request. */
-const RECORDS_PER_REQUEST = 1_000;
+export const RECORDS_PER_REQUEST = 1_000;
 
 export type PickedDataset = { datasetId: string; name: string; columnTypes: DatasetColumns };
 
@@ -28,6 +28,7 @@ export const withRecordIds = (records: Record<string, unknown>[]): DatasetEntry[
 export const useResultsDatasetExport = ({ projectId }: { projectId: string | undefined }) => {
   const { openDrawer } = useDrawer();
   const createRecords = datasetClient.datasetRecord.create.useMutation();
+  const deleteRecords = datasetClient.datasetRecord.deleteMany.useMutation();
   const utils = datasetClient.useUtils();
 
   return {
@@ -47,19 +48,29 @@ export const useResultsDatasetExport = ({ projectId }: { projectId: string | und
         },
       }),
     /**
-     * Appends rows to a dataset, in as many requests as the batch limit needs. `onSaved` hears
-     * how many entries are stored after each request, so a retry can send only the rest.
+     * Appends rows in as many requests as the batch limit needs; `onSaved` hears the stored count
+     * after each. `unconfirmedIds` (a failed attempt's last request, maybe stored with its answer
+     * lost) are removed first, so a retry cannot add them twice.
      */
     addRecords: async ({
       datasetId,
       entries,
+      unconfirmedIds,
       onSaved,
     }: {
       datasetId: string;
       entries: DatasetEntry[];
+      unconfirmedIds: string[];
       onSaved: (count: number) => void;
     }) => {
-      if (!projectId) return;
+      if (!projectId) throw new Error("The project is not loaded yet");
+      for (let start = 0; start < unconfirmedIds.length; start += RECORDS_PER_REQUEST) {
+        await deleteRecords.mutateAsync({
+          projectId,
+          datasetId,
+          recordIds: unconfirmedIds.slice(start, start + RECORDS_PER_REQUEST),
+        });
+      }
       for (let start = 0; start < entries.length; start += RECORDS_PER_REQUEST) {
         const batch = entries.slice(start, start + RECORDS_PER_REQUEST);
         await createRecords.mutateAsync({ projectId, datasetId, entries: batch });

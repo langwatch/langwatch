@@ -28,6 +28,7 @@ import {
   type PersonalFeatureGate,
   usePersonalDatasetGate,
 } from "../../behavior/use-personal-feature-gate.ts";
+import { datasetHandoff } from "../../model/annotation-dataset-handoff.ts";
 import {
   annotationListExport,
   csvFileName,
@@ -683,11 +684,21 @@ function ListExportMenu({
   onAddToDataset: (traceIds: string[]) => Promise<void>;
 }) {
   const langy = useAskLangy();
+  const handoff = datasetHandoff({ traceIds });
+  const noteLeftOut = () => {
+    if (handoff.leftOut) host.succeeded(handoff.leftOut);
+  };
+
+  const addToDataset = () => {
+    noteLeftOut();
+    void onAddToDataset(handoff.traceIds);
+  };
 
   // A new dataset is made first; the hand-off then opens on it with these traces.
   const createDataset = async () => {
     const allowed = await datasetGate.requestEnable();
     if (!allowed) return;
+    noteLeftOut();
 
     let createdDatasetId: string | undefined;
     host.openDrawer(CREATE_DATASET_DRAWER, {
@@ -697,7 +708,11 @@ function ListExportMenu({
       onClose: () =>
         setQuery(
           createdDatasetId
-            ? addDatasetRecordAddress({ current: query, traceIds, datasetId: createdDatasetId })
+            ? addDatasetRecordAddress({
+                current: query,
+                traceIds: handoff.traceIds,
+                datasetId: createdDatasetId,
+              })
             : closedDrawerAddress(query),
         ),
     });
@@ -706,7 +721,7 @@ function ListExportMenu({
   return (
     <AnnotationExportMenu
       onDownloadCsv={onDownloadCsv}
-      onAddToDataset={() => void onAddToDataset(traceIds)}
+      onAddToDataset={addToDataset}
       onCreateDataset={() => void createDataset()}
       {...(langy.canAsk
         ? { onCreateScenario: () => langy.ask(annotationScenarioAsk({ traceIds })) }

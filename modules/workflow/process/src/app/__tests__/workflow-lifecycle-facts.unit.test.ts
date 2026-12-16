@@ -93,6 +93,7 @@ async function setup() {
   type Commands = EventingCommands<WorkflowLifecyclePipeline>;
   const saved = vi.fn<Commands["recordWorkflowVersionSaved"]["send"]>(async () => void 0);
   const archived = vi.fn<Commands["recordWorkflowArchived"]["send"]>(async () => void 0);
+  const changed = vi.fn<Commands["recordWorkflowChanged"]["send"]>(async () => void 0);
   app.connectLifecycleCommands(
     createApiFixture<Commands>({
       recordWorkflowVersionSaved: createApiFixture<Commands["recordWorkflowVersionSaved"]>({
@@ -101,9 +102,12 @@ async function setup() {
       recordWorkflowArchived: createApiFixture<Commands["recordWorkflowArchived"]>({
         send: archived,
       }),
+      recordWorkflowChanged: createApiFixture<Commands["recordWorkflowChanged"]>({
+        send: changed,
+      }),
     }),
   );
-  return { app, saved, archived, repositories };
+  return { app, saved, archived, changed, repositories };
 }
 
 describe("workflow lifecycle facts", () => {
@@ -129,6 +133,75 @@ describe("workflow lifecycle facts", () => {
       await vi.waitFor(() =>
         expect(archived).toHaveBeenCalledWith(expect.objectContaining(reference)),
       );
+    });
+  });
+
+  describe("when a workflow's place in its project changes", () => {
+    /** @scenario "A copy, a restore or an evaluator flag change records the workflow's changed fact" */
+    it("records the changed fact on a restore, and none on an archive", async () => {
+      const { app, changed } = await setup();
+
+      await app.archive({
+        id: reference.workflowId,
+        projectId: reference.projectId,
+        unarchive: true,
+      });
+      await app.archive({ id: reference.workflowId, projectId: reference.projectId });
+
+      await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+      expect(changed).toHaveBeenCalledWith(
+        expect.objectContaining({ ...reference, tenantId: reference.projectId }),
+      );
+    });
+
+    /** @scenario "A copy, a restore or an evaluator flag change records the workflow's changed fact" */
+    it.each([true, false])(
+      "records the changed fact when the evaluator flag is set to %s",
+      async (isEvaluator) => {
+        const { app, changed } = await setup();
+
+        await app.setWorkflowFlags({ ...reference, isEvaluator });
+
+        await vi.waitFor(() =>
+          expect(changed).toHaveBeenCalledWith(expect.objectContaining(reference)),
+        );
+      },
+    );
+
+    /** @scenario "A copy, a restore or an evaluator flag change records the workflow's changed fact" */
+    it("records the changed fact under the project a Studio copy lands in", async () => {
+      const { app, changed } = await setup();
+
+      const { workflowId } = await app.copyStudioWorkflow({
+        workflow: {
+          id: reference.workflowId,
+          name: "Graph",
+          icon: null,
+          description: null,
+          latestVersion: {
+            dsl: {
+              workflow_id: reference.workflowId,
+              spec_version: "1.4",
+              name: "Graph",
+              icon: "x",
+              description: "x",
+              version: "1",
+              nodes: [],
+              edges: [],
+              state: {},
+            },
+          },
+        },
+        sourceProjectId: reference.projectId,
+        targetProjectId: "project_2",
+      });
+
+      await vi.waitFor(() =>
+        expect(changed).toHaveBeenCalledWith(
+          expect.objectContaining({ workflowId, projectId: "project_2", tenantId: "project_2" }),
+        ),
+      );
+      expect(changed.mock.calls[0]?.[0].changeId).not.toBe("");
     });
   });
 
