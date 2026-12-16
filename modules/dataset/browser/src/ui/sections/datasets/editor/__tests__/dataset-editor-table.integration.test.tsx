@@ -45,10 +45,16 @@ vi.mock("@langwatch/dataset-client", () => ({
         useQuery: (...args: unknown[]) => getAllQuery(...args),
       },
       update: {
-        useMutation: () => ({ mutate: updateMutate }),
+        useMutation: () => ({
+          mutateAsync: (input: unknown) =>
+            new Promise((onSuccess, onError) => updateMutate(input, { onSuccess, onError })),
+        }),
       },
       deleteMany: {
-        useMutation: () => ({ mutate: deleteManyMutate }),
+        useMutation: () => ({
+          mutateAsync: (input: unknown) =>
+            new Promise((onSuccess, onError) => deleteManyMutate(input, { onSuccess, onError })),
+        }),
       },
       create: {
         useMutation: () => ({ mutate: vi.fn() }),

@@ -25,7 +25,8 @@ The `withActiveSpan` method is the recommended approach for manual instrumentati
 ### Basic Usage
 
 ```typescript
-import { getLangWatchTracer, SpanStatusCode } from "langwatch";
+import { SpanStatusCode } from "@opentelemetry/api";
+import { getLangWatchTracer } from "langwatch";
 
 const tracer = getLangWatchTracer("my-service");
 
@@ -337,7 +338,7 @@ const handle = setupObservability({
 
 ### Span Filtering
 
-Implement span filtering to control which spans are processed:
+Filter by span name or instrumentation scope name. This example excludes spans whose names include `/health`:
 
 ```typescript
 import { FilterableBatchSpanProcessor, LangWatchExporter } from "langwatch";
@@ -349,9 +350,7 @@ const processor = new FilterableBatchSpanProcessor(
     projectId: "your-project-id", // Required for service API keys
   }),
   [
-    { attribute: "http.url", value: "/health" },
-    { attribute: "span.type", value: "health" },
-    { attribute: "custom.ignore", value: "true" },
+    { fieldName: "span_name", matchValue: "/health", matchOperation: "includes" },
   ],
 );
 

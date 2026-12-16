@@ -6,75 +6,31 @@ description: The LangWatch TypeScript SDK controls which input and output data t
 keywords: langwatch, typescript, javascript, input, output, capture, mapping, data, tracing, spans, observability
 ---
 
-Effectively capturing the inputs and outputs of your LLM application's operations is crucial for observability. LangWatch provides flexible ways to manage this data, whether you prefer automatic capture or explicit control to map complex objects, format data, or redact sensitive information.
+Use `span.setInput()` and `span.setOutput()` to record the values that help you inspect a manually instrumented operation. `withActiveSpan()` manages the span lifecycle and does not record callback arguments or return values. The global `dataCapture` option controls supported integrations and does not add input or output to a custom span.
 
-This tutorial covers how to:
-
-- Understand automatic input/output capture.
-- Explicitly set inputs and outputs for traces and spans.
-- Dynamically update this data on active traces/spans.
-- Handle different data formats, especially for chat messages.
-
-## Automatic Input and Output Capture
-
-By default, when you use `tracer.withActiveSpan()` or `tracer.startActiveSpan()`, the SDK attempts to automatically capture:
-
-- **Inputs**: The arguments passed to the function within the span context.
-- **Outputs**: The value returned by the function within the span context.
-
-This behavior can be controlled using the data capture configuration in your observability setup.
+## Record input and output on a span
 
 ```typescript
 import { setupObservability } from "langwatch/observability/node";
 import { getLangWatchTracer } from "langwatch";
 
-// Setup observability with data capture configuration
-setupObservability({
-  dataCapture: "all", // Capture both input and output (default)
-});
+setupObservability();
 
 const tracer = getLangWatchTracer("input-output-example");
 
-// Automatic capture example
-await tracer.withActiveSpan("GreetUser", async (span) => {
-  // Function arguments and return value will be automatically captured
-  const name = "Alice";
-  const greeting = "Hello";
+async function greetUser(name: string) {
+  return tracer.withActiveSpan("GreetUser", async (span) => {
+    span.setInput("json", { name });
+    const greeting = `Hello, ${name}!`;
+    span.setOutput("text", greeting);
+    return greeting;
+  });
+}
 
-  span.setAttributes({ operation: "greeting" });
-  return `${greeting}, ${name}!`;
-});
-
-// Disable automatic capture for sensitive operations
-await tracer.withActiveSpan(
-  "SensitiveOperation",
-  async (span) => {
-    // Inputs and outputs for this span will not be automatically captured
-    // You might explicitly set a sanitized version if needed
-    console.log("Processing sensitive data...");
-    return { status: "processed" };
-  },
-  { dataCapture: "none" },
-);
+await greetUser("Alice");
 ```
 
-<Note>
-  Refer to the API reference for
-  [`getLangWatchTracer()`](/integration/typescript/reference#getlangwatchtracer) and
-  [`LangWatchTracer`](/integration/typescript/reference#langwatchtracer) for more details on data
-  capture configuration.
-</Note>
-
-## Explicitly Setting Inputs and Outputs
-
-You often need more control over what data is recorded. You can explicitly set inputs and outputs using the `setInput()` and `setOutput()` methods on span objects.
-
-This is useful for:
-
-- Capturing only specific parts of complex objects.
-- Formatting data in a more readable or structured way (e.g., as a list of `ChatMessage` objects).
-- Redacting sensitive information before it's sent to LangWatch.
-- Providing inputs/outputs when automatic capture is disabled.
+## Format and update captured values
 
 ### At Span Creation
 
@@ -161,11 +117,11 @@ setupObservability();
 const tracer = getLangWatchTracer("pipeline-example");
 
 await tracer.withActiveSpan("DataTransformationPipeline", async (span) => {
-  // Initial input is automatically captured if dataCapture is enabled
+  const initialData = { a: 1, b: null, c: 3 };
+  span.setInput("json", { data_keys: Object.keys(initialData) });
 
   await tracer.withActiveSpan("Step1_CleanData", async (step1Span) => {
     // Suppose initial_data is complex, we want to record a summary as input
-    const initialData = { a: 1, b: null, c: 3 };
     step1Span.setInput("json", { data_keys: Object.keys(initialData) });
 
     const cleanedData = Object.fromEntries(
@@ -295,29 +251,9 @@ await tracer.withActiveSpan("AdvancedChat", async (span) => {
   Data Types section in the API Reference](/integration/typescript/reference#core-data-types).
 </Note>
 
-## Data Capture Configuration
-
-You can control automatic data capture at different levels:
-
-### Global Configuration
-
-Set the default data capture behavior for your entire application:
-
-```typescript
-import { setupObservability } from "langwatch/observability/node";
-
-// Setup with different capture modes
-setupObservability({
-  dataCapture: "all", // Capture both input and output (default)
-  // dataCapture: "none", // Capture nothing
-  // dataCapture: "input", // Capture only inputs
-  // dataCapture: "output", // Capture only outputs
-});
-```
-
 ## Use Cases and Best Practices
 
-- **Redacting Sensitive Information**: If your function arguments or return values contain sensitive data (PII, API keys), disable automatic capture and explicitly set sanitized versions using `setInput()` and `setOutput()`.
+- **Redacting Sensitive Information**: If your function arguments or return values contain sensitive data (PII, API keys), set only sanitized values using `setInput()` and `setOutput()`.
 - **Mapping Complex Objects**: If your inputs/outputs are complex JavaScript objects, map them to a simplified object or string representation for clearer display in LangWatch.
 - **Improving Readability**: For long text inputs/outputs (e.g., full documents), consider capturing a summary or metadata instead of the entire content to reduce noise, unless the full content is essential for debugging or evaluating.
 - **Error Handling**: Use try-catch blocks within spans to capture error information and set appropriate outputs.
@@ -394,4 +330,4 @@ await tracer.withActiveSpan("RiskyOperation", async (span) => {
 
 ## Conclusion
 
-Controlling how inputs and outputs are captured in LangWatch allows you to tailor the observability data to your specific needs. By using data capture configuration, explicit `setInput()` and `setOutput()` methods, and appropriate data formatting (especially `"chat_messages"` for conversations), you can ensure that your traces provide clear, relevant, and secure insights into your LLM application's behavior.
+Controlling how inputs and outputs are captured in LangWatch allows you to tailor the observability data to your specific needs. With explicit `setInput()` and `setOutput()` methods, and appropriate data formatting (especially `"chat_messages"` for conversations), you can ensure that your traces provide clear, relevant, and secure insights into your LLM application's behavior.

@@ -20,11 +20,13 @@ vi.mock("@langwatch/dataset-client", () => ({
     datasetRecord: {
       update: {
         useMutation: () => ({
-          mutate: (input: Record<string, unknown>, handlers: Handlers) =>
-            updates.push({ input, handlers }),
+          mutateAsync: (input: Record<string, unknown>) =>
+            new Promise<void>((onSuccess, onError) => {
+              updates.push({ input, handlers: { onSuccess, onError } });
+            }),
         }),
       },
-      deleteMany: { useMutation: () => ({ mutate: () => undefined }) },
+      deleteMany: { useMutation: () => ({ mutateAsync: async () => undefined }) },
     },
   },
 }));
@@ -73,10 +75,37 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
+/** @scenario "Success for an older save leaves a newer row edit queued" */
+it("saves the latest row after an older update acknowledges without clearing it early", async () => {
+  const { rerender, clearPendingChange, onStatus } = renderSync();
+  act(() => {
+    vi.advanceTimersByTime(DATASET_SYNC_DEBOUNCE_MS);
+  });
+
+  rerender({
+    pending: { "ds-1": { "rec-1": { test: "newest" } } },
+    record: { ...records.before, test: "newest" },
+    columns: undefined,
+  });
+  act(() => {
+    vi.advanceTimersByTime(DATASET_SYNC_DEBOUNCE_MS);
+  });
+  expect(updates).toHaveLength(1);
+
+  await act(async () => updates[0]?.handlers.onSuccess());
+  expect(clearPendingChange).not.toHaveBeenCalled();
+  expect(onStatus).not.toHaveBeenCalledWith("saved");
+  expect(updates[1]?.input).toMatchObject({ updatedRecord: { test: "newest" } });
+
+  await act(async () => updates[1]?.handlers.onSuccess());
+  expect(clearPendingChange).toHaveBeenCalledExactlyOnceWith("ds-1", "rec-1");
+  expect(onStatus).toHaveBeenLastCalledWith("saved");
+});
+
 describe("given a cell edit synced under a column a rename then removed", () => {
   describe("when the server refuses it as stale after the rename re-keyed the edit", () => {
     /** @scenario "A pending saved-dataset cell edit follows a column rename" */
-    it("reports no error and syncs the edit again under the new column", () => {
+    it("reports no error and syncs the edit again under the new column", async () => {
       const { rerender, onStatus } = renderSync();
       act(() => {
         vi.advanceTimersByTime(DATASET_SYNC_DEBOUNCE_MS);
@@ -88,7 +117,7 @@ describe("given a cell edit synced under a column a rename then removed", () => 
         record: records.after!,
         columns: undefined,
       });
-      act(() => {
+      await act(async () => {
         updates[0]?.handlers.onError({ message: "dataset_stale_columns" });
       });
       act(() => {
@@ -105,7 +134,7 @@ describe("given a cell edit synced under a column a rename then removed", () => 
 
   describe("when the server refuses it as stale after a reorder of the same columns", () => {
     /** @scenario "A record write that arrives during a column edit waits for it and is refused when keyed by a removed column" */
-    it("sends the same record once more under the new order and reports no error", () => {
+    it("sends the same record once more under the new order and reports no error", async () => {
       const pending = { "ds-1": { "rec-1": { test: "edited" } } } as PendingSavedChanges;
       const { rerender, onStatus, clearPendingChange } = renderSync(pending);
       act(() => {
@@ -113,12 +142,12 @@ describe("given a cell edit synced under a column a rename then removed", () => 
       });
 
       rerender({ pending, record: records.before!, columns: ["test", "input"] });
-      act(() => {
+      await act(async () => {
         updates[0]?.handlers.onError({ message: "dataset_stale_columns" });
       });
       expect(updates[1]?.input).toMatchObject({ columns: ["test", "input"] });
       expect(onStatus, "the retry is still saving").not.toHaveBeenCalledWith("saved");
-      act(() => {
+      await act(async () => {
         updates[1]?.handlers.onSuccess();
       });
 
@@ -129,13 +158,13 @@ describe("given a cell edit synced under a column a rename then removed", () => 
 
   describe("when the server refuses it as stale and nothing re-keyed the edit", () => {
     /** @scenario "A pending saved-dataset cell edit follows a column rename" */
-    it("reports the refusal", () => {
+    it("reports the refusal", async () => {
       const { onStatus } = renderSync();
       act(() => {
         vi.advanceTimersByTime(DATASET_SYNC_DEBOUNCE_MS);
       });
 
-      act(() => {
+      await act(async () => {
         updates[0]?.handlers.onError({ message: "dataset_stale_columns" });
       });
 

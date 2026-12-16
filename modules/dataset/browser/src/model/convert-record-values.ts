@@ -9,6 +9,8 @@ type CellValue = DatasetRecordInput[string];
 type Converted = { value: CellValue } | null;
 
 function toNumber(value: CellValue): Converted {
+  if (value === 0) return { value };
+  if (typeof value === "string" && value.trim() === "") return { value: null };
   if (!value) return { value: null };
 
   const isNumeric = !Number.isNaN(Number(value));
@@ -31,11 +33,45 @@ function toBoolean(value: CellValue): Converted {
 }
 
 function toDate(value: CellValue): Converted {
-  const dateAttempt = new Date(String(value));
+  const text = String(value);
+  // Date rolls some impossible ISO dates forward into the following month.
+  // Validate the calendar date separately from any timestamp offset.
+  const isoDate = /^\d{4}-\d{2}-\d{2}(?=$|T| )/.exec(text)?.[0];
+  if (isoDate) {
+    const midnight = new Date(`${isoDate}T00:00:00Z`);
+    if (!Number.isFinite(midnight.getTime()) || !midnight.toISOString().startsWith(isoDate)) {
+      return null;
+    }
+  }
+  const dateAttempt = new Date(text);
   const isRealDate = !Number.isNaN(dateAttempt.getTime());
   if (!isRealDate) return null;
 
   return { value: dateAttempt.toISOString().split("T")[0] ?? null };
+}
+
+export function stringifyCellValue(value: unknown): string {
+  if (value == null) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+export function serializeEditorRecord(
+  record: { id: string } & Record<string, string>,
+  columns: DatasetColumns,
+  original: Record<string, unknown> | undefined,
+): { id: string } & Record<string, unknown> {
+  const result: { id: string } & Record<string, unknown> = { ...record };
+  for (const { name, type } of columns) {
+    const text = record[name];
+    const prior = original?.[name];
+    if (prior !== undefined && stringifyCellValue(prior) === text) {
+      result[name] = prior;
+      continue;
+    }
+    const converted = converterFor(type)?.(text);
+    if (converted) result[name] = converted.value;
+  }
+  return result;
 }
 
 /** Anything else declared: a JSON payload, with malformed text left as it was. */
