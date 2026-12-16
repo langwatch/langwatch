@@ -30,6 +30,13 @@
     "description": "Runs the upgrade so the LangWatchQL reconciler replaces the coding session event views with the interval definitions."
   },
   {
+    "id": "analytics:reprovision-lwql-metric-points-final",
+    "kind": "data",
+    "mode": "blocking",
+    "owner": "analytics",
+    "description": "Runs the upgrade so the LangWatchQL reconciler replaces metric_points and its floored twin with their FINAL definitions."
+  },
+  {
     "id": "analytics:fill-id-indexes",
     "kind": "data",
     "mode": "background",
